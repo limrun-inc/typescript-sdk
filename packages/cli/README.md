@@ -242,6 +242,16 @@ lim feedback "My login link expired" --guest --kind ticket --email me@example.co
 
 The command prints a ticket reference. Signed-in requests appear under Support in your organization. Guest requests can receive staff replies by email after you reply to the confirmation message. Omit the email address for one-way feedback. Use `--request-id <uuid>` to retry the same submission.
 
+## Set Up Your Coding Agents
+
+```bash
+lim setup --yes
+```
+
+`lim setup` logs in if needed, installs the Limrun skills into the project with `npx skills add limrun-inc/skills` (Node.js 22.20 or newer; update them later with `npx skills update`), and adds the remote MCP server `https://mcp.limrun.com/mcp` to each coding agent it finds: Claude Code and Codex through their own `mcp add` commands, Cursor and Gemini CLI by merging their JSON config. Other MCP servers are kept. Pick agents with `--agents claude --agents cursor`.
+
+Without a terminal (for example, run by an agent with `--json`), setup does not wait for the login. The summary shows `auth.status: "pending"` with the URL and phrase; after the user approves, run `lim login`, which continues the same login, then `lim setup --yes` again to finish the steps that waited for it. The summary's `blocked` list says what is left.
+
 ## Fast First Run
 
 ```bash

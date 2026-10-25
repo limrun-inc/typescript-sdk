@@ -193,6 +193,11 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  /** Builds the client again on next use, so it picks up a key that a login just stored. */
+  protected resetClient(): void {
+    this._client = undefined;
+  }
+
   private _parsedFlags?: Record<string, unknown>;
   protected snapshotProjectPath?: string;
   /**
@@ -387,8 +392,7 @@ export abstract class BaseCommand extends Command {
           log: (message) => this.info(message),
         });
         this.info('You are logged in now.');
-        // Reset client so it picks up the new key
-        this._client = undefined;
+        this.resetClient();
         return this.withAuth(fn, options);
       }
       if (err instanceof NotFoundError) {
