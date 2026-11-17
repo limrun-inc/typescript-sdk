@@ -1,3 +1,4 @@
+import { BuildFailureHints, printBuildHints, type BuildPlatform } from './build-failure-hints';
 import { Errors } from '@oclif/core';
 import type { GradleClient } from '@limrun/api/resources/gradle-instances-helpers';
 import type { ExecChildProcess } from '@limrun/api/exec-client';
@@ -22,10 +23,15 @@ export async function syncBuildProject(
 
 export async function streamBuildCommand(
   proc: ExecChildProcess,
+  // Hints suggest lim xcode and lim gradle commands, so commands outside a build sandbox pass none.
+  platform: BuildPlatform | undefined,
   error: ReportError,
   failure = 'Command failed',
-  outputJson?: (result: Awaited<ExecChildProcess> & { stdout: string; stderr: string }) => void,
+  outputJson?: (
+    result: Awaited<ExecChildProcess> & { stdout: string; stderr: string; hints?: string[] },
+  ) => void,
 ): Promise<void> {
+  const failureHints = platform && new BuildFailureHints(platform, proc);
   let stdout = '';
   let stderr = '';
   proc.stdout.on('data', (line: string) => {
@@ -40,11 +46,13 @@ export async function streamBuildCommand(
   // A process here exits with the low 8 bits of its code, and a Windows exit code has 32, so a
   // failure whose low byte is zero exits with 1 instead of reading as success.
   const exit = result.exitCode & 0xff || 1;
+  const hints = failureHints?.getHints(result) ?? [];
   if (outputJson) {
-    outputJson({ ...result, stdout, stderr });
+    outputJson({ ...result, stdout, stderr, ...(hints.length && { hints }) });
     if (result.exitCode !== 0) Errors.exit(exit);
     return;
   }
+  printBuildHints(hints);
   if (result.exitCode === 0) return;
   if (result.timedOut) {
     error(
