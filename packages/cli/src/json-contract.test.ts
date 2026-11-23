@@ -12,7 +12,7 @@ import {
   streamAndroidPerformance,
   streamIosPerformance,
 } from './lib/instance-client-factory';
-import { SessionStreamRejectedError } from '@limrun/api';
+import { SessionStreamRejectedError, Ios } from '@limrun/api';
 import * as daemon from './lib/daemon';
 import { loadXcodeVersionPreference } from './lib/config';
 import { streamBuildCommand } from './lib/build-command-helpers';
@@ -1340,4 +1340,51 @@ test.each(['android', 'ios'])('%s create respects --no-open, --quiet, and --json
     await command(`${platform}/create`, {}, flags).run();
   }
   expect(openInBrowser).not.toHaveBeenCalled();
+});
+
+describe('ios perf-stacks and perf-memory', () => {
+  const stacks = { bundleId: 'com.example.app', pid: 7, durationSeconds: 10, report: 'Call graph:\n' };
+  const memory = {
+    bundleId: 'com.example.app',
+    pid: 7,
+    footprintBytes: 10,
+    peakFootprintBytes: 12,
+    leakCount: 2,
+    leakedBytes: 1808,
+    leaks: 'Process 7: 2 leaks for 1808 total leaked bytes.\n',
+    heap: 'COUNT BYTES\n',
+    regions: 'Physical footprint: 10\n',
+  };
+  beforeEach(() => {
+    client.sampleStacks = jest.fn().mockResolvedValue(stacks);
+    client.memoryReport = jest.fn().mockResolvedValue(memory);
+  });
+
+  test('print the SDK result for the app and duration asked for', async () => {
+    await command('ios/perf-stacks', {}, { app: 'com.example.app', duration: '10s' }).run();
+    expect(JSON.parse(stdout)).toEqual(stacks);
+    expect(client.sampleStacks).toHaveBeenCalledWith({ bundleId: 'com.example.app', durationSeconds: 10 });
+
+    stdout = '';
+    await command('ios/perf-memory', {}, {}).run();
+    expect(JSON.parse(stdout)).toEqual(memory);
+    // Without --app the instance picks the app launched last.
+    expect(client.memoryReport).toHaveBeenCalledWith({ bundleId: undefined });
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  test('refuse a duration the instance would refuse, before connecting', async () => {
+    await expect(command('ios/perf-stacks', {}, { duration: '31s' }).run()).rejects.toThrow('at most 30s');
+    expect(getIosInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['ios/perf-stacks', 'sampleStacks', { duration: '5s' }, 'runtime from before stack samples'],
+    ['ios/perf-memory', 'memoryReport', {}, 'runtime from before memory reports'],
+  ])('%s explains a 404 from an instance whose runtime predates it', async (name, method, flags, message) => {
+    client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+    await expect(command(name, {}, flags).run()).rejects.toThrow(message);
+    expect(stdout).toBe('');
+    expect(cleanup).toHaveBeenCalled();
+  });
 });

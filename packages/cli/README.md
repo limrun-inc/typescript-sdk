@@ -658,6 +658,20 @@ A saved battery file counts from its capture's start, not from the instance's
 start, so its last line holds what the whole capture used, and each app's
 share.
 
+When `lim ios perf` points at a problem, ask what the app is doing. Both commands
+read a running app without restarting it:
+
+```bash
+# Call stacks of every thread over 5 seconds: which code is busy
+lim ios perf-stacks --app com.example.myapp
+
+# Footprint, leaked allocations, heap by class and memory regions
+lim ios perf-memory --app com.example.myapp
+```
+
+A simulator runs on a Mac, so the reports show where time and memory go, not
+how the same work performs on a device.
+
 #### Video Recording
 
 On iOS, recordings include touch ripples and drag trails by default. Use
