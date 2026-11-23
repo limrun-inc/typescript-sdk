@@ -576,6 +576,20 @@ lim ios perf-captures
 lim android perf --app com.example.myapp --since 2m
 ```
 
+When those figures point at a problem, ask what the app is doing. Both commands
+read a running app without restarting it:
+
+```bash
+# Call stacks of every thread over 5 seconds: which code is busy
+lim ios perf-stacks --app com.example.myapp
+
+# Footprint, leaked allocations, heap by class and memory regions
+lim ios perf-memory --app com.example.myapp
+```
+
+A simulator runs on a Mac, so the reports show where time and memory go, not
+how the same work performs on a device.
+
 #### Video Recording
 
 On iOS, recordings include touch ripples and drag trails by default. Use
