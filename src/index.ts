@@ -157,11 +157,14 @@ export {
   type SimulatorAttachment,
   type SimulatorDeviceInfo,
   type SimulatorInstallState,
+  type MacOSAttachment,
+  type MacOSStatus,
   type XcodeBuildLog,
   type BazelBuildLog,
   type XcodeInstanceCreateParamsWithSnapshot,
   type XcodeInstanceCreateParamsWithCache,
 } from './resources/xcode-instances-helpers';
+export { projectIdentity, projectFolderName, type ProjectIdentity } from './project-identity';
 export {
   type GradleCreateClientParams,
   type GradleClient,

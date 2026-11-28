@@ -1,5 +1,13 @@
 import { createDeviceStream, type DeviceStream } from '../core/device-stream';
-import { detectPlatform, debugLog, debugWarn, safeInvoke, type DevicePlatform } from '../core/stream-utils';
+import {
+  detectPlatform,
+  debugLog,
+  debugWarn,
+  cancelSpeakerRetry,
+  playSpeaker,
+  safeInvoke,
+  type DevicePlatform,
+} from '../core/stream-utils';
 import { MACBOOK, MACBOOK_EXTRA_HEIGHT, MACBOOK_SCREEN_RAISE, MACBOOK_WIDTH } from './macbook-geometry';
 import type {
   ScreenshotData,
@@ -13,6 +21,7 @@ export { withAuthenticationToken } from '../core/stream-utils';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -307,6 +316,23 @@ export interface RemoteControlProps {
    * track mid-stream, and when capture stops.
    */
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
+
+  /**
+   * Plays the device's speaker output in sync with the screen
+   * when false. Defaults to true, and the device sends no sound while every
+   * viewer is muted. Unmute from a click handler or after other user
+   * interaction, because browsers refuse sound before it. Changing it never
+   * reconnects the stream.
+   */
+  speakerMuted?: boolean;
+
+  /**
+   * Fires when the browser refuses to play the sound, for example when the
+   * audio arrives or reconnects long after the click that unmuted it. The
+   * sound stays off until the next click or key press on the page, unless the
+   * caller sets `speakerMuted` first.
+   */
+  onSpeakerBlocked?: () => void;
 }
 
 export interface RemoteControlHandle {
@@ -361,8 +387,9 @@ export type RemoteControlPlatformAssets = {
   /**
    * Where a macOS frame image's screen opening sits, as fractions of the image's width and height
    * from its top left. A macOS `frame` needs it; without both, the MacBook is drawn in CSS. `notch`
-   * is the share of the opening's height a notch takes at its top: the stream sits below it, and
-   * the strip either side of the notch shows the stream's top row, as if its menu bar reached up.
+   * is the share of the opening's height a notch takes at its top: the stream then starts at the
+   * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
+   * MacBook.
    */
   screen?: { left: number; top: number; width: number; height: number; notch?: number };
   /**
@@ -546,6 +573,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onTrace,
       microphoneEnabled = false,
       onMicrophoneStateChange,
+      speakerMuted = true,
+      onSpeakerBlocked,
     }: RemoteControlProps,
     ref,
   ) => {
@@ -560,6 +589,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // changing the frame must not restart a live stream.
     const streamDeviceModel = deviceModel === 'iphone-duo' ? deviceModel : undefined;
     const innerVideoRef = useRef<HTMLVideoElement>(null);
+    const audioRef = useRef<HTMLAudioElement>(null);
     const [duoState, setDuoState] = useState<DuoState | null>(null);
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
@@ -573,9 +603,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [videoStyle, setVideoStyle] = useState<React.CSSProperties>({});
     const [homeButtonStyle, setHomeButtonStyle] = useState<React.CSSProperties | null>(null);
     const [macbookStyle, setMacbookStyle] = useState<React.CSSProperties | null>(null);
-    // The strip either side of the 2D MacBook's notch, above the stream.
-    const [macbookBandStyle, setMacbookBandStyle] = useState<React.CSSProperties | null>(null);
-    const macbookBandRef = useRef<HTMLCanvasElement>(null);
     // The black glass of the 2D MacBook's screen, behind the stream, where a stream of another shape
     // leaves bars.
     const [macbookScreenStyle, setMacbookScreenStyle] = useState<React.CSSProperties | null>(null);
@@ -717,40 +744,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     useEffect(() => {
       if (!macbookVisible) chooseMacbookView('2d');
     }, [macbookVisible, chooseMacbookView]);
-
-    // The strip beside the 2D MacBook's notch shows the stream's top row, the guest's menu bar,
-    // copied in with each new frame of the stream.
-    const macbookBandVisible = !!macbookImage && !macbook3dShown && !!macbookBandStyle;
-    useEffect(() => {
-      const video = videoRef.current;
-      const band = macbookBandRef.current;
-      const context = band?.getContext('2d');
-      if (!macbookBandVisible || !video || !band || !context) return;
-      const draw = () => {
-        if (!video.videoWidth) return;
-        if (band.width !== video.videoWidth) band.width = video.videoWidth;
-        try {
-          context.drawImage(video, 0, 0, video.videoWidth, 1, 0, 0, band.width, 1);
-        } catch {
-          // A frame the browser cannot read yet leaves the strip as it was.
-        }
-      };
-      let stopped = false;
-      let callback: number | undefined;
-      const frame = () => {
-        if (stopped) return;
-        draw();
-        callback = video.requestVideoFrameCallback(frame);
-      };
-      const timer = 'requestVideoFrameCallback' in video ? undefined : window.setInterval(draw, 1000 / 30);
-      if (timer === undefined) callback = video.requestVideoFrameCallback(frame);
-      draw();
-      return () => {
-        stopped = true;
-        if (callback !== undefined) video.cancelVideoFrameCallback(callback);
-        window.clearInterval(timer);
-      };
-    }, [macbookBandVisible]);
 
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
@@ -1913,6 +1906,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       clientRef.current?.reconnect();
     };
     const callbacksRef = useRef({
+      onSpeakerBlocked,
       onAxSnapshotChange,
       onAxStatusChange,
       onCameraDemandChange,
@@ -1924,6 +1918,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onPlaybackStats,
     });
     callbacksRef.current = {
+      onSpeakerBlocked,
       onAxSnapshotChange,
       onAxStatusChange,
       onCameraDemandChange,
@@ -1964,6 +1959,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         axMaxBackoffMs,
         androidElementTreeOptions,
         microphoneEnabled,
+        speakerMuted,
         onStateChange: (state) => {
           // Preserve the loaded layout behind errors; the placeholder returns when a new attempt starts.
           if (
@@ -1988,6 +1984,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraDemandChange: (...args) => callbacksRef.current.onCameraDemandChange?.(...args),
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
+        onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -1996,17 +1993,32 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       });
       clientRef.current = client;
       const detach = videoRef.current ? client.attachVideo(videoRef.current) : undefined;
+      const detachAudio = audioRef.current ? client.attachAudio(audioRef.current) : undefined;
       client.start();
       return () => {
         active = false;
         client.dispose();
         detach?.();
+        detachAudio?.();
         clientRef.current = null;
       };
       // Token rotation must not restart a healthy stream: the server checks
       // the token only when a connection starts, so updateOptions carries it.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [url, propSessionId, streamDeviceModel, latencyTraceRequested, watchOnly]);
+
+    // A layout effect runs while the click that unmuted is still in progress,
+    // so the browser treats the resumed sound as user-initiated.
+    useLayoutEffect(() => {
+      clientRef.current?.updateOptions({ speakerMuted });
+      const audio = audioRef.current;
+      if (!audio) return;
+      cancelSpeakerRetry(audio);
+      audio.muted = speakerMuted;
+      if (!speakerMuted && audio.srcObject) {
+        playSpeaker(audio, () => safeInvoke('onSpeakerBlocked', callbacksRef.current.onSpeakerBlocked));
+      }
+    }, [speakerMuted]);
 
     useEffect(() => {
       if (isDuo && innerVideoRef.current)
@@ -2115,19 +2127,19 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           const shift = container.clientHeight > 0 ? MACBOOK_TOOLBAR_SPACE / 2 : 0;
           const { screen } = macbookImage;
           const notch = screen.notch ?? 0;
-          // The opening, and the area below its notch, in pixels from the frame's top left.
+          // The opening, in pixels from the frame's top left.
           const openingLeft = screen.left * frameWidth;
           const openingTop = screen.top * frameHeight;
           const openingWidth = screen.width * frameWidth;
-          const areaTop = openingTop + notch * screen.height * frameHeight;
-          const areaHeight = (1 - notch) * screen.height * frameHeight;
-          // The stream keeps its shape in the area: right under the notch, so the strip beside the
-          // notch meets its menu bar, or centered on a screen without one.
+          const openingHeight = screen.height * frameHeight;
+          // The stream keeps its shape in the opening. Under a notch it starts at the top, so the
+          // notch, drawn by the frame, covers the top of its menu bar as on a MacBook; without one
+          // it is centered.
           const streamAspect = size ? size.width / size.height : MACBOOK_PLACEHOLDER_ASPECT;
-          const streamWidth = Math.min(openingWidth, areaHeight * streamAspect);
+          const streamWidth = Math.min(openingWidth, openingHeight * streamAspect);
           const streamHeight = streamWidth / streamAspect;
           const streamLeft = openingLeft + (openingWidth - streamWidth) / 2;
-          const streamTop = notch > 0 ? areaTop : areaTop + (areaHeight - streamHeight) / 2;
+          const streamTop = notch > 0 ? openingTop : openingTop + (openingHeight - streamHeight) / 2;
           // Offsets from the container's center, which the frame sits on, shifted below the switch.
           const offset = (left: number, top: number, width: number, height: number) =>
             `translate(calc(-50% + ${left + width / 2 - frameWidth / 2}px), calc(-50% + ${
@@ -2138,25 +2150,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             height: `${streamHeight}px`,
             transform: offset(streamLeft, streamTop, streamWidth, streamHeight),
           });
-          const bandHeight = streamTop - openingTop;
-          setMacbookBandStyle((current) => {
-            const next =
-              notch > 0 && bandHeight > 0 ?
-                {
-                  width: `${streamWidth}px`,
-                  // A pixel under the stream's edge, so no seam shows between them.
-                  height: `${bandHeight + 1}px`,
-                  transform: offset(streamLeft, openingTop, streamWidth, bandHeight + 1),
-                }
-              : null;
-            return current && next && sameStyle(current, next) ? current : next;
-          });
-          const screenHeight = screen.height * frameHeight;
           setMacbookScreenStyle((current) => {
             const next = {
               width: `${openingWidth}px`,
-              height: `${screenHeight}px`,
-              transform: offset(openingLeft, openingTop, openingWidth, screenHeight),
+              height: `${openingHeight}px`,
+              transform: offset(openingLeft, openingTop, openingWidth, openingHeight),
             };
             return current && sameStyle(current, next) ? current : next;
           });
@@ -2447,9 +2445,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         {macbookImage && !macbook3dShown && macbookScreenStyle && (
           <div className="rc-macbook-screen" style={macbookScreenStyle} aria-hidden="true" />
         )}
-        {macbookImage && !macbook3dShown && macbookBandStyle && (
-          <canvas ref={macbookBandRef} className="rc-macbook-band" style={macbookBandStyle} height={1} />
-        )}
         {macbookImage && !macbook3dShown && (
           <img
             ref={macbookImageRef}
@@ -2583,6 +2578,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           </Suspense>
         )}
         {macbookVisible && <DeviceModeToggle view={macbookView} label="MacBook rendering" />}
+        <audio ref={audioRef} muted hidden />
         {isDuo && (
           <video
             ref={innerVideoRef}

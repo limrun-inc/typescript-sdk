@@ -17,11 +17,11 @@
 // - `macbook-screen` is the display, under the lid, with plain black glass for a material and
 //   texture coordinates from (0, 0) at its bottom left to (1, 1) at its top right. Its extras carry
 //   the display's aspect ratio and `notch`, the share of its height the notch takes at its top, so
-//   the stream can be fitted below the notch, as macOS fits an app there.
+//   the stream can start at the top, the notch over its menu bar, as on a MacBook.
 // It drops Apple's wallpaper and the lettering under the base, and keeps the logo on the lid.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, meshopt, prune, textureCompress, weld } from '@gltf-transform/functions';
+import { dedup, prune, quantize, reorder, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 
@@ -256,7 +256,10 @@ await document.transform(
   dedup(),
   weld(),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024] }),
-  meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+  // Reordered and quantized, but not meshopt-compressed: its decoder needs WebAssembly, which a
+  // page's content security policy may refuse, and the bundled model must load on any page.
+  reorder({ encoder: MeshoptEncoder }),
+  quantize(),
 );
 await io.write(output, document);
 console.log(

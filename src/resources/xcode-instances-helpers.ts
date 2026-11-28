@@ -9,6 +9,7 @@ import {
   type XcodeInstanceCreateParams,
 } from './xcode-instances';
 import { type IosInstance, type IosInstanceCreateParams } from './ios-instances';
+import { type MacosInstance } from './macos-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
@@ -48,6 +49,7 @@ import {
   type FolderSyncOptions,
 } from '../folder-sync';
 import { createIgnoreFn } from '../folder-sync-ignore';
+import { projectFolderName } from '../project-identity';
 import {
   createBuildRun,
   type BuildRunOptions,
@@ -104,6 +106,12 @@ export type SyncOptions = {
   additionalFiles?: AdditionalFileSyncEntry[];
   /** Called after every successful sync, including watch-triggered re-syncs. */
   onSyncComplete?: FolderSyncOptions['onSyncComplete'];
+  /**
+   * Folder the project syncs into on the instance. Defaults to a name taken from the Git
+   * repository, so every clone and worktree of a project shares one folder and its build state.
+   * A project outside Git uses the local folder's name.
+   */
+  rootName?: string;
 };
 
 export type XcodeRunOptions = BuildRunOptions;
@@ -111,7 +119,12 @@ export type XcodeProjectConfig = {
   workspace?: string;
   project?: string;
   scheme?: string;
-  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros';
+  /**
+   * The platform to build for. 'macosx' builds a Mac app signed to run locally, which installs
+   * on the attached macOS instance. Omit to let the instance choose: iphonesimulator, or
+   * macosx when a macOS instance is attached and no simulator is.
+   */
+  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros' | 'macosx';
   /**
    * xcodebuild configuration. Omit to use limbuild's project-type default:
    * Debug for native Xcode builds and Release for React Native / Expo builds.
@@ -304,6 +317,22 @@ export type XcodeBuildOptions = {
    * dependency resolution, and xcodebuild.
    */
   gitInit?: boolean;
+  /**
+   * Build a Debug iOS simulator app whose Swift code later builds can replace
+   * while it runs. When a later build with this option changed only Swift
+   * code, the app on the attached simulator shows the edit as the build ends
+   * and keeps its state; any other build is installed and launched as usual.
+   * Lines starting with "Hot reload:" in the build output say which happened.
+   *
+   * Needs an attached simulator; without one the build is a normal Debug
+   * build. Only the iphonesimulator sdk and the Debug configuration are
+   * supported, and the configuration defaults to Debug. React Native and Expo
+   * projects are built normally: Fast Refresh already shows their JavaScript
+   * edits. Code that already ran, such as app startup, and closures created
+   * before a reload keep their old behavior until the app restarts. Older
+   * limbuild servers silently ignore this option.
+   */
+  hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
   logProcessor?: 'xcbeautify' | 'none';
   /**
@@ -377,6 +406,16 @@ export type SimulatorAttachResult = {
   simulator?: SimulatorAttachment;
   latestBuild?: SimulatorBuildStatus;
   installError?: string;
+};
+
+export type MacOSAttachment = {
+  apiUrl: string;
+  macosInstanceId?: string;
+};
+
+export type MacOSStatus = {
+  attached: boolean;
+  macos?: MacOSAttachment;
 };
 
 /**
@@ -576,6 +615,18 @@ export type XcodeClient = {
 
   /** Disconnect the simulator, keeping both instances and installed apps. */
   detachSimulator: () => Promise<SimulatorStatus>;
+
+  /**
+   * Attach a macOS instance to this xcode instance. Builds for the macosx sdk then install on it
+   * and launch, sending only what changed since the previous install.
+   */
+  attachMacOS: (macos: MacosInstance | { apiUrl: string; token: string }) => Promise<MacOSStatus>;
+
+  /** Return the attached macOS instance, if any. */
+  getMacOS: () => Promise<MacOSStatus>;
+
+  /** Disconnect the macOS instance, keeping both instances and installed apps. */
+  detachMacOS: () => Promise<MacOSStatus>;
 
   /**
    * Return the Xcode this sandbox builds with and the Xcodes installed on its node.
@@ -1021,6 +1072,9 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       },
       async sync(localCodePath: string, opts?: SyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
+        // Build state on the instance is tied to this folder's path. A name taken from the local
+        // folder gives each worktree its own path, so none could reuse another's snapshot.
+        const rootName = opts?.rootName ?? projectFolderName(localCodePath);
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
@@ -1043,6 +1097,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           syncSymlinks: true,
           ...(opts?.additionalFiles && { additionalFiles: opts.additionalFiles }),
           ...(opts?.onSyncComplete ? { onSyncComplete: opts.onSyncComplete } : {}),
+          ...(rootName ? { rootName } : {}),
         };
 
         const result = await syncFolderImpl(localCodePath, codeSyncOpts);
@@ -1059,6 +1114,12 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       xcodebuild(settings?: XcodeProjectConfig, options?: XcodeBuildOptions): ExecChildProcess {
         if (options?.reactNative?.devServerURL && settings?.configuration === 'Release') {
           throw new Error('reactNative.devServerURL is only supported for Debug builds');
+        }
+        if (options?.hotReload && settings?.configuration === 'Release') {
+          throw new Error('hotReload is only supported for Debug builds');
+        }
+        if (options?.hotReload && settings?.sdk !== undefined && settings.sdk !== 'iphonesimulator') {
+          throw new Error('hotReload requires the iphonesimulator sdk');
         }
         if (settings?.onlyTesting?.length && settings?.skipTesting?.length) {
           throw new Error('onlyTesting and skipTesting are mutually exclusive; pass one');
@@ -1111,6 +1172,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           ...(options?.envFromSecret && { envFromSecret: options.envFromSecret }),
           ...(options?.fileFromSecret && { fileFromSecret: options.fileFromSecret }),
           ...(options?.gitInit !== undefined && { gitInit: options.gitInit }),
+          ...(options?.hotReload && { hotReload: true }),
           ...(options?.logProcessor && { logProcessor: options.logProcessor }),
           ...(options?.webhook && { webhook: options.webhook }),
         };
@@ -1174,6 +1236,43 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       attachSimulator: attachSimulatorImpl,
       attachNewSimulator: attachNewSimulatorImpl,
       deleteSimulator: deleteSimulatorImpl,
+
+      async attachMacOS(macos: MacosInstance | { apiUrl: string; token: string }): Promise<MacOSStatus> {
+        let macosApiUrl: string;
+        let macosToken: string;
+        if ('status' in macos) {
+          if (!macos.status.apiUrl) {
+            throw new Error('macOS instance not ready: apiUrl is not available');
+          }
+          macosApiUrl = macos.status.apiUrl;
+          macosToken = instanceToken(macos);
+        } else {
+          macosApiUrl = macos.apiUrl;
+          macosToken = macos.token;
+        }
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ apiUrl: macosApiUrl, token: macosToken }),
+        });
+        return readJsonResponse<MacOSStatus>(res, 'POST /macos');
+      },
+
+      async getMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'GET /macos');
+      },
+
+      async detachMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
+      },
 
       async getXcode(): Promise<XcodeStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/xcode`, {

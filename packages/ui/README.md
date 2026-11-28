@@ -18,18 +18,25 @@ logo is omitted. Pass your own images through the `assets` prop if you want fram
 
 ## MacBook frame
 
-A macOS guest streams inside a MacBook Pro. The default entry draws it with an image rendered from a
-3D model, with the stream in the screen's opening; `@limrun/ui/lite` draws a plainer one in CSS.
-Neither draws it when `showFrame` is false.
+A macOS guest streams inside a MacBook Pro. The default entry draws its lid alone with an image
+rendered from a 3D model, the stream in the screen's opening, so the screen takes most of the space;
+`@limrun/ui/lite` draws a plainer one in CSS.
+Neither draws it when `showFrame` is false. The stream starts at the top of the screen, so the notch
+covers the top of the guest's menu bar as it does on a MacBook. A guest with the 16-inch panel's
+shape, such as the 1728 × 1116 that Limrun's macOS instances draw, fills the screen; a guest of
+another shape keeps its own, with black glass where it falls short.
 
 A 2D and 3D switch above the MacBook turns it into a 3D model, like the iPhone Duo's, with the
 stream on its screen. The 3D MacBook opens its lid when it appears; set `animateLid={false}` to show
-it open from the start. The default entry bundles the 3D model, about 1.5 MB, in a chunk of its own.
-Your bundler splits it out with three.js, and a browser downloads them only when a viewer picks 3D,
-so the 2D stream's first frame never waits for them. The lite entry has no model and draws a
-simpler built-in MacBook in 3D.
+it open from the start. The default entry bundles the 3D model, about 3.3 MB or 1.3 MB gzipped, in a
+chunk of its own. Your bundler splits it out with three.js, and a browser downloads them only when a
+viewer picks 3D, so the 2D stream's first frame never waits for them. The model needs no
+WebAssembly, so it loads under a content security policy without `'wasm-unsafe-eval'`. The lite
+entry has no model and draws a simpler built-in MacBook in 3D.
 
-To serve the model yourself, or another prepared one, pass its URL as `macbookModelUrl`.
+To serve the model yourself, or another prepared one, pass its URL as `macbookModelUrl`. A model
+compressed with `EXT_meshopt_compression` also loads, but its decoder is WebAssembly, so the page's
+policy must allow `'wasm-unsafe-eval'`.
 `scripts/prepare-macbook-model.mjs` makes one from the source model and lists the nodes the 3D
 MacBook expects, and `scripts/render-macbook-frame.ts` renders the 2D image from it.
 

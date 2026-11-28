@@ -2,9 +2,8 @@ import os from 'os';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
-import { WebSocket, Data } from 'ws';
 import { EventEmitter } from 'events';
-import { assertPort, isNonRetryableError, startReverseTcpTunnel, type ReverseTunnel } from './tunnel';
+import { assertPort, startReverseTcpTunnel, type ReverseTunnel } from './tunnel';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -36,19 +35,18 @@ import { persistFields, ttlFields, type PersistOption } from './internal/persist
 import { streamSessionEntries } from './internal/session-stream';
 import type { SessionLogLine, SessionEvent, PerformanceSample } from './resources/session-artifacts';
 import { LogStream } from './log-stream';
+import {
+  openSignalingTransport,
+  type ConnectionState,
+  type ConnectionStateCallback,
+  type SignalingMessage,
+  type SignalingTransport,
+} from './internal/signaling-transport';
 
 export { type PersistOption } from './internal/persist-option';
 export { LogStream, type LogStreamEvents } from './log-stream';
 
-/**
- * Connection state of the instance client
- */
-export type ConnectionState = 'connecting' | 'connected' | 'disconnected' | 'reconnecting';
-
-/**
- * Callback function for connection state changes
- */
-export type ConnectionStateCallback = (state: ConnectionState) => void;
+export { type ConnectionState, type ConnectionStateCallback } from './internal/signaling-transport';
 
 const ACTIVE_RECORDING_FILENAME = 'recording.mp4';
 export const REVERSE_TUNNEL_REMOTE_PORT_MIN = 57090;
@@ -59,6 +57,11 @@ export const TAP_ELEMENT_TIMEOUT_MS = 90_000;
 function buildDownloadUrl(apiUrl: string, recordingId?: string): string {
   const filename = recordingId ? `recording_${recordingId}.mp4` : ACTIVE_RECORDING_FILENAME;
   return `${apiUrl}/files?name=${encodeURIComponent(filename)}`;
+}
+
+/** The speaker recording's WAV file under the instance's /files. */
+export function speakerRecordingDownloadUrl(apiUrl: string, recordingId: string): string {
+  return `${apiUrl}/files?name=${encodeURIComponent(`speaker_${recordingId}.wav`)}`;
 }
 
 function validateRecordingId(recordingId: string): void {
@@ -74,7 +77,11 @@ export type RecordingOptions = {
   persist?: PersistOption;
   display?: DuoDisplay;
   touchIndicators?: boolean;
+  /** Record the simulator's speaker beside the screen. Defaults to true. */
+  audio?: boolean;
 };
+
+export type SpeakerRecordingDestination = { localPath?: string };
 
 export type RecordingDestination = { presignedUrl?: string; localPath?: string };
 
@@ -181,10 +188,93 @@ export type ElementTreeNode = {
 
 export type ElementTree = ElementTreeNode[];
 
+/**
+ * Which reader answers an element tree request.
+ * - `accessibility` (default): the tree assistive technologies see. It leaves out elements the
+ *   software keyboard covers and has no container types for navigation bars or tab bars.
+ * - `xcuitest`: XCTest's own snapshot, the tree XCUITest queries. Navigation bars, tab bars, the
+ *   keyboard and alerts arrive as typed containers with their children. Full-tree reads only:
+ *   omit `point` and `visibleOnly`. Takes about a second per read.
+ */
+export type ElementTreeSource = 'accessibility' | 'xcuitest';
+
 export type ElementTreeOptions = {
   /** Skip branches whose nonempty frames fall outside the display. Full-tree reads only. Defaults to false. */
   visibleOnly?: boolean;
+  /** Which reader answers. Defaults to `accessibility`. */
+  source?: ElementTreeSource;
+  /**
+   * Wait up to this many milliseconds, at most 30000, for the screen to settle before answering:
+   * until two reads in a row match and the screen stops animating. A blinking text caret does not
+   * count as activity. {@link ElementTreeRead.idle} says whether it settled in time.
+   */
+  waitForIdleTimeoutMs?: number;
 };
+
+/** The software keyboard on screen. `frame` uses the element tree's coordinates. */
+export type KeyboardState = {
+  frame: ElementTreeFrame;
+};
+
+/**
+ * An alert covering the app. `system` is a system prompt, such as a permission request; `app` is the
+ * app's own alert or confirmation dialog. Sheets are not reported.
+ */
+export type ModalState = {
+  kind: 'system' | 'app';
+  label: string | null;
+};
+
+/** An element tree together with what the server reports about the screen around it. */
+export type ElementTreeRead = {
+  tree: ElementTree;
+  /**
+   * The software keyboard on full-tree reads from the `accessibility` source, or `null` when it is
+   * hidden. Absent on point reads, and on `xcuitest` reads, whose tree has XCTest's own Keyboard element.
+   */
+  keyboard?: KeyboardState | null;
+  /** The alert covering the app on `xcuitest` reads, or `null` when there is none. Absent on other reads. */
+  modal?: ModalState | null;
+  /** Whether the screen settled in time. Present only when `waitForIdleTimeoutMs` was set. */
+  idle?: boolean;
+};
+
+/** Where typed text would go. */
+export type FocusedElement = {
+  /** The element that reports focus, or `null` when none does. */
+  element: ElementTreeNode | null;
+  /**
+   * The software keyboard, or `null` when it is hidden. A keyboard with no element means the focused
+   * input is under the keyboard, which iOS leaves out of the tree: typeText still reaches it, and
+   * setElementValue fails with the `covered_by_keyboard` code.
+   */
+  keyboard: KeyboardState | null;
+};
+
+/**
+ * An iOS command the instance rejected. `message` is the server's error text; servers that predate
+ * error codes leave `code` and `written` undefined.
+ */
+export class CommandError extends Error {
+  /**
+   * The reason, stable to branch on: `no_focused_element`, `covered_by_keyboard`,
+   * `element_not_found`, `ambiguous_selector`, `ambiguous_focus`, `no_usable_frame`, `busy`,
+   * `invalid_request`, `unavailable`, `input_failed` or `internal`. New codes may appear.
+   */
+  readonly code: string | undefined;
+  /**
+   * Set by typeText, setElementValue and pressKey: `none` when nothing reached the app, so a retry
+   * cannot double the text, and `unknown` when input had started.
+   */
+  readonly written: 'none' | 'unknown' | undefined;
+
+  constructor(message: string, code?: string, written?: 'none' | 'unknown') {
+    super(message);
+    this.name = 'CommandError';
+    this.code = code;
+    this.written = written;
+  }
+}
 
 export type ElementTreeResultMessage = {
   type: 'elementTreeResult';
@@ -780,6 +870,10 @@ export type PerformActionResult = {
   elementLabel?: string;
   elementType?: string;
   error?: string;
+  /** Why the action failed; see {@link CommandError.code}. */
+  code?: string;
+  /** Whether a failed text action's input reached the app; see {@link CommandError.written}. */
+  written?: 'none' | 'unknown';
 };
 
 /**
@@ -832,6 +926,18 @@ export type InstanceClient = {
    * @returns A promise that resolves to the raw accessibility tree payload
    */
   elementTreeRaw: (point?: AccessibilityPoint, options?: ElementTreeOptions) => Promise<string>;
+
+  /**
+   * Get the element tree with what the server reports about the screen: the software keyboard,
+   * the alert covering the app, and whether the screen settled.
+   * @param point Optional point to get the element at that specific location
+   */
+  readElementTree: (point?: AccessibilityPoint, options?: ElementTreeOptions) => Promise<ElementTreeRead>;
+
+  /**
+   * Get the element typed text would go to, and the software keyboard.
+   */
+  focusedElement: () => Promise<FocusedElement>;
 
   /**
    * Tap at the specified coordinates on the active screen (uses native screen dimensions)
@@ -971,7 +1077,8 @@ export type InstanceClient = {
   appLogTail: (bundleId: string, lines: number) => Promise<string>;
 
   /**
-   * Stream app logs for a bundle ID (batched lines every ~500ms)
+   * Stream app logs for a bundle ID, one line per event, over the instance's
+   * `/app-logs/stream` server-sent events. The stream closes when the instance ends it.
    * @param bundleId Bundle identifier of the app
    * @returns LogStream handle (use .stop() to unsubscribe)
    */
@@ -1109,7 +1216,8 @@ export type InstanceClient = {
    * canvas without stretching. Pass display to keep recording one panel.
    * When provided, `quality` must be one of `5`, `6`, `7`, `8`, `9`, or `10`.
    * The server default is `5`. Touch ripples and drag trails are enabled while
-   * recording by default. Set `touchIndicators: false` to omit them.
+   * recording by default. Set `touchIndicators: false` to omit them. The
+   * simulator's speaker is recorded as an audio track unless `audio` is false.
    * With `persist`, the completed recording is uploaded to Limrun's bucket
    * when the recording stops or the instance terminates; list it with
    * `iosInstances.listRecordings`.
@@ -1126,6 +1234,21 @@ export type InstanceClient = {
 
   /** Stop the given recording, or the latest active recording when omitted. Returns its authenticated download URL. */
   stopRecordingSession: (recordingId?: string, saveTo?: RecordingDestination) => Promise<string>;
+
+  /**
+   * Start recording the simulator's speaker alone, into a 48 kHz mono 16-bit
+   * WAV file, and return its ID. Up to eight speaker recordings may run at
+   * once. Omit recordingId to generate one. IDs cannot be reused during the
+   * instance lifetime.
+   */
+  startSpeakerRecording: (options?: { recordingId?: string }) => Promise<string>;
+
+  /**
+   * Stop the given speaker recording, or the latest one when omitted, and
+   * return its authenticated download URL, valid while the instance runs.
+   * With `saveTo.localPath`, the client also downloads the WAV file there.
+   */
+  stopSpeakerRecording: (recordingId?: string, saveTo?: SpeakerRecordingDestination) => Promise<string>;
 
   /**
    * Stop the active server-side recording.
@@ -1739,6 +1862,12 @@ type ServerResponse = {
   type: string;
   id: string;
   error?: string;
+  code?: string;
+  written?: 'none' | 'unknown';
+  // elementTree and focusedElement fields
+  keyboard?: KeyboardState | null;
+  modal?: ModalState | null;
+  idle?: boolean;
   // Response-specific fields
   base64?: string;
   width?: number;
@@ -2057,23 +2186,9 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
  * @returns An InstanceClient for controlling the instance
  */
 export async function createInstanceClient(options: InstanceClientOptions): Promise<InstanceClient> {
-  const endpointWebSocketUrl = `${options.apiUrl
-    .replace('https://', 'wss://')
-    .replace('http://', 'ws://')}/signaling?token=${options.token}`;
   const logLevel = options.logLevel ?? 'info';
-  const maxReconnectAttempts = options.maxReconnectAttempts ?? 6;
-  const reconnectDelay = options.reconnectDelay ?? 1000;
-  const maxReconnectDelay = options.maxReconnectDelay ?? 30000;
-
-  let ws: WebSocket | undefined = undefined;
-  let connectionState: ConnectionState = 'connecting';
-  let reconnectAttempts = 0;
-  let reconnectTimeout: NodeJS.Timeout | undefined;
-  let handshakeDeadline: NodeJS.Timeout | undefined;
-  let intentionalDisconnect = false;
-  let lastError: string | undefined;
-  // Centralized pending requests map - handles all request/response patterns
-  const pendingRequests: Map<string, PendingRequest<any>> = new Map();
+  // Set once the signaling socket opens, before any method can run.
+  let transport!: SignalingTransport;
 
   // Simctl uses streaming, so it needs separate handling
   const simctlExecutions: Map<string, SimctlExecution> = new Map();
@@ -2086,8 +2201,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
   const xcrunShimCleanups: Array<() => Promise<void>> = [];
   const httpProxyCleanups: Array<() => Promise<void>> = [];
-
-  const stateChangeCallbacks: Set<ConnectionStateCallback> = new Set();
 
   // Logger functions
   const logger = {
@@ -2105,50 +2218,9 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     },
   };
 
-  const updateConnectionState = (newState: ConnectionState): void => {
-    if (connectionState !== newState) {
-      connectionState = newState;
-      logger.debug(`Connection state changed to: ${newState}`);
-      stateChangeCallbacks.forEach((callback) => {
-        try {
-          callback(newState);
-        } catch (err) {
-          logger.error('Error in connection state callback:', err);
-        }
-      });
-    }
-  };
-
-  const failPendingRequests = (reason: string): void => {
-    pendingRequests.forEach((request) => {
-      clearTimeout(request.timeout);
-      request.reject(new Error(reason));
-    });
-    pendingRequests.clear();
-
+  const failExecutions = (reason: string): void => {
     simctlExecutions.forEach((execution) => execution._handleError(new Error(reason)));
     simctlExecutions.clear();
-  };
-
-  const cleanupConnection = (): void => {
-    clearTimeout(handshakeDeadline);
-    if (reconnectTimeout) {
-      clearTimeout(reconnectTimeout);
-      reconnectTimeout = undefined;
-    }
-    if (pingInterval) {
-      clearInterval(pingInterval);
-      pingInterval = undefined;
-    }
-    if (ws) {
-      ws.removeAllListeners();
-      // A retired socket can emit an error when an unfinished handshake is cancelled.
-      ws.on('error', () => {});
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close();
-      }
-      ws = undefined;
-    }
   };
 
   const cleanupClientResources = (): void => {
@@ -2160,11 +2232,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     for (const closeProxy of proxyCleanups) {
       closeProxy().catch((error) => logger.warn('Failed to close HTTP proxy:', error));
     }
-  };
-
-  const cleanup = (): void => {
-    cleanupConnection();
-    cleanupClientResources();
   };
 
   const registerServerNotification = (
@@ -2218,47 +2285,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     serverNotifications.clear();
   };
 
-  let pingInterval: NodeJS.Timeout | undefined;
-  const keepAliveSessionId =
-    Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-
-  return new Promise<InstanceClient>((resolveConnection, rejectConnection) => {
-    let hasResolved = false;
-    let retriedHandshake = false;
-
-    // Reconnection logic with exponential backoff
-    const scheduleReconnect = (): void => {
-      if (intentionalDisconnect) {
-        logger.debug('Skipping reconnection (intentional disconnect)');
-        return;
-      }
-
-      if (isNonRetryableError(lastError ?? '')) {
-        logger.error(`Skipping reconnection (non-retryable error): ${lastError}`);
-        updateConnectionState('disconnected');
-        clearServerNotifications();
-        return;
-      }
-
-      if (reconnectAttempts >= maxReconnectAttempts) {
-        logger.error(`Max reconnection attempts (${maxReconnectAttempts}) reached. Giving up.`);
-        updateConnectionState('disconnected');
-        clearServerNotifications();
-        return;
-      }
-
-      const currentDelay = Math.min(reconnectDelay * Math.pow(2, reconnectAttempts), maxReconnectDelay);
-
-      reconnectAttempts++;
-      logger.debug(`Scheduling reconnection attempt ${reconnectAttempts} in ${currentDelay}ms...`);
-      updateConnectionState('reconnecting');
-
-      reconnectTimeout = setTimeout(() => {
-        logger.debug(`Attempting to reconnect (attempt ${reconnectAttempts})...`);
-        setupWebSocket();
-      }, currentDelay);
-    };
-
+  {
     // Generate unique request ID
     const generateId = (): string => {
       return `ts-client-${Date.now()}-${Math.random().toString(36).substring(7)}`;
@@ -2280,43 +2307,19 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
     };
 
-    // Generic request sender with timeout and response handling
+    // A failed batch reports its error at the top level; the failing action's result carries the code.
+    const commandError = (message: ServerResponse): CommandError => {
+      const failedAction = message.results?.find((result) => result.error);
+      const source = failedAction ?? message;
+      return new CommandError(message.error!, source.code, source.written);
+    };
+
     const sendRequest = <T>(
       type: string,
       params: Record<string, unknown> = {},
       transform?: (message: ServerResponse) => T,
       timeoutMs: number = 30000,
-    ): Promise<T> => {
-      return new Promise((resolve, reject) => {
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          reject(new Error('WebSocket is not connected or connection is not open.'));
-          return;
-        }
-
-        const id = generateId();
-        const timeout = setTimeout(() => {
-          pendingRequests.delete(id);
-          reject(new Error(`Request ${type} timed out`));
-        }, timeoutMs);
-
-        pendingRequests.set(
-          id,
-          transform ? { resolve, reject, timeout, transform } : { resolve, reject, timeout },
-        );
-
-        const request = { type, id, ...params };
-        logger.debug('Sending request:', redactRequestForDebug(request));
-
-        ws.send(JSON.stringify(request), (err?: Error) => {
-          if (err) {
-            clearTimeout(timeout);
-            pendingRequests.delete(id);
-            logger.error(`Failed to send ${type} request:`, err);
-            reject(err);
-          }
-        });
-      });
-    };
+    ): Promise<T> => transport.request<T>(type, params, transform as any, timeoutMs);
 
     const splitAppLogTail = (logs: string): string[] => {
       if (logs.length === 0) {
@@ -2425,6 +2428,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       startVideoRecordingResult: () => undefined,
       startVideoRecordingSessionResult: (msg) => ({ recordingId: msg.recordingId }),
       stopVideoRecordingSessionResult: (msg) => ({ recordingId: msg.recordingId }),
+      startSpeakerRecordingResult: (msg) => ({ recordingId: msg.recordingId }),
+      stopSpeakerRecordingResult: (msg) => ({ recordingId: msg.recordingId }),
       stopVideoRecordingResult: () => undefined,
       startAppLogCaptureResult: () => undefined,
       stopAppLogCaptureResult: () => undefined,
@@ -2457,276 +2462,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       }),
     };
 
-    const setupWebSocket = (): void => {
-      cleanupConnection();
-      updateConnectionState('connecting');
-
-      const proxyAgent = nodeProxyTransport.getWebSocketAgent(endpointWebSocketUrl);
-      let opened = false;
-      let handshakeError: Error | undefined;
-      const socket = new WebSocket(endpointWebSocketUrl, proxyAgent ? { agent: proxyAgent } : {});
-      ws = socket;
-      // A socket inactivity timeout allows a slow TLS peer to keep the first command waiting.
-      handshakeDeadline = setTimeout(() => {
-        handshakeError = Object.assign(new Error('Opening handshake has timed out'), { code: 'ETIMEDOUT' });
-        socket.terminate();
-      }, 5000);
-
-      ws.on('message', (data: Data) => {
-        let message: ServerResponse;
-        try {
-          message = JSON.parse(data.toString());
-        } catch (e) {
-          logger.error({ data, error: e }, 'Failed to parse JSON message');
-          return;
-        }
-
-        if (handleAppExit(message) || handleAppHang(message)) {
-          return;
-        }
-
-        // Handle simctl streaming separately (it uses multiple messages per request)
-        if (message.type === 'simctlStream') {
-          const execution = simctlExecutions.get(message.id);
-          if (!execution) {
-            logger.debug(`Received simctl stream for unknown execution: ${message.id}`);
-            return;
-          }
-          if (execution instanceof LldbExecution) {
-            execution._handleStarted();
-          }
-
-          if (message.stdout) {
-            try {
-              execution._handleStdout(Buffer.from(message.stdout, 'base64'));
-            } catch (err) {
-              logger.error('Failed to decode stdout data:', err);
-            }
-          }
-
-          if (message.stderr) {
-            try {
-              execution._handleStderr(Buffer.from(message.stderr, 'base64'));
-            } catch (err) {
-              logger.error('Failed to decode stderr data:', err);
-            }
-          }
-
-          if (message.exitCode !== undefined) {
-            logger.debug(`Simctl execution ${message.id} completed with exit code ${message.exitCode}`);
-            // Forget the execution first: an exit listener may disconnect, and disconnecting
-            // fails every execution still tracked, including this one.
-            simctlExecutions.delete(message.id);
-            execution._handleExit(message.exitCode);
-          }
-          return;
-        }
-
-        // Handle all other request/response patterns generically
-        const request = pendingRequests.get(message.id);
-        if (!request) {
-          logger.debug(`Received response for unknown or already handled request: ${message.id}`);
-          return;
-        }
-
-        clearTimeout(request.timeout);
-        pendingRequests.delete(message.id);
-
-        if (message.error) {
-          logger.debug(`Server error for ${message.type}: ${message.error}`);
-          request.reject(new Error(message.error));
-          return;
-        }
-
-        // Use handler to transform response, or resolve with raw message
-        const handler = request.transform ?? responseHandlers[message.type];
-        if (handler) {
-          try {
-            request.resolve(handler(message));
-          } catch (err) {
-            request.reject(err as Error);
-          }
-        } else {
-          logger.warn('Received unexpected message type:', message.type);
-          request.resolve(message);
-        }
-      });
-
-      ws.on('error', (err: Error) => {
-        lastError = err.message;
-        logger.error('WebSocket error:', err.message);
-        if (!opened) handshakeError ??= err;
-      });
-
-      ws.on('close', () => {
-        clearTimeout(handshakeDeadline);
-        if (pingInterval) {
-          clearInterval(pingInterval);
-          pingInterval = undefined;
-        }
-
-        const shouldReconnect =
-          !intentionalDisconnect &&
-          !isNonRetryableError(lastError ?? '') &&
-          connectionState !== 'disconnected';
-        updateConnectionState('disconnected');
-
-        logger.debug('Disconnected from server.');
-
-        failPendingRequests('Connection closed');
-
-        if (!hasResolved) {
-          const err = handshakeError ?? new Error('Connection closed before the client was ready');
-          // Retry only the opening handshake. Once open, deviceInfo owns its failure.
-          const code = (err as NodeJS.ErrnoException).code;
-          const transient =
-            ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(
-              code ?? '',
-            ) ||
-            /^(Opening handshake has timed out|socket hang up|Unexpected server response: 50[234])$/.test(
-              err.message,
-            );
-          if (!opened && !retriedHandshake && maxReconnectAttempts > 0 && transient) {
-            retriedHandshake = true;
-            updateConnectionState('reconnecting');
-            reconnectTimeout = setTimeout(setupWebSocket, 100 + Math.floor(Math.random() * 151));
-          } else {
-            cleanupConnection();
-            rejectConnection(err);
-          }
-          return;
-        }
-        if (shouldReconnect) {
-          scheduleReconnect();
-        } else if (isNonRetryableError(lastError ?? '')) {
-          logger.error(`Closing connection due to non-retryable error: ${lastError}`);
-          cleanup();
-          updateConnectionState('disconnected');
-          failPendingRequests('Non-retryable error');
-          clearServerNotifications();
-          logger.debug('Non-retryable error. Closing connection.');
-        }
-      });
-
-      ws.on('open', async () => {
-        clearTimeout(handshakeDeadline);
-        opened = true;
-        logger.debug('WebSocket connected');
-        reconnectAttempts = 0;
-        lastError = undefined;
-        updateConnectionState('connected');
-
-        pingInterval = setInterval(() => {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            (ws as any).ping();
-          }
-        }, 30_000);
-
-        if (!hasResolved) {
-          try {
-            // Fetch device info before resolving connection
-            cachedDeviceInfo = await fetchDeviceInfo();
-            logger.debug('Device info fetched:', cachedDeviceInfo);
-          } catch (err) {
-            logger.error('Failed to fetch device info:', err);
-            cleanupConnection();
-            updateConnectionState('disconnected');
-            rejectConnection(err as Error);
-            return;
-          }
-
-          hasResolved = true;
-          resolveConnection({
-            screenshot,
-            elementTree,
-            elementTreeRaw,
-            tap,
-            tapWithScreenSize,
-            tapElement,
-            incrementElement,
-            decrementElement,
-            setElementValue,
-            typeText,
-            pressKey,
-            toggleKeyboard,
-            launchApp,
-            terminateApp,
-            watchApp,
-            monitorApp,
-            appLogTail,
-            streamAppLog,
-            streamSyslog,
-            listApps,
-            openUrl,
-            installApp,
-            saveKeychain,
-            restoreKeychain,
-            resetKeychain,
-            setPermission,
-            getPermission,
-            restartServices,
-            setOrientation,
-            getFoldState,
-            screenshotDisplay,
-            tapDisplay,
-            setDuoOrientation,
-            setHingeAngle,
-            scroll,
-            performActions,
-            startRecording,
-            stopRecording,
-            startRecordingSession,
-            stopRecordingSession,
-            startAppLogCapture,
-            stopAppLogCapture,
-            startEventCapture,
-            stopEventCapture,
-            streamAppLogCapture,
-            streamEventCapture,
-            startPerformanceCapture,
-            stopPerformanceCapture,
-            streamPerformance: streamClientPerformance,
-            playOnMicrophone,
-            stopMicrophonePlayback,
-            microphoneStatus,
-            keepAlive,
-            syncApp,
-            setStoreKitConfig,
-            addCaCertificate,
-            setBlockedDomains,
-            getBlockedDomains,
-            clearStoreKitConfig,
-            discoverStoreKitConfig,
-            softReset,
-            startReverseTunnel,
-            startTunnel,
-            getTunnelStatus,
-            stopTunnel,
-            targetHttpPortUrl,
-            startHttpProxy,
-            startForwardHttpProxy,
-            disconnect,
-            getConnectionState,
-            onConnectionStateChange,
-            simctl,
-            lldb,
-            xcrun,
-            startXcrunShim,
-            xcodebuild,
-            pushFile,
-            pullFile,
-            listFiles,
-            deleteFile,
-            setCameraVideo,
-            clearCameraVideo,
-            lsof,
-            deviceInfo: cachedDeviceInfo,
-            getDeviceInfo,
-          });
-        }
-      });
-    };
-
     // ========================================================================
     // Client Methods - using centralized sendRequest
     // ========================================================================
@@ -2735,18 +2470,58 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return sendRequest<ScreenshotData>('screenshot', options);
     };
 
+    // An idle wait runs on the server before it answers, so the request waits for it too.
+    const elementTreeTimeoutMs = (options: ElementTreeOptions) =>
+      30_000 + (options.waitForIdleTimeoutMs ?? 0);
+
     const elementTree = (
       point?: AccessibilityPoint,
       options: ElementTreeOptions = {},
     ): Promise<ElementTree> => {
-      return sendRequest<ElementTree>('elementTree', { point, ...options });
+      return sendRequest<ElementTree>(
+        'elementTree',
+        { point, ...options },
+        undefined,
+        elementTreeTimeoutMs(options),
+      );
     };
 
     const elementTreeRaw = (
       point?: AccessibilityPoint,
       options: ElementTreeOptions = {},
     ): Promise<string> => {
-      return sendRequest<string>('elementTree', { point, ...options }, (msg) => msg.json ?? '');
+      return sendRequest<string>(
+        'elementTree',
+        { point, ...options },
+        (msg) => msg.json ?? '',
+        elementTreeTimeoutMs(options),
+      );
+    };
+
+    const readElementTree = (
+      point?: AccessibilityPoint,
+      options: ElementTreeOptions = {},
+    ): Promise<ElementTreeRead> => {
+      return sendRequest<ElementTreeRead>(
+        'elementTree',
+        { point, ...options },
+        (msg) => {
+          const read: ElementTreeRead = { tree: parseElementTree(msg.json ?? '[]') };
+          // Absent and null differ: null answers "none", absent means the read does not report it.
+          if (msg.keyboard !== undefined) read.keyboard = msg.keyboard;
+          if (msg.modal !== undefined) read.modal = msg.modal;
+          if (msg.idle !== undefined) read.idle = msg.idle;
+          return read;
+        },
+        elementTreeTimeoutMs(options),
+      );
+    };
+
+    const focusedElement = (): Promise<FocusedElement> => {
+      return sendRequest<FocusedElement>('focusedElement', {}, (msg) => ({
+        element: msg.json ? (JSON.parse(msg.json) as ElementTreeNode) : null,
+        keyboard: msg.keyboard ?? null,
+      }));
     };
 
     const tap = (x: number, y: number): Promise<void> => {
@@ -2784,11 +2559,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       );
     };
 
-    // The server fails absent selectors fast with a typed error whose phrase
-    // the e2e suite pins. The other two phrases are pre-fail-fast servers:
-    // their touch path reports a miss after its own sweep ("was not found on
-    // screen"), and their ax path reports "not found for selector".
+    // The server fails absent selectors fast with the element_not_found code. The phrases cover
+    // servers that predate codes: the first is the fail-fast phrase the e2e suite pins, and the
+    // other two are pre-fail-fast servers, whose touch path reports a miss after its own sweep
+    // ("was not found on screen") and whose ax path reports "not found for selector".
     const isAbsentSelectorError = (error: unknown): boolean => {
+      if (error instanceof CommandError && error.code === 'element_not_found') return true;
       const message = error instanceof Error ? error.message : String(error);
       return /matched nothing in the accessibility tree|was not found on screen after scrolling|Accessibility element not found for selector/.test(
         message,
@@ -3054,15 +2830,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     const streamAppLog = (bundleId: string): LogStream => {
-      const id = generateId();
-      const subscribeMessage = { type: 'streamAppLog', id, bundleId };
-      return new LogStream(endpointWebSocketUrl, subscribeMessage, 'streamAppLogTerminate', id);
+      // The instance serves app logs as server-sent events; appLogTail stays on signaling.
+      return new LogStream({ apiUrl: options.apiUrl, token: options.token, bundleId });
     };
 
     const streamSyslog = (): LogStream => {
       const id = generateId();
       const subscribeMessage = { type: 'streamSyslog', id };
-      return new LogStream(endpointWebSocketUrl, subscribeMessage, 'streamSyslogTerminate', id);
+      return new LogStream(transport.url, subscribeMessage, 'streamSyslogTerminate', id);
     };
 
     const listApps = (): Promise<InstalledApp[]> => {
@@ -3193,6 +2968,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         quality: opts?.quality,
         display: opts?.display,
         touchIndicators: opts?.touchIndicators,
+        audio: opts?.audio,
       };
     };
 
@@ -3226,6 +3002,28 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const legacy = recordingId === undefined && stoppedId === 'legacy:recording';
       if (!legacy) validateRecordingId(stoppedId);
       const downloadUrl = buildDownloadUrl(options.apiUrl, legacy ? undefined : stoppedId);
+      if (saveTo.localPath) {
+        await downloadFileToLocalPath(downloadUrl, options.token, saveTo.localPath);
+      }
+      return downloadUrl;
+    };
+
+    const startSpeakerRecording: InstanceClient['startSpeakerRecording'] = async (opts) => {
+      if (opts?.recordingId !== undefined) validateRecordingId(opts.recordingId);
+      const result = await sendRequest<{ recordingId: string }>('startSpeakerRecording', {
+        recordingId: opts?.recordingId,
+      });
+      validateRecordingId(result.recordingId);
+      return result.recordingId;
+    };
+
+    const stopSpeakerRecording: InstanceClient['stopSpeakerRecording'] = async (recordingId, saveTo = {}) => {
+      if (recordingId !== undefined) validateRecordingId(recordingId);
+      const result = await sendRequest<{ recordingId?: string }>('stopSpeakerRecording', { recordingId });
+      const stoppedId = result.recordingId ?? recordingId;
+      if (stoppedId === undefined) throw new Error('Runtime did not return the stopped recordingId');
+      validateRecordingId(stoppedId);
+      const downloadUrl = speakerRecordingDownloadUrl(options.apiUrl, stoppedId);
       if (saveTo.localPath) {
         await downloadFileToLocalPath(downloadUrl, options.token, saveTo.localPath);
       }
@@ -3324,17 +3122,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return sendRequest<IosMicrophoneStatus>('microphoneStatus');
     };
 
-    const keepAlive = (): void => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        return;
-      }
-      ws.send(
-        JSON.stringify({
-          type: 'keepAlive',
-          sessionId: keepAliveSessionId,
-        }),
-      );
-    };
+    const keepAlive = (): void => transport.keepAlive();
 
     const syncApp: InstanceClient['syncApp'] = async (
       localAppBundlePath: string,
@@ -3446,7 +3234,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     // Cached device info, populated during connection
-    let cachedDeviceInfo: DeviceInfo;
+    let cachedDeviceInfo!: DeviceInfo;
 
     /** Tracks a streamed command, sends its request, and returns the handle. */
     const startExecution = <E extends SimctlExecution>(
@@ -3470,7 +3258,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       }
 
       // Send request asynchronously
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (!transport.isOpen()) {
         // Defer error to next tick to allow caller to attach listeners
         process.nextTick(() => {
           simctlExecutions.delete(id);
@@ -3481,7 +3269,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
       // stdin can carry secrets such as one-time codes, so it stays out of the log.
       logger.debug(`Sending ${request.type} request:`, { ...request, stdin: undefined });
-      ws.send(JSON.stringify(request), (err?: Error) => {
+      transport.send(request as unknown as Record<string, unknown>, (err?: Error) => {
         if (err) {
           logger.error(`Failed to send ${request.type} request:`, err);
           simctlExecutions.delete(id);
@@ -3522,24 +3310,19 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const lldb = (args: string[], opts: LldbOptions = {}): LldbExecution => {
       const id = generateId();
       const sendInput = (data: Buffer | undefined, close: boolean, sequence: number) => {
-        if (!ws || ws.readyState !== WebSocket.OPEN) return;
-        ws.send(
-          JSON.stringify({
-            type: 'lldbInput',
-            id,
-            sequence,
-            ...(data && { data: data.toString('base64') }),
-            ...(close && { close }),
-          }),
-        );
+        transport.send({
+          type: 'lldbInput',
+          id,
+          sequence,
+          ...(data && { data: data.toString('base64') }),
+          ...(close && { close }),
+        });
       };
       const execution: LldbExecution = new LldbExecution(() => {
         // The session stays tracked: the instance answers with the exit of LLDB, which is what
         // ends `wait()`. A session dropped without `end` would otherwise keep the app stopped.
         if (!execution.isRunning) return;
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'simctlTerminate', id }));
-        } else {
+        if (!transport.send({ type: 'simctlTerminate', id })) {
           // Without a connection the instance has already ended the session and cannot say so.
           simctlExecutions.delete(id);
           execution._handleExit(143);
@@ -3864,25 +3647,171 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return proxy.port;
     };
 
-    const disconnect = (): void => {
-      intentionalDisconnect = true;
-      cleanup();
-      updateConnectionState('disconnected');
-      failPendingRequests('Intentional disconnect');
-      clearServerNotifications();
-      logger.debug('Intentionally disconnected from WebSocket.');
-    };
+    const disconnect = (): void => transport.disconnect();
 
-    const getConnectionState = (): ConnectionState => {
-      return connectionState;
-    };
+    const getConnectionState = (): ConnectionState => transport.getConnectionState();
 
-    const onConnectionStateChange = (callback: ConnectionStateCallback): (() => void) => {
-      stateChangeCallbacks.add(callback);
-      return () => {
-        stateChangeCallbacks.delete(callback);
-      };
+    const onConnectionStateChange = (callback: ConnectionStateCallback): (() => void) =>
+      transport.onConnectionStateChange(callback);
+
+    transport = await openSignalingTransport({
+      apiUrl: options.apiUrl,
+      token: options.token,
+      logger,
+      ...(options.maxReconnectAttempts !== undefined && {
+        maxReconnectAttempts: options.maxReconnectAttempts,
+      }),
+      ...(options.reconnectDelay !== undefined && { reconnectDelay: options.reconnectDelay }),
+      ...(options.maxReconnectDelay !== undefined && { maxReconnectDelay: options.maxReconnectDelay }),
+      responseHandlers: responseHandlers as Record<string, (message: SignalingMessage) => unknown>,
+      replyError: (message) => commandError(message as unknown as ServerResponse),
+      redactRequest: redactRequestForDebug,
+      handleMessage: (signal) => {
+        const message = signal as unknown as ServerResponse;
+        if (handleAppExit(message) || handleAppHang(message)) {
+          return true;
+        }
+
+        // Handle simctl streaming separately (it uses multiple messages per request)
+        if (message.type === 'simctlStream') {
+          const execution = simctlExecutions.get(message.id);
+          if (!execution) {
+            logger.debug(`Received simctl stream for unknown execution: ${message.id}`);
+            return true;
+          }
+          if (execution instanceof LldbExecution) {
+            execution._handleStarted();
+          }
+
+          if (message.stdout) {
+            try {
+              execution._handleStdout(Buffer.from(message.stdout, 'base64'));
+            } catch (err) {
+              logger.error('Failed to decode stdout data:', err);
+            }
+          }
+
+          if (message.stderr) {
+            try {
+              execution._handleStderr(Buffer.from(message.stderr, 'base64'));
+            } catch (err) {
+              logger.error('Failed to decode stderr data:', err);
+            }
+          }
+
+          if (message.exitCode !== undefined) {
+            logger.debug(`Simctl execution ${message.id} completed with exit code ${message.exitCode}`);
+            // Forget the execution first: an exit listener may disconnect, and disconnecting
+            // fails every execution still tracked, including this one.
+            simctlExecutions.delete(message.id);
+            execution._handleExit(message.exitCode);
+          }
+          return true;
+        }
+        return false;
+      },
+      onConnectionLost: failExecutions,
+      onClosed: () => {
+        cleanupClientResources();
+        clearServerNotifications();
+      },
+      onFirstOpen: async (opened) => {
+        transport = opened;
+        cachedDeviceInfo = await fetchDeviceInfo();
+        logger.debug('Device info fetched:', cachedDeviceInfo);
+      },
+    });
+
+    return {
+      screenshot,
+      elementTree,
+      elementTreeRaw,
+      focusedElement,
+      readElementTree,
+      tap,
+      tapWithScreenSize,
+      tapElement,
+      incrementElement,
+      decrementElement,
+      setElementValue,
+      typeText,
+      pressKey,
+      toggleKeyboard,
+      launchApp,
+      terminateApp,
+      watchApp,
+      monitorApp,
+      appLogTail,
+      streamAppLog,
+      streamSyslog,
+      listApps,
+      openUrl,
+      installApp,
+      saveKeychain,
+      restoreKeychain,
+      resetKeychain,
+      setPermission,
+      getPermission,
+      restartServices,
+      setOrientation,
+      getFoldState,
+      screenshotDisplay,
+      tapDisplay,
+      setDuoOrientation,
+      setHingeAngle,
+      scroll,
+      performActions,
+      startRecording,
+      stopRecording,
+      startRecordingSession,
+      stopRecordingSession,
+      startSpeakerRecording,
+      stopSpeakerRecording,
+      startAppLogCapture,
+      stopAppLogCapture,
+      startEventCapture,
+      stopEventCapture,
+      streamAppLogCapture,
+      streamEventCapture,
+      startPerformanceCapture,
+      stopPerformanceCapture,
+      streamPerformance: streamClientPerformance,
+      playOnMicrophone,
+      stopMicrophonePlayback,
+      microphoneStatus,
+      keepAlive,
+      syncApp,
+      setStoreKitConfig,
+      addCaCertificate,
+      setBlockedDomains,
+      getBlockedDomains,
+      clearStoreKitConfig,
+      discoverStoreKitConfig,
+      softReset,
+      startReverseTunnel,
+      startTunnel,
+      getTunnelStatus,
+      stopTunnel,
+      targetHttpPortUrl,
+      startHttpProxy,
+      startForwardHttpProxy,
+      disconnect,
+      getConnectionState,
+      onConnectionStateChange,
+      simctl,
+      lldb,
+      xcrun,
+      startXcrunShim,
+      xcodebuild,
+      pushFile,
+      pullFile,
+      listFiles,
+      deleteFile,
+      setCameraVideo,
+      clearCameraVideo,
+      lsof,
+      deviceInfo: cachedDeviceInfo,
+      getDeviceInfo,
     };
-    setupWebSocket();
-  });
+  }
 }

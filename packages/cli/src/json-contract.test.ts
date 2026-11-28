@@ -2,6 +2,7 @@ import { openInBrowser } from './lib/browser';
 import { registerCreatedInstance } from './lib/config';
 import { EventEmitter } from 'events';
 import { spawn } from 'child_process';
+import { startDetached } from './lib/detached';
 import {
   ensureDaemonSession,
   getAndroidInstanceClient,
@@ -17,6 +18,7 @@ import { streamBuildCommand } from './lib/build-command-helpers';
 jest.mock('@limrun/api', () => ({ ...jest.requireActual('@limrun/api'), createInstanceClient: jest.fn() }));
 
 jest.mock('./lib/browser', () => ({ openInBrowser: jest.fn() }));
+jest.mock('./lib/detached', () => ({ ...jest.requireActual('./lib/detached'), startDetached: jest.fn() }));
 
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: jest.fn() }));
 jest.mock('./lib/config', () => ({
@@ -117,6 +119,7 @@ beforeEach(() => {
   jest.mocked(daemon.listActiveSessions).mockReturnValue([]);
   jest.mocked(daemon.isDaemonRunning).mockReturnValue(false);
   jest.mocked(spawn).mockReturnValue({ pid: 11656, unref: jest.fn() } as never);
+  jest.mocked(startDetached).mockResolvedValue({ pid: 11656, logPath: '/tmp/connect.log', ready: {} });
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -362,12 +365,12 @@ test.each([true, false])('Android create emits the API resource with connect=%s'
   expect(JSON.parse(stdout)).toEqual({ ...instance, consoleUrl: 'https://console.example.test' });
   expect(openInBrowser).not.toHaveBeenCalled();
   expect(stderr).toBe('');
-  expect(spawn).toHaveBeenCalledTimes(connect ? 1 : 0);
+  expect(startDetached).toHaveBeenCalledTimes(connect ? 1 : 0);
 });
 
 test('Android create retains human tunnel instructions without --json', async () => {
   await command('android/create', {}, { json: false, connect: true, daemon: true }).run();
-  expect(stdout).toContain('ADB tunnel starting in background (PID 11656).');
+  expect(stdout).toContain('ADB tunnel running in background (PID 11656, log /tmp/connect.log).');
   expect(stdout).toContain(`lim android delete ${instance.metadata.id}`);
 });
 
@@ -748,7 +751,7 @@ test.each(['ios', 'android'])(
         quality: 8,
         persist: true,
         'persist-ttl': '24h',
-        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false } : {}),
+        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false, audio: false } : {}),
       },
     ).run();
     expect(JSON.parse(stdout)).toEqual({
@@ -759,7 +762,7 @@ test.each(['ios', 'android'])(
       quality: 8,
       persist: true,
       persistTtlSeconds: 86400,
-      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false } : {}),
+      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false, audio: false } : {}),
     });
   },
 );
@@ -867,6 +870,7 @@ describe.each(['android', 'ios'])('%s foreground launch lifecycle', (platform) =
 
 test.each([
   ['xcode/detach-simulator', 'detachSimulator'],
+  ['xcode/detach-macos', 'detachMacOS'],
   ['gradle/detach-emulator', 'detachEmulator'],
 ])('%s returns detached status without deleting instances', async (name, method) => {
   client[method!] = jest.fn().mockResolvedValue({ attached: false });
@@ -876,6 +880,32 @@ test.each([
   expect(JSON.parse(stdout)).toEqual({ attached: false });
   expect(cmd.client.xcodeInstances.delete).not.toHaveBeenCalled();
   expect(cmd.client.gradleInstances.delete).not.toHaveBeenCalled();
+});
+
+test('xcode attach-macos sends the macOS instance and never prints its token', async () => {
+  client.attachMacOS = jest.fn().mockResolvedValue({
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  const c = command('xcode/attach-macos', { macosId: 'macos_abc' });
+  c.resolveMacosTarget = () => ({
+    id: 'macos_abc',
+    type: 'macos',
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  await c.run();
+  expect(client.attachMacOS).toHaveBeenCalledWith({
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  expect(JSON.parse(stdout)).toEqual({
+    xcodeInstanceId: target.id,
+    macosInstanceId: 'macos_abc',
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  expect(stdout + stderr).not.toContain('secret');
 });
 
 describe('xcode test NDJSON', () => {

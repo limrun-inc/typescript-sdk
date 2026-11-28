@@ -74,7 +74,7 @@ use the caller's credentials.
 
 ## Installation
 
-Installing through npm or npx requires Node.js 20.18.1 or later.
+Installing through npm or npx requires Node.js 20.9.0 or later. Before 20.18.1, npm warns that the `undici` dependency expects a newer Node.js; the CLI still works.
 
 ```bash
 # npm
@@ -274,7 +274,7 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 | `--hard-timeout <duration>`       | Max lifetime (e.g. `1m`, `10m`, `3h`). Default: none                                                                                                                                              |
 | `--inactivity-timeout <duration>` | Idle timeout. Default: `3m`                                                                                                                                                                       |
 | `--force-bundle-id <bundle-id>`   | Lock to an app after it first enters the foreground                                                                                                                                               |
-| `--reuse-if-exists`               | Reuse an existing instance with exactly the same labels, looked up in the region that handles the create                                                                                          |
+| `--reuse-if-exists`               | Return a running instance whose labels exactly match `--label`; needs at least one `--label`. Looked up in the region that handles the create                                                     |
 | `--install <file>`                | Local file to install (auto-uploads, repeatable)                                                                                                                                                  |
 | `--install-asset <name>`          | Asset name to install (repeatable)                                                                                                                                                                |
 | `--install-url <url>`             | Signed download URL of an app to install (repeatable)                                                                                                                                             |
@@ -317,6 +317,7 @@ lim ios set-text "user@example.com" --ax-unique-id email_field
 lim ios press-key enter
 lim ios press-key "@"
 lim ios toggle-keyboard
+lim ios focused-element                   # a keyboard with no element: the input is under the keyboard
 
 # Scrolling and swiping
 lim ios scroll down --amount 500
@@ -354,6 +355,9 @@ lim ios restart-services com.apple.SpringBoard com.apple.locationd com.apple.tcc
 # UI inspection
 lim ios element-tree
 lim ios element-tree | jq '.'
+lim ios element-tree --source xcuitest            # bars, tab bars, keyboard and alerts as containers
+lim ios element-tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
+lim ios focused-element                           # where typed text goes
 
 # Open URLs / deep links
 lim ios open-url https://example.com
@@ -471,14 +475,24 @@ lim ios perf-captures
 On iOS, recordings include touch ripples and drag trails by default. Use
 `lim ios record start --no-touch-indicators` to omit them. Indicators also
 appear in live views and screenshots while recording, and turn off when
-recording stops or fails.
+recording stops or fails. Recordings include the simulator's speaker as an
+audio track; use `--no-audio` to leave it out.
 
 ```bash
 lim ios record start
 lim ios record start --quality 8
+lim ios record start --no-audio
 lim ios record stop
 lim ios record stop -o recording.mp4
 lim ios record stop --presigned-url https://example.com/upload
+```
+
+To record only the speaker, as a 48 kHz mono WAV file, use `lim ios speaker`.
+It records whether or not anyone is listening to the stream:
+
+```bash
+lim ios speaker start
+lim ios speaker stop -o speaker.wav
 ```
 
 #### Built App Sync (iOS only)
@@ -511,8 +525,9 @@ lim ios forward 0:8100 --id <instance-ID> --json
 ```
 
 A single port uses that port on both sides. The local listener binds to `127.0.0.1`.
-The command stays running until Ctrl+C, including with `--json`, and closes its
-connections when it exits. Start the server inside the simulator separately and
+The forward runs in a background process and the command returns once it listens,
+printing the PID; stop it with `kill <pid>`, which closes its connections. Pass
+`--no-detach` to keep it in the foreground until Ctrl+C. Start the server inside the simulator separately and
 bind it to the simulator's assigned IP or `0.0.0.0`. A server bound only to
 `127.0.0.1` inside the simulator is not reachable through this forward.
 
@@ -667,7 +682,8 @@ lim android connect
 lim android connect --id android_abc123 --adb-path /usr/local/bin/adb
 ```
 
-The tunnel stays open until you press Ctrl+C. While connected, you can use `adb` commands in another terminal.
+The tunnel runs in a background process and the command returns once it is up, printing the PID; stop it with
+`kill <pid>`. Pass `--no-detach` to keep it in the foreground until Ctrl+C. While connected, you can use `adb` commands.
 
 ---
 
@@ -682,10 +698,35 @@ lim xcode list            # List all ready Xcode instances
 lim xcode get <ID>        # Get details of a specific instance
 lim xcode delete <ID>     # Delete an instance
 lim xcode attach-simulator <IOS_ID> --id <XCODE_ID>
+lim xcode attach-macos <MACOS_ID> --id <XCODE_ID>   # Install and launch Mac builds on a macOS instance
+lim xcode detach-macos --id <XCODE_ID>
 lim xcode version         # Xcode the sandbox builds with
 lim xcode use xcode@27    # Prefer an Xcode version for this workspace (switches the sandbox now)
 lim xcode version list    # Xcode versions the sandbox can build with
 ```
+
+To build a Mac app, attach a macOS instance and build for `macosx`. Each build installs the app in
+the macOS instance's `~/Applications` and launches it, sending only the files that changed since
+the previous build. While a macOS instance is attached and no simulator is, `macosx` is the default.
+
+```bash
+lim xcode attach-macos <MACOS_ID> --id <XCODE_ID>
+lim xcode build --sdk macosx
+```
+
+To see Swift edits without restarting the app, build with `--hot-reload` while a simulator is
+attached. The first build installs and launches the app as usual. When a later `--hot-reload` build
+changed only Swift code, the running app shows the edit as the build ends and keeps its state; any
+other build, such as one that changes a resource or a type's stored properties, is installed and
+launched. Lines starting with `Hot reload:` in the build output say which happened.
+
+```bash
+lim xcode build ./MyProject --ios --hot-reload
+```
+
+It applies to Debug builds for the iOS simulator. Code that already ran, such as app startup, and
+closures created before a reload keep their old behavior until the app restarts. React Native and
+Expo projects are built normally, because Fast Refresh already shows their JavaScript edits.
 
 ### Disk snapshots
 
@@ -812,16 +853,18 @@ Work inside the guest, as its user `limrun`, who can run `sudo` without a passwo
 
 ```bash
 lim macos run -- sw_vers                 # Run a command; output streams, its exit code is kept (alias: exec)
-lim macos ssh 8080                       # Forward localhost:8080 to the guest's SSH until Ctrl-C
-ssh -p 8080 limrun@localhost             # ...then connect from another terminal
-lim macos forward 3000                   # Reach a server in the guest at localhost:3000 until Ctrl-C
+lim macos ssh 8080                       # Forward localhost:8080 to the guest's SSH in the background
+ssh -p 8080 limrun@localhost             # ...then connect
+lim macos forward 3000                   # Reach a server in the guest at localhost:3000, in the background
 lim macos forward 8080:3000              # ...or on another local port
 lim macos launch-app com.apple.TextEdit  # Launch an app by bundle ID, name or path
 lim macos terminate-app com.apple.TextEdit
 ```
 
 `lim macos ssh` authorizes your default public key (`~/.ssh/id_ed25519.pub`, `id_ecdsa.pub` or `id_rsa.pub`), or
-creates one in `~/.lim/ssh`; pass `--public-key` to use another. Password logins stay off.
+creates one in `~/.lim/ssh`; pass `--public-key` to use another. Password logins stay off. The forward runs in a
+background process, which the command prints with its PID; stop it with `kill <pid>`. Pass `--no-detach` to keep it in
+the foreground until Ctrl-C.
 
 `lim macos forward` reaches a server that listens on the guest's loopback, `127.0.0.1` or `::1`, or on all
 interfaces. Nothing else can connect to the guest's ports.
@@ -845,12 +888,14 @@ lim macos tunnel --selector api.corp.example --har ./capture.har
 lim macos ca add ./proxy-ca.pem
 ```
 
-Record the screen, read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
+Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
+alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
 the unified log, and its stdout and stderr when `lim macos launch-app` started it; macOS sends the output of an app
 started any other way nowhere:
 
 ```bash
 lim macos record start                   # lim macos record stop -o recording.mp4
+lim macos speaker start                  # lim macos speaker stop -o speaker.wav
 lim macos launch-app com.example.app --env API_URL=https://example.com
 lim macos app-log com.example.app --follow
 lim macos perf --since 2m
@@ -883,19 +928,19 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 **Flags for `macos create`:**
 
-| Flag                           | Description                                                           |
-| ------------------------------ | --------------------------------------------------------------------- |
-| `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                  |
-| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)        |
-| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)             |
-| `--display-name <value>`       | Name shown in listings and the console                                |
-| `--label <key=value>`          | Metadata label, repeatable                                            |
-| `--reuse-if-exists`            | Return an existing instance with the same labels instead of a new one |
-| `--record`                     | Start a persisted screen recording once the instance is ready         |
-| `--app-logs <bundle-id>`       | Start a persisted capture of this app's log                           |
-| `--events`                     | Start a persisted capture of the clicks, scrolls and keys it receives |
-| `--perf`                       | Save the running apps' CPU and memory, sampled once a second          |
-| `--persist-ttl <value>`        | How long those captures are kept (default `72h`)                      |
+| Flag                           | Description                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                                |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                      |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                           |
+| `--display-name <value>`       | Name shown in listings and the console                                              |
+| `--label <key=value>`          | Metadata label, repeatable                                                          |
+| `--reuse-if-exists`            | Return a running instance whose labels exactly match `--label` instead of a new one |
+| `--record`                     | Start a persisted screen recording once the instance is ready                       |
+| `--app-logs <bundle-id>`       | Start a persisted capture of this app's log                                         |
+| `--events`                     | Start a persisted capture of the clicks, scrolls and keys it receives               |
+| `--perf`                       | Save the running apps' CPU and memory, sampled once a second                        |
+| `--persist-ttl <value>`        | How long those captures are kept (default `72h`)                                    |
 
 ---
 

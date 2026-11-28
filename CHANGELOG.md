@@ -1,5 +1,115 @@
 # Changelog
 
+## [0.79.5](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.4...v0.79.5) (2026-11-28)
+
+
+### Features
+
+* **xcode:** hot reload Swift edits into the running simulator app ([#769](https://github.com/limrun-inc/typescript-sdk/issues/769)) ([6b73686](https://github.com/limrun-inc/typescript-sdk/commit/6b73686fde060c193d8766223d97a1e77704b397))
+
+
+### Chores
+
+* **cli:** release 0.65.3 with SDK 0.79.4 ([#767](https://github.com/limrun-inc/typescript-sdk/issues/767)) ([625c2fa](https://github.com/limrun-inc/typescript-sdk/commit/625c2fa5b709c10ccaeaf6892bddfdade181caec))
+
+## [0.79.4](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.3...v0.79.4) (2026-11-27)
+
+
+### Features
+
+* **ui:** frame a 2D macOS stream in the MacBook's lid alone ([#765](https://github.com/limrun-inc/typescript-sdk/issues/765)) ([5835980](https://github.com/limrun-inc/typescript-sdk/commit/583598021e17f59edeba5c27a654d66472d0a108))
+* **ui:** frame a macOS stream in the MacBook's lid alone ([#762](https://github.com/limrun-inc/typescript-sdk/issues/762)) ([7fd1d15](https://github.com/limrun-inc/typescript-sdk/commit/7fd1d15ba86f5bdfdc0aba7eceaeaa2298346993))
+* **xcode:** attach a macOS instance and build Mac apps ([#766](https://github.com/limrun-inc/typescript-sdk/issues/766)) ([0a5b703](https://github.com/limrun-inc/typescript-sdk/commit/0a5b703feeaf7ebdc87391dca10515a0ae53f54c))
+
+
+### Chores
+
+* **cli:** release 0.65.2 with SDK 0.79.3 ([#763](https://github.com/limrun-inc/typescript-sdk/issues/763)) ([3a7fefe](https://github.com/limrun-inc/typescript-sdk/commit/3a7fefe748df4d741f5160621b2cdef25929656c))
+
+## [0.79.3](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.2...v0.79.3) (2026-11-27)
+
+
+### Features
+
+* **ui:** start a macOS stream at the top of the MacBook's screen, under the notch ([#758](https://github.com/limrun-inc/typescript-sdk/issues/758)) ([b24894d](https://github.com/limrun-inc/typescript-sdk/commit/b24894de965c2d6249325f5b7a2afd852c860b67))
+
+
+### Bug Fixes
+
+* **cli:** run on Node.js 20.9 by parsing .env files without Node 20.12 APIs ([#759](https://github.com/limrun-inc/typescript-sdk/issues/759)) ([dd45508](https://github.com/limrun-inc/typescript-sdk/commit/dd45508a018b5a64ac648074818f545f6d8ae514))
+* **ui:** load the 3D MacBook under a content security policy without WebAssembly ([#757](https://github.com/limrun-inc/typescript-sdk/issues/757)) ([678aede](https://github.com/limrun-inc/typescript-sdk/commit/678aede5a413f32c92ed5a3db21839271aa2c29e))
+
+
+### Chores
+
+* **cli:** release 0.65.1 with SDK 0.79.2 ([#752](https://github.com/limrun-inc/typescript-sdk/issues/752)) ([a66df28](https://github.com/limrun-inc/typescript-sdk/commit/a66df284c17a5020b6903851486659f1a4d6b73b))
+* release 0.79.3 ([#761](https://github.com/limrun-inc/typescript-sdk/issues/761)) ([6ba96fc](https://github.com/limrun-inc/typescript-sdk/commit/6ba96fc873679b7433d738318bd7e3a76502faed))
+
+## [0.79.2](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.1...v0.79.2) (2026-11-26)
+
+
+### Bug Fixes
+
+* let browsers import the SDK without Node's net module ([#755](https://github.com/limrun-inc/typescript-sdk/issues/755)) ([d99e582](https://github.com/limrun-inc/typescript-sdk/commit/d99e582771b87555504e1f022865f9c40d20c933))
+
+
+### Documentation
+
+* **cli:** say --reuse-if-exists matches the exact label set ([#753](https://github.com/limrun-inc/typescript-sdk/issues/753)) ([ac50a1f](https://github.com/limrun-inc/typescript-sdk/commit/ac50a1f0fca0eb1d20d099db0fc55361c8f3fe62))
+
+## [0.79.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.0...v0.79.1) (2026-11-26)
+
+
+### Features
+
+* **macos:** send macOS commands over the signaling WebSocket ([#740](https://github.com/limrun-inc/typescript-sdk/issues/740)) ([50be035](https://github.com/limrun-inc/typescript-sdk/commit/50be03589bdf26aa13a55ba01fa0f2864ef76026))
+
+
+### Chores
+
+* **cli:** release 0.65.0 with SDK 0.79.0 ([e4478e2](https://github.com/limrun-inc/typescript-sdk/commit/e4478e28462153867b0fb2aaec1569b1f5df9628))
+* release 0.79.1 ([11818d9](https://github.com/limrun-inc/typescript-sdk/commit/11818d9b86308c9fd16778614cd234684ee34b60))
+* release 0.79.1 ([fe41110](https://github.com/limrun-inc/typescript-sdk/commit/fe41110c406868efe1640915f53d28b8a04ace5b))
+
+## [0.79.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.78.1...v0.79.0) (2026-11-26)
+
+
+### Features
+
+* **cli:** --tunnel-header on ios, android and macos create ([8586708](https://github.com/limrun-inc/typescript-sdk/commit/85867085ad1bce3e5c72e4dddd6fd7706bd83634))
+* send per-instance headers through tunnels ([2285b49](https://github.com/limrun-inc/typescript-sdk/commit/2285b49c6a581d6d82e1b31ea764b82f983d31ec))
+
+
+### Chores
+
+* **cli:** release 0.64.0 with SDK 0.78.1 ([184c345](https://github.com/limrun-inc/typescript-sdk/commit/184c3452c8e310122ff05882d8586fedbe18f9d5))
+
+## [0.78.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.78.0...v0.78.1) (2026-11-26)
+
+
+### Bug Fixes
+
+* **xcode:** sync a project into the same folder from every worktree ([#741](https://github.com/limrun-inc/typescript-sdk/issues/741)) ([ff45f21](https://github.com/limrun-inc/typescript-sdk/commit/ff45f21f4c4406760bea7303fccdfa3aa55aebde))
+
+
+### Chores
+
+* **cli:** release 0.64.0 with SDK 0.78.0 ([89bd9ca](https://github.com/limrun-inc/typescript-sdk/commit/89bd9ca1746789cd1fab31828f83af88f73a5038))
+
+## [0.78.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.77.3...v0.78.0) (2026-11-26)
+
+
+### Features
+
+* **cli:** lim macos guest commands on the macOS guest client ([#737](https://github.com/limrun-inc/typescript-sdk/issues/737)) ([41892c9](https://github.com/limrun-inc/typescript-sdk/commit/41892c983311668ec7c7bbd70f4cdf7fda25d613))
+* **ios:** element tree source, idle wait, focused element and command error codes ([5a58c09](https://github.com/limrun-inc/typescript-sdk/commit/5a58c09478aea25473f27037b027914c96823075))
+* **ui:** frame macOS guests in a MacBook Pro ([#733](https://github.com/limrun-inc/typescript-sdk/issues/733)) ([c9c4cd1](https://github.com/limrun-inc/typescript-sdk/commit/c9c4cd1820e679ab5402f480042f5c7af7078151))
+
+
+### Refactors
+
+* **ui:** one 3D stage for the iPhone Duo and the MacBook ([#739](https://github.com/limrun-inc/typescript-sdk/issues/739)) ([13e9b6f](https://github.com/limrun-inc/typescript-sdk/commit/13e9b6fb1dedc728b6377802e1017b395f0535a9))
+
 ## [0.77.3](https://github.com/limrun-inc/typescript-sdk/compare/v0.77.2...v0.77.3) (2026-11-24)
 
 
