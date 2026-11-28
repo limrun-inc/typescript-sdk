@@ -751,7 +751,9 @@ create an uncached instance.
 
 Pass `--snapshot-ttl 7d` to expire a saved Xcode or Gradle snapshot seven days
 after publication. Each save starts a new TTL. A restore does not extend it.
-Omitting the flag on a new instance sets a 30-day TTL.
+Omitting the flag on a new instance sets a 30-day TTL. On an existing instance
+the flag updates the TTL of the save key the instance already has. An instance
+without a save key stays unchanged unless `--snapshot-key` is also passed.
 
 From the project directory:
 

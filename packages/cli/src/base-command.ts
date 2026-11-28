@@ -1111,7 +1111,14 @@ export abstract class BaseCommand extends Command {
         kind === 'gradle' ?
           await this.client.gradleInstances.getSnapshot(target.id)
         : await this.client.xcodeInstances.getCache(target.id);
-      key = state.config?.key ?? this.cacheConfigFromFlags(kind)?.key;
+      // A derived key belongs to creation. Binding one here would start publishing from an
+      // instance created without a save key, over whatever archive already uses that key.
+      key = state.config?.key;
+      if (!key) {
+        this.warn(
+          `Disk snapshot: instance ${target.id} has no save key, so --snapshot-ttl has no effect. Pass --snapshot-key to publish from it.`,
+        );
+      }
     }
     if (key) {
       await this.bindCacheKey(target.id, key, kind, cache.ttlSeconds);

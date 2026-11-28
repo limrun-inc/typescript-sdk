@@ -124,6 +124,16 @@ test('TTL on an existing sandbox updates its configured save key', async () => {
   });
 });
 
+test('TTL on an existing sandbox without a save key binds nothing', async () => {
+  const cmd = new TestCommand([], {} as never);
+  cmd.configure({ 'snapshot-ttl': '1h' }, '/repo/apps/android');
+  await cmd.apply({ ttlSeconds: 3600 });
+  expect(cmd.getSnapshot).toHaveBeenCalledWith(target.id);
+  expect(projectSnapshotKey).not.toHaveBeenCalled();
+  expect(cmd.bind).not.toHaveBeenCalled();
+  expect(cmd.warn).toHaveBeenCalledWith(expect.stringContaining('--snapshot-ttl has no effect'));
+});
+
 test('build outcomes suggest a key for a sandbox without a snapshot', async () => {
   const cmd = new TestCommand([], {} as never);
   expect(await cmd.snapshotTip()).toContain('--snapshot-key <project-key>');
