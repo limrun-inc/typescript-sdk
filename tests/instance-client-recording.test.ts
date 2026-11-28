@@ -43,9 +43,13 @@ describe('Android recording sessions', () => {
               { error: { code: 'recording_failed', message: commandError } }
             : {
                 payload:
-                  message.type === 'startRecordingSession' ?
+                  message.type === 'startRecordingSession' || message.type === 'startSpeakerRecording' ?
                     { recordingId: returnedId ?? message.recordingId ?? randomUUID() }
-                  : message.type === 'stopRecordingSession' && returnedId ? { recordingId: returnedId }
+                  : (
+                    (message.type === 'stopRecordingSession' || message.type === 'stopSpeakerRecording') &&
+                    returnedId
+                  ) ?
+                    { recordingId: returnedId }
                   : {},
               }),
           }),
@@ -165,6 +169,42 @@ describe('Android recording sessions', () => {
       commandError,
     );
     expect(requests.map((r) => r['type'])).toEqual(['startRecordingSession']);
+  });
+
+  test('preserves explicit audio opt-out for legacy and independent recordings', async () => {
+    await client.startRecording({ audio: false });
+    await client.startRecordingSession({ audio: false });
+    await client.startRecordingSession({ audio: true });
+    expect(requests.map((r) => r['audio'])).toEqual([false, false, true]);
+  });
+
+  test('records and downloads speaker WAV with auth and the server-selected ID', async () => {
+    expect(await client.startSpeakerRecording({ recordingId: 'speaker-1' })).toBe('speaker-1');
+    returnedId = 'speaker-1';
+    const directory = await mkdtemp(join(tmpdir(), 'limrun-speaker-test-'));
+    try {
+      const localPath = join(directory, 'speaker.wav');
+      expect(await client.stopSpeakerRecording(undefined, { localPath })).toBe(
+        `${apiUrl}/files?path=${encodeURIComponent('/data/local/tmp/recordings/speaker_speaker-1.wav')}`,
+      );
+      expect(await readFile(localPath)).toEqual(video);
+      expect(downloads[0]?.authorization).toBe('Bearer instance-token');
+      expect(requests.map((r) => r['type'])).toEqual(['startSpeakerRecording', 'stopSpeakerRecording']);
+      expect(requests[1]).not.toHaveProperty('recordingId');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('speaker commands reject unsafe IDs and missing server IDs', async () => {
+    await expect(client.startSpeakerRecording({ recordingId: '../bad' })).rejects.toThrow('recordingId');
+    await expect(client.stopSpeakerRecording('../bad')).rejects.toThrow('recordingId');
+    expect(requests).toHaveLength(0);
+    await expect(client.stopSpeakerRecording()).rejects.toThrow('stopped recordingId');
+    returnedId = '../../bad';
+    await expect(client.startSpeakerRecording()).rejects.toThrow('recordingId');
+    await expect(client.stopSpeakerRecording()).rejects.toThrow('recordingId');
+    expect(downloads).toHaveLength(0);
   });
 
   test('rejects an invalid server recording ID', async () => {

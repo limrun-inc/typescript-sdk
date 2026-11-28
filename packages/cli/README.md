@@ -1671,3 +1671,20 @@ the hinge angle. Hardware buttons remain available through `ios perform` with
 `--display outer` captures the cover; `--display inner` captures the unfolding
 display. Screenshots report upright point dimensions. Ordinary screenshot and
 recording commands do not automatically follow the Duo inner display.
+
+### Android speaker recordings
+
+Android screen recordings include device speaker audio by default, even without a live viewer.
+Use `--no-audio` for silent video. Record speaker output alone as a 48 kHz mono 16-bit WAV:
+
+```bash
+lim android record start                  # includes speaker audio
+lim android record start --no-audio       # silent video
+lim android record stop -o recording.mp4
+lim android speaker start run-1
+lim android speaker stop run-1 -o speaker.wav
+```
+
+Speaker recordings run independently of screen recordings and viewer mute state. Omit the ID
+on stop to select the latest active speaker recording. Up to eight may run concurrently.
+Requires the Android runtime with speaker recording support; roll out Android images before this CLI.

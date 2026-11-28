@@ -7,7 +7,7 @@ import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
 export default class AndroidRecord extends BaseCommand {
   static summary = 'Start or stop video recording on a running Android instance';
   static description =
-    'Control screen recording on a running Android instance. Start returns a recording ID. Stop accepts an ID or selects the most recently started recording that is still active. Other recordings continue. Stop recording to download the file locally or upload it directly with `--presigned-url`.';
+    'Control screen recording on a running Android instance. Speaker audio is included by default; use --no-audio to leave it out. Start returns a recording ID. Stop accepts an ID or selects the most recently started recording that is still active. Other recordings continue. Stop recording to download the file locally or upload it directly with `--presigned-url`.';
   static examples = [
     '<%= config.bin %> android record start',
     '<%= config.bin %> android record stop',
@@ -35,6 +35,11 @@ export default class AndroidRecord extends BaseCommand {
     ...BaseCommand.baseFlags,
     id: Flags.string({
       description: 'Android instance ID to record. Defaults to the last created Android instance.',
+    }),
+    audio: Flags.boolean({
+      description: 'Include device speaker audio. Enabled by default. Applies to start.',
+      default: true,
+      allowNo: true,
     }),
     quality: Flags.integer({
       description:
@@ -89,6 +94,7 @@ export default class AndroidRecord extends BaseCommand {
           recordingId = await client.startRecordingSession({
             recordingId: args.recordingId,
             quality: flags.quality,
+            audio: flags.audio,
             persist,
           });
         } finally {
@@ -101,6 +107,7 @@ export default class AndroidRecord extends BaseCommand {
             recording: true,
             recordingId,
             quality: flags.quality,
+            audio: flags.audio,
             persist: Boolean(persist),
             persistTtlSeconds: typeof persist === 'object' ? persist.ttlSeconds : undefined,
           },

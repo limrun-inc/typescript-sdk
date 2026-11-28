@@ -57,7 +57,7 @@
         "description": "Open support tickets for an organization."
       },
       "android": {
-        "description": "Execute any task on remote Android Emulators: create, list, get, delete, connect, sync, screenshot, tap, tap-element, find-element, element-tree, type, press-key, scroll, open-url, install-app, launch-app, terminate-app, app-log, logcat, record, play-on-microphone, set-wifi-bandwidth, adb-shell, ca, proxy, blocklist"
+        "description": "Execute any task on remote Android Emulators: create, list, get, delete, connect, sync, screenshot, tap, tap-element, find-element, element-tree, type, press-key, scroll, open-url, install-app, launch-app, terminate-app, app-log, logcat, record, speaker, play-on-microphone, set-wifi-bandwidth, adb-shell, ca, proxy, blocklist"
       },
       "android:blocklist": {
         "description": "Block domains on a running Android instance: add, remove, list, clear"
