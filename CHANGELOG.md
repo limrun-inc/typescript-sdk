@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.79.6](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.5...v0.79.6) (2026-11-28)
+
+
+### Features
+
+* record the speaker on iOS and macOS ([#774](https://github.com/limrun-inc/typescript-sdk/issues/774)) ([3781d28](https://github.com/limrun-inc/typescript-sdk/commit/3781d280e18c68c89455a7563a289e43b89a81dc))
+* **ui:** play iOS simulator speaker audio on request ([#693](https://github.com/limrun-inc/typescript-sdk/issues/693)) ([0bdbfa4](https://github.com/limrun-inc/typescript-sdk/commit/0bdbfa469a381c52707d61e207d0d114c1e9fce0))
+* **ui:** play speaker audio on every platform ([#772](https://github.com/limrun-inc/typescript-sdk/issues/772)) ([328aa4c](https://github.com/limrun-inc/typescript-sdk/commit/328aa4c317d1249dbbb9be16219ee5a68998b26d))
+
+
+### Chores
+
+* **cli:** release 0.65.4 with SDK 0.79.5 ([#770](https://github.com/limrun-inc/typescript-sdk/issues/770)) ([51acf69](https://github.com/limrun-inc/typescript-sdk/commit/51acf692e8f1bfba37e9dbffa3df8ebb740204aa))
+* release @limrun/api 0.79.6 and @limrun/ui 0.22.7 ([#776](https://github.com/limrun-inc/typescript-sdk/issues/776)) ([a0de613](https://github.com/limrun-inc/typescript-sdk/commit/a0de61328cddf71b4de3601b08839e18d5301adf))
+
 ## [0.79.5](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.4...v0.79.5) (2026-11-28)
 
 
