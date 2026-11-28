@@ -77,7 +77,8 @@ function assertRecordingId(recordingId: string): void {
   }
 }
 
-export type RecordingOptions = { quality?: RecordingQuality; persist?: PersistOption };
+export type RecordingOptions = { quality?: RecordingQuality; persist?: PersistOption; audio?: boolean };
+export type SpeakerRecordingDestination = { localPath?: string };
 export type RecordingDestination = { presignedUrl?: string; localPath?: string };
 
 function assertBandwidthKbps(field: keyof WifiBandwidthOptions, value: number): void {
@@ -299,7 +300,7 @@ export type InstanceClient = {
    */
   setWifiBandwidth: (options: WifiBandwidthOptions) => Promise<void>;
   /**
-   * Start recording device video. Use stopRecording() to finish the recording.
+   * Start recording device video and speaker audio. Set audio: false for silent video. Use stopRecording() to finish.
    * When provided, `quality` must be one of `5`, `6`, `7`, `8`, `9`, or `10`.
    * The server default is `5`.
    * With `persist`, the completed recording is uploaded to Limrun's bucket
@@ -328,6 +329,12 @@ export type InstanceClient = {
    * Uploads to presignedUrl and downloads to localPath complete before this call resolves.
    */
   stopRecordingSession: (recordingId?: string, saveTo?: RecordingDestination) => Promise<string>;
+
+  /** Record device speaker output to a 48 kHz mono WAV, even without a viewer. Up to eight may run at once. */
+  startSpeakerRecording: (options?: { recordingId?: string }) => Promise<string>;
+  /** Stop the given speaker recording, or the latest one, and return its authenticated download URL. */
+  stopSpeakerRecording: (recordingId?: string, saveTo?: SpeakerRecordingDestination) => Promise<string>;
+
   /**
    * Start capturing an app's logcat output (one JSONL object per line) for
    * the given package name. One app log capture runs at a time; the server
@@ -947,14 +954,14 @@ type StopVideoRecordingResultMessage = {
 };
 
 type StartRecordingSessionResultMessage = {
-  type: 'startRecordingSessionResult';
+  type: 'startRecordingSessionResult' | 'startSpeakerRecordingResult';
   id: string;
   payload?: { recordingId: string };
   error?: CommandError;
 };
 
 type StopRecordingSessionResultMessage = {
-  type: 'stopRecordingSessionResult';
+  type: 'stopRecordingSessionResult' | 'stopSpeakerRecordingResult';
   id: string;
   payload?: { recordingId?: string };
   error?: CommandError;
@@ -1042,15 +1049,18 @@ type CommandRequestMap = {
   cameraControl: { action: 'setSource'; source: 'video'; arg: string; loop?: boolean } | { action: 'reset' };
   adbShell: { command: string; timeoutMs?: number; envFromSecret?: Record<string, string> };
   setWifiBandwidth: WifiBandwidthOptions;
-  startRecording: { quality?: RecordingQuality; persist?: boolean; ttlSeconds?: number };
+  startRecording: { quality?: RecordingQuality; persist?: boolean; ttlSeconds?: number; audio?: boolean };
   stopRecording: { upload?: { presignedUrl: string } };
   startRecordingSession: {
+    audio?: boolean;
     quality?: RecordingQuality;
     persist?: boolean;
     ttlSeconds?: number;
     recordingId?: string;
   };
   stopRecordingSession: { recordingId?: string; upload?: { presignedUrl: string } };
+  startSpeakerRecording: { recordingId?: string };
+  stopSpeakerRecording: { recordingId?: string };
   startAppLogCapture: { bundleId: string; persist?: boolean; ttlSeconds?: number };
   stopAppLogCapture: {};
   startEventCapture: { persist?: boolean; ttlSeconds?: number };
@@ -1080,6 +1090,8 @@ type CommandResultMap = {
   stopRecording: EmptyCommandResult;
   startRecordingSession: { recordingId: string };
   stopRecordingSession: { recordingId?: string };
+  startSpeakerRecording: { recordingId: string };
+  stopSpeakerRecording: { recordingId?: string };
   startAppLogCapture: EmptyCommandResult;
   stopAppLogCapture: EmptyCommandResult;
   startEventCapture: EmptyCommandResult;
@@ -1264,6 +1276,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'cameraControlResult':
         case 'adbShellResult':
         case 'setWifiBandwidthResult':
+        case 'startSpeakerRecordingResult':
+        case 'stopSpeakerRecordingResult':
         case 'startRecordingSessionResult':
         case 'stopRecordingSessionResult':
         case 'startRecordingResult':
@@ -1548,6 +1562,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             adbShell,
             logcat,
             setWifiBandwidth,
+            startSpeakerRecording,
+            stopSpeakerRecording,
             startRecordingSession,
             stopRecordingSession,
             startRecording,
@@ -1834,6 +1850,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const recordingRequest = (recordingOptions?: RecordingOptions): CommandRequestMap['startRecording'] => {
       const request: CommandRequestMap['startRecording'] = {
         ...persistFields(recordingOptions?.persist),
+        ...(recordingOptions?.audio !== undefined ? { audio: recordingOptions.audio } : {}),
       };
       if (recordingOptions?.quality !== undefined) {
         if (
@@ -1891,6 +1908,32 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       }
       await sendRequest('stopRecording', request);
       const downloadUrl = buildDownloadUrl(recordingApiUrl);
+      if (saveTo.localPath) {
+        await downloadFileToLocalPath(downloadUrl, options.token, saveTo.localPath);
+      }
+      return downloadUrl;
+    };
+
+    const startSpeakerRecording: InstanceClient['startSpeakerRecording'] = async (opts) => {
+      if (opts?.recordingId !== undefined) assertRecordingId(opts.recordingId);
+      const result = await sendRequest('startSpeakerRecording', {
+        ...(opts?.recordingId !== undefined ? { recordingId: opts.recordingId } : {}),
+      });
+      assertRecordingId(result.recordingId);
+      return result.recordingId;
+    };
+
+    const stopSpeakerRecording: InstanceClient['stopSpeakerRecording'] = async (recordingId, saveTo = {}) => {
+      if (recordingId !== undefined) assertRecordingId(recordingId);
+      const result = await sendRequest('stopSpeakerRecording', {
+        ...(recordingId !== undefined ? { recordingId } : {}),
+      });
+      const stoppedId = result.recordingId ?? recordingId;
+      if (stoppedId === undefined) throw new Error('Runtime did not return the stopped recordingId');
+      assertRecordingId(stoppedId);
+      const downloadUrl = `${recordingApiUrl}/files?path=${encodeURIComponent(
+        `/data/local/tmp/recordings/speaker_${stoppedId}.wav`,
+      )}`;
       if (saveTo.localPath) {
         await downloadFileToLocalPath(downloadUrl, options.token, saveTo.localPath);
       }
