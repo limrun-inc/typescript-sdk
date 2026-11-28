@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@limrun/api": "^0.59.0"
+    "@limrun/api": "^0.79.6"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
