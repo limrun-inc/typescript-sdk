@@ -60,6 +60,28 @@ describe('xcode client build settings', () => {
     });
   });
 
+  test('sends hotReload for a Mac build', async () => {
+    const bodies: unknown[] = [];
+    nodeProxyTransport.fetch = jest.fn(async (input: RequestInfo, init?: RequestInit) => {
+      if (String(input) === 'https://xcode.example.test/exec') {
+        bodies.push(JSON.parse(init?.body as string));
+        return jsonResponse({ execId: 'build-1' });
+      }
+      throw new Error(`unexpected request: ${input}`);
+    });
+    const client = new Limrun({ apiKey: 'key' });
+    const xcode = await client.xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+
+    await xcode.xcodebuild({ scheme: 'Scripty', sdk: 'macosx' }, { hotReload: true });
+
+    expect(bodies).toEqual([
+      { command: 'xcodebuild', xcodebuild: { scheme: 'Scripty', sdk: 'macosx' }, hotReload: true },
+    ]);
+  });
+
   test('leaves hotReload out of the request unless it is on', async () => {
     const bodies: unknown[] = [];
     nodeProxyTransport.fetch = jest.fn(async (input: RequestInfo, init?: RequestInit) => {
@@ -85,8 +107,11 @@ describe('xcode client build settings', () => {
       settings: { configuration: 'Release' as const },
       error: /hotReload is only supported for Debug builds/,
     },
-    { settings: { sdk: 'iphoneos' as const }, error: /hotReload requires the iphonesimulator sdk/ },
-    { settings: { sdk: 'watchsimulator' as const }, error: /hotReload requires the iphonesimulator sdk/ },
+    { settings: { sdk: 'iphoneos' as const }, error: /hotReload requires the iphonesimulator or macosx sdk/ },
+    {
+      settings: { sdk: 'watchsimulator' as const },
+      error: /hotReload requires the iphonesimulator or macosx sdk/,
+    },
   ])('rejects hotReload with $settings before sending a request', async ({ settings, error }) => {
     nodeProxyTransport.fetch = jest.fn();
     const client = new Limrun({ apiKey: 'key' });

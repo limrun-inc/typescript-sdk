@@ -68,6 +68,7 @@ export default class XcodeBuild extends BaseCommand {
     '<%= config.bin %> xcode build --snapshot-key myapp-pr51 --snapshot-restore-keys "myapp-pr51,myapp-main"',
     '<%= config.bin %> xcode build --configuration Debug',
     '<%= config.bin %> xcode build ./MyProject --ios --hot-reload',
+    '<%= config.bin %> xcode build ./MyMacApp --sdk macosx --hot-reload',
     '<%= config.bin %> xcode build --xcode-version 27',
     '<%= config.bin %> xcode build ./ExpoApp --configuration Debug --dev-server-url https://abc123.exp.direct',
     '<%= config.bin %> xcode build ./repo --expo-app-dir apps/mobile --configuration Debug --dev-server-url "myapp://expo-development-client/?url=http%3A%2F%2F10.244.7.112%3A57090"',
@@ -132,7 +133,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'hot-reload': Flags.boolean({
       description:
-        'Build a Debug iOS simulator app that later --hot-reload builds can update while it runs. When a later build changed only Swift code, the app on the attached simulator shows the edit as the build ends and keeps its state; any other build is installed and launched as usual, and the build output says which. Needs an attached simulator. Not for Release or device builds. React Native and Expo projects are built normally, since Fast Refresh already shows their JavaScript edits.',
+        'Build a Debug app that later --hot-reload builds can update while it runs: an iOS simulator app on the attached simulator or, with --sdk macosx, a Mac app on the attached macOS instance. When a later build changed only Swift code, the running app shows the edit as the build ends and keeps its state; any other build is installed and launched as usual, and the build output says which. Not for Release or device builds. React Native and Expo projects are built normally, since Fast Refresh already shows their JavaScript edits.',
       default: false,
     }),
     'log-processor': Flags.string({
@@ -297,11 +298,13 @@ export default class XcodeBuild extends BaseCommand {
     if (flags['hot-reload'] && flags.configuration === 'Release') {
       this.error('--hot-reload is only supported for Debug builds.');
     }
-    if (flags['hot-reload'] && flags.sdk && flags.sdk !== 'iphonesimulator') {
-      this.error('--hot-reload builds run on an iOS simulator. Use --sdk iphonesimulator, or omit --sdk.');
+    if (flags['hot-reload'] && flags.sdk && flags.sdk !== 'iphonesimulator' && flags.sdk !== 'macosx') {
+      this.error(
+        '--hot-reload builds run on an iOS simulator or a macOS instance. Use --sdk iphonesimulator or --sdk macosx, or omit --sdk.',
+      );
     }
     if (flags['hot-reload'] && (hasSigningFlags(flags) || hasCloudSigningFlags(flags))) {
-      this.error('--hot-reload builds run on an iOS simulator and cannot use signing flags.');
+      this.error('--hot-reload builds are for development and cannot use signing flags.');
     }
     if (flags.ios && flags.sdk && (DEVICE_SDKS.has(flags.sdk) || flags.sdk === 'macosx')) {
       this.error(
