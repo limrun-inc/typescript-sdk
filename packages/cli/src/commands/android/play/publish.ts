@@ -33,7 +33,7 @@ export default class PublishPlay extends BaseCommand {
     if (!flags['asset-id'] && !flags['asset-name']) this.error('Provide --asset-id or --asset-name.');
     if (flags.track === 'production' && !flags['release-status'])
       this.error('Production publishing requires --release-status.');
-    const accessToken = await playAccessToken(flags);
+    const accessToken = await this.withAuth(() => playAccessToken(this.client, flags));
     const result = await this.withAuth(() =>
       publishToPlaystore({
         registryApiUrl: flags['registry-endpoint'],

@@ -1,18 +1,20 @@
-import { ensureAppStoreConnectApiKeySecret } from '@limrun/apple-auth';
+import { appStoreConnectApiKeySecretName, ensureAppStoreConnectApiKeySecret } from '@limrun/apple-auth';
+import { LimrunSigningSecretStore } from '../../../lib/limrun-signing-store';
 import { BaseCommand } from '../../../base-command';
 import { appleSessionFlags, withAppleSession } from '../../../lib/apple-session';
 
 export default class AppleAuth extends BaseCommand {
-  static summary = 'Sign in to Apple and save an App Store Connect key on this computer';
+  static summary = "Sign in to Apple and save an App Store Connect key in your organization's Limrun secrets";
   static description =
-    'Creates or reuses an ADMIN API key for cloud signing and uploads. Saves the key in ~/.lim/secrets; never saves your Apple password. Requires an interactive terminal and an Apple team administrator.';
+    'Creates or reuses an ADMIN API key for cloud signing and uploads, and saves it as the secret <team>/APP_STORE_CONNECT_API_KEY. Builds read it themselves, so the key does not stay on this computer. Never saves your Apple password. Requires an interactive terminal, an Apple team administrator and secret write permission.';
   static flags = { ...BaseCommand.baseFlags, ...appleSessionFlags };
   async run(): Promise<void> {
     const { flags } = await this.parse(AppleAuth);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
       const { token } = await this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] });
-      await withAppleSession(token, flags, async ({ relay, team, store }) => {
+      const store = new LimrunSigningSecretStore(this.client);
+      await withAppleSession(token, store, flags, async ({ relay, team }) => {
         const result = await ensureAppStoreConnectApiKeySecret({
           relay,
           teamId: team!.teamId,
@@ -21,9 +23,10 @@ export default class AppleAuth extends BaseCommand {
           nickname: 'Lim CLI',
           roles: ['ADMIN'],
         });
+        const secret = appStoreConnectApiKeySecretName(team!.teamId);
         this.outputResult(
-          { teamId: team!.teamId, keyId: result.keyId, directory: store.directory },
-          `Saved Apple credentials for team ${team!.teamId} in ${store.directory}.`,
+          { teamId: team!.teamId, keyId: result.keyId, secret },
+          `Saved the App Store Connect key for team ${team!.teamId} as the secret ${secret}.`,
         );
       });
     });

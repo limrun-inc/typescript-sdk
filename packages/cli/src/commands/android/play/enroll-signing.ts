@@ -17,7 +17,7 @@ export default class EnrollPlaySigning extends BaseCommand {
     const { flags } = await this.parse(EnrollPlaySigning);
     this.setParsedFlags(flags);
     await enrollPlayAppSigning({
-      accessToken: await playAccessToken(flags),
+      accessToken: await this.withAuth(() => playAccessToken(this.client, flags)),
       developerId: flags['developer-id'],
       appId: flags['app-id'],
     });

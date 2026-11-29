@@ -1,12 +1,16 @@
 import { Flags } from '@oclif/core';
-import { generateAndroidUploadKeystore, ANDROID_SIGNING_KEY_SECRET_TYPE } from '@limrun/play-auth';
+import { generateAndroidUploadKeystore } from '@limrun/play-auth';
 import { BaseCommand } from '../../../base-command';
-import { LocalSecretStore } from '../../../lib/local-secret-store';
+import {
+  ANDROID_SIGNING_KEY_TYPE,
+  androidUploadKeySecretName,
+  LimrunSigningSecretStore,
+} from '../../../lib/limrun-signing-store';
 
 export default class GeneratePlayKeystore extends BaseCommand {
-  static summary = 'Generate and save an Android upload keystore on this computer';
+  static summary = "Generate an Android upload key in your organization's Limrun secrets";
   static description =
-    'Keeps the key in ~/.lim/secrets. Refuses to replace an existing local key. This does not register the key with Google or change the upload key stored in Limrun.';
+    'Saves the key as the secret <application-id>/ANDROID_UPLOAD_KEY, the key gradle build --sign uses. Refuses to replace an existing key. This does not register the key with Google; export it to enroll in Play App Signing.';
   static flags = {
     ...BaseCommand.baseFlags,
     'application-id': Flags.string({ description: 'Android application ID.', required: true }),
@@ -14,13 +18,20 @@ export default class GeneratePlayKeystore extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(GeneratePlayKeystore);
     this.setParsedFlags(flags);
-    const store = new LocalSecretStore();
-    const name = flags['application-id'];
-    if (await store.get(ANDROID_SIGNING_KEY_SECRET_TYPE, name))
-      this.error(
-        'An upload key already exists locally for this application. Use export-keystore to reuse it.',
+    const applicationId = flags['application-id'];
+    const name = androidUploadKeySecretName(applicationId);
+    await this.withAuth(async () => {
+      const store = new LimrunSigningSecretStore(this.client);
+      if (await store.find(name)) {
+        this.error(`An upload key already exists for ${applicationId}. Use export-keystore to reuse it.`);
+      }
+      const { created } = await store.create(
+        ANDROID_SIGNING_KEY_TYPE,
+        name,
+        await generateAndroidUploadKeystore(applicationId),
       );
-    await store.create(ANDROID_SIGNING_KEY_SECRET_TYPE, name, await generateAndroidUploadKeystore(name));
-    this.outputJson({ name, directory: store.directory });
+      if (!created) this.error(`Another client saved an upload key for ${applicationId} first.`);
+      this.outputJson({ applicationId, secret: name });
+    });
   }
 }

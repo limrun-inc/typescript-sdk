@@ -115,9 +115,17 @@ export function cloudSigningFlagsProblem(
   }
   const missing: string[] = [];
   if (!flags['team-id'] && !saved?.teamID) missing.push('--team-id');
-  if (!flags['asc-key-id'] && !saved?.keyId) missing.push('--asc-key-id');
-  if (!flags['asc-issuer-id'] && !saved?.issuerId) missing.push('--asc-issuer-id');
-  if (!flags['asc-key'] && !saved?.privateKeyP8Base64) missing.push('--asc-key');
+  if (saved?.kind === 'secret') {
+    if (!saved.hasIssuer) {
+      return `Cloud signing needs a team API key, but ${saved.target.slice(
+        5,
+      )} has no issuer ID. Run lim ios apple auth to save a team key.`;
+    }
+  } else {
+    if (!flags['asc-key-id'] && !saved?.keyId) missing.push('--asc-key-id');
+    if (!flags['asc-issuer-id'] && !saved?.issuerId) missing.push('--asc-issuer-id');
+    if (!flags['asc-key'] && !saved?.privateKeyP8Base64) missing.push('--asc-key');
+  }
   if (missing.length > 0) {
     return `--signing-method requires ${missing.join(', ')}.`;
   }

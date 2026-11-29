@@ -4,9 +4,9 @@ import {
   listAppleTeams,
   type AppleRelayWebSocketClient,
   type AppleTeam,
+  type SigningSecretStore,
 } from '@limrun/apple-auth';
 import prompts from 'prompts';
-import { LocalSecretStore } from './local-secret-store';
 
 export const appleSessionFlags = {
   account: Flags.string({ description: 'Apple Account email address.' }),
@@ -22,10 +22,12 @@ export const appleSessionFlags = {
 export interface AppleSessionContext {
   relay: AppleRelayWebSocketClient;
   team?: AppleTeam;
-  store: LocalSecretStore;
+  /** The organization's Limrun secret storage; Apple keys and certificates land there. */
+  store: SigningSecretStore;
 }
 export async function withAppleSession<T>(
   token: string,
+  store: SigningSecretStore,
   flags: { account?: string; 'team-id'?: string; 'registry-endpoint': string },
   action: (context: AppleSessionContext) => Promise<T>,
   selectTeam = true,
@@ -80,7 +82,7 @@ export async function withAppleSession<T>(
     const finalized = await session.finalize();
     if (finalized.status < 200 || finalized.status >= 300)
       throw new Error('Apple could not finalize the sign-in.');
-    if (!selectTeam) return await action({ relay: session.relay, store: new LocalSecretStore() });
+    if (!selectTeam) return await action({ relay: session.relay, store });
     const teams = await listAppleTeams({ relay: session.relay });
     if (!teams.length) throw new Error('This Apple Account has no Developer teams.');
     let team = flags['team-id'] ? teams.find((team) => team.teamId === flags['team-id']) : undefined;
@@ -102,7 +104,7 @@ export async function withAppleSession<T>(
       );
       team = teams.find((team) => team.teamId === teamId)!;
     }
-    return await action({ relay: session.relay, team, store: new LocalSecretStore() });
+    return await action({ relay: session.relay, team, store });
   } finally {
     await session.close();
   }

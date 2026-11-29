@@ -3,7 +3,7 @@ import * as apple from '@limrun/apple-auth';
 import { appleAction } from '../../../lib/store-action-command';
 
 export default appleAction({
-  summary: 'Ensure certificate',
+  summary: "Ensure a signing certificate, saved in your organization's Limrun secrets",
   flags: {
     'certificate-kind': Flags.string({
       description: 'development or distribution certificate.',
@@ -22,7 +22,7 @@ export default appleAction({
     return {
       certificateId: result.certificateId,
       created: result.created,
-      directory: context.store.directory,
+      secret: result.secret.name,
     };
   },
 });

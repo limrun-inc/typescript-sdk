@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { withAppleSession, type AppleSessionContext } from './apple-session';
-import { LocalSecretStore } from './local-secret-store';
+import { fakeSecretsClient } from './fake-secrets-client';
+import { LimrunSigningSecretStore } from './limrun-signing-store';
 import ListBundles from '../commands/ios/apple/list-bundle-ids';
 import AssignGroups from '../commands/ios/apple/assign-app-groups';
 import CreateApp from '../commands/ios/apple/create-app';
@@ -33,24 +34,30 @@ function setup(CommandClass: typeof Command, argv: string[]) {
     },
   });
   Object.defineProperty(command, 'client', {
-    value: { apiKey: 'lim-test', accessTokens: { create: jest.fn(async () => ({ token: 'relay-token' })) } },
+    value: {
+      apiKey: 'lim-test',
+      accessTokens: { create: jest.fn(async () => ({ token: 'relay-token' })) },
+      secrets: vault.client.secrets,
+    },
   });
   return { command, outputJson };
 }
 
 let directory: string;
+let vault: ReturnType<typeof fakeSecretsClient>;
 let context: AppleSessionContext;
 const request = jest.fn();
 const originalFetch = global.fetch;
 beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'lim-store-actions-'));
+  vault = fakeSecretsClient();
   request.mockReset();
   context = {
     relay: { request } as unknown as AppleSessionContext['relay'],
     team: { teamId: 'TEAM', providerId: '123' },
-    store: new LocalSecretStore(directory),
+    store: new LimrunSigningSecretStore(vault.client),
   };
-  jest.mocked(withAppleSession).mockImplementation(async (_token, _flags, action) => action(context));
+  jest.mocked(withAppleSession).mockImplementation(async (_token, _store, _flags, action) => action(context));
 });
 afterEach(async () => {
   global.fetch = originalFetch;
@@ -197,35 +204,34 @@ test('Play publishing validates production rollout and asset selection before ca
   expect(outputJson).toHaveBeenCalledWith({ versionCode: 17 });
 });
 
-test('local keystore generation preserves existing keys and exports secrets only to files', async () => {
-  const home = jest.spyOn(os, 'homedir').mockReturnValue(directory);
-  try {
-    const { command, outputJson } = setup(GenerateKeystore, ['--application-id', 'com.example.app']);
-    await command.run();
-    const saved = await new LocalSecretStore().get('androidSigningKey', 'com.example.app');
-    expect(saved?.data.keystoreBase64).toBeTruthy();
-    expect(JSON.stringify(outputJson.mock.calls)).not.toContain(saved!.data.keystorePassword);
-    await expect(command.run()).rejects.toThrow('already exists');
-    expect(await new LocalSecretStore().get('androidSigningKey', 'com.example.app')).toEqual(saved);
-    const output = path.join(directory, 'upload.p12');
-    const credentials = path.join(directory, 'credentials.json');
-    const exported = setup(ExportKeystore, [
-      '--application-id',
-      'com.example.app',
-      '--output',
-      output,
-      '--credentials-output',
-      credentials,
-    ]);
-    await exported.command.run();
-    expect((await readFile(output)).toString('base64')).toBe(saved!.data.keystoreBase64);
-    expect(JSON.parse(await readFile(credentials, 'utf8')).keystorePassword).toBe(
-      saved!.data.keystorePassword,
-    );
-    expect(JSON.stringify(exported.outputJson.mock.calls)).not.toContain(saved!.data.keystorePassword);
-  } finally {
-    home.mockRestore();
-  }
+test('keystore generation saves the key in secret storage, keeps it, and exports it only to files', async () => {
+  const { command, outputJson } = setup(GenerateKeystore, ['--application-id', 'com.example.app']);
+  await command.run();
+  const store = new LimrunSigningSecretStore(vault.client);
+  const saved = await store.get('androidSigningKey', 'com.example.app/ANDROID_UPLOAD_KEY');
+  expect(saved?.data['keystoreBase64']).toBeTruthy();
+  expect(outputJson).toHaveBeenCalledWith({
+    applicationId: 'com.example.app',
+    secret: 'com.example.app/ANDROID_UPLOAD_KEY',
+  });
+  await expect(command.run()).rejects.toThrow('already exists');
+  expect(await store.get('androidSigningKey', 'com.example.app/ANDROID_UPLOAD_KEY')).toEqual(saved);
+  const output = path.join(directory, 'upload.p12');
+  const credentials = path.join(directory, 'credentials.json');
+  const exported = setup(ExportKeystore, [
+    '--application-id',
+    'com.example.app',
+    '--output',
+    output,
+    '--credentials-output',
+    credentials,
+  ]);
+  await exported.command.run();
+  expect((await readFile(output)).toString('base64')).toBe(saved!.data['keystoreBase64']);
+  expect(JSON.parse(await readFile(credentials, 'utf8')).keystorePassword).toBe(
+    saved!.data['keystorePassword'],
+  );
+  expect(JSON.stringify(exported.outputJson.mock.calls)).not.toContain(saved!.data['keystorePassword']);
 });
 
 test('app lookup reports an absent app explicitly', async () => {

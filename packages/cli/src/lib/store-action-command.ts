@@ -1,6 +1,7 @@
 import { Command, type Interfaces } from '@oclif/core';
 import { switchAppStoreConnectProvider } from '@limrun/apple-auth';
 import { BaseCommand } from '../base-command';
+import { LimrunSigningSecretStore } from './limrun-signing-store';
 import { appleSessionFlags, withAppleSession, type AppleSessionContext } from './apple-session';
 
 export function appleAction<F extends Interfaces.FlagInput>(input: {
@@ -25,6 +26,7 @@ export function appleAction<F extends Interfaces.FlagInput>(input: {
       );
       const result = await withAppleSession(
         token,
+        new LimrunSigningSecretStore(this.client),
         flags as Interfaces.InferredFlags<typeof appleSessionFlags>,
         async (context) => {
           if (input.appStoreConnect) {

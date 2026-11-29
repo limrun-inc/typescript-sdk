@@ -113,10 +113,8 @@ test('upload-to-playstore without signing throws before any instance work', () =
   ).toThrow('requires --sign or the --keystore flags');
 });
 
-test('upload-to-playstore without a Google credential throws', () => {
-  expect(() => gradleBuildOptionsFromFlags({ sign: true, 'upload-to-playstore': true })).toThrow(
-    'Run lim android play auth first, or provide --playstore-service-account or --playstore-access-token',
-  );
+test('upload-to-playstore without a credential flag leaves the saved sign-in to the command', () => {
+  expect(() => gradleBuildOptionsFromFlags({ sign: true, 'upload-to-playstore': true })).not.toThrow();
 });
 
 test('upload-to-playstore rejects multiple Google credentials', () => {
@@ -127,7 +125,15 @@ test('upload-to-playstore rejects multiple Google credentials', () => {
       'playstore-service-account': 'sa.json',
       'playstore-access-token': 'token',
     }),
-  ).toThrow('not both');
+  ).toThrow('not several');
+  expect(() =>
+    gradleBuildOptionsFromFlags({
+      sign: true,
+      'upload-to-playstore': true,
+      'playstore-secret': 'play/service-account',
+      'playstore-access-token': 'token',
+    }),
+  ).toThrow('not several');
 });
 
 test('a short-lived access token is a valid Play credential', () => {

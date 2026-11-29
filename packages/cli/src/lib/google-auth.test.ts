@@ -1,17 +1,25 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ANDROID_PUBLISHER_SCOPE } from '@limrun/play-auth';
-import { authenticateGoogle, readGoogleDesktopClient, savedGoogleAccessToken } from './google-auth';
-import { LocalSecretStore } from './local-secret-store';
+import {
+  authenticateGoogle,
+  readGoogleDesktopClient,
+  resolvePlayCredentialSecret,
+  savedGoogleAccessToken,
+} from './google-auth';
+import { fakeSecretsClient } from './fake-secrets-client';
+import { LimrunSigningSecretStore } from './limrun-signing-store';
 
 describe('Google Desktop OAuth', () => {
   let directory: string;
-  let store: LocalSecretStore;
+  let fake: ReturnType<typeof fakeSecretsClient>;
+  let store: LimrunSigningSecretStore;
   beforeEach(async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'lim-google-'));
-    store = new LocalSecretStore(directory);
+    fake = fakeSecretsClient();
+    store = new LimrunSigningSecretStore(fake.client);
   });
   afterEach(async () => {
     await rm(directory, { recursive: true, force: true });
@@ -76,15 +84,19 @@ describe('Google Desktop OAuth', () => {
       fetcher,
       consoleScope,
     );
-    const file = path.join(directory, (await readdir(directory))[0]!);
-    const content = await readFile(file, 'utf8');
-    expect(content).toContain('long-lived');
-    expect(content).not.toContain('short-lived');
-    expect(content).not.toContain('one-time-code');
+    expect(fake.value('GOOGLE_PLAY_OAUTH')).toEqual({
+      clientId: 'client',
+      clientSecret: 'client-secret',
+      refreshToken: 'long-lived',
+    });
+    expect([...fake.secrets.values()][0]).toMatchObject({
+      type: 'googlePlayOAuth',
+      metadata: { clientId: 'client' },
+    });
   });
 
   it('refreshes locally and keeps a rotated refresh token', async () => {
-    await store.put('googlePlayOAuth', 'default', {
+    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', {
       clientId: 'client',
       clientSecret: 'secret',
       refreshToken: 'old',
@@ -99,21 +111,21 @@ describe('Google Desktop OAuth', () => {
       });
     }) as unknown as typeof fetch;
     expect(await savedGoogleAccessToken(store, fetcher)).toBe('fresh');
-    expect((await store.get('googlePlayOAuth', 'default'))?.data.refreshToken).toBe('rotated');
+    expect((await store.get('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH'))?.data.refreshToken).toBe('rotated');
   });
 
   it('preserves the old credential on token errors and suppresses provider bodies', async () => {
-    await store.put('googlePlayOAuth', 'default', { clientId: 'client', refreshToken: 'old' });
+    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', { clientId: 'client', refreshToken: 'old' });
     const fetcher = jest.fn(async () =>
       Response.json({ error: 'invalid_grant', error_description: 'SECRET' }, { status: 400 }),
     ) as unknown as typeof fetch;
     await expect(savedGoogleAccessToken(store, fetcher)).rejects.toThrow('Run lim android play auth again');
     await expect(savedGoogleAccessToken(store, fetcher)).rejects.not.toThrow('SECRET');
-    expect((await store.get('googlePlayOAuth', 'default'))?.data.refreshToken).toBe('old');
+    expect((await store.get('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH'))?.data.refreshToken).toBe('old');
   });
 
   it('does not replace a credential when consent omits the refresh token', async () => {
-    await store.put('googlePlayOAuth', 'default', { clientId: 'old-client', refreshToken: 'old' });
+    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', { clientId: 'old-client', refreshToken: 'old' });
     const fetcher = jest.fn(async () =>
       Response.json({ access_token: 'access', expires_in: 3600, token_type: 'Bearer' }),
     ) as unknown as typeof fetch;
@@ -133,6 +145,30 @@ describe('Google Desktop OAuth', () => {
         fetcher,
       ),
     ).rejects.toThrow('no refresh token');
-    expect((await store.get('googlePlayOAuth', 'default'))?.data.clientId).toBe('old-client');
+    expect((await store.get('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH'))?.data.clientId).toBe('old-client');
+  });
+
+  it('references the saved sign-in or a named service account for builds without reading them', async () => {
+    await expect(resolvePlayCredentialSecret(fake.client, undefined, store)).rejects.toThrow(
+      'Run lim android play auth first',
+    );
+    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', { clientId: 'c', refreshToken: 'r' });
+    await store.put('googlePlayServiceAccount', 'play/ci', { serviceAccountJsonBase64: 'e30=' });
+    await store.put('androidSigningKey', 'com.x/ANDROID_UPLOAD_KEY', { keyAlias: 'upload' });
+    fake.api.read.mockClear();
+    await expect(resolvePlayCredentialSecret(fake.client, undefined, store)).resolves.toEqual({
+      target: 'name/GOOGLE_PLAY_OAUTH',
+      permission: 'secret:name/GOOGLE_PLAY_OAUTH:read',
+    });
+    await expect(resolvePlayCredentialSecret(fake.client, 'play/ci', store)).resolves.toMatchObject({
+      target: 'name/play/ci',
+    });
+    await expect(resolvePlayCredentialSecret(fake.client, 'com.x/ANDROID_UPLOAD_KEY', store)).rejects.toThrow(
+      'not a Google Play credential',
+    );
+    await expect(resolvePlayCredentialSecret(fake.client, 'missing', store)).rejects.toThrow(
+      'No secret named',
+    );
+    expect(fake.api.read).not.toHaveBeenCalled();
   });
 });

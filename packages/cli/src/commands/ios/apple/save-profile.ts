@@ -3,7 +3,7 @@ import * as apple from '@limrun/apple-auth';
 import { appleAction } from '../../../lib/store-action-command';
 
 export default appleAction({
-  summary: 'Save profile',
+  summary: "Save a provisioning profile in your organization's Limrun secrets",
   flags: {
     id: Flags.string({ description: 'Opaque Apple record ID.', required: true }),
   },
@@ -14,6 +14,6 @@ export default appleAction({
       profileId: flags.id,
       secretStore: context.store,
     });
-    return { type: saved.type, name: saved.name, directory: context.store.directory };
+    return { type: saved.type, secret: saved.name };
   },
 });

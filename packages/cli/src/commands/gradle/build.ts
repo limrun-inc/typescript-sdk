@@ -1,6 +1,6 @@
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
-import { savedGoogleAccessToken } from '../../lib/google-auth';
+import { resolvePlayCredentialSecret } from '../../lib/google-auth';
 import { readFile } from 'node:fs/promises';
 import { Args, Flags } from '@oclif/core';
 import { type GradleBuildOptions } from '@limrun/api';
@@ -20,6 +20,7 @@ import {
   resolveApplicationId,
   resolveEscrowedSigning,
   saveProvidedKey,
+  type InlineGradleSigning,
 } from '../../lib/gradle-signing';
 import { formatDurationMs } from '../../lib/duration';
 import { formatBytes } from '../../lib/bytes';
@@ -162,12 +163,16 @@ export default class GradleBuild extends BaseCommand {
     }),
     'upload-to-playstore': Flags.boolean({
       description:
-        'Publish the signed AAB to a Google Play track after a successful build. Requires signing and saved Play login credentials, --playstore-service-account, or --playstore-access-token; the app listing must already exist in Play Console.',
+        'Publish the signed AAB to a Google Play track after a successful build. Requires signing. Uses the Google sign-in saved by lim android play auth unless --playstore-secret, --playstore-service-account or --playstore-access-token is given; the app listing must already exist in Play Console.',
       default: false,
     }),
     'playstore-service-account': Flags.string({
       description:
         'Path to a service-account JSON key whose email is invited in Play Console, for --upload-to-playstore.',
+    }),
+    'playstore-secret': Flags.string({
+      description:
+        'Name of a Limrun secret holding the Play credential for --upload-to-playstore: a service account saved in the Console, or a Google sign-in saved by lim android play auth. The build reads it; it never reaches this computer.',
     }),
     'playstore-access-token': Flags.string({
       description:
@@ -219,17 +224,11 @@ export default class GradleBuild extends BaseCommand {
     let options: GradleBuildOptions;
     let additionalFiles: ReturnType<typeof parseAdditionalFileFlags>;
     let applicationId: string | undefined;
+    let providedSigning: InlineGradleSigning | undefined;
     const syncPath = args.path ?? process.cwd();
     this.snapshotProjectPath = syncPath;
     try {
       additionalFiles = parseAdditionalFileFlags(flags['additional-file']);
-      if (
-        flags['upload-to-playstore'] &&
-        !flags['playstore-service-account'] &&
-        !flags['playstore-access-token']
-      ) {
-        flags['playstore-access-token'] = await savedGoogleAccessToken();
-      }
       options = gradleBuildOptionsFromFlags(flags);
       if (flags.sign || flags['save-key']) {
         applicationId = resolveApplicationId({
@@ -240,7 +239,7 @@ export default class GradleBuild extends BaseCommand {
         });
       }
       if (flags.keystore) {
-        options.signing = readProvidedSigning({
+        options.signing = providedSigning = readProvidedSigning({
           keystore: flags.keystore,
           keystorePassword: flags['keystore-password'],
           keyAlias: flags['key-alias'],
@@ -258,8 +257,8 @@ export default class GradleBuild extends BaseCommand {
     if (flags['upload-to-playstore']) {
       let credential: Pick<
         NonNullable<GradleBuildOptions['playstore']>,
-        'accessToken' | 'serviceAccountJsonBase64'
-      >;
+        'accessToken' | 'serviceAccountJsonBase64' | 'credentialsSecret'
+      > = {};
       if (flags['playstore-service-account']) {
         try {
           credential = {
@@ -272,8 +271,8 @@ export default class GradleBuild extends BaseCommand {
             }`,
           );
         }
-      } else {
-        credential = { accessToken: flags['playstore-access-token']! };
+      } else if (flags['playstore-access-token']) {
+        credential = { accessToken: flags['playstore-access-token'] };
       }
       options.playstore = {
         ...credential,
@@ -287,19 +286,30 @@ export default class GradleBuild extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      // Escrow round-trips run BEFORE resolveGradleTargetOrCreate for the
-      // same reason flag validation does: a failure here must not leave a
-      // freshly created billed instance behind.
-      if (applicationId && flags['save-key'] && options.signing) {
-        const saved = await saveProvidedKey(this.client, applicationId, options.signing);
+      // Secret lookups run BEFORE resolveGradleTargetOrCreate for the same
+      // reason flag validation does: a failure here must not leave a freshly
+      // created billed instance behind.
+      const credentialPermissions: string[] = [];
+      if (
+        options.playstore &&
+        !options.playstore.accessToken &&
+        !options.playstore.serviceAccountJsonBase64
+      ) {
+        const secret = await resolvePlayCredentialSecret(this.client, flags['playstore-secret']);
+        options.playstore.credentialsSecret = secret.target;
+        credentialPermissions.push(secret.permission);
+      }
+      if (applicationId && flags['save-key'] && providedSigning) {
+        const saved = await saveProvidedKey(this.client, applicationId, providedSigning);
         this.info(
           saved ?
-            `Escrowed the provided keystore as the organization's upload key for ${applicationId}.`
-          : `The provided keystore is already escrowed for ${applicationId}.`,
+            `Saved the provided keystore as the organization's upload key for ${applicationId}.`
+          : `The provided keystore is already saved for ${applicationId}.`,
         );
       } else if (applicationId && flags.sign) {
-        const { signing, created } = await resolveEscrowedSigning(this.client, applicationId);
+        const { signing, permission, created } = await resolveEscrowedSigning(this.client, applicationId);
         options.signing = signing;
+        credentialPermissions.push(permission);
         this.info(
           `Signing with the organization's upload key for ${applicationId} (${
             created ? 'newly generated' : 'existing'
@@ -313,6 +323,7 @@ export default class GradleBuild extends BaseCommand {
       options.envFromSecret = parseSecretEnv(flags['env-from-secret']);
       options.fileFromSecret = parseSecretFiles(flags['file-from-secret']);
       await this.ensureSecretPermissions(id, options.envFromSecret, options.fileFromSecret);
+      if (credentialPermissions.length) await this.ensureInstancePermissions(id, credentialPermissions);
       const gradleClient = await this.resolveGradleClient(target);
       if (options.upload?.target && flags.upload) {
         await this.ensureUploadPermissions(id, flags.upload);

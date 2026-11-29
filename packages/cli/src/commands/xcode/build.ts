@@ -49,6 +49,7 @@ type AppStoreFlags = {
   'asc-key-id'?: string;
   'asc-issuer-id'?: string;
   'asc-key'?: string;
+  'asc-key-secret'?: string;
   'asc-wait-timeout'?: number;
   'auto-build-number': boolean;
 };
@@ -247,6 +248,10 @@ export default class XcodeBuild extends BaseCommand {
     'asc-key': Flags.string({
       description: 'Path to the App Store Connect API private key (.p8) for cloud signing or upload.',
     }),
+    'asc-key-secret': Flags.string({
+      description:
+        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple auth saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
+    }),
     'asc-wait-timeout': Flags.integer({
       description:
         "How many seconds to watch for App Store Connect's processing verdict after the upload. A rejection within the window fails the build; expiry without a verdict succeeds with the build still processing. Defaults to 0 (return as soon as the upload commits; processing routinely takes many minutes), max 1800.",
@@ -334,8 +339,20 @@ export default class XcodeBuild extends BaseCommand {
       // not leave a billed instance behind.
       this.error(signingProblem);
     }
+    if (flags.ios && (flags['upload-to-appstore'] || hasAppStoreFlags(flags))) {
+      this.error('--ios builds run on a simulator and cannot upload to App Store Connect.');
+    }
+    if (flags['asc-app-id'] !== undefined && !flags['upload-to-appstore']) {
+      this.error('--asc-app-id requires --upload-to-appstore.');
+    }
+    if (flags.id && flags['inactivity-timeout']) {
+      this.error('--inactivity-timeout controls a newly created instance and cannot be combined with --id.');
+    }
     if (flags['signing-method'] || flags['upload-to-appstore']) {
-      this.appleCredentials = await resolveAppleCredentials(flags);
+      // Reads secret metadata only, before any billed instance exists.
+      this.appleCredentials = await this.withAuth(() => resolveAppleCredentials(flags, this.client));
+    } else if (flags['asc-key-secret'] !== undefined) {
+      this.error('--asc-key-secret requires --signing-method or --upload-to-appstore.');
     }
     const cloudSigningProblem = cloudSigningFlagsProblem(
       flags['upload-to-appstore'] && !flags['signing-method'] ? { ...flags, 'team-id': undefined } : flags,
@@ -344,16 +361,7 @@ export default class XcodeBuild extends BaseCommand {
     if (cloudSigningProblem) {
       this.error(cloudSigningProblem);
     }
-    if (flags.ios && (flags['upload-to-appstore'] || hasAppStoreFlags(flags))) {
-      this.error('--ios builds run on a simulator and cannot upload to App Store Connect.');
-    }
-    if (flags['asc-app-id'] !== undefined && !flags['upload-to-appstore']) {
-      this.error('--asc-app-id requires --upload-to-appstore.');
-    }
     const appstore = flags['upload-to-appstore'] ? this.buildAppStoreOptions(flags) : undefined;
-    if (flags.id && flags['inactivity-timeout']) {
-      this.error('--inactivity-timeout controls a newly created instance and cannot be combined with --id.');
-    }
     await this.withAuth(async () => {
       const target =
         flags.ios ?
@@ -386,6 +394,9 @@ export default class XcodeBuild extends BaseCommand {
         fileFromSecret: parseSecretFiles(flags['file-from-secret']),
       };
       await this.ensureSecretPermissions(id, options.envFromSecret, options.fileFromSecret);
+      if (this.appleCredentials?.kind === 'secret') {
+        await this.ensureInstancePermissions(id, [`secret:${this.appleCredentials.target}:read`]);
+      }
       if (flags['git-init']) {
         options.gitInit = true;
       }
@@ -691,12 +702,13 @@ export default class XcodeBuild extends BaseCommand {
         ]),
       ),
     );
+    const key = this.appleCredentials!;
     return {
       method: flags['signing-method'] as XcodeCloudSigningMethod,
-      teamId: flags['team-id'] || this.appleCredentials!.teamID!,
-      apiKeyId: this.appleCredentials!.keyId,
-      apiIssuerId: this.appleCredentials!.issuerId!,
-      apiPrivateKeyBase64: this.appleCredentials!.privateKeyP8Base64,
+      teamId: flags['team-id'] || key.teamID!,
+      ...(key.kind === 'secret' ?
+        { apiKeySecret: key.target }
+      : { apiKeyId: key.keyId, apiIssuerId: key.issuerId!, apiPrivateKeyBase64: key.privateKeyP8Base64 }),
       ...(entries?.length && { entitlements }),
     };
   }
@@ -710,16 +722,21 @@ export default class XcodeBuild extends BaseCommand {
   }
 
   private buildAppStoreOptions(flags: AppStoreFlags): AppStoreUploadConfig {
-    if (!this.appleCredentials) {
+    const key = this.appleCredentials;
+    if (!key) {
       this.error(
-        'Run lim ios apple auth first, or provide --asc-key-id and --asc-key for --upload-to-appstore.',
+        'Run lim ios apple auth first, or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
       );
     }
     return {
       ...(flags['asc-app-id'] !== undefined && { appId: flags['asc-app-id'] }),
-      apiKeyId: this.appleCredentials.keyId,
-      ...(this.appleCredentials.issuerId && { apiIssuerId: this.appleCredentials.issuerId }),
-      apiPrivateKeyBase64: this.appleCredentials.privateKeyP8Base64,
+      ...(key.kind === 'secret' ?
+        { apiKeySecret: key.target }
+      : {
+          apiKeyId: key.keyId,
+          ...(key.issuerId && { apiIssuerId: key.issuerId }),
+          apiPrivateKeyBase64: key.privateKeyP8Base64,
+        }),
       ...(flags['asc-wait-timeout'] !== undefined && { waitTimeoutSeconds: flags['asc-wait-timeout'] }),
       ...(flags['auto-build-number'] && { autoIncrementBuildNumber: true }),
     };
@@ -751,6 +768,7 @@ function hasAppStoreFlags(flags: AppStoreFlags): boolean {
     flags['asc-key-id'] !== undefined ||
     flags['asc-issuer-id'] !== undefined ||
     flags['asc-key'] !== undefined ||
+    flags['asc-key-secret'] !== undefined ||
     flags['asc-wait-timeout'] !== undefined ||
     flags['auto-build-number']
   );
@@ -760,6 +778,7 @@ function hasASCCredentialFlags(flags: AppStoreFlags): boolean {
   return (
     flags['asc-key-id'] !== undefined ||
     flags['asc-issuer-id'] !== undefined ||
-    flags['asc-key'] !== undefined
+    flags['asc-key'] !== undefined ||
+    flags['asc-key-secret'] !== undefined
   );
 }

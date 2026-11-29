@@ -156,12 +156,15 @@ the same computer as your browser. The signed-in account needs publishing access
 to the app in Play Console. To use your own Desktop app client, pass
 `--client-config /path/to/client_secret.json`.
 
-The commands save credentials in `~/.lim/secrets`. On Unix, the directory has
-mode `0700` and secret files have mode `0600`. The Google refresh token stays
-local; the CLI obtains an access token when publishing. The files are not
-encrypted. `lim logout` removes the Limrun login only, so delete the relevant
-secret file to remove a local store login. To revoke it everywhere, revoke the
-Apple API key or Google OAuth grant with the provider.
+The commands save credentials as secrets in your Limrun organization, so they
+need secret write permission. Apple keys are named
+`<team>/APP_STORE_CONNECT_API_KEY` and the Google login `GOOGLE_PLAY_OAUTH`
+(`--secret-name` picks another). Limrun keeps only descriptive metadata, such as
+the key ID; values go directly to Google Secret Manager. Anyone allowed to read a
+store secret can sign or publish with it, so keep store logins in a personal
+organization or restrict who can read them. Remove a login with
+`lim secret delete <name>`, and revoke the Apple API key or Google OAuth grant
+with the provider to revoke it everywhere.
 
 Builds use saved credentials when explicit credentials are absent:
 
@@ -170,11 +173,20 @@ lim xcode build . --sdk iphoneos --signing-method app-store-connect --upload-to-
 lim gradle build . --sign --upload-to-playstore
 ```
 
-For multiple saved Apple teams, pass `--team-id` on the build. Explicit
-`--asc-key-id` and `--asc-key` credentials take precedence as a group. Google
-service-account and access-token flags take precedence over the saved login.
-Store app records and signing prerequisites still apply. Authentication itself
-does not create an app listing, an Android upload keystore, or a build instance.
+The build reads the saved credential itself, with the instance's own identity:
+the CLI grants the instance `secret:<name>:read` and sends only the secret name,
+so keys never come back to your computer. `--sign` creates the app's upload key
+on first use as `<application-id>/ANDROID_UPLOAD_KEY`; `lim android play
+generate-keystore` creates the same key ahead of time and `export-keystore`
+writes it to files for Play App Signing enrollment.
+
+For multiple saved Apple teams, pass `--team-id` on the build, or name the key
+with `--asc-key-secret`. `--playstore-secret` names a Play credential, such as a
+service account saved in the Console. Explicit `--asc-key-id` and `--asc-key`
+credentials take precedence as a group, and the Google service-account and
+access-token flags take precedence over the saved login. Store app records and
+signing prerequisites still apply. Authentication itself does not create an app
+listing or a build instance.
 
 Manage resources through the same command groups:
 
@@ -188,7 +200,7 @@ Use `lim ios apple --help` and `lim android play --help` for all actions. Apple
 portal actions use a fresh interactive login; private downloads require an output
 file. Play signing enrollment requires a Google-approved Console
 OAuth scope. See the [store account guide](https://docs.limrun.com/docs/guides/store-authentication)
-for resource actions, local signing files, and scope requirements.
+for resource actions, signing files, and scope requirements.
 
 ## Fast First Run
 

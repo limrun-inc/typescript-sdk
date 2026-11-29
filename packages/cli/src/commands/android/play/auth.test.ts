@@ -5,6 +5,7 @@ import path from 'node:path';
 import PlayAuth from './auth';
 import { authenticateGoogle } from '../../../lib/google-auth';
 import { LIMRUN_GOOGLE_DESKTOP_CLIENT } from '../../../lib/google-desktop-client';
+import { fakeSecretsClient } from '../../../lib/fake-secrets-client';
 
 jest.mock('../../../lib/google-auth', () => ({
   ...jest.requireActual('../../../lib/google-auth'),
@@ -17,7 +18,9 @@ async function run(argv: string[]) {
     parse: async () => parsed,
     setParsedFlags: jest.fn(),
     info: jest.fn(),
+    withAuth: async (fn: () => Promise<unknown>) => fn(),
   });
+  Object.defineProperty(command, 'client', { value: fakeSecretsClient().client });
   await command.run();
 }
 
@@ -31,7 +34,13 @@ test('plain play auth starts browser login with the bundled desktop client', asy
     expect.anything(),
     fetch,
     undefined,
+    'GOOGLE_PLAY_OAUTH',
   );
+});
+
+test('the login can be saved under another secret name', async () => {
+  await run(['--secret-name', 'google-play/alex']);
+  expect(jest.mocked(authenticateGoogle).mock.calls[0]![5]).toBe('google-play/alex');
 });
 
 test('a supplied desktop client overrides the bundled client', async () => {

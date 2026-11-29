@@ -10,24 +10,125 @@ const forge = require('node-forge');
 const exec = promisify(execFile);
 const cli = path.resolve(__dirname, '../bin/run.js');
 
+function crc32c(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0x82f63b78 : 0);
+  }
+  return String((crc ^ 0xffffffff) >>> 0);
+}
+
+// A Limrun API with secret storage, plus Google Secret Manager behind a rewritten host.
+function fakeSecretBackend() {
+  const secrets = new Map();
+  const values = new Map();
+  let next = 0;
+  const byTarget = (target) =>
+    target.startsWith('name/') ?
+      [...secrets.values()].find((s) => s.name === target.slice(5))
+    : secrets.get(target);
+  async function body(req) {
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    return text ? JSON.parse(text) : undefined;
+  }
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const json = (status, value) =>
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    if (url.pathname === '/v1/whoami') return json(200, { organization: { id: 'org_e2e' } });
+    if (url.pathname === '/v1/organizations/org_e2e/secrets' && req.method === 'GET') {
+      const filter = url.searchParams.get('nameFilter');
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const list = [...secrets.values()].filter((s) => !filter || s.name === filter);
+      return json(200, { secrets: list.slice(offset, offset + limit) });
+    }
+    if (url.pathname === '/v1/secrets' && req.method === 'POST') {
+      const { name, type, metadata } = await body(req);
+      if ([...secrets.values()].some((s) => s.name === name)) return json(409, { message: 'exists' });
+      const id = `secret_0${String(next++).padStart(25, '0')}`;
+      const secret = {
+        id,
+        name,
+        type,
+        metadata: metadata ?? {},
+        organizationId: 'org_e2e',
+        storageLocation: 'us',
+        state: 'ready',
+        createdAt: new Date().toISOString(),
+      };
+      secrets.set(id, secret);
+      return json(201, secret);
+    }
+    if (url.pathname === '/v1/secrets/access_tokens' && req.method === 'POST') {
+      const { target, action } = await body(req);
+      const secret = byTarget(target);
+      if (!secret) return json(404, { message: 'not found' });
+      return json(200, {
+        accessToken: 'google-grant',
+        action,
+        resource: `projects/e2e/secrets/${secret.id}`,
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+      });
+    }
+    const google = url.pathname.match(
+      /^\/google\/v1\/projects\/e2e\/secrets\/(secret_[0-9a-z]+)(\/versions\/latest:access|:addVersion)$/,
+    );
+    if (google && req.headers.authorization === 'Bearer google-grant') {
+      const [, id, operation] = google;
+      if (operation === ':addVersion') {
+        values.set(id, (await body(req)).payload);
+        return json(200, {});
+      }
+      return values.has(id) ? json(200, { payload: values.get(id) }) : json(404, { error: {} });
+    }
+    return json(500, { message: `Unexpected ${req.method} ${url.pathname}` });
+  }
+  return {
+    handle,
+    value(name) {
+      const secret = [...secrets.values()].find((s) => s.name === name);
+      const payload = secret && values.get(secret.id);
+      return payload && JSON.parse(Buffer.from(payload.data, 'base64').toString());
+    },
+    secrets,
+    crc32c,
+  };
+}
+
 async function setup(t) {
   const directory = await mkdtemp(path.join(tmpdir(), 'lim-store-e2e-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  // Isolate the real CLI's local files without changing the developer's home.
-  const preload = path.join(directory, 'home.cjs');
-  await writeFile(preload, `require('node:os').homedir = () => ${JSON.stringify(directory)};\n`);
+  const backend = fakeSecretBackend();
   const requests = [];
   const server = createServer((req, res) => {
-    requests.push(req.url);
-    res.writeHead(500).end('Unexpected network request');
+    requests.push(`${req.method} ${req.url.split('?')[0]}`);
+    backend.handle(req, res).catch((error) => res.writeHead(500).end(String(error)));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  // Isolate the real CLI's local files and send Google Secret Manager traffic to the fake.
+  const preload = path.join(directory, 'preload.cjs');
+  await writeFile(
+    preload,
+    `require('node:os').homedir = () => ${JSON.stringify(directory)};
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  return realFetch(url.replace('https://secretmanager.googleapis.com/', ${JSON.stringify(
+    base + '/google/',
+  )}), init);
+};
+`,
+  );
   const env = {
     ...process.env,
     LIM_DISABLE_TELEMETRY: '1',
     LIM_API_KEY: 'lim-e2e-unused',
-    LIM_API_ENDPOINT: `http://127.0.0.1:${server.address().port}`,
+    LIM_API_ENDPOINT: base,
   };
   async function run(args, succeeds = true) {
     let result;
@@ -43,10 +144,17 @@ async function setup(t) {
       assert.equal(typeof error.code, 'number');
       result = error;
     }
-    assert.deepEqual(requests, [], 'Local action or validation contacted the API');
+    assert.deepEqual(
+      requests.filter(
+        (request) =>
+          !/ \/(v1\/whoami|v1\/secrets|v1\/organizations\/org_e2e\/secrets|google\/)/.test(request),
+      ),
+      [],
+      'A store command reached beyond secret storage',
+    );
     return JSON.parse(succeeds ? result.stdout : result.stderr);
   }
-  return { directory, run };
+  return { directory, run, backend, requests };
 }
 
 async function privateFile(file) {
@@ -54,14 +162,18 @@ async function privateFile(file) {
 }
 
 test('Play CLI generates, preserves, and exports a usable upload key across processes', async (t) => {
-  const { directory, run } = await setup(t);
+  const { directory, run, backend } = await setup(t);
   const application = ['--application-id', 'com.example.storeauthe2e'];
-  await run(['android', 'play', 'generate-keystore', ...application]);
-  const secretPath = path.join(directory, '.lim/secrets/androidSigningKey__com.example.storeauthe2e.json');
-  const before = await readFile(secretPath);
+  const generated = await run(['android', 'play', 'generate-keystore', ...application]);
+  assert.equal(generated.secret, 'com.example.storeauthe2e/ANDROID_UPLOAD_KEY');
+  const before = backend.value('com.example.storeauthe2e/ANDROID_UPLOAD_KEY');
+  assert.ok(before.keystoreBase64);
+  const [secret] = backend.secrets.values();
+  assert.equal(secret.type, 'androidSigningKey');
+  assert.deepEqual(Object.keys(secret.metadata), ['keyAlias']);
   await run(['android', 'play', 'generate-keystore', ...application], false);
-  assert.deepEqual(await readFile(secretPath), before);
-  await privateFile(secretPath);
+  assert.deepEqual(backend.value('com.example.storeauthe2e/ANDROID_UPLOAD_KEY'), before);
+  await assert.rejects(stat(path.join(directory, '.lim/secrets')), { code: 'ENOENT' });
   const output = path.join(directory, 'upload.p12');
   const credentials = path.join(directory, 'credentials.json');
   const args = [
@@ -81,6 +193,7 @@ test('Play CLI generates, preserves, and exports a usable upload key across proc
   await rm(credentials);
   const response = await run(args);
   const { keystorePassword, keyAlias } = JSON.parse(await readFile(credentials, 'utf8'));
+  assert.equal(keystorePassword, before.keystorePassword);
   assert.ok(!JSON.stringify(response).includes(keystorePassword));
   const p12 = forge.pkcs12.pkcs12FromAsn1(
     forge.asn1.fromDer((await readFile(output)).toString('binary')),
@@ -94,7 +207,7 @@ test('Play CLI generates, preserves, and exports a usable upload key across proc
 });
 
 test('Apple CLI generates a matching key/CSR and exports a usable certificate P12', async (t) => {
-  const { directory, run } = await setup(t);
+  const { directory, run, requests } = await setup(t);
   const key = path.join(directory, 'signing.der');
   const csrPath = path.join(directory, 'request.pem');
   const args = [
@@ -157,9 +270,10 @@ test('Apple CLI generates a matching key/CSR and exports a usable certificate P1
   await privateFile(key);
   await privateFile(csrPath);
   await privateFile(output);
+  assert.deepEqual(requests, [], 'Local key generation contacted the API');
 });
 
-test('Apple upload without a saved login fails before any API request', async (t) => {
+test('Apple upload without a saved login fails after reading only secret metadata', async (t) => {
   const { run } = await setup(t);
   for (const flags of [[], ['--team-id', 'MISSING']]) {
     const result = await run(['xcode', 'build', '--upload-to-appstore', ...flags], false);
