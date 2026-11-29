@@ -89,6 +89,20 @@ export interface MacosLaunchAppOptions {
   env?: Record<string, string>;
 }
 
+/** One app of {@link MacosClient.listApps}, in the fields iOS's listApps returns. */
+export interface MacosInstalledApp {
+  bundleId: string;
+  name: string;
+  /** `system` for an app macOS ships, `user` for one installed in the guest. */
+  installType: 'system' | 'user';
+  /** Present while the app runs. */
+  pid?: number;
+  /** App icon as a base64-encoded 64px PNG; absent when the guest has no icon file for it. */
+  icon?: string;
+  /** When a user app arrived, as epoch milliseconds; absent for system apps. */
+  installedAt?: number;
+}
+
 export interface MacosLaunchAppResult {
   bundleId: string;
   pid: number;
@@ -249,6 +263,12 @@ export interface MacosClient {
    * `saveTo.localPath`, the client also downloads the WAV file there.
    */
   stopSpeakerRecording(recordingId?: string, saveTo?: { localPath?: string }): Promise<string>;
+
+  /**
+   * The apps the guest user can open: those in /Applications, /System/Applications and the user's
+   * Applications folder, and any launched from elsewhere. Running apps carry their pid.
+   */
+  listApps(): Promise<MacosInstalledApp[]>;
 
   /**
    * Launch an app by bundle ID (`com.example.app`), name (`TextEdit`) or path
@@ -508,6 +528,14 @@ class MacosInstancesHelpers extends MacosInstances {
         const downloadUrl = `${apiUrl}/files?name=${encodeURIComponent(`speaker_${stopped}.wav`)}`;
         if (saveTo.localPath) await downloadFileToLocalPath(downloadUrl, token, saveTo.localPath);
         return downloadUrl;
+      },
+
+      listApps() {
+        // The instance sends the list as JSON text, as limulator does.
+        return send('listApps', {}, (msg): MacosInstalledApp[] => {
+          const apps = typeof msg['apps'] === 'string' ? JSON.parse(msg['apps']) : msg['apps'];
+          return Array.isArray(apps) ? apps : [];
+        });
       },
 
       launchApp(app, options) {

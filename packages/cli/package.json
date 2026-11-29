@@ -78,7 +78,7 @@
         "description": "Build Android projects on cloud Gradle sandboxes: create, list, get, delete, sync, build, run, pull-file, logs, use, tools, attach-emulator, detach-emulator"
       },
       "macos": {
-        "description": "Execute any task on remote macOS virtual machines: create, list, get, delete, run (exec), ssh, forward, tunnel, launch-app, terminate-app, app-log, screenshot, tap, type, press-key, scroll, drag (swipe), record, speaker, perf, ca, snapshot, recordings, app-logs, events, perf-captures"
+        "description": "Execute any task on remote macOS virtual machines: create, list, get, delete, run (exec), ssh, forward, tunnel, list-apps, launch-app, terminate-app, app-log, screenshot, tap, type, press-key, scroll, drag (swipe), record, speaker, perf, ca, snapshot, recordings, app-logs, events, perf-captures"
       },
       "macos:ca": {
         "description": "Trust CA certificates on a running macOS instance: add"
