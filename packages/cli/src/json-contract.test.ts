@@ -1,5 +1,8 @@
+import { openInBrowser } from './lib/browser';
+import { registerCreatedInstance } from './lib/config';
 import { EventEmitter } from 'events';
 import { spawn } from 'child_process';
+import { startDetached } from './lib/detached';
 import {
   ensureDaemonSession,
   getAndroidInstanceClient,
@@ -13,6 +16,9 @@ import { loadXcodeVersionPreference } from './lib/config';
 import { streamBuildCommand } from './lib/build-command-helpers';
 
 jest.mock('@limrun/api', () => ({ ...jest.requireActual('@limrun/api'), createInstanceClient: jest.fn() }));
+
+jest.mock('./lib/browser', () => ({ openInBrowser: jest.fn() }));
+jest.mock('./lib/detached', () => ({ ...jest.requireActual('./lib/detached'), startDetached: jest.fn() }));
 
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: jest.fn() }));
 jest.mock('./lib/config', () => ({
@@ -60,6 +66,8 @@ let cleanup: jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(openInBrowser).mockResolvedValue(true);
+  jest.mocked(loadXcodeVersionPreference).mockReset().mockReturnValue(null);
   stdout = '';
   stderr = '';
   jest.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
@@ -98,6 +106,11 @@ beforeEach(() => {
       'stopRecording',
       'startRecordingSession',
       'stopRecordingSession',
+      'setPermission',
+      'getPermission',
+      'resetKeychain',
+      'restartServices',
+      'setOrientation',
     ].map((name) => [name, jest.fn().mockResolvedValue(undefined)]),
   );
   client.startRecordingSession!.mockResolvedValue('run-1');
@@ -106,6 +119,7 @@ beforeEach(() => {
   jest.mocked(daemon.listActiveSessions).mockReturnValue([]);
   jest.mocked(daemon.isDaemonRunning).mockReturnValue(false);
   jest.mocked(spawn).mockReturnValue({ pid: 11656, unref: jest.fn() } as never);
+  jest.mocked(startDetached).mockResolvedValue({ pid: 11656, logPath: '/tmp/connect.log', ready: {} });
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -135,6 +149,7 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
     resolveXcodeClient: async () => client,
     resolveGradleClient: async () => client,
     consoleStreamUrl: () => 'https://console.example.test',
+    consoleBuildUrl: () => 'https://console.example.test/builds',
     signedStreamUrl: () => undefined,
   });
   const resource = {
@@ -208,6 +223,59 @@ describe.each([false, true])('device actions with daemon=%s', (session) => {
   test('keyboard toggle identifies the instance without inventing visibility', async () => {
     await command('ios/toggle-keyboard').run();
     expect(JSON.parse(stdout)).toEqual({ ok: true, instanceId: target.id });
+  });
+  test('iOS permissions report the app, service and status', async () => {
+    await command('ios/permission/set', {
+      bundle_id: 'com.example.app',
+      service: 'photos',
+      status: 'limited',
+    }).run();
+    expect(client.setPermission).toHaveBeenCalledWith('com.example.app', 'photos', 'limited');
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      bundleId: 'com.example.app',
+      service: 'photos',
+      status: 'limited',
+    });
+    stdout = '';
+    client.getPermission!.mockResolvedValue('denied');
+    await command('ios/permission/get', { bundle_id: 'com.example.app', service: 'camera' }).run();
+    expect(JSON.parse(stdout)).toEqual({
+      instanceId: target.id,
+      bundleId: 'com.example.app',
+      service: 'camera',
+      status: 'denied',
+    });
+  });
+  test('iOS keychain reset, service restarts and orientation identify the instance', async () => {
+    await command('ios/keychain/reset').run();
+    expect(client.resetKeychain).toHaveBeenCalled();
+    expect(JSON.parse(stdout)).toEqual({ ok: true, instanceId: target.id });
+    stdout = '';
+    const restart = command('ios/restart-services');
+    Object.assign(restart, {
+      parse: async () => ({
+        argv: ['com.apple.SpringBoard', 'com.apple.tccd'],
+        args: {},
+        flags: { json: true },
+      }),
+    });
+    await restart.run();
+    expect(client.restartServices).toHaveBeenCalledWith(['com.apple.SpringBoard', 'com.apple.tccd']);
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      services: ['com.apple.SpringBoard', 'com.apple.tccd'],
+    });
+    stdout = '';
+    await command('ios/set-orientation', { orientation: 'portrait-upside-down' }).run();
+    expect(client.setOrientation).toHaveBeenCalledWith('PortraitUpsideDown');
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      orientation: 'portrait-upside-down',
+    });
   });
   test.each(['android', 'ios'])('%s key result includes modifiers', async (platform) => {
     await command(`${platform}/press-key`, { key: 'a' }, { modifier: ['shift', 'control'] }).run();
@@ -291,15 +359,18 @@ test.each(['android', 'ios', 'xcode', 'gradle'])('%s delete emits the resource I
 });
 
 test.each([true, false])('Android create emits the API resource with connect=%s', async (connect) => {
-  await command('android/create', {}, { connect, daemon: true, open: true, 'hard-timeout': '10m' }).run();
-  expect(JSON.parse(stdout)).toEqual(instance);
+  const c = command('android/create', {}, { connect, daemon: true, open: true, 'hard-timeout': '10m' });
+  c.client.androidInstances.create.mockResolvedValue(signedInstance);
+  await c.run();
+  expect(JSON.parse(stdout)).toEqual({ ...instance, consoleUrl: 'https://console.example.test' });
+  expect(openInBrowser).not.toHaveBeenCalled();
   expect(stderr).toBe('');
-  expect(spawn).toHaveBeenCalledTimes(connect ? 1 : 0);
+  expect(startDetached).toHaveBeenCalledTimes(connect ? 1 : 0);
 });
 
 test('Android create retains human tunnel instructions without --json', async () => {
   await command('android/create', {}, { json: false, connect: true, daemon: true }).run();
-  expect(stdout).toContain('ADB tunnel starting in background (PID 11656).');
+  expect(stdout).toContain('ADB tunnel running in background (PID 11656, log /tmp/connect.log).');
   expect(stdout).toContain(`lim android delete ${instance.metadata.id}`);
 });
 
@@ -585,9 +656,10 @@ test.each([false, true])('Android foreground create emits JSON before waiting, r
     return originalOn(event as never, handler);
   }) as typeof process.on);
   const c = command('android/create', {}, { connect: true, daemon: rm, rm });
+  c.client.androidInstances.create.mockResolvedValue(signedInstance);
   const running = c.run();
   for (let i = 0; i < 20 && signals.length < (rm ? 2 : 1); i++) await new Promise(setImmediate);
-  expect(JSON.parse(stdout)).toEqual(instance);
+  expect(JSON.parse(stdout)).toEqual({ ...instance, consoleUrl: 'https://console.example.test' });
   expect(api.createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ logLevel: 'warn' }));
   signals[signals.length - 1]!();
   await running;
@@ -679,7 +751,7 @@ test.each(['ios', 'android'])(
         quality: 8,
         persist: true,
         'persist-ttl': '24h',
-        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false } : {}),
+        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false, audio: false } : {}),
       },
     ).run();
     expect(JSON.parse(stdout)).toEqual({
@@ -690,7 +762,7 @@ test.each(['ios', 'android'])(
       quality: 8,
       persist: true,
       persistTtlSeconds: 86400,
-      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false } : {}),
+      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false, audio: false } : {}),
     });
   },
 );
@@ -798,6 +870,7 @@ describe.each(['android', 'ios'])('%s foreground launch lifecycle', (platform) =
 
 test.each([
   ['xcode/detach-simulator', 'detachSimulator'],
+  ['xcode/detach-macos', 'detachMacOS'],
   ['gradle/detach-emulator', 'detachEmulator'],
 ])('%s returns detached status without deleting instances', async (name, method) => {
   client[method!] = jest.fn().mockResolvedValue({ attached: false });
@@ -807,6 +880,32 @@ test.each([
   expect(JSON.parse(stdout)).toEqual({ attached: false });
   expect(cmd.client.xcodeInstances.delete).not.toHaveBeenCalled();
   expect(cmd.client.gradleInstances.delete).not.toHaveBeenCalled();
+});
+
+test('xcode attach-macos sends the macOS instance and never prints its token', async () => {
+  client.attachMacOS = jest.fn().mockResolvedValue({
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  const c = command('xcode/attach-macos', { macosId: 'macos_abc' });
+  c.resolveMacosTarget = () => ({
+    id: 'macos_abc',
+    type: 'macos',
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  await c.run();
+  expect(client.attachMacOS).toHaveBeenCalledWith({
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  expect(JSON.parse(stdout)).toEqual({
+    xcodeInstanceId: target.id,
+    macosInstanceId: 'macos_abc',
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  expect(stdout + stderr).not.toContain('secret');
 });
 
 describe('xcode test NDJSON', () => {
@@ -1069,4 +1168,70 @@ describe('ios perf', () => {
       expect(stdout).toBe('');
     });
   });
+});
+
+const signedInstance = {
+  ...instance,
+  status: { ...instance.status, signedStreamUrl: 'https://console.example.test/signedStream#token=secret' },
+};
+
+test.each(['android', 'ios', 'xcode', 'gradle'])(
+  '%s create omits signed links from JSON without changing the cached resource',
+  async (platform) => {
+    const c = command(`${platform}/create`);
+    c.client[`${platform}Instances`].create.mockResolvedValue(signedInstance);
+    await c.run();
+    expect(JSON.parse(stdout)).toEqual({
+      ...instance,
+      consoleUrl:
+        platform === 'gradle' ? 'https://console.example.test/builds' : 'https://console.example.test',
+    });
+    expect(registerCreatedInstance).toHaveBeenCalledWith(signedInstance);
+    expect(signedInstance.status.signedStreamUrl).toContain('token=secret');
+  },
+);
+
+test.each(['android', 'ios', 'xcode'])(
+  '%s create opens only the console link where auto-open is supported',
+  async (platform) => {
+    const c = command(`${platform}/create`, {}, { json: false, open: true });
+    c.client[`${platform}Instances`].create.mockResolvedValue(signedInstance);
+    c.signedStreamUrl = () => signedInstance.status.signedStreamUrl;
+    await c.run();
+    expect(stdout).toContain('Console URL: https://console.example.test');
+    expect(stdout + stderr).not.toContain('signedStream');
+    expect(stdout + stderr).not.toContain('token=secret');
+    if (platform === 'xcode') expect(openInBrowser).not.toHaveBeenCalled();
+    else expect(openInBrowser).toHaveBeenCalledWith('https://console.example.test');
+  },
+);
+
+test.each([
+  ['ios', 'xcode', 'xcode'],
+  ['xcode', 'ios', 'simulator'],
+])('%s create omits signed links from its attached %s instance', async (platform, flag, field) => {
+  const c = command(`${platform}/create`, {}, { [flag]: true });
+  c.client.iosInstances.create.mockResolvedValue(signedInstance);
+  c.client.xcodeInstances.createClient = jest.fn().mockResolvedValue({
+    attachSimulator: jest.fn().mockResolvedValue({ alreadyAttached: false }),
+  });
+  await c.run();
+  const result = JSON.parse(stdout);
+  expect(result.status).toEqual(instance.status);
+  expect(result[field].status).toEqual(instance.status);
+  expect(result.consoleUrl).toBe('https://console.example.test');
+  expect(result[field].consoleUrl).toBe('https://console.example.test');
+  expect(result.attach).toMatchObject({ alreadyAttached: false });
+  expect(stdout + stderr).not.toContain('token=secret');
+});
+
+test.each(['android', 'ios'])('%s create respects --no-open, --quiet, and --json', async (platform) => {
+  for (const flags of [
+    { json: false, open: false },
+    { json: false, open: true, quiet: true },
+    { json: true, open: true },
+  ]) {
+    await command(`${platform}/create`, {}, flags).run();
+  }
+  expect(openInBrowser).not.toHaveBeenCalled();
 });

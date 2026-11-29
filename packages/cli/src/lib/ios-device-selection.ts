@@ -7,11 +7,15 @@ export type IosDeviceSelection = NonNullable<Parameters<XcodeClient['attachNewSi
 /** iOS models and major versions the --model and --os-version flags accept. */
 export const IOS_MODELS: NonNullable<IosInstanceCreateParams.Spec['model']>[] = [
   'iphone',
+  'iphone-se',
+  'iphone-17e',
+  'iphone-16-pro-max',
+  'ipad-pro-13',
   'iphone-duo',
   'ipad',
   'watch',
 ];
-export const IOS_OS_VERSIONS = ['26', '27'];
+export const IOS_OS_VERSIONS = ['18', '26', '27'];
 
 /** Maps the --os-version and --model flag values to the spec fields that select the simulator. */
 export function iosDeviceSelection(osVersion?: string, model?: string): IosDeviceSelection {

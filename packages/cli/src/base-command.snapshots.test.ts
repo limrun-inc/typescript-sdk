@@ -60,7 +60,7 @@ class TestCommand extends BaseCommand {
   resolve(id?: string) {
     return this.resolveXcodeTargetOrCreate(id);
   }
-  apply(config?: XcodeCacheConfig) {
+  apply(config?: XcodeCacheConfig & { ttlSeconds?: number }) {
     return this.applyBuildCacheToTarget(target, config);
   }
   snapshotTip() {
@@ -91,6 +91,20 @@ test('build outcomes respect snapshot opt-out and JSON output', async () => {
   Object.assign(cmd, { isJsonEnabled: () => true });
   expect(await cmd.snapshotTip()).toBe('');
   expect(cmd.getCache).not.toHaveBeenCalled();
+});
+
+test('TTL on an existing sandbox reuses its save key and never derives one', async () => {
+  const cmd = new TestCommand([], {} as never);
+  cmd.configure({ 'snapshot-ttl': '1h' }, '/repo/apps/ios');
+  await cmd.apply({ ttlSeconds: 3600 });
+  expect(projectSnapshotKey).not.toHaveBeenCalled();
+  expect(cmd.bind).not.toHaveBeenCalled();
+  expect(cmd.warn).toHaveBeenCalledWith(expect.stringContaining('--snapshot-ttl has no effect'));
+  cmd.getCache.mockResolvedValue({ config: { key: 'existing' } });
+  await cmd.apply({ ttlSeconds: 3600 });
+  expect(cmd.bind).toHaveBeenCalledWith(target.id, 'existing', {
+    body: { key: 'existing', ttlSeconds: 3600 },
+  });
 });
 
 test('snapshot status errors do not affect build outcomes', async () => {
@@ -141,7 +155,7 @@ test('existing instances are neither replaced nor rebound by the default', async
   expect(cmd.bind).not.toHaveBeenCalled();
   expect(projectSnapshotKey).not.toHaveBeenCalled();
   await cmd.apply({ key: 'explicit' });
-  expect(cmd.bind).toHaveBeenCalledWith(target.id, 'explicit');
+  expect(cmd.bind).toHaveBeenCalledWith(target.id, 'explicit', undefined);
 });
 
 test.each([XcodeBuild, XcodeTest, XcodeSync])(

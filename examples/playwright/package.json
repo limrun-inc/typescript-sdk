@@ -14,7 +14,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@limrun/api": "^0.50.0",
+    "@limrun/api": "^0.79.6",
     "playwright": "1.60.0"
   },
   "devDependencies": {

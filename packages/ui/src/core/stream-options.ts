@@ -50,6 +50,16 @@ export interface DeviceStreamLiveOptions {
   onCameraDemandChange?: (active: boolean, granted?: boolean, camera?: CameraCaptureInfo) => void;
   onCameraStats?: (stats: CameraStreamStats | null) => void;
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
+  /**
+   * False asks the device to send its speaker output, which
+   * elements passed to `attachAudio` play in sync with the screen. Defaults to
+   * true, so a stream nobody listens to carries no sound. Muting those
+   * elements stays with the caller, because only a user gesture lets a
+   * browser play sound.
+   */
+  speakerMuted?: boolean;
+  /** The browser refused unmuted speaker audio, so an attached audio element went muted. */
+  onSpeakerBlocked?: () => void;
 }
 
 export type DeviceStreamOptions = DeviceStreamLiveOptions & {
@@ -57,9 +67,9 @@ export type DeviceStreamOptions = DeviceStreamLiveOptions & {
   watchOnly?: boolean;
   sessionId?: string;
   /** Required with proxy transports; direct instance URLs can supply the platform implicitly. */
-  platform?: 'ios' | 'android';
+  platform?: 'ios' | 'android' | 'macos';
   deviceModel?: 'iphone-duo';
 } & (
     | { url: string; token: string; transport?: never }
-    | { transport: DeviceStreamTransport; platform: 'ios' | 'android'; url?: never; token?: never }
+    | { transport: DeviceStreamTransport; platform: 'ios' | 'android' | 'macos'; url?: never; token?: never }
   );

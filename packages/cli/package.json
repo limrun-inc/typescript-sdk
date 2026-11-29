@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.56.0",
+  "version": "0.65.5",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -26,7 +26,7 @@
     "test": "jest"
   },
   "dependencies": {
-    "@limrun/api": "0.72.0",
+    "@limrun/api": "0.79.6",
     "@oclif/core": "^4",
     "cli-progress": "^3.12.0",
     "cli-table3": "^0.6.5",
@@ -53,6 +53,9 @@
     "commands": "./dist/commands",
     "topicSeparator": " ",
     "topics": {
+      "support": {
+        "description": "Open support tickets for an organization."
+      },
       "android": {
         "description": "Execute any task on remote Android Emulators: create, list, get, delete, connect, sync, screenshot, tap, tap-element, find-element, element-tree, type, press-key, scroll, open-url, install, launch-app, terminate-app, app-log, logcat, record, play-on-microphone, set-wifi-bandwidth, adb-shell, ca, proxy, blocklist"
       },
@@ -74,8 +77,20 @@
       "gradle": {
         "description": "Build Android projects on cloud Gradle sandboxes: create, list, get, delete, sync, build, run, pull-file, logs, use, tools, attach-emulator, detach-emulator"
       },
+      "macos": {
+        "description": "Execute any task on remote macOS virtual machines: create, list, get, delete, run (exec), ssh, forward, tunnel, launch-app, terminate-app, app-log, screenshot, tap, type, press-key, scroll, drag (swipe), record, speaker, perf, ca, snapshot, recordings, app-logs, events, perf-captures"
+      },
+      "macos:ca": {
+        "description": "Trust CA certificates on a running macOS instance: add"
+      },
+      "macos:snapshot": {
+        "description": "List, inspect and delete macOS disk snapshots: list, get, delete"
+      },
+      "macos:tunnel": {
+        "description": "Let a macOS instance reach destinations on this machine: status, stop"
+      },
       "ios": {
-        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, tap-element, element-tree, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, camera, microphone, perform, ls, push-file, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
+        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, tap-element, element-tree, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
       },
       "ios:blocklist": {
         "description": "Block domains on a running iOS instance: add, remove, list, clear"
@@ -99,7 +114,7 @@
         "description": "Manage and run private tunnels that instances name at create time: create, list, update, rotate, delete, run"
       },
       "xcode": {
-        "description": "Execute any task on remote XCode sandboxes: create, list, get, delete, sync, build, test, run, pull-file, use, tools, rbe, attach-simulator, detach-simulator, version"
+        "description": "Execute any task on remote XCode sandboxes: create, list, get, delete, sync, build, test, run, pull-file, use, tools, rbe, attach-simulator, detach-simulator, attach-macos, detach-macos, version"
       },
       "bazel": {
         "description": "Build with Bazel on Limrun's build plane: setup"
@@ -114,13 +129,16 @@
       "ios:snapshot": {
         "description": "Manage saved iOS simulator apps and data: list, get, delete, flush"
       },
+      "gradle:snapshot": {
+        "description": "Manage saved Gradle build state: list, get, delete, flush"
+      },
       "access-token": {
         "description": "Create and revoke temporary access tokens: create, revoke"
       }
     }
   },
   "engines": {
-    "node": ">=20.18.1"
+    "node": ">=20.9.0"
   },
   "files": [
     "dist",

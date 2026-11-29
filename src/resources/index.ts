@@ -3,12 +3,15 @@
 export {
   XcodeSnapshots,
   IOSSnapshots,
+  GradleSnapshots,
   type XcodeSnapshot,
+  type GradleSnapshot,
   type IOSSnapshot,
   type SnapshotList,
   type SnapshotListParams,
 } from './snapshots';
 
+export { SupportTickets, type SupportTicket, type SupportTicketCreateParams } from './support-tickets';
 export {
   Analytics,
   type AnalyticsInstancesResponse,
@@ -42,6 +45,14 @@ export {
   type GradleInstanceListParams,
   type GradleInstancesItems,
 } from './gradle-instances';
+export {
+  MacosInstances,
+  type MacosInstance,
+  type MacosInstanceUpdateParams,
+  type MacosInstanceCreateParams,
+  type MacosInstanceListParams,
+  type MacosInstancesItems,
+} from './macos-instances';
 export {
   type IosInstance,
   type IosInstanceUpdateParams,
@@ -89,11 +100,14 @@ export {
   type XcodeCloudSigningMethod,
   type ReactNativeBuildConfig,
   type SimulatorAttachResult,
+  type SimulatorDebugSymbols,
   type SimulatorStatus,
   type SimulatorBuildStatus,
   type SimulatorAttachment,
   type SimulatorDeviceInfo,
   type SimulatorInstallState,
+  type MacOSAttachment,
+  type MacOSStatus,
   type RbeInstallResult,
   type XcodeBuildLog,
   type BazelBuildLog,
@@ -112,6 +126,17 @@ export {
   type GradleBuildOptions,
   type GradleBuildLog,
 } from './gradle-instances-helpers';
+// Side-effect import, as for Gradle: grafts createClient onto MacosInstances.
+import './macos-instances-helpers';
+export {
+  type MacosCreateClientParams,
+  type MacosClient,
+  type MacosPoint,
+  type MacosModifier,
+  type MacosSshAccess,
+  type MacosSnapshotRestoreOptions,
+  type MacosSnapshotProgress,
+} from './macos-instances-helpers';
 
 export {
   AccessTokens,

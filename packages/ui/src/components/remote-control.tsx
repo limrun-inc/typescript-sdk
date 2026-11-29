@@ -1,5 +1,14 @@
 import { createDeviceStream, type DeviceStream } from '../core/device-stream';
-import { detectPlatform, debugLog, debugWarn, safeInvoke, type DevicePlatform } from '../core/stream-utils';
+import {
+  detectPlatform,
+  debugLog,
+  debugWarn,
+  cancelSpeakerRetry,
+  playSpeaker,
+  safeInvoke,
+  type DevicePlatform,
+} from '../core/stream-utils';
+import { MACBOOK, MACBOOK_EXTRA_HEIGHT, MACBOOK_SCREEN_RAISE, MACBOOK_WIDTH } from './macbook-geometry';
 import type {
   ScreenshotData,
   ImperativeKeyboardEvent,
@@ -10,7 +19,9 @@ import type {
 export type { RemoteControlConnectionState, MicrophoneState, CameraStreamStats } from '../core/stream-types';
 export { withAuthenticationToken } from '../core/stream-utils';
 import React, {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -23,8 +34,13 @@ import './remote-control.css';
 
 import { type DuoState, type DuoOrientation } from '../core/duo';
 const DuoView = lazy(() => import('./duo-view'));
+// three.js loads only when a viewer picks the 3D MacBook.
+const MacbookFrame = lazy(() => import('./macbook-frame'));
 
-import { ANDROID_KEYS, AMOTION_EVENT, codeMap } from '../core/constants';
+import { ANDROID_KEYS, AMOTION_EVENT, MAC_INPUT_ACTION, codeMap } from '../core/constants';
+import { macKeyCodeFor } from '../core/mac-keys';
+import { MacPointer, type MacTouchScreen, type MacTouchType } from '../core/mac-pointer';
+import { DeviceModeToggle, useDeviceView } from './device-view';
 import type { PlaybackStats } from '../core/playback-stats';
 
 import {
@@ -32,6 +48,7 @@ import {
   createInjectKeycodeMessage,
   createSetClipboardMessage,
   createTwoFingerTouchControlMessage,
+  createMacKeyMessage,
 } from '../core/webrtc-messages';
 import { type AxStatus, type AndroidElementTreeOptions } from '../core/ax-fetcher';
 import { AxElement, AxSnapshot, axElementAtPoint, axSnapshotsEqual } from '../core/ax-tree';
@@ -57,6 +74,7 @@ export interface RemoteControlProps {
   url: string;
 
   // token is used to authenticate the connection to the instance.
+  // A new value keeps the current stream; reconnects use the latest one.
   token: string;
 
   // className is the class name to apply to the component
@@ -66,8 +84,7 @@ export interface RemoteControlProps {
   // sessionId is a unique identifier for the WebRTC session
   // with the source to prevent conflicts between other
   // users connected to the same source.
-  // If empty, the component generates a random one on mount and when the token changes.
-  // If supplied, change it whenever the token changes.
+  // If empty, the component generates a random one on mount.
   sessionId?: string;
 
   // openUrl is the URL to open in the instance when the
@@ -80,11 +97,31 @@ export interface RemoteControlProps {
   // around the video. Defaults to true.
   showFrame?: boolean;
 
-  /** Enables the official iPhone Duo's native displays and interactive folding frame. */
-  deviceModel?: 'iphone-duo';
+  /**
+   * Opens a macOS guest's MacBook's lid, with the stream on its screen, each time the 3D MacBook
+   * appears. Defaults to true. It never plays for a viewer who prefers reduced motion, and other
+   * platforms and the 2D frame ignore it.
+   */
+  animateLid?: boolean;
 
-  /** Optional prepared Duo GLB, supplied and licensed by the host application. */
+  /**
+   * The iOS model behind the stream. iphone-duo enables the official iPhone Duo's native displays and
+   * interactive folding frame; iphone-se and iphone-17e pick their own device frames.
+   */
+  deviceModel?: RemoteControlDeviceModel;
+
+  /**
+   * A prepared iPhone Duo GLB for the 3D Duo, in place of the one the default entry bundles.
+   * Without either, as with the lite entry, a simpler built-in Duo is drawn.
+   */
   duoModelUrl?: string;
+
+  /**
+   * A prepared MacBook GLB for a macOS guest's 3D MacBook, in place of the one the default entry
+   * bundles. scripts/prepare-macbook-model.mjs makes one. Without either, as with the lite entry,
+   * a simpler built-in MacBook is drawn.
+   */
+  macbookModelUrl?: string;
 
   // When true, drops after a working session auto-reconnect instead of
   // surfacing the manual "Retry" button. Defaults to true.
@@ -279,6 +316,23 @@ export interface RemoteControlProps {
    * track mid-stream, and when capture stops.
    */
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
+
+  /**
+   * Plays the device's speaker output in sync with the screen
+   * when false. Defaults to true, and the device sends no sound while every
+   * viewer is muted. Unmute from a click handler or after other user
+   * interaction, because browsers refuse sound before it. Changing it never
+   * reconnects the stream.
+   */
+  speakerMuted?: boolean;
+
+  /**
+   * Fires when the browser refuses to play the sound, for example when the
+   * audio arrives or reconnects long after the click that unmuted it. The
+   * sound stays off until the next click or key press on the page, unless the
+   * caller sets `speakerMuted` first.
+   */
+  onSpeakerBlocked?: () => void;
 }
 
 export interface RemoteControlHandle {
@@ -318,13 +372,40 @@ const motionActionToString = (action: number): string => {
   return match?.[0] ?? String(action);
 };
 
+export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo';
+
+/** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
+type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
+
 export type RemoteControlPlatformAssets = {
   frame?: string;
   frameLandscape?: string;
   tabletFrame?: string;
   tabletFrameLandscape?: string;
+  /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
+  modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
+  /**
+   * Where a macOS frame image's screen opening sits, as fractions of the image's width and height
+   * from its top left. A macOS `frame` needs it; without both, the MacBook is drawn in CSS. `notch`
+   * is the share of the opening's height a notch takes at its top: the stream then starts at the
+   * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
+   * MacBook.
+   */
+  screen?: { left: number; top: number; width: number; height: number; notch?: number };
+  /**
+   * The prepared GLB the platform's 3D device draws: the iPhone Duo for iOS, and the MacBook for
+   * macOS, whose nodes scripts/prepare-macbook-model.mjs describes. The default entry's load only
+   * when the 3D view appears.
+   */
+  model?: RemoteControlModel;
   loadingLogo?: string;
 };
+
+/**
+ * A prepared 3D model, as a URL or a function that resolves to one when the 3D view first needs it.
+ * A function keeps a large model out of the page until then; pass the same function each render.
+ */
+export type RemoteControlModel = string | (() => Promise<string>);
 
 export type RemoteControlAssets = Partial<Record<DevicePlatform, RemoteControlPlatformAssets>>;
 
@@ -335,6 +416,11 @@ type DeviceConfig = {
     portrait: { heightMultiplier?: number; widthMultiplier?: number };
     landscape: { heightMultiplier?: number; widthMultiplier?: number };
   };
+  /**
+   * A home button drawn on the frame, as fractions of the frame's long side: its center's distance
+   * from the frame's center, below it in portrait and right of it in landscape, and its diameter.
+   */
+  homeButton?: { offset: number; diameter: number };
 };
 
 const ANDROID_TABLET_VIDEO_WIDTH = 1920;
@@ -366,6 +452,57 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
       portrait: { heightMultiplier: 0.967 },
       landscape: { widthMultiplier: 0.962 },
     },
+  },
+  // A macOS virtual machine is a desktop display. Its MacBook Pro frame is drawn in CSS around
+  // whatever size the guest display has; see MACBOOK below.
+  macos: {
+    videoBorderRadiusMultiplier: 0,
+    loadingLogoSize: '10%',
+    videoPosition: {
+      portrait: { heightMultiplier: 1 },
+      landscape: { widthMultiplier: 1 },
+    },
+  },
+};
+
+// The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
+// screen openings: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
+// The SE screen has square corners; the 17e's have a radius of about 47 points.
+const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
+  'iphone-se': {
+    videoBorderRadiusMultiplier: 0,
+    loadingLogoSize: '20%',
+    videoPosition: {
+      portrait: { heightMultiplier: 667 / 889 },
+      landscape: { widthMultiplier: 667 / 889 },
+    },
+    // The SE has no home indicator, so its frame's home button is the way home: 64 points across,
+    // centered in the bottom bezel 389 points below the frame's center.
+    homeButton: { offset: 389 / 889, diameter: 64 / 889 },
+  },
+  'iphone-17e': {
+    videoBorderRadiusMultiplier: 47.33 / 452,
+    loadingLogoSize: '20%',
+    videoPosition: {
+      portrait: { heightMultiplier: 844 / 888 },
+      landscape: { widthMultiplier: 844 / 888 },
+    },
+  },
+};
+
+// A guest that has not sent video yet is laid out at this shape.
+const MACBOOK_PLACEHOLDER_ASPECT = 16 / 10;
+// Room above the MacBook for its 2D and 3D switch, which would otherwise cover the guest's menu bar.
+const MACBOOK_TOOLBAR_SPACE = 44;
+
+// The tablet artwork has a 1600 × 2560 screen opening in an 1837 × 2798 frame.
+// Phone insets enlarge the video behind its wider bezel and hide the screen edges.
+const androidTabletConfig: DeviceConfig = {
+  videoBorderRadiusMultiplier: 32 / 1837,
+  loadingLogoSize: '40%',
+  videoPosition: {
+    portrait: { heightMultiplier: 2560 / 2798 },
+    landscape: { widthMultiplier: 2560 / 2798 },
   },
 };
 
@@ -414,8 +551,10 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       openUrl,
       watchOnly: requestedWatchOnly = false,
       showFrame = true,
+      animateLid = true,
       deviceModel,
       duoModelUrl,
+      macbookModelUrl,
       autoReconnect,
       jitterBufferTargetMs,
       onPlaybackStats,
@@ -434,6 +573,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onTrace,
       microphoneEnabled = false,
       onMicrophoneStateChange,
+      speakerMuted = true,
+      onSpeakerBlocked,
     }: RemoteControlProps,
     ref,
   ) => {
@@ -444,7 +585,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const frameRef = useRef<HTMLImageElement>(null);
     const [detectedDuo, setDetectedDuo] = useState(false);
     const isDuo = deviceModel === 'iphone-duo' || detectedDuo;
+    // The stream only needs to know about the Duo's displays. Other models pick a frame, and
+    // changing the frame must not restart a live stream.
+    const streamDeviceModel = deviceModel === 'iphone-duo' ? deviceModel : undefined;
     const innerVideoRef = useRef<HTMLVideoElement>(null);
+    const audioRef = useRef<HTMLAudioElement>(null);
     const [duoState, setDuoState] = useState<DuoState | null>(null);
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
@@ -456,6 +601,17 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [isLandscape, setIsLandscape] = useState(false);
     const [useAndroidTabletFrame, setUseAndroidTabletFrame] = useState(false);
     const [videoStyle, setVideoStyle] = useState<React.CSSProperties>({});
+    const [homeButtonStyle, setHomeButtonStyle] = useState<React.CSSProperties | null>(null);
+    const [macbookStyle, setMacbookStyle] = useState<React.CSSProperties | null>(null);
+    // The black glass of the 2D MacBook's screen, behind the stream, where a stream of another shape
+    // leaves bars.
+    const [macbookScreenStyle, setMacbookScreenStyle] = useState<React.CSSProperties | null>(null);
+    // The stream's aspect ratio, which the 3D MacBook's built-in model takes for its screen.
+    const [macbookAspect, setMacbookAspect] = useState<number | null>(null);
+    // The MacBook's 2D and 3D choice. As the 3D MacBook takes over, the 2D view lets go of the guest's
+    // pointer, since it stops taking input.
+    const macbookView = useDeviceView(() => macPointerRef.current?.release());
+    const macbook3dRef = useRef(false);
     const lastVideoSize = useRef<{ width: number; height: number } | null>(null);
     // Map to track active pointers for real touch/mouse single-finger events.
     // Key: pointerId (-1 for mouse, touch.identifier for touch), Value: { x: number, y: number }
@@ -546,23 +702,75 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       () =>
         propSessionId ||
         Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join(''),
-      [propSessionId, token],
+      [propSessionId],
     );
-    const config = deviceConfig[platform];
+    const framedModel =
+      platform === 'ios' && deviceModel && deviceModel !== 'iphone-duo' ? deviceModel : undefined;
+    const config =
+      platform === 'android' && useAndroidTabletFrame ? androidTabletConfig
+      : framedModel ? iosModelConfig[framedModel]
+      : deviceConfig[platform];
     const platformAssets = assets?.[platform];
+    const modelFrame = framedModel && platformAssets?.modelFrames?.[framedModel];
     const frameImageSrc =
       platform === 'android' && useAndroidTabletFrame ?
         isLandscape ? platformAssets?.tabletFrameLandscape
         : platformAssets?.tabletFrame
+      : framedModel ?
+        isLandscape ? modelFrame?.frameLandscape
+        : modelFrame?.frame
       : isLandscape ? platformAssets?.frameLandscape
       : platformAssets?.frame;
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    const frameVisible = !isDuo && showFrame && !!frameImageSrc;
+    // A macOS frame is a MacBook, laid out around its own screen opening below.
+    const frameVisible = !isDuo && platform !== 'macos' && showFrame && !!frameImageSrc;
+    const macbookVisible = platform === 'macos' && showFrame;
+    // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
+    // entry's do, and drawn in CSS otherwise, as for the lite entry.
+    const macbookImage =
+      macbookVisible && platformAssets?.frame && platformAssets.screen ?
+        { src: platformAssets.frame, screen: platformAssets.screen }
+      : undefined;
+    const macbookImageRef = useRef<HTMLImageElement>(null);
+    // The viewer picked 3D, so the 3D MacBook loads; and it is on screen, taking input. Until it is,
+    // the 2D one stays and takes input.
+    const macbook3d = macbookVisible && macbookView.mode === '3d';
+    const macbook3dShown = macbookVisible && macbookView.shown === '3d';
+    macbook3dRef.current = macbook3dShown;
+    // A MacBook that goes away, with the frame turned off, comes back in 2D.
+    const chooseMacbookView = macbookView.choose;
+    useEffect(() => {
+      if (!macbookVisible) chooseMacbookView('2d');
+    }, [macbookVisible, chooseMacbookView]);
 
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
+
+    // Keys a macOS guest holds down. A key whose up the browser never delivers
+    // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
+    // guest keeps it held and later clicks and keys run as a shortcut.
+    const heldMacKeysRef = useRef(new Set<number>());
+    // A macOS guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
+    // blocks it, as it blocks every device's input.
+    const inputBlockedRef = useRef(false);
+    inputBlockedRef.current = inspectMode === true;
+    const macPointerRef = useRef<MacPointer | null>(null);
+    if (!macPointerRef.current) {
+      macPointerRef.current = new MacPointer(
+        (data) => clientRef.current?.sendControl(data),
+        () => inputBlockedRef.current,
+      );
+    }
+    const macPointer = macPointerRef.current;
+    useEffect(() => () => macPointer.release(), [macPointer]);
+    const releaseHeldMacKeys = useCallback(() => {
+      for (const keyCode of heldMacKeysRef.current) {
+        clientRef.current?.sendControl(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
+      }
+      heldMacKeysRef.current.clear();
+    }, []);
     const sendDuoControl = (type: string, parameters: object) =>
       clientRef.current?.sendDuoControl(type, parameters) ??
       Promise.reject(new Error('Simulator disconnected'));
@@ -1046,9 +1254,34 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       return axElementAtPoint(snapshot, axX, axY);
     };
 
+    // Where a touch screen's fingers land on a macOS guest's screen.
+    const macTouchScreen = (ctx: VideoMappingContext): MacTouchScreen => ({
+      map: (x, y) => {
+        const geometry = mapClientPointToVideo(ctx, x, y);
+        if (!geometry) return undefined;
+        return {
+          x: geometry.videoX,
+          y: geometry.videoY,
+          width: geometry.videoWidth,
+          height: geometry.videoHeight,
+        };
+      },
+      // A finger on the frame, or a letterbox bar, is not on the guest's screen.
+      contains: (x, y) => {
+        const relativeX = x - ctx.videoRect.left - ctx.offsetX;
+        const relativeY = y - ctx.videoRect.top - ctx.offsetY;
+        return (
+          relativeX >= 0 && relativeX <= ctx.actualWidth && relativeY >= 0 && relativeY <= ctx.actualHeight
+        );
+      },
+      scale: ctx.actualWidth > 0 ? ctx.videoWidth / ctx.actualWidth : 1,
+    });
+
     // Unified handler for both mouse and touch interactions
     const handleInteraction = (event: React.MouseEvent | React.TouchEvent) => {
-      if (isDuo) return;
+      // The Duo and the 3D MacBook take their own input, and their controls, such as a slider,
+      // need the browser's default handling.
+      if (isDuo || macbook3dRef.current) return;
       event.preventDefault();
       event.stopPropagation();
 
@@ -1082,6 +1315,39 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       // Select mode blocks device input — clicks/drags don't reach the
       // simulator. Hover-only mode falls through to the regular path.
       if (inspectMode === true) {
+        return;
+      }
+
+      // A macOS guest takes a desktop pointer: hover moves, every button, and no
+      // touch emulation or Alt two-finger gestures.
+      if (platform === 'macos') {
+        if (!ctx || !clientRef.current?.getState().controlReady) return;
+        if ('touches' in event) {
+          const touches = Array.from(event.touches, (touch) => ({ x: touch.clientX, y: touch.clientY }));
+          if (macPointer.touch(event.type as MacTouchType, touches, macTouchScreen(ctx))) {
+            videoRef.current?.focus();
+          }
+          return;
+        }
+        const geometry = mapClientPointToVideo(ctx, event.clientX, event.clientY);
+        if (!geometry) return;
+        const action =
+          event.type === 'mousedown' ? MAC_INPUT_ACTION.DOWN
+          : event.type === 'mouseup' ? MAC_INPUT_ACTION.UP
+          : MAC_INPUT_ACTION.MOVE;
+        // Leaving the view releases every button, so none stays held in the guest.
+        const buttons = event.type === 'mouseleave' ? 0 : event.buttons;
+        if (event.type === 'mousedown') videoRef.current?.focus();
+        macPointer.pointer(
+          action,
+          {
+            x: geometry.videoX,
+            y: geometry.videoY,
+            width: geometry.videoWidth,
+            height: geometry.videoHeight,
+          },
+          buttons,
+        );
         return;
       }
 
@@ -1358,6 +1624,30 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       if (!clientRef.current?.getState().controlReady) return;
       // Trackpad pinches arrive as ctrl+wheel; don't turn them into scrolls.
       if (event.ctrlKey) return;
+      // A macOS guest scrolls natively; no synthesized finger drag.
+      if (platform === 'macos') {
+        if (macbook3dRef.current) return;
+        const ctx = computeVideoMappingContext();
+        if (!ctx) return;
+        const relativeX = event.clientX - ctx.videoRect.left - ctx.offsetX;
+        const relativeY = event.clientY - ctx.videoRect.top - ctx.offsetY;
+        if (relativeX < 0 || relativeX > ctx.actualWidth || relativeY < 0 || relativeY > ctx.actualHeight) {
+          return;
+        }
+        const point = mapClientPointToVideo(ctx, event.clientX, event.clientY);
+        if (!point) return;
+        event.preventDefault();
+        const scale =
+          event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? ctx.actualHeight
+          : 1;
+        macPointer.scroll(
+          { x: point.videoX, y: point.videoY, width: point.videoWidth, height: point.videoHeight },
+          event.deltaX * scale,
+          event.deltaY * scale,
+        );
+        return;
+      }
       // If the user is already touching/dragging (or holding Alt for the
       // two-finger gesture), let that win - don't add a second fake finger.
       if (isAltHeldRef.current || twoFingerStateRef.current) return;
@@ -1479,24 +1769,30 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       };
       const handleWindowBlur = () => {
         updateAltHeld(false);
+        releaseHeldMacKeys();
+      };
+      const handleVisibilityChange = () => {
+        if (document.hidden) releaseHeldMacKeys();
       };
       // Use capture phase so these fire before handleKeyboard's stopPropagation
       window.addEventListener('keydown', handleKeyDown, true);
       window.addEventListener('keyup', handleKeyUp, true);
       window.addEventListener('blur', handleWindowBlur);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
       return () => {
         window.removeEventListener('keydown', handleKeyDown, true);
         window.removeEventListener('keyup', handleKeyUp, true);
         window.removeEventListener('blur', handleWindowBlur);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       };
-    }, []);
+    }, [releaseHeldMacKeys]);
 
     const handleKeyboard = (event: React.KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
       const inputFocused =
         document.activeElement === videoRef.current ||
-        (isDuo && document.activeElement === event.currentTarget);
+        ((isDuo || macbook3dRef.current) && document.activeElement === event.currentTarget);
       // Use the wrapper for conditional logging
       debugLog('Keyboard event:', {
         type: event.type,
@@ -1516,6 +1812,27 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       if (!clientRef.current?.getState().controlReady) {
         // Use the wrapper for conditional warning
         debugWarn('Data channel not ready for keyboard event:', clientRef.current?.getState().connection);
+        return;
+      }
+
+      // A macOS guest gets every key as pressed, modifiers included, so its own
+      // shortcuts work: Cmd+V pastes the guest's clipboard. The guest repeats a
+      // held key itself, so the browser's repeats are dropped.
+      if (platform === 'macos') {
+        if (event.type === 'keydown' && event.repeat) return;
+        const keyCode = macKeyCodeFor(event.code);
+        if (keyCode === undefined) {
+          debugLog(`Ignoring unmapped key for macOS: code=${event.code}`);
+          return;
+        }
+        if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
+        else heldMacKeysRef.current.delete(keyCode);
+        sendBinaryControlMessage(
+          createMacKeyMessage(
+            event.type === 'keydown' ? MAC_INPUT_ACTION.DOWN : MAC_INPUT_ACTION.UP,
+            keyCode,
+          ),
+        );
         return;
       }
 
@@ -1589,6 +1906,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       clientRef.current?.reconnect();
     };
     const callbacksRef = useRef({
+      onSpeakerBlocked,
       onAxSnapshotChange,
       onAxStatusChange,
       onCameraDemandChange,
@@ -1600,6 +1918,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onPlaybackStats,
     });
     callbacksRef.current = {
+      onSpeakerBlocked,
       onAxSnapshotChange,
       onAxStatusChange,
       onCameraDemandChange,
@@ -1616,7 +1935,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
       setVideoStyle({});
-    }, [url, deviceModel]);
+      setHomeButtonStyle(null);
+    }, [url, streamDeviceModel]);
 
     useEffect(() => {
       let active = true;
@@ -1630,7 +1950,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         token,
         sessionId,
         watchOnly,
-        deviceModel,
+        deviceModel: streamDeviceModel,
         autoReconnect,
         jitterBufferTargetMs,
         openUrl,
@@ -1639,6 +1959,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         axMaxBackoffMs,
         androidElementTreeOptions,
         microphoneEnabled,
+        speakerMuted,
         onStateChange: (state) => {
           // Preserve the loaded layout behind errors; the placeholder returns when a new attempt starts.
           if (
@@ -1663,6 +1984,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraDemandChange: (...args) => callbacksRef.current.onCameraDemandChange?.(...args),
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
+        onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -1671,23 +1993,41 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       });
       clientRef.current = client;
       const detach = videoRef.current ? client.attachVideo(videoRef.current) : undefined;
+      const detachAudio = audioRef.current ? client.attachAudio(audioRef.current) : undefined;
       client.start();
       return () => {
         active = false;
         client.dispose();
         detach?.();
+        detachAudio?.();
         clientRef.current = null;
       };
+      // Token rotation must not restart a healthy stream: the server checks
+      // the token only when a connection starts, so updateOptions carries it.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [url, token, propSessionId, deviceModel, latencyTraceRequested, watchOnly]);
+    }, [url, propSessionId, streamDeviceModel, latencyTraceRequested, watchOnly]);
+
+    // A layout effect runs while the click that unmuted is still in progress,
+    // so the browser treats the resumed sound as user-initiated.
+    useLayoutEffect(() => {
+      clientRef.current?.updateOptions({ speakerMuted });
+      const audio = audioRef.current;
+      if (!audio) return;
+      cancelSpeakerRetry(audio);
+      audio.muted = speakerMuted;
+      if (!speakerMuted && audio.srcObject) {
+        playSpeaker(audio, () => safeInvoke('onSpeakerBlocked', callbacksRef.current.onSpeakerBlocked));
+      }
+    }, [speakerMuted]);
 
     useEffect(() => {
       if (isDuo && innerVideoRef.current)
         return clientRef.current?.attachVideo(innerVideoRef.current, 'inner');
-    }, [isDuo, url, token, propSessionId, deviceModel, latencyTraceRequested, watchOnly]);
+    }, [isDuo, url, propSessionId, streamDeviceModel, latencyTraceRequested, watchOnly]);
 
     useEffect(() => {
       clientRef.current?.updateOptions({
+        token,
         openUrl,
         axPollIntervalMs,
         axMaxBackoffMs,
@@ -1701,6 +2041,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
       });
     }, [
+      token,
       autoReconnect,
       jitterBufferTargetMs,
       microphoneEnabled,
@@ -1756,12 +2097,109 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       // portrait stream, must not re-render the whole control.
       const updateVideoStyle = (next: React.CSSProperties) =>
         setVideoStyle((current) => (sameStyle(current, next) ? current : next));
+      const updateHomeButtonStyle = (next: React.CSSProperties | null) =>
+        setHomeButtonStyle((current) => (current && next && sameStyle(current, next) ? current : next));
+      const updateMacbookStyle = (next: React.CSSProperties | null) =>
+        setMacbookStyle((current) => (current && next && sameStyle(current, next) ? current : next));
 
       const updateVideoPosition = () => {
         const hasVideoSize = video.videoWidth > 0 && video.videoHeight > 0;
         if (hasVideoSize) lastVideoSize.current = { width: video.videoWidth, height: video.videoHeight };
         const size = lastVideoSize.current;
         const aspectRatio = size ? `${size.width} / ${size.height}` : undefined;
+        // The MacBook takes the stream's shape, so the largest screen whose frame fits the container
+        // sets both the video's size and the frame's.
+        const macbookFrame = macbookImageRef.current;
+        if (macbookImage && container) {
+          // The 3D MacBook takes the stream's shape whether or not the 2D image has loaded.
+          setMacbookAspect(size ? size.width / size.height : MACBOOK_PLACEHOLDER_ASPECT);
+          if (!macbookFrame?.naturalWidth) return;
+          // The image keeps its shape, and the stream keeps its own inside the image's opening,
+          // with black bars where the two differ.
+          const imageAspect = macbookFrame.naturalWidth / macbookFrame.naturalHeight;
+          const roomHeight = container.clientHeight - MACBOOK_TOOLBAR_SPACE;
+          const frameWidth =
+            container.clientHeight > 0 ?
+              Math.min(container.clientWidth, roomHeight * imageAspect)
+            : container.clientWidth;
+          if (frameWidth <= 0) return;
+          const frameHeight = frameWidth / imageAspect;
+          const shift = container.clientHeight > 0 ? MACBOOK_TOOLBAR_SPACE / 2 : 0;
+          const { screen } = macbookImage;
+          const notch = screen.notch ?? 0;
+          // The opening, in pixels from the frame's top left.
+          const openingLeft = screen.left * frameWidth;
+          const openingTop = screen.top * frameHeight;
+          const openingWidth = screen.width * frameWidth;
+          const openingHeight = screen.height * frameHeight;
+          // The stream keeps its shape in the opening. Under a notch it starts at the top, so the
+          // notch, drawn by the frame, covers the top of its menu bar as on a MacBook; without one
+          // it is centered.
+          const streamAspect = size ? size.width / size.height : MACBOOK_PLACEHOLDER_ASPECT;
+          const streamWidth = Math.min(openingWidth, openingHeight * streamAspect);
+          const streamHeight = streamWidth / streamAspect;
+          const streamLeft = openingLeft + (openingWidth - streamWidth) / 2;
+          const streamTop = notch > 0 ? openingTop : openingTop + (openingHeight - streamHeight) / 2;
+          // Offsets from the container's center, which the frame sits on, shifted below the switch.
+          const offset = (left: number, top: number, width: number, height: number) =>
+            `translate(calc(-50% + ${left + width / 2 - frameWidth / 2}px), calc(-50% + ${
+              top + height / 2 - frameHeight / 2 + shift
+            }px))`;
+          updateVideoStyle({
+            width: `${streamWidth}px`,
+            height: `${streamHeight}px`,
+            transform: offset(streamLeft, streamTop, streamWidth, streamHeight),
+          });
+          setMacbookScreenStyle((current) => {
+            const next = {
+              width: `${openingWidth}px`,
+              height: `${openingHeight}px`,
+              transform: offset(openingLeft, openingTop, openingWidth, openingHeight),
+            };
+            return current && sameStyle(current, next) ? current : next;
+          });
+          updateMacbookStyle({
+            width: `${frameWidth}px`,
+            height: `${frameHeight}px`,
+            transform: shift ? `translateY(${shift}px)` : undefined,
+          });
+          updateHomeButtonStyle(null);
+          recomputeOverlayGeometry();
+          return;
+        }
+        if (macbookVisible && container) {
+          const aspect = size ? size.width / size.height : MACBOOK_PLACEHOLDER_ASPECT;
+          const fitWidth = (container.clientWidth * 100) / MACBOOK_WIDTH;
+          const roomHeight = container.clientHeight - MACBOOK_TOOLBAR_SPACE;
+          const fitHeight = roomHeight / (1 / aspect + MACBOOK_EXTRA_HEIGHT / 100);
+          // A container whose height follows its content puts no limit on the height.
+          const screenWidth = container.clientHeight > 0 ? Math.min(fitWidth, fitHeight) : fitWidth;
+          if (screenWidth <= 0) return;
+          const unit = screenWidth / 100;
+          const screenHeight = screenWidth / aspect;
+          // The frame sits centered in the room below the switch.
+          const shift = container.clientHeight > 0 ? MACBOOK_TOOLBAR_SPACE / 2 : 0;
+          const radius = `${unit * MACBOOK.screenRadius}px`;
+          updateVideoStyle({
+            aspectRatio: `${aspect}`,
+            width: `${screenWidth}px`,
+            height: `${screenHeight}px`,
+            borderRadius: `${radius} ${radius} 0 0`,
+            transform: `translate(-50%, calc(-50% - ${unit * MACBOOK_SCREEN_RAISE - shift}px))`,
+          });
+          updateMacbookStyle({
+            width: `${unit * MACBOOK_WIDTH}px`,
+            height: `${screenHeight + unit * MACBOOK_EXTRA_HEIGHT}px`,
+            transform: shift ? `translateY(${shift}px)` : undefined,
+            ['--rc-macbook-unit' as string]: `${unit}px`,
+          });
+          setMacbookAspect(aspect);
+          updateHomeButtonStyle(null);
+          recomputeOverlayGeometry();
+          return;
+        }
+        updateMacbookStyle(null);
+
         // If no frame, just refresh overlay geometry; no inset/letterbox math
         // is needed since the video element is its own size.
         if (!frameVisible || !frame) {
@@ -1775,6 +2213,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
               }
             : {},
           );
+          updateHomeButtonStyle(null);
           recomputeOverlayGeometry();
           return;
         }
@@ -1808,6 +2247,20 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           : frameWidth * config.videoBorderRadiusMultiplier
         }px`;
         updateVideoStyle(newStyle);
+        // The frame is centered in the container, so the home button sits at an offset from the center.
+        const home = config.homeButton;
+        const longSide = landscape ? frameWidth : frameHeight;
+        const homeOffset = `calc(50% + ${longSide * (home?.offset ?? 0)}px)`;
+        updateHomeButtonStyle(
+          home ?
+            {
+              width: `${longSide * home.diameter}px`,
+              height: `${longSide * home.diameter}px`,
+              left: landscape ? homeOffset : '50%',
+              top: landscape ? '50%' : homeOffset,
+            }
+          : null,
+        );
         recomputeOverlayGeometry();
       };
 
@@ -1821,6 +2274,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
 
       // Also update when the frame image loads
       if (frame) frame.addEventListener('load', updateVideoPosition);
+      const macbookFrameImage = macbookImageRef.current;
+      macbookFrameImage?.addEventListener('load', updateVideoPosition);
 
       // Update when video metadata loads (to get correct intrinsic dimensions)
       video.addEventListener('loadedmetadata', updateVideoPosition);
@@ -1845,8 +2300,10 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         video.removeEventListener('resize', updateVideoPosition);
         video.removeEventListener('resize', bumpOnResize);
         if (frame) frame.removeEventListener('load', updateVideoPosition);
+        macbookFrameImage?.removeEventListener('load', updateVideoPosition);
       };
-    }, [config, frameVisible, url, deviceModel]);
+      // The 2D MacBook's image comes back with the 2D view, and its load must lay it out again.
+    }, [config, frameVisible, macbookVisible, macbookImage?.src, macbook3dShown, url, deviceModel]);
 
     // Reset overlay selection when inspection is disabled; place the overlay when it starts.
     useEffect(() => {
@@ -1955,6 +2412,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onTouchMove={handleInteraction}
         onTouchEnd={handleInteraction}
         onTouchCancel={handleInteraction}
+        // A right click goes to the macOS guest, not the browser's menu.
+        onContextMenu={platform === 'macos' ? (event) => event.preventDefault() : undefined}
       >
         {showAltIndicators && hoverPoint && (
           <>
@@ -1983,14 +2442,68 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             draggable={false}
           />
         )}
+        {macbookImage && !macbook3dShown && macbookScreenStyle && (
+          <div className="rc-macbook-screen" style={macbookScreenStyle} aria-hidden="true" />
+        )}
+        {macbookImage && !macbook3dShown && (
+          <img
+            ref={macbookImageRef}
+            src={macbookImage.src}
+            alt=""
+            className="rc-macbook-image"
+            // Its layout needs its size, so it is in the page, unseen, until it has loaded.
+            style={macbookStyle ?? { visibility: 'hidden' }}
+            draggable={false}
+          />
+        )}
+        {macbookVisible && !macbookImage && macbookStyle && !macbook3dShown && (
+          <div className="rc-macbook" style={macbookStyle} aria-hidden="true">
+            <div className="rc-macbook-lid">
+              <div className="rc-macbook-camera" />
+            </div>
+            <div className="rc-macbook-base" />
+          </div>
+        )}
+        {frameVisible && homeButtonStyle && !watchOnly && (
+          <button
+            type="button"
+            className="rc-home-button"
+            aria-label="Home"
+            title="Home"
+            style={homeButtonStyle}
+            // A press here must not start a screen touch, since the container would clamp it to the
+            // screen's edge. Mouse moves and releases still reach the container, so a drag that began on
+            // the screen and ends over the button lifts its finger.
+            onMouseDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+            // A touch's events go to the element it began on, so this end is a tap on the button. The
+            // container cancels touchend, which would drop the synthesized click, so press home here and
+            // cancel the click ourselves to press only once.
+            onTouchEnd={(event) => {
+              event.stopPropagation();
+              event.preventDefault();
+              clientRef.current?.pressButton('home');
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              clientRef.current?.pressButton('home');
+            }}
+          />
+        )}
         <video
           ref={videoRef}
-          className={['rc-video', !frameVisible && 'rc-video-frameless', !videoLoaded && 'rc-video-loading']
+          className={[
+            'rc-video',
+            !frameVisible && !macbookVisible && 'rc-video-frameless',
+            !videoLoaded && (platform === 'macos' ? 'rc-video-loading-desktop' : 'rc-video-loading'),
+          ]
             .filter(Boolean)
             .join(' ')}
           style={{
             ...videoStyle,
-            ...(isDuo ? { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const } : {}),
+            ...(isDuo || macbook3dShown ?
+              { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
+            : {}),
             ...(loadingLogo ?
               {
                 backgroundImage: `url("${loadingLogo}")`,
@@ -2003,7 +2516,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           autoPlay
           playsInline
           muted
-          tabIndex={isDuo ? -1 : 0}
+          tabIndex={isDuo || macbook3dShown ? -1 : 0}
           onKeyDown={handleKeyboard}
           onKeyUp={handleKeyboard}
           onClick={handleVideoClick}
@@ -2016,8 +2529,56 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             if (videoRef.current) {
               videoRef.current.style.outline = 'none';
             }
+            releaseHeldMacKeys();
           }}
         />
+        {macbook3d && macbookAspect && (
+          <Suspense fallback={null}>
+            <MacbookFrame
+              video={videoRef.current}
+              aspect={macbookAspect}
+              model={macbookModelUrl ?? platformAssets?.model}
+              animateLid={animateLid}
+              watchOnly={watchOnly}
+              onReady={macbookView.onReady}
+              pointer={(action, x, y, buttons) => {
+                const video = videoRef.current;
+                if (!video?.videoWidth || !clientRef.current?.getState().controlReady) return;
+                macPointer.pointer(
+                  action === 'down' ? MAC_INPUT_ACTION.DOWN
+                  : action === 'up' ? MAC_INPUT_ACTION.UP
+                  : MAC_INPUT_ACTION.MOVE,
+                  {
+                    x: x * video.videoWidth,
+                    y: y * video.videoHeight,
+                    width: video.videoWidth,
+                    height: video.videoHeight,
+                  },
+                  buttons,
+                );
+              }}
+              scroll={(x, y, deltaX, deltaY) => {
+                const video = videoRef.current;
+                if (!video?.videoWidth || !clientRef.current?.getState().controlReady) return;
+                macPointer.scroll(
+                  {
+                    x: x * video.videoWidth,
+                    y: y * video.videoHeight,
+                    width: video.videoWidth,
+                    height: video.videoHeight,
+                  },
+                  deltaX,
+                  deltaY,
+                );
+              }}
+              onKeyDown={handleKeyboard}
+              onKeyUp={handleKeyboard}
+              onBlur={releaseHeldMacKeys}
+            />
+          </Suspense>
+        )}
+        {macbookVisible && <DeviceModeToggle view={macbookView} label="MacBook rendering" />}
+        <audio ref={audioRef} muted hidden />
         {isDuo && (
           <video
             ref={innerVideoRef}
@@ -2032,7 +2593,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             <DuoView
               watchOnly={watchOnly}
               showFrame={showFrame}
-              modelUrl={duoModelUrl}
+              model={duoModelUrl ?? platformAssets?.model}
               outer={videoRef.current}
               inner={innerVideoRef.current}
               state={duoState}

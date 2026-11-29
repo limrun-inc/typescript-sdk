@@ -86,7 +86,7 @@ export namespace AnalyticsInstancesResponse {
       /**
        * Platform name.
        */
-      platform: 'android' | 'ios' | 'xcode' | 'gradle';
+      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos';
 
       /**
        * Actual runtime minutes before platform multiplier
@@ -94,6 +94,11 @@ export namespace AnalyticsInstancesResponse {
       runtimeMinutes: number;
 
       billedBreakdown?: Instance.BilledBreakdown;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
 
       /**
        * Cost breakdown by billing source in dollars
@@ -109,6 +114,13 @@ export namespace AnalyticsInstancesResponse {
        * Region where the instance ran
        */
       region?: string;
+
+      /**
+       * Instance lifetime in minutes, before idle discounting. For build platforms
+       * (Xcode, Gradle), runtimeMinutes reflects phase rates and can be above or
+       * below this lifetime. Zero for instances billed before the field existed.
+       */
+      wallclockMinutes?: number;
     }
 
     export namespace Instance {
@@ -118,9 +130,24 @@ export namespace AnalyticsInstancesResponse {
         onDemandBilledMinutes: number;
 
         /**
+         * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+         */
+        creditsBilled?: string;
+
+        /**
+         * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+         */
+        onDemandBilledCredits?: string;
+
+        /**
          * Map of plan ID to billed minutes
          */
         planBilledMinutes?: { [key: string]: number };
+
+        /**
+         * Exact decimal credits allocated to each subscription.
+         */
+        subscriptionBilledCredits?: { [key: string]: string };
 
         /**
          * Map of subscription ID to billed minutes
@@ -199,6 +226,11 @@ export namespace AnalyticsResponse {
     ios: { [key: string]: Series.Ios };
 
     /**
+     * Map of region to analytics stats for macOS. Absent from servers that predate it.
+     */
+    macos?: { [key: string]: Series.Macos };
+
+    /**
      * RFC3339 timestamp for the start of the bucket in the requested timezone,
      * including the local offset
      */
@@ -266,6 +298,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -274,7 +326,20 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
+
+    /**
+     * Analytics for macOS instances in a region, the same shape as Gradle's.
+     */
+    export type Macos = Gradle;
 
     /**
      * Complete analytics for a specific region including billing breakdown
@@ -326,6 +391,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -334,6 +419,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
 
     /**
@@ -386,6 +479,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -394,6 +507,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
 
     /**
@@ -446,6 +567,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -454,6 +595,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
 
     /**
@@ -478,7 +627,7 @@ export namespace AnalyticsResponse {
       /**
        * Platform name.
        */
-      platform: 'android' | 'ios' | 'xcode' | 'gradle';
+      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos';
 
       /**
        * Actual runtime minutes before platform multiplier
@@ -486,6 +635,11 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       billedBreakdown?: Instance.BilledBreakdown;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
 
       /**
        * Cost breakdown by billing source in dollars
@@ -501,6 +655,13 @@ export namespace AnalyticsResponse {
        * Region where the instance ran
        */
       region?: string;
+
+      /**
+       * Instance lifetime in minutes, before idle discounting. For build platforms
+       * (Xcode, Gradle), runtimeMinutes reflects phase rates and can be above or
+       * below this lifetime. Zero for instances billed before the field existed.
+       */
+      wallclockMinutes?: number;
     }
 
     export namespace Instance {
@@ -510,9 +671,24 @@ export namespace AnalyticsResponse {
         onDemandBilledMinutes: number;
 
         /**
+         * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+         */
+        creditsBilled?: string;
+
+        /**
+         * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+         */
+        onDemandBilledCredits?: string;
+
+        /**
          * Map of plan ID to billed minutes
          */
         planBilledMinutes?: { [key: string]: number };
+
+        /**
+         * Exact decimal credits allocated to each subscription.
+         */
+        subscriptionBilledCredits?: { [key: string]: string };
 
         /**
          * Map of subscription ID to billed minutes
@@ -565,6 +741,11 @@ export namespace AnalyticsResponse {
      * Map of region to analytics stats for iOS
      */
     ios: { [key: string]: Summary.Ios };
+
+    /**
+     * Map of region to analytics stats for macOS. Absent from servers that predate it.
+     */
+    macos?: { [key: string]: Summary.Macos };
 
     /**
      * Map of region to analytics stats for Xcode
@@ -623,6 +804,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -631,7 +832,20 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
+
+    /**
+     * Analytics for macOS instances in a region, the same shape as Gradle's.
+     */
+    export type Macos = Gradle;
 
     /**
      * Complete analytics for a specific region including billing breakdown
@@ -683,6 +897,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -691,6 +925,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
 
     /**
@@ -743,6 +985,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -751,6 +1013,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
 
     /**
@@ -803,6 +1073,26 @@ export namespace AnalyticsResponse {
       runtimeMinutes: number;
 
       /**
+       * Exact decimal credit amount. Prefer this field over billedMinutes.
+       */
+      billedCredits?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over creditsBilledMinutes.
+       */
+      creditsBilled?: string;
+
+      /**
+       * Exact decimal credit amount. Prefer this field over onDemandBilledMinutes.
+       */
+      onDemandBilledCredits?: string;
+
+      /**
+       * Exact decimal credits allocated to each subscription.
+       */
+      subscriptionBilledCredits?: { [key: string]: string };
+
+      /**
        * Map of subscription ID to billed minutes
        */
       subscriptionBilledMinutes?: { [key: string]: number };
@@ -811,6 +1101,14 @@ export namespace AnalyticsResponse {
        * Map of subscription ID to cost in dollars
        */
       subscriptionCost?: { [key: string]: number };
+
+      /**
+       * Total instance lifetime in minutes, before idle discounting. For build
+       * platforms (Xcode, Gradle), runtimeMinutes reflects phase rates and can be
+       * above or below this lifetime. Zero for entries billed before the field
+       * existed.
+       */
+      wallclockMinutes?: number;
     }
   }
 }

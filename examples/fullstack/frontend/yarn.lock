@@ -423,12 +423,12 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@limrun/ui@^0.15.1":
-  version "0.15.1"
-  resolved "https://registry.yarnpkg.com/@limrun/ui/-/ui-0.15.1.tgz#982347505d4de97b4d98bb7753581f2bf794aba8"
-  integrity sha512-asCBs/xywVY2EBaOOuy50zjI/SYO1f6lQ2kqfiUVWbOHTJhjvja4SSHbUHonAv7ws0K2/uCWL2ltuQwzzcThgg==
+"@limrun/ui@^0.22.7":
+  version "0.22.7"
+  resolved "https://registry.yarnpkg.com/@limrun/ui/-/ui-0.22.7.tgz#8a295eb1d0e78ad6b3723ad9a2d6c659a43d6fb7"
+  integrity sha512-l6PzCPSTrlgNzIptIrGUFRBzqvxPplhRNFEmHM69vS9S+3B/ge9lQ1aZ3X2dm0oUQSfhVeOP/V3pke6oRYLYJA==
   dependencies:
-    clsx "^2.1.1"
+    three "0.183.2"
 
 "@napi-rs/lzma-linux-x64-gnu@1.5.1":
   version "1.5.1"
@@ -823,11 +823,6 @@ chalk@^4.0.0:
   dependencies:
     ansi-styles "^4.1.0"
     supports-color "^7.1.0"
-
-clsx@^2.1.1:
-  version "2.1.1"
-  resolved "https://registry.yarnpkg.com/clsx/-/clsx-2.1.1.tgz#eed397c9fd8bd882bfb18deab7102049a2f32999"
-  integrity sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==
 
 color-convert@^2.0.1:
   version "2.0.1"
@@ -1432,6 +1427,11 @@ supports-color@^7.1.0:
   integrity sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==
   dependencies:
     has-flag "^4.0.0"
+
+three@0.183.2:
+  version "0.183.2"
+  resolved "https://registry.yarnpkg.com/three/-/three-0.183.2.tgz#606e3195bf210ef8d1eaaca2ab8c59d92d2bbc18"
+  integrity sha512-di3BsL2FEQ1PA7Hcvn4fyJOlxRRgFYBpMTcyOgkwJIaDOdJMebEFPA+t98EvjuljDx4hNulAGwF6KIjtwI5jgQ==
 
 tinyglobby@^0.2.15:
   version "0.2.17"

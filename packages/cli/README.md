@@ -2,6 +2,34 @@
 
 The official command-line interface for [Limrun](https://limrun.com) — create and control cloud mobile sandboxes for Android, iOS, and Xcode.
 
+## Check your identity
+
+Run `lim whoami` to see the identity, organization, and permissions reported by
+Limrun as JSON. API keys, access tokens, and workload identities are supported.
+
+For workload identity federation, configure the binding and either a token file or the token:
+
+```bash
+unset LIM_API_KEY
+export LIMRUN_WORKLOAD_IDENTITY_BINDING_ID=binding_REPLACE_WITH_BINDING_ID
+export LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE=/var/run/identity/token
+# or: export LIMRUN_WORKLOAD_IDENTITY_TOKEN="$ID_TOKEN"
+lim whoami
+```
+
+If your platform's egress proxy adds the JWT to requests for `sts.limrun.com` in the
+`X-Limrun-Subject-Token` header, set `LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED=true` instead of a
+token or file. Point `NODE_EXTRA_CA_CERTS` at the proxy's certificate authority if it terminates TLS.
+
+The CLI exchanges the JWT for a Limrun token and renews before expiry, reading the file
+again each time. A token in `LIMRUN_WORKLOAD_IDENTITY_TOKEN` is used as is, so commands
+fail once that JWT expires; it takes precedence over the file. Explicit `--api-key` and `LIM_API_KEY` values take
+precedence over workload identity, which takes precedence over a saved login.
+The exchange goes to `https://sts.limrun.com` unless `LIMRUN_STS_BASE_URL` or `STS_URL` names
+another token service; inside a Limrun instance, `STS_URL` is set to the instance's region.
+See [workload identity federation](https://docs.limrun.com/docs/platform/workload-identity-federation)
+for provider and binding setup.
+
 ## Workload permissions
 
 Workload permissions control which resources an instance can access. Assets are
@@ -48,7 +76,7 @@ use the caller's credentials.
 
 ## Installation
 
-Installing through npm or npx requires Node.js 20.18.1 or later.
+Installing through npm or npx requires Node.js 20.9.0 or later. Before 20.18.1, npm warns that the `undici` dependency expects a newer Node.js; the CLI still works.
 
 ```bash
 # npm
@@ -107,6 +135,17 @@ lim logout
 ```
 
 The CLI stores configuration in `~/.lim/config.yaml`. This file is compatible with the Go-based `lim` CLI — if you've already logged in with the Go version, the TypeScript CLI will use the same credentials.
+
+## Feedback and support
+
+Send product feedback from the terminal, including before your first login.
+
+```sh
+lim feedback "Show the cache hit rate per target"
+lim feedback "My login link expired" --guest --kind ticket --email me@example.com
+```
+
+The command prints a ticket reference. Signed-in requests appear under Support in your organization. Guest requests can receive staff replies by email after you reply to the confirmation message. Omit the email address for one-way feedback. Use `--request-id <uuid>` to retry the same submission.
 
 ## Fast First Run
 
@@ -169,6 +208,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [iOS](#ios) — Create, manage, and interact with iOS instances
 - [Android](#android) — Create, manage, and interact with Android instances
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
+- [macOS](#macos) — Create and manage macOS virtual machines
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -213,6 +253,9 @@ lim ios create
 # With specific device model
 lim ios create --model ipad --rm
 
+# A smaller screen: iPhone SE (3rd generation), which runs iOS 27
+lim ios create --model iphone-se
+
 # With a specific iOS version
 lim ios create --os-version 27
 
@@ -231,23 +274,23 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 
 **Flags for `ios create`:**
 
-| Flag                                        | Description                                                                                                                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `--rm`                                      | Auto-delete the instance on exit (Ctrl+C)                                                                                     |
-| `--model <iphone\|iphone-duo\|ipad\|watch>` | Simulator device model                                                                                                        |
-| `--os-version <26\|27>`                     | iOS major version. iPhone and iPad run both, iPhone Duo `27`, Watch `26`. Default: `26`, or `27` on iPhone Duo                |
-| `--xcode`                                   | Create an Xcode build sandbox and attach the simulator to it                                                                  |
-| `--jurisdiction <us\|eu\|as>`               | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)              |
-| `--region <value>`                          | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction` |
-| `--display-name <value>`                    | Human-readable name                                                                                                           |
-| `--label <key=value>`                       | Labels (repeatable). Used for filtering and reuse                                                                             |
-| `--hard-timeout <duration>`                 | Max lifetime (e.g. `1m`, `10m`, `3h`). Default: none                                                                          |
-| `--inactivity-timeout <duration>`           | Idle timeout. Default: `3m`                                                                                                   |
-| `--force-bundle-id <bundle-id>`             | Lock to an app after it first enters the foreground                                                                           |
-| `--reuse-if-exists`                         | Reuse an existing instance with exactly the same labels, looked up in the region that handles the create                      |
-| `--install <file>`                          | Local file to install (auto-uploads, repeatable)                                                                              |
-| `--install-asset <name>`                    | Asset name to install (repeatable)                                                                                            |
-| `--install-url <url>`                       | Signed download URL of an app to install (repeatable)                                                                         |
+| Flag                              | Description                                                                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--rm`                            | Auto-delete the instance on exit (Ctrl+C)                                                                                                                                                         |
+| `--model <value>`                 | Simulator model: `iphone`, `iphone-se`, `iphone-17e`, `iphone-16-pro-max`, `ipad-pro-13`, `iphone-duo`, `ipad`, `watch`                                                                           |
+| `--os-version <26\|27>`           | iOS major version. iPhone and iPad run both; iPhone SE, iPhone 17e, iPhone Duo, iPhone 16 Pro Max, and iPad Pro 13-inch `27`; Watch `26`. Default: `26`, or `27` on the models that run only `27` |
+| `--xcode`                         | Create an Xcode build sandbox and attach the simulator to it                                                                                                                                      |
+| `--jurisdiction <us\|eu\|as>`     | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
+| `--region <value>`                | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction`                                                                     |
+| `--display-name <value>`          | Human-readable name                                                                                                                                                                               |
+| `--label <key=value>`             | Labels (repeatable). Used for filtering and reuse                                                                                                                                                 |
+| `--hard-timeout <duration>`       | Max lifetime (e.g. `1m`, `10m`, `3h`). Default: none                                                                                                                                              |
+| `--inactivity-timeout <duration>` | Idle timeout. Default: `3m`                                                                                                                                                                       |
+| `--force-bundle-id <bundle-id>`   | Lock to an app after it first enters the foreground                                                                                                                                               |
+| `--reuse-if-exists`               | Return a running instance whose labels exactly match `--label`; needs at least one `--label`. Looked up in the region that handles the create                                                     |
+| `--install <file>`                | Local file to install (auto-uploads, repeatable)                                                                                                                                                  |
+| `--install-asset <name>`          | Asset name to install (repeatable)                                                                                                                                                                |
+| `--install-url <url>`             | Signed download URL of an app to install (repeatable)                                                                                                                                             |
 
 #### List and Filter
 
@@ -287,6 +330,7 @@ lim ios set-text "user@example.com" --ax-unique-id email_field
 lim ios press-key enter
 lim ios press-key "@"
 lim ios toggle-keyboard
+lim ios focused-element                   # a keyboard with no element: the input is under the keyboard
 
 # Scrolling and swiping
 lim ios scroll down --amount 500
@@ -306,9 +350,27 @@ lim ios perform --file ./actions.yaml
 - type: typeText
   text: "Hello World"
 
+# Orientation and raw HID usages (page 12 usage 111 is Brightness Increment)
+lim ios set-orientation landscape-right
+lim ios set-orientation portrait-upside-down
+lim ios perform --action type=usageDown,usagePage=12,usage=111 --action type=usageUp,usagePage=12,usage=111
+
+# Privacy permissions, without the system prompt
+lim ios permission set com.example.app camera granted
+lim ios permission set com.example.app photos limited
+lim ios permission set com.example.app notifications denied   # restarts SpringBoard
+lim ios permission get com.example.app camera
+
+# Keychain and system services
+lim ios keychain reset
+lim ios restart-services com.apple.SpringBoard com.apple.locationd com.apple.tccd com.apple.akd
+
 # UI inspection
 lim ios element-tree
 lim ios element-tree | jq '.'
+lim ios element-tree --source xcuitest            # bars, tab bars, keyboard and alerts as containers
+lim ios element-tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
+lim ios focused-element                           # where typed text goes
 
 # Open URLs / deep links
 lim ios open-url https://example.com
@@ -324,6 +386,31 @@ lim ios pull-file Documents/photo.jpeg ./photo.jpeg --bundle-id com.example.app 
 lim ios delete-file Documents/photo.jpeg --bundle-id com.example.app --container-type data
 lim ios lsof
 ```
+
+#### Debugging with LLDB
+
+Attach LLDB to a running app. LLDB runs next to the simulator, so this works from any machine, including Linux. The app must be a debug build: Xcode adds the `get-task-allow` entitlement LLDB needs to those.
+
+```bash
+# One-shot: run commands and exit
+lim ios lldb --bundle-id com.example.app -- --batch -o "bt all"
+
+# Load symbols from a separate .dSYM, then break and inspect
+lim ios lldb --bundle-id com.example.app --dsym ./MyApp.app.dSYM -- --batch \
+  -o "breakpoint set -f ContentView.swift -l 42" -o "continue" -o "frame variable"
+
+# Script from standard input
+printf 'bt\nframe variable\n' | lim ios lldb --bundle-id com.example.app
+
+# Live session: type LLDB commands, `quit` or Ctrl-D to detach
+lim ios lldb --bundle-id com.example.app
+```
+
+Arguments after `--` go to `lldb` unchanged. Without `--batch` the session reads standard input until it ends, so pass `--batch` when nothing will close it. The app keeps running after LLDB detaches.
+
+An app that `lim xcode build` installed on the simulator gets its debug symbols automatically: the Xcode instance sends them to the simulator when the session starts, so file and line breakpoints and `frame variable` work with no flag. Use `--dsym` for an app built anywhere else.
+
+A simulator runs one LLDB session at a time. Backtraces, breakpoints, stepping, `frame variable`, Objective-C expressions and Python scripting work. Swift expression evaluation (`expr`, and `po` on Swift values) is not available yet.
 
 #### Xcode Attachment
 
@@ -401,14 +488,24 @@ lim ios perf-captures
 On iOS, recordings include touch ripples and drag trails by default. Use
 `lim ios record start --no-touch-indicators` to omit them. Indicators also
 appear in live views and screenshots while recording, and turn off when
-recording stops or fails.
+recording stops or fails. Recordings include the simulator's speaker as an
+audio track; use `--no-audio` to leave it out.
 
 ```bash
 lim ios record start
 lim ios record start --quality 8
+lim ios record start --no-audio
 lim ios record stop
 lim ios record stop -o recording.mp4
 lim ios record stop --presigned-url https://example.com/upload
+```
+
+To record only the speaker, as a 48 kHz mono WAV file, use `lim ios speaker`.
+It records whether or not anyone is listening to the stream:
+
+```bash
+lim ios speaker start
+lim ios speaker stop -o speaker.wav
 ```
 
 #### Built App Sync (iOS only)
@@ -441,8 +538,9 @@ lim ios forward 0:8100 --id <instance-ID> --json
 ```
 
 A single port uses that port on both sides. The local listener binds to `127.0.0.1`.
-The command stays running until Ctrl+C, including with `--json`, and closes its
-connections when it exits. Start the server inside the simulator separately and
+The forward runs in a background process and the command returns once it listens,
+printing the PID; stop it with `kill <pid>`, which closes its connections. Pass
+`--no-detach` to keep it in the foreground until Ctrl+C. Start the server inside the simulator separately and
 bind it to the simulator's assigned IP or `0.0.0.0`. A server bound only to
 `127.0.0.1` inside the simulator is not reachable through this forward.
 
@@ -467,6 +565,34 @@ lim ios maestro -- test flow.yaml --include-tags smoke --test-output-dir artifac
 # Creating the instance with the runner preinstalled skips the install step
 lim ios create --install-asset appstore/maestro-ios-runner-2.5.1.tar.gz
 ```
+
+#### Argent (iOS only)
+
+Drive a remote Limrun simulator with the locally installed
+[Argent](https://github.com/software-mansion/argent) toolkit. The command starts
+Argent's tool-server wired to the instance, and the simulator then appears in
+`list-devices` next to your local devices. It stays running until Ctrl+C.
+
+```bash
+# Terminal 1: prints the device id Argent lists the simulator under
+lim ios argent
+
+# Terminal 2: your agent, or Argent's own CLI, with the same Argent install
+argent run list-devices
+argent run describe --udid 'ext:limrun-<id>:<udid>'
+
+# `argent server start` flags go after --
+lim ios argent -- --port 4000
+```
+
+A tool-server that is already running is replaced, because it must start with
+this wiring. Tapping, typing, screenshots, the UI tree, app launch and install
+work. Screen recording, the native inspection tools and the native profiler
+do not: they need Argent's helper processes beside the simulator. After `paste`,
+iOS can show its "Allow Paste" prompt, which the agent taps like any other alert.
+
+Android needs no command. `lim android create` connects the emulator over ADB,
+and Argent lists it like any other ADB device.
 
 ---
 
@@ -569,7 +695,8 @@ lim android connect
 lim android connect --id android_abc123 --adb-path /usr/local/bin/adb
 ```
 
-The tunnel stays open until you press Ctrl+C. While connected, you can use `adb` commands in another terminal.
+The tunnel runs in a background process and the command returns once it is up, printing the PID; stop it with
+`kill <pid>`. Pass `--no-detach` to keep it in the foreground until Ctrl+C. While connected, you can use `adb` commands.
 
 ---
 
@@ -584,10 +711,37 @@ lim xcode list            # List all ready Xcode instances
 lim xcode get <ID>        # Get details of a specific instance
 lim xcode delete <ID>     # Delete an instance
 lim xcode attach-simulator <IOS_ID> --id <XCODE_ID>
+lim xcode attach-macos <MACOS_ID> --id <XCODE_ID>   # Install and launch Mac builds on a macOS instance
+lim xcode detach-macos --id <XCODE_ID>
 lim xcode version         # Xcode the sandbox builds with
 lim xcode use xcode@27    # Prefer an Xcode version for this workspace (switches the sandbox now)
 lim xcode version list    # Xcode versions the sandbox can build with
 ```
+
+To build a Mac app, attach a macOS instance and build for `macosx`. Each build installs the app in
+the macOS instance's `~/Applications` and launches it, sending only the files that changed since
+the previous build. While a macOS instance is attached and no simulator is, `macosx` is the default.
+
+```bash
+lim xcode attach-macos <MACOS_ID> --id <XCODE_ID>
+lim xcode build --sdk macosx
+```
+
+To see Swift edits without restarting the app, build with `--hot-reload` while a simulator is
+attached, or a macOS instance for a Mac app. The first build installs and launches the app as usual.
+When a later `--hot-reload` build changed only Swift code, the running app shows the edit as the
+build ends and keeps its state; any other build, such as one that changes a resource or a type's
+stored properties, is installed and launched. Lines starting with `Hot reload:` in the build output
+say which happened.
+
+```bash
+lim xcode build ./MyProject --ios --hot-reload
+lim xcode build ./MyMacApp --sdk macosx --hot-reload
+```
+
+It applies to Debug builds for the iOS simulator and for macOS. Code that already ran, such as app
+startup, and closures created before a reload keep their old behavior until the app restarts. React
+Native and Expo projects are built normally, because Fast Refresh already shows their JavaScript edits.
 
 ### Disk snapshots
 
@@ -596,7 +750,7 @@ failure, the CLI warns and continues with a cold workspace. The instance stays
 available and the build can regenerate its dependencies and outputs. A lost
 snapshot-status connection also leaves the build free to continue.
 
-New Xcode instances automatically restore and save a disk snapshot using the
+New Xcode and Gradle instances created by the CLI automatically restore and save a disk snapshot using the
 Git origin host/repository and project subdirectory, for example
 `github.com/acme/monorepo/apps/ios`. SSH and HTTPS origins produce the same key;
 branches and commits share it. The key alone controls both restore and save.
@@ -609,6 +763,12 @@ directory. `lim run` uses its detected project, and `lim ios create --xcode`
 uses the current directory. Existing instances keep their original snapshot settings. Without
 a usable Git origin, pass `--snapshot-key` explicitly. Use `--no-snapshot` to
 create an uncached instance.
+
+Pass `--snapshot-ttl 7d` to expire a saved Xcode or Gradle snapshot seven days
+after publication. Each save starts a new TTL. A restore does not extend it.
+Omitting the flag on a new instance sets a 30-day TTL. On an existing instance
+the flag updates the TTL of the save key the instance already has. An instance
+without a save key stays unchanged unless `--snapshot-key` is also passed.
 
 From the project directory:
 
@@ -690,6 +850,114 @@ wins over `--ignore`; `--ignore` wins over built-in `.env` and `.xcconfig`
 force-includes; built-in exclusions and `.gitignore` rules then apply. Match
 an ignored parent directory to prune its subtree. Without `--ignore`, Xcode
 sync continues to include gitignored `.env`, `.env.*`, and `.xcconfig` files.
+
+---
+
+### macOS
+
+A macOS instance is a full macOS virtual machine. Open its console URL to see and control the desktop.
+
+```bash
+lim macos create        # Create a macOS instance and wait until it is ready
+lim macos list          # List ready macOS instances (--all for every state)
+lim macos get [ID]      # Show an instance and its console URL
+lim macos delete [ID]   # Delete an instance and discard its disk
+```
+
+`get` and `delete` default to the last macOS instance created in the current workspace.
+
+Work inside the guest, as its user `limrun`, who can run `sudo` without a password:
+
+```bash
+lim macos run -- sw_vers                 # Run a command; output streams, its exit code is kept (alias: exec)
+lim macos ssh 8080                       # Forward localhost:8080 to the guest's SSH in the background
+ssh -p 8080 limrun@localhost             # ...then connect
+lim macos forward 3000                   # Reach a server in the guest at localhost:3000, in the background
+lim macos forward 8080:3000              # ...or on another local port
+lim macos launch-app com.apple.TextEdit  # Launch an app by bundle ID, name or path
+lim macos terminate-app com.apple.TextEdit
+```
+
+`lim macos ssh` authorizes your default public key (`~/.ssh/id_ed25519.pub`, `id_ecdsa.pub` or `id_rsa.pub`), or
+creates one in `~/.lim/ssh`; pass `--public-key` to use another. Password logins stay off. The forward runs in a
+background process, which the command prints with its PID; stop it with `kill <pid>`. Pass `--no-detach` to keep it in
+the foreground until Ctrl-C.
+
+`lim macos forward` reaches a server that listens on the guest's loopback, `127.0.0.1` or `::1`, or on all
+interfaces. Nothing else can connect to the guest's ports.
+
+The other way round, code in the guest reaches services on your machine through a destination tunnel:
+
+```bash
+lim macos tunnel --selector localhost:3000          # The guest's localhost:3000 is this machine's
+lim macos tunnel --selector "*.corp.example" --detach  # Names resolve in the guest and are dialed from here
+lim macos tunnel status
+lim macos tunnel stop
+lim macos create --tunnel staging                   # Or name a private tunnel that lim tunnel run serves
+```
+
+HTTP and HTTPS through the tunnel are inspected as on iOS and Android: `--har` saves them, and `--no-inspect`
+relays traffic untouched. The first inspected tunnel has the guest trust the instance's inspection CA, which
+shows a system dialog on the screen for a few seconds. Trust your own proxy's CA the same way:
+
+```bash
+lim macos tunnel --selector api.corp.example --har ./capture.har
+lim macos ca add ./proxy-ca.pem
+```
+
+Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
+alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
+the unified log, and its stdout and stderr when `lim macos launch-app` started it; macOS sends the output of an app
+started any other way nowhere:
+
+```bash
+lim macos record start                   # lim macos record stop -o recording.mp4
+lim macos speaker start                  # lim macos speaker stop -o speaker.wav
+lim macos launch-app com.example.app --env API_URL=https://example.com
+lim macos app-log com.example.app --follow
+lim macos perf --since 2m
+lim macos create --record --events --app-logs com.example.app --perf --persist-ttl 24h
+lim macos recordings                     # Also app-logs, events and perf-captures
+```
+
+Drive the screen. Coordinates are pixels of `lim macos screenshot`, from the top-left corner:
+
+```bash
+lim macos screenshot screen.jpg
+lim macos tap 640 360                    # Click (--right for a context menu)
+lim macos type "hello" --enter
+lim macos press-key q --modifier command
+lim macos scroll down --amount 600 --coordinate 640,400
+lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
+```
+
+Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
+`--snapshot-key` names the asset the instance saves under when it terminates, and restores from
+once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
+permissions to the instance's role. An instance restores at most once, so one that `--reuse-if-exists`
+returns after it already restored keeps its disk as it is.
+
+```bash
+lim macos create --snapshot-key my-mac
+lim macos delete --wait-snapshot         # Wait until the save is published
+lim macos snapshot list                  # List saved snapshots; snapshot get and delete take a name
+```
+
+**Flags for `macos create`:**
+
+| Flag                           | Description                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                                |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                      |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                           |
+| `--display-name <value>`       | Name shown in listings and the console                                              |
+| `--label <key=value>`          | Metadata label, repeatable                                                          |
+| `--reuse-if-exists`            | Return a running instance whose labels exactly match `--label` instead of a new one |
+| `--record`                     | Start a persisted screen recording once the instance is ready                       |
+| `--app-logs <bundle-id>`       | Start a persisted capture of this app's log                                         |
+| `--events`                     | Start a persisted capture of the clicks, scrolls and keys it receives               |
+| `--perf`                       | Save the running apps' CPU and memory, sampled once a second                        |
+| `--persist-ttl <value>`        | How long those captures are kept (default `72h`)                                    |
 
 ---
 

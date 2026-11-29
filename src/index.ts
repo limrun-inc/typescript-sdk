@@ -4,16 +4,24 @@ export { Limrun as default } from './client';
 
 export { type Uploadable, toFile } from './core/uploads';
 export { DeviceDetachUnavailableError } from './device-detach';
+export { SimulatorDebugSymbolsUnavailableError } from './simulator-debug-symbols';
 export { APIPromise } from './core/api-promise';
 export { Limrun, type ClientOptions } from './client';
 export {
   XcodeSnapshots,
   IOSSnapshots,
+  GradleSnapshots,
   type XcodeSnapshot,
+  type GradleSnapshot,
   type IOSSnapshot,
   type SnapshotList,
   type SnapshotListParams,
 } from './resources/snapshots';
+export {
+  SupportTickets,
+  type SupportTicket,
+  type SupportTicketCreateParams,
+} from './resources/support-tickets';
 export { PagePromise } from './core/pagination';
 export * from './instance-client';
 export * as Ios from './ios-client';
@@ -74,6 +82,7 @@ export {
   type StartHttpProxyOptions,
   type StartForwardHttpProxyOptions,
 } from './http-proxy';
+export { deriveTargetHttpPortUrlPrefix } from './target-http-port';
 export {
   prepareMaestroRun,
   isMaestroRunnerRunning,
@@ -83,6 +92,13 @@ export {
   MAESTRO_RUNNER_PORT,
   type MaestroRun,
 } from './ios-maestro';
+export {
+  startArgentBridge,
+  ARGENT_PROVIDER_CAPABILITIES,
+  type ArgentBridge,
+  type ArgentBridgeClient,
+  type ArgentBridgeOptions,
+} from './ios-argent';
 export { buildSettingKeyPattern, parseBuildSettingEntries, validateBuildSettings } from './build-settings';
 export {
   exec,
@@ -135,16 +151,20 @@ export {
   type XcodeCloudSigningMethod,
   type ReactNativeBuildConfig,
   type SimulatorAttachResult,
+  type SimulatorDebugSymbols,
   type SimulatorStatus,
   type SimulatorBuildStatus,
   type SimulatorAttachment,
   type SimulatorDeviceInfo,
   type SimulatorInstallState,
+  type MacOSAttachment,
+  type MacOSStatus,
   type XcodeBuildLog,
   type BazelBuildLog,
   type XcodeInstanceCreateParamsWithSnapshot,
   type XcodeInstanceCreateParamsWithCache,
 } from './resources/xcode-instances-helpers';
+export { projectIdentity, projectFolderName, type ProjectIdentity } from './project-identity';
 export {
   type GradleCreateClientParams,
   type GradleClient,
@@ -154,6 +174,22 @@ export {
   type GradleRunOptions,
   type GradleBuildLog,
 } from './resources/gradle-instances-helpers';
+export {
+  type MacosCreateClientParams,
+  type MacosClient,
+  type MacosPoint,
+  type MacosModifier,
+  type MacosSshAccess,
+  type MacosSnapshotRestoreOptions,
+  type MacosSnapshotProgress,
+  type MacosTunnelOptions,
+  type MacosRecordingOptions,
+  type MacosRecordingDestination,
+  type MacosStreamHandlers,
+  type MacosLaunchMode,
+  type MacosLaunchAppOptions,
+  type MacosLaunchAppResult,
+} from './resources/macos-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
@@ -223,6 +259,25 @@ export {
   type XcodeSnapshotFollowResult,
   type XcodeSnapshotFollowTarget,
 } from './xcode-snapshot';
+export {
+  followGradleSnapshot,
+  isGradleRestoreTerminal,
+  isGradleSaveTerminal,
+  isGradleSnapshotTerminal,
+  GradleSnapshotGoneError,
+  GradleSnapshotTimeoutError,
+  type GradleSnapshotConfig,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotRestoreStatus,
+  type GradleSnapshotSaveStatus,
+  type GradleSnapshotRestorePhase,
+  type GradleSnapshotSavePhase,
+  type GradleSnapshotSkippedKey,
+  type GradleSnapshotSide,
+  type GradleSnapshotFollowOptions,
+  type GradleSnapshotFollowResult,
+  type GradleSnapshotFollowTarget,
+} from './gradle-snapshot';
 export {
   LimrunError,
   APIError,

@@ -6,6 +6,7 @@ import Limrun, {
   APIError,
   DeviceDetachUnavailableError,
   NotFoundError,
+  GradleSnapshotGoneError,
   XcodeCacheGoneError,
   XcodeSelectionUnsupportedError,
   isDirectInstanceHttpError,
@@ -24,10 +25,12 @@ import {
   registerCreatedInstance,
   loadGradleInstanceCache,
   loadLastGradleInstance,
+  loadLastMacosInstance,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
   type LastGradleInstance,
+  type LastMacosInstance,
 } from './lib/config';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
@@ -37,7 +40,9 @@ import { stopDaemon } from './lib/daemon';
 import { detectInstanceType, setSessionAutoStart } from './lib/instance-client-factory';
 import { deleteCreatedInstance } from './lib/instance-cleanup';
 import { defaultSleep as sleep } from '@limrun/api';
+import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
 import {
+  gradleSnapshotConfig,
   parseSnapshotConfig,
   restoreOutcome,
   restoreProgressLine,
@@ -45,8 +50,10 @@ import {
   saveProgressLine,
   skippedKeyLines,
   wantsRestore,
+  type SnapshotState,
+  type BuildSnapshotConfig,
 } from './lib/cache';
-import type { XcodeCacheConfig, XcodeCacheFollowResult, XcodeClient, XcodeSelectResult } from '@limrun/api';
+import type { XcodeClient, XcodeSelectResult } from '@limrun/api';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
@@ -57,11 +64,14 @@ const VERSION = require('../package.json').version;
 // Full instance-id shape only: prefix_region_suffix with a long TypeID suffix.
 // TypeIDs are lowercase, so no /i flag; this avoids matching bare prefix words
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
-const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle)_[a-z0-9]+_[a-z0-9]{20,}\b/;
+const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos)_[a-z0-9]+_[a-z0-9]{20,}\b/;
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
+/** The products whose disk snapshots these helpers follow. */
+type SnapshotKind = 'xcode' | 'gradle';
+type SnapshotFollowResult = { state: SnapshotState; gone: boolean };
 type CachePublicationFollow =
-  | { start: number; result: XcodeCacheFollowResult }
+  | { start: number; result: SnapshotFollowResult }
   | { start: number; error: unknown };
 /**
  * A publication being watched, and a signal for when the watching has actually begun. The
@@ -71,6 +81,22 @@ type CachePublicationFollow =
 type CachePublicationWatch = { opened: Promise<void>; done: Promise<CachePublicationFollow> };
 /** How long a delete waits for its subscription before going ahead unwatched. */
 const CACHE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
+
+/** An instance that was over before it reported any disk snapshot state. */
+/**
+ * The token service workload identities are exchanged at. LIMRUN_STS_BASE_URL overrides it, then
+ * STS_URL, which Limrun sets in instance pods to their region's service, the one that verifies the
+ * pod's identity. Otherwise it is https://sts.limrun.com.
+ */
+function stsBaseURL(): string {
+  return (
+    process.env['LIMRUN_STS_BASE_URL']?.trim() || process.env['STS_URL']?.trim() || 'https://sts.limrun.com'
+  );
+}
+
+function isSnapshotGoneError(err: unknown): boolean {
+  return err instanceof XcodeCacheGoneError || err instanceof GradleSnapshotGoneError;
+}
 
 export abstract class BaseCommand extends Command {
   static baseFlags = {
@@ -89,7 +115,8 @@ export abstract class BaseCommand extends Command {
       default: false,
     }),
     create: Flags.boolean({
-      description: 'Create a replacement instance automatically if the target instance is not found.',
+      description:
+        'Create a replacement instance automatically if the remembered instance is not found. An instance named with --id or an env pin is never replaced.',
       default: true,
       allowNo: true,
     }),
@@ -128,7 +155,10 @@ export abstract class BaseCommand extends Command {
     if (!this._client) {
       const config = readConfig();
       const flags = this.parsedFlags;
-      const apiKey = flags?.['api-key'] || config.apiKey;
+      const apiKey =
+        flags?.['api-key'] ||
+        process.env['LIM_API_KEY'] ||
+        (this.usesWorkloadIdentity() ? null : config.apiKey);
       const baseURL = config.apiEndpoint;
 
       // Without a key, still hand out a client: instance-credential paths
@@ -138,13 +168,26 @@ export abstract class BaseCommand extends Command {
       // "unauthenticated:", which withAuth turns into login guidance or a
       // re-login.
       this._client = new Limrun({
-        apiKey: (apiKey as string) || 'unauthenticated',
+        apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
         baseURL,
+        stsBaseURL: stsBaseURL(),
         userAgent: `lim/${VERSION}`,
         ...(this.shouldSuppressInfo() ? { logLevel: 'warn' as const } : {}),
       });
     }
     return this._client;
+  }
+
+  private usesWorkloadIdentity(): boolean {
+    return Boolean(
+      !this.parsedFlags?.['api-key'] &&
+        !process.env['LIM_API_KEY'] &&
+        (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
+          process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
+          // The SDK turns injection on only for 1 or true, so any other value keeps the saved login.
+          /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
+          process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
+    );
   }
 
   private _parsedFlags?: Record<string, unknown>;
@@ -165,6 +208,12 @@ export abstract class BaseCommand extends Command {
   /** Where resolveXcodeTarget found its target; only a remembered one may be forgotten. */
   private _lastResolvedXcodeSource?: 'explicit' | 'env' | 'memory';
   private _overrideInstanceId?: string;
+  /**
+   * Remembered instances a resolver fell back to. A 404 replaces only these and instances this run
+   * created. Any other target came from an ID or an env pin, the caller's choice, and replacing it
+   * would run the work on an instance the caller never picked. Unknown means not replaced.
+   */
+  private _replaceableInstanceIds = new Set<string>();
   private _createRetryCount = 0;
   private _intentCaptured = false;
   // Server-side instances THIS invocation created, so a path that abandons one
@@ -210,6 +259,20 @@ export abstract class BaseCommand extends Command {
 
   protected isJsonEnabled(): boolean {
     return Boolean(this.parsedFlags?.json);
+  }
+
+  // bin/json-errors.cjs reads --json from argv, which misses commands whose JSON output is on by
+  // default. Marking the error lets their failures follow the JSON error contract too. A parse
+  // failure arrives before any flags exist, so it falls back to the command's declared default.
+  override async catch(err: Parameters<Command['catch']>[0]): Promise<unknown> {
+    const json =
+      this.parsedFlags ?
+        this.isJsonEnabled()
+      : (this.constructor as { flags?: { json?: { default?: unknown } } }).flags?.json?.default === true;
+    if (json && err && typeof err === 'object') {
+      (err as { jsonOutput?: boolean }).jsonOutput = true;
+    }
+    return super.catch(err);
   }
 
   protected isQuietEnabled(): boolean {
@@ -297,6 +360,8 @@ export abstract class BaseCommand extends Command {
       return await fn();
     } catch (err) {
       if (isLoginRequiredError(err)) {
+        // A browser login must not replace an explicitly configured workload identity.
+        if (this.usesWorkloadIdentity()) throw err;
         const config = readConfig();
         // Without any stored or passed credential the user never logged in;
         // "session expired" would be wrong and auto-login a surprise.
@@ -329,6 +394,9 @@ export abstract class BaseCommand extends Command {
         if (instanceId) {
           stopDaemon(instanceId);
           clearLastInstanceId(instanceId);
+          // Decide before the cleanup below, which drops a created instance from the created set.
+          const replaceable =
+            this._replaceableInstanceIds.has(instanceId) || this.wasCreatedThisRun(instanceId);
           // Release an instance THIS invocation created so it doesn't keep
           // billing: eagerly when the error names it as gone, otherwise
           // only after a replacement is secured, because a 404 attributed
@@ -338,7 +406,17 @@ export abstract class BaseCommand extends Command {
           if (explicitId) {
             await this.deleteCreatedInstance(explicitId);
           }
-          if (options.createReplacement !== false && this.shouldAutoCreateOnNotFound()) {
+          // macOS commands never create an instance on their own, so a missing one is not replaced.
+          if (
+            options.createReplacement !== false &&
+            !instanceId.startsWith('macos_') &&
+            this.shouldAutoCreateOnNotFound()
+          ) {
+            if (!replaceable) {
+              this.error(
+                `Instance ${instanceId} was not found; it may have ended. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
+              );
+            }
             const replacement = await this.createReplacementInstance(instanceId);
             if (replacement) {
               await this.deleteCreatedInstance(instanceId);
@@ -457,6 +535,7 @@ export abstract class BaseCommand extends Command {
     const instance = loadLastAndroidInstance();
     if (instance) {
       this._lastResolvedInstanceId = instance.id;
+      this._replaceableInstanceIds.add(instance.id);
       return instance;
     }
 
@@ -514,6 +593,7 @@ export abstract class BaseCommand extends Command {
     const instance = loadLastIosInstance();
     if (instance) {
       this._lastResolvedInstanceId = instance.id;
+      this._replaceableInstanceIds.add(instance.id);
       return instance;
     }
 
@@ -583,6 +663,7 @@ export abstract class BaseCommand extends Command {
     if (ios) {
       this._lastResolvedExpectedType = 'ios';
       this._lastResolvedInstanceId = ios.id;
+      this._replaceableInstanceIds.add(ios.id);
       return ios;
     }
 
@@ -590,6 +671,7 @@ export abstract class BaseCommand extends Command {
     if (android) {
       this._lastResolvedExpectedType = 'android';
       this._lastResolvedInstanceId = android.id;
+      this._replaceableInstanceIds.add(android.id);
       return android;
     }
 
@@ -624,6 +706,7 @@ export abstract class BaseCommand extends Command {
     const target = loadLastXcodeInstance();
     if (target) {
       this._lastResolvedInstanceId = target.id;
+      this._replaceableInstanceIds.add(target.id);
       this._lastResolvedXcodeSource = 'memory';
       return target;
     }
@@ -670,6 +753,7 @@ export abstract class BaseCommand extends Command {
     // Explicit instance IDs above keep their existing configuration.
     if (target && !this.autoCreateInactivityTimeout()) {
       this._lastResolvedInstanceId = target.id;
+      this._replaceableInstanceIds.add(target.id);
       return target;
     }
 
@@ -739,6 +823,7 @@ export abstract class BaseCommand extends Command {
     // `lim xcode sync` or `lim xcode create` keeps all commands pointed at
     // the same instance. Only a dead target falls through to creation.
     if (target && !forceFresh) {
+      this._replaceableInstanceIds.add(target.id);
       try {
         const xcodeClient = await this.resolveXcodeClient(target);
         const status = await xcodeClient.getSimulator();
@@ -952,19 +1037,20 @@ export abstract class BaseCommand extends Command {
     }
   }
 
-  /** Defaults apply only at creation; existing targets keep their snapshot configuration. */
-  protected cacheConfigFromFlags(): XcodeCacheConfig | undefined {
+  /** Derive a project key only when creating a sandbox with no explicit snapshot settings. */
+  protected cacheConfigFromFlags(kind: SnapshotKind = 'xcode'): BuildSnapshotConfig | undefined {
     const flags = this.parsedFlags;
     if (!flags) return undefined;
     const asString = (name: string) =>
       typeof flags[name] === 'string' ? (flags[name] as string) : undefined;
     const explicit = {
       'no-snapshot': flags['no-snapshot'] === true,
+      'snapshot-ttl': asString('snapshot-ttl'),
       'snapshot-key': asString('snapshot-key'),
       'snapshot-restore-keys': asString('snapshot-restore-keys'),
       'snapshot-paths': asString('snapshot-paths'),
     };
-    const config = projectSnapshotConfig(explicit, this.snapshotProjectPath ?? process.cwd());
+    const config = projectSnapshotConfig(explicit, this.snapshotProjectPath ?? process.cwd(), kind);
     if (!parseSnapshotConfig(explicit) && !explicit['no-snapshot']) {
       this.info(
         config?.key ?
@@ -975,13 +1061,14 @@ export abstract class BaseCommand extends Command {
     return config;
   }
 
-  protected async buildSnapshotTip(instanceId: string): Promise<string> {
+  protected async buildSnapshotTip(instanceId: string, kind: SnapshotKind = 'xcode'): Promise<string> {
     if (this.isJsonEnabled() || this.parsedFlags?.['no-snapshot']) return '';
     try {
-      const snapshot = await this.client.xcodeInstances.getCache(instanceId, {
-        timeout: 2000,
-        maxRetries: 0,
-      });
+      const options = { timeout: 2000, maxRetries: 0 };
+      const snapshot =
+        kind === 'gradle' ?
+          await this.client.gradleInstances.getSnapshot(instanceId, options)
+        : await this.client.xcodeInstances.getCache(instanceId, options);
       if (snapshot.config) return '';
     } catch {
       // Unknown snapshot state must not change the build result or suggest a redundant key.
@@ -994,19 +1081,20 @@ export abstract class BaseCommand extends Command {
    * Waits for snapshot restore before building. Cache failures leave the instance usable,
    * so report them and continue with the server's cold workspace fallback.
    */
-  protected async awaitCacheRestore(instanceId: string): Promise<void> {
+  protected async awaitCacheRestore(instanceId: string, kind: SnapshotKind = 'xcode'): Promise<void> {
     const start = Date.now();
     this.info('Restoring disk snapshot...');
     let result;
     try {
-      result = await this.client.xcodeInstances.followCache(instanceId, {
+      result = await this.followSnapshotState(kind, instanceId, {
+        side: 'restore',
         onUpdate: (cache) => {
           const line = restoreProgressLine(cache);
           if (line) this.info(line);
         },
       });
     } catch (err) {
-      if (err instanceof XcodeCacheGoneError) {
+      if (isSnapshotGoneError(err)) {
         // Not a wait that broke but an instance that ended, so there is nothing to keep or check.
         throw new Error(`Instance ${instanceId} was collected before its disk snapshot restore started.`);
       }
@@ -1021,17 +1109,17 @@ export abstract class BaseCommand extends Command {
     }
     if (result.gone) {
       throw new Error(
-        `Instance ${instanceId} was gone before its disk snapshot restore finished (last phase: ${result.cache.restore.phase}).`,
+        `Instance ${instanceId} was gone before its disk snapshot restore finished (last phase: ${result.state.restore.phase}).`,
       );
     }
-    const outcome = restoreOutcome(result.cache, Date.now() - start);
+    const outcome = restoreOutcome(result.state, Date.now() - start);
     if (outcome.failed) {
       this.warn(outcome.line);
     } else {
       this.info(outcome.line);
     }
-    if (result.cache.restore.phase !== 'restored') {
-      for (const line of skippedKeyLines(result.cache)) {
+    if (result.state.restore.phase !== 'restored') {
+      for (const line of skippedKeyLines(result.state)) {
         this.info(line);
       }
     }
@@ -1044,19 +1132,37 @@ export abstract class BaseCommand extends Command {
    * the workspace directory is adopted and cannot be changed afterwards.
    */
   protected async applyBuildCacheToTarget(
-    target: XcodeTarget,
-    cache: XcodeCacheConfig | undefined,
+    target: { id: string },
+    cache: BuildSnapshotConfig | undefined,
+    kind: SnapshotKind = 'xcode',
   ): Promise<void> {
     if (!cache || this.wasCreatedThisRun(target.id)) {
       return;
     }
     if (cache.restoreKeys || cache.paths) {
       this.info(
-        `Disk snapshot: instance ${target.id} already exists, so its restore keys and paths stay as they were created.`,
+        kind === 'gradle' ?
+          `Disk snapshot: instance ${target.id} already exists, so its restore keys stay as they were created.`
+        : `Disk snapshot: instance ${target.id} already exists, so its restore keys and paths stay as they were created.`,
       );
     }
-    if (cache.key) {
-      await this.bindCacheKey(target.id, cache.key);
+    let key = cache.key;
+    if (!key && cache.ttlSeconds) {
+      const state =
+        kind === 'gradle' ?
+          await this.client.gradleInstances.getSnapshot(target.id)
+        : await this.client.xcodeInstances.getCache(target.id);
+      // A derived key belongs to creation. Binding one here would start publishing from an
+      // instance created without a save key, over whatever archive already uses that key.
+      key = state.config?.key;
+      if (!key) {
+        this.warn(
+          `Disk snapshot: instance ${target.id} has no save key, so --snapshot-ttl has no effect. Pass --snapshot-key to publish from it.`,
+        );
+      }
+    }
+    if (key) {
+      await this.bindCacheKey(target.id, key, kind, cache.ttlSeconds);
     }
   }
 
@@ -1282,9 +1388,19 @@ export abstract class BaseCommand extends Command {
    * only at termination, possibly long after this process is gone, so the key has to live on
    * the instance rather than in this invocation.
    */
-  protected async bindCacheKey(instanceId: string, key: string): Promise<void> {
+  protected async bindCacheKey(
+    instanceId: string,
+    key: string,
+    kind: SnapshotKind = 'xcode',
+    ttlSeconds?: number,
+  ): Promise<void> {
+    const options = ttlSeconds === undefined ? undefined : { body: { key, ttlSeconds } };
     try {
-      await this.client.xcodeInstances.bindCacheKey(instanceId, key);
+      if (kind === 'gradle') {
+        await this.client.gradleInstances.bindSnapshotKey(instanceId, key, options);
+      } else {
+        await this.client.xcodeInstances.bindCacheKey(instanceId, key, options);
+      }
       this.info(`Disk snapshot: publishing this workspace under ${key} when the instance terminates.`);
     } catch (err) {
       if (err instanceof APIError && err.message.includes('no cache workspace')) {
@@ -1297,29 +1413,48 @@ export abstract class BaseCommand extends Command {
     }
   }
 
+  /** Follows one product's disk snapshot stream, reporting both through the same state shape. */
+  private async followSnapshotState(
+    kind: SnapshotKind,
+    instanceId: string,
+    options: {
+      side: 'restore' | 'save';
+      onOpen?: () => void;
+      onUpdate?: (state: SnapshotState) => void;
+    },
+  ): Promise<SnapshotFollowResult> {
+    if (kind === 'gradle') {
+      const result = await this.client.gradleInstances.followSnapshot(instanceId, options);
+      return { state: result.snapshot, gone: result.gone };
+    }
+    const result = await this.client.xcodeInstances.followCache(instanceId, options);
+    return { state: result.cache, gone: result.gone };
+  }
+
   /**
    * Starts following an instance's disk snapshot publication before it is deleted, so a publication
    * that finishes quickly is still seen. Never rejects; the caller renders the result.
    */
-  protected startCachePublicationFollow(instanceId: string): CachePublicationWatch {
+  protected startCachePublicationFollow(
+    instanceId: string,
+    kind: SnapshotKind = 'xcode',
+  ): CachePublicationWatch {
     const start = Date.now();
     let open = () => {};
     const opened = new Promise<void>((resolve) => {
       open = resolve;
     });
-    const done = this.client.xcodeInstances
-      .followCache(instanceId, {
-        side: 'save',
-        onOpen: open,
-        onUpdate: (cache) => {
-          const line = saveProgressLine(cache);
-          if (line) this.info(line);
-        },
-      })
-      .then(
-        (result): CachePublicationFollow => ({ start, result }),
-        (error: unknown): CachePublicationFollow => ({ start, error }),
-      );
+    const done = this.followSnapshotState(kind, instanceId, {
+      side: 'save',
+      onOpen: open,
+      onUpdate: (cache) => {
+        const line = saveProgressLine(cache);
+        if (line) this.info(line);
+      },
+    }).then(
+      (result): CachePublicationFollow => ({ start, result }),
+      (error: unknown): CachePublicationFollow => ({ start, error }),
+    );
     // A follow that ends without ever opening, on a 404 or a broken connection, must not leave
     // the deletion waiting on a subscription that is already over.
     return { opened: Promise.race([opened, done.then(() => {}), sleep(CACHE_FOLLOW_OPEN_TIMEOUT_MS)]), done };
@@ -1329,7 +1464,7 @@ export abstract class BaseCommand extends Command {
   protected async renderCachePublication(watch: CachePublicationWatch): Promise<boolean> {
     const followed = await watch.done;
     if ('error' in followed) {
-      if (followed.error instanceof XcodeCacheGoneError) {
+      if (isSnapshotGoneError(followed.error)) {
         // Nothing was published under this instance's key that this command could have waited
         // for: the region had already let it go by the time the stream opened. Not a failure,
         // since a publication that was underway holds the instance until it finishes.
@@ -1343,7 +1478,7 @@ export abstract class BaseCommand extends Command {
       );
       return false;
     }
-    const outcome = saveOutcome(followed.result.cache, Date.now() - followed.start);
+    const outcome = saveOutcome(followed.result.state, Date.now() - followed.start);
     this.info(outcome.line);
     return !outcome.failed;
   }
@@ -1449,6 +1584,58 @@ export abstract class BaseCommand extends Command {
     return target;
   }
 
+  // macOS commands never create an instance on their own, so a target is an
+  // explicit id or the last macOS instance created in this workspace.
+  protected resolveMacosTarget(providedId: string | undefined): LastMacosInstance {
+    const id = this._overrideInstanceId ?? providedId;
+    if (id) {
+      if (!id.startsWith('macos_')) {
+        throw new Error(`Expected a macOS instance, got ${id}`);
+      }
+      this._lastResolvedInstanceId = id;
+      return { id, type: 'macos' };
+    }
+    const target = loadLastMacosInstance();
+    if (!target) {
+      throw new Error(
+        `No instance ID provided and no recent macOS instance found${this.scopeSuffix()}.\n` +
+          'Provide an instance ID or create one first with: lim macos create',
+      );
+    }
+    this._lastResolvedInstanceId = target.id;
+    return target;
+  }
+
+  /** A client for the macOS instance a command targets: --id, or the last one created here. */
+  protected async resolveMacosClient(
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: MacosClient }> {
+    const target = this.resolveMacosTarget(providedId);
+    let apiUrl = target.apiUrl;
+    let token = target.token;
+    if (!apiUrl || !token) {
+      const instance = await this.client.macosInstances.get(target.id);
+      apiUrl = instance.status.apiUrl;
+      token = instance.status.token;
+    }
+    if (!apiUrl || !token) {
+      throw new Error(
+        `macOS instance ${target.id} is not ready yet. Check it with: lim macos get ${target.id}`,
+      );
+    }
+    const client = await this.client.macosInstances.createClient({ apiUrl, token, logLevel: 'warn' });
+    this.macosClients.push(client);
+    return { id: target.id, client };
+  }
+
+  /** macOS clients this command opened; their signaling sockets close when it finishes. */
+  private macosClients: MacosClient[] = [];
+
+  protected override async finally(error: Error | undefined): Promise<any> {
+    for (const client of this.macosClients.splice(0)) client.disconnect?.();
+    return super.finally(error);
+  }
+
   protected gradleTargetFromId(id: string): LastGradleInstance {
     if (detectInstanceType(id) !== 'gradle') {
       throw new Error(`Expected a gradle instance, got ${id}`);
@@ -1484,6 +1671,7 @@ export abstract class BaseCommand extends Command {
     const target = loadLastGradleInstance();
     if (target) {
       this._lastResolvedInstanceId = target.id;
+      this._replaceableInstanceIds.add(target.id);
       return target;
     }
     return null;
@@ -1572,16 +1760,22 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneGradleInstance(): Promise<LastGradleInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const snapshot = gradleSnapshotConfig(this.cacheConfigFromFlags('gradle'));
     const instance = await this.client.gradleInstances.create({
       wait: true,
       spec: {
         role: { permissions: delegatedPermissions ?? [] },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(snapshot ? { snapshot } : {}),
       },
     });
     this._instancesCreatedThisRun.add(instance.metadata.id);
     // The save path builds the record from the instance we just created, so
     // the returned union member is necessarily the gradle shape.
-    return registerCreatedInstance(instance) as LastGradleInstance;
+    const target = registerCreatedInstance(instance) as LastGradleInstance;
+    if (wantsRestore(snapshot)) {
+      await this.awaitCacheRestore(instance.metadata.id, 'gradle');
+    }
+    return target;
   }
 }
