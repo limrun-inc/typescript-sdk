@@ -1,5 +1,7 @@
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
+import { resolveAppleCredentials, type AppleCredentials } from '../../lib/apple-auth-credentials';
+import { resolveSigningSecrets, type ResolvedSigningSecrets } from '../../lib/apple-signing-secrets';
 import { readFile } from 'node:fs/promises';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
@@ -48,6 +50,7 @@ type AppStoreFlags = {
   'asc-key-id'?: string;
   'asc-issuer-id'?: string;
   'asc-key'?: string;
+  'asc-key-secret'?: string;
   'asc-wait-timeout'?: number;
   'auto-build-number': boolean;
 };
@@ -210,13 +213,23 @@ export default class XcodeBuild extends BaseCommand {
       // project path placed after the flag as another profile.
       multipleNonGreedy: true,
     }),
+    'certificate-secret': Flags.string({
+      description:
+        'Name of a Limrun secret holding the signing certificate, such as one saved by lim ios apple ensure-certificate (<team>/DISTRIBUTION). Replaces --certificate-p12 and --certificate-password; the build reads it, so it never reaches this computer.',
+    }),
+    'provisioning-profile-secret': Flags.string({
+      description:
+        'Name of a Limrun secret holding a provisioning profile, such as one saved by lim ios apple save-profile (<team>/<uuid>). Repeat for each embedded bundle; combines with --provisioning-profile.',
+      multiple: true,
+      multipleNonGreedy: true,
+    }),
     'signing-method': Flags.string({
       description:
         'Use Apple cloud signing during archive export. Supports device SDK builds (--sdk iphoneos, --sdk watchos, --sdk appletvos, or --sdk xros). Distribution methods require the ASC key to have access to cloud-managed distribution certificates.',
       options: ['app-store-connect', 'release-testing', 'debugging'],
     }),
     'team-id': Flags.string({
-      description: 'Apple Developer team ID for --signing-method, e.g. VMBY3VYW4U.',
+      description: 'Apple Developer team ID for cloud signing or selecting saved apple-auth credentials.',
     }),
     entitlements: Flags.string({
       description:
@@ -226,7 +239,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'upload-to-appstore': Flags.boolean({
       description:
-        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Requires manual or cloud signing plus --asc-key-id and --asc-key.',
+        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Signs with Apple cloud signing (app-store-connect) unless --signing-method or manual signing flags are given. Uses the key saved by lim ios apple auth, --asc-key-secret, or --asc-key-id with --asc-key.',
       default: false,
     }),
     'asc-app-id': Flags.string({
@@ -245,6 +258,10 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'asc-key': Flags.string({
       description: 'Path to the App Store Connect API private key (.p8) for cloud signing or upload.',
+    }),
+    'asc-key-secret': Flags.string({
+      description:
+        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple auth saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
     }),
     'asc-wait-timeout': Flags.integer({
       description:
@@ -286,6 +303,9 @@ export default class XcodeBuild extends BaseCommand {
     ...snapshotFlags,
   };
 
+  private appleCredentials?: AppleCredentials;
+  private signingSecrets?: ResolvedSigningSecrets;
+
   async run(): Promise<void> {
     const { args, flags } = await this.parse(XcodeBuild);
     this.setParsedFlags(flags);
@@ -305,6 +325,9 @@ export default class XcodeBuild extends BaseCommand {
     }
     if (flags['hot-reload'] && (hasSigningFlags(flags) || hasCloudSigningFlags(flags))) {
       this.error('--hot-reload builds are for development and cannot use signing flags.');
+    }
+    if (flags['hot-reload'] && flags['upload-to-appstore']) {
+      this.error('--hot-reload builds are for development and cannot upload to App Store Connect.');
     }
     if (flags.ios && flags.sdk && (DEVICE_SDKS.has(flags.sdk) || flags.sdk === 'macosx')) {
       this.error(
@@ -331,19 +354,43 @@ export default class XcodeBuild extends BaseCommand {
       // not leave a billed instance behind.
       this.error(signingProblem);
     }
-    const cloudSigningProblem = cloudSigningFlagsProblem(flags);
-    if (cloudSigningProblem) {
-      this.error(cloudSigningProblem);
-    }
     if (flags.ios && (flags['upload-to-appstore'] || hasAppStoreFlags(flags))) {
       this.error('--ios builds run on a simulator and cannot upload to App Store Connect.');
     }
     if (flags['asc-app-id'] !== undefined && !flags['upload-to-appstore']) {
       this.error('--asc-app-id requires --upload-to-appstore.');
     }
+    if (flags['upload-to-appstore'] && !flags['signing-method'] && !hasSigningFlags(flags)) {
+      // Without manual signing flags, an upload signs with Apple-managed distribution signing.
+      // Stored certificates and profiles are used only when named explicitly.
+      flags['signing-method'] = 'app-store-connect';
+      this.info('Signing with Apple cloud signing (app-store-connect).');
+    }
     if (flags.id && flags['inactivity-timeout']) {
       this.error('--inactivity-timeout controls a newly created instance and cannot be combined with --id.');
     }
+    if (flags['signing-method'] || flags['upload-to-appstore']) {
+      // Reads secret metadata only, before any billed instance exists.
+      this.appleCredentials = await this.withAuth(() => resolveAppleCredentials(flags, this.client));
+      if (!this.appleCredentials && !hasASCCredentialFlags(flags)) {
+        this.error(
+          'Run lim ios apple auth first, or provide --asc-key-secret, or --asc-key-id and --asc-key.',
+        );
+      }
+    } else if (flags['asc-key-secret'] !== undefined) {
+      this.error('--asc-key-secret requires --signing-method or --upload-to-appstore.');
+    }
+    const cloudSigningProblem = cloudSigningFlagsProblem(
+      flags['upload-to-appstore'] && !flags['signing-method'] ? { ...flags, 'team-id': undefined } : flags,
+      this.appleCredentials,
+    );
+    if (cloudSigningProblem) {
+      this.error(cloudSigningProblem);
+    }
+    if (flags['certificate-secret'] !== undefined || flags['provisioning-profile-secret'] !== undefined) {
+      this.signingSecrets = await this.withAuth(() => resolveSigningSecrets(flags, this.client));
+    }
+    const appstore = flags['upload-to-appstore'] ? this.buildAppStoreOptions(flags) : undefined;
     await this.withAuth(async () => {
       const target =
         flags.ios ?
@@ -376,6 +423,11 @@ export default class XcodeBuild extends BaseCommand {
         fileFromSecret: parseSecretFiles(flags['file-from-secret']),
       };
       await this.ensureSecretPermissions(id, options.envFromSecret, options.fileFromSecret);
+      const credentialPermissions = [
+        ...(this.appleCredentials?.kind === 'secret' ? [`secret:${this.appleCredentials.target}:read`] : []),
+        ...(this.signingSecrets?.permissions ?? []),
+      ];
+      if (credentialPermissions.length) await this.ensureInstancePermissions(id, credentialPermissions);
       if (flags['git-init']) {
         options.gitInit = true;
       }
@@ -464,7 +516,7 @@ export default class XcodeBuild extends BaseCommand {
         if (!APP_STORE_SDKS.has(settings.sdk ?? '')) {
           this.error('--upload-to-appstore requires --sdk iphoneos, --sdk appletvos, or --sdk xros.');
         }
-        options.appstore = await this.buildAppStoreOptions(flags);
+        options.appstore = appstore!;
       }
       if (flags.upload && flags['signed-upload-url']) {
         this.error('Use either --upload or --signed-upload-url, not both.');
@@ -651,13 +703,27 @@ export default class XcodeBuild extends BaseCommand {
       return undefined;
     }
     const [certificateP12Base64, ...provisioningProfilesBase64] = await Promise.all([
-      this.readFileBase64(flags['certificate-p12']!, '--certificate-p12'),
-      ...flags['provisioning-profile']!.map((path) => this.readFileBase64(path, '--provisioning-profile')),
+      flags['certificate-p12'] === undefined ?
+        undefined
+      : this.readFileBase64(flags['certificate-p12'], '--certificate-p12'),
+      ...(flags['provisioning-profile'] ?? []).map((path) =>
+        this.readFileBase64(path, '--provisioning-profile'),
+      ),
     ]);
     return {
-      certificateP12Base64,
-      certificatePassword: flags['certificate-password']!,
-      provisioningProfilesBase64,
+      ...(certificateP12Base64 !== undefined && {
+        certificateP12Base64,
+        certificatePassword: flags['certificate-password']!,
+      }),
+      ...(this.signingSecrets?.certificateSecret && {
+        certificateSecret: this.signingSecrets.certificateSecret,
+      }),
+      ...(provisioningProfilesBase64.length && {
+        provisioningProfilesBase64: provisioningProfilesBase64 as string[],
+      }),
+      ...(this.signingSecrets?.provisioningProfileSecrets && {
+        provisioningProfileSecrets: this.signingSecrets.provisioningProfileSecrets,
+      }),
     };
   }
 
@@ -681,12 +747,13 @@ export default class XcodeBuild extends BaseCommand {
         ]),
       ),
     );
+    const key = this.appleCredentials!;
     return {
       method: flags['signing-method'] as XcodeCloudSigningMethod,
-      teamId: flags['team-id']!,
-      apiKeyId: flags['asc-key-id']!,
-      apiIssuerId: flags['asc-issuer-id']!,
-      apiPrivateKeyBase64: await this.readFileBase64(flags['asc-key']!, '--asc-key'),
+      teamId: flags['team-id'] || key.teamID!,
+      ...(key.kind === 'secret' ?
+        { apiKeySecret: key.target }
+      : { apiKeyId: key.keyId, apiIssuerId: key.issuerId!, apiPrivateKeyBase64: key.privateKeyP8Base64 }),
       ...(entries?.length && { entitlements }),
     };
   }
@@ -699,15 +766,22 @@ export default class XcodeBuild extends BaseCommand {
     }
   }
 
-  private async buildAppStoreOptions(flags: AppStoreFlags): Promise<AppStoreUploadConfig> {
-    if (!flags['asc-key-id'] || !flags['asc-key']) {
-      this.error('--upload-to-appstore requires both --asc-key-id and --asc-key.');
+  private buildAppStoreOptions(flags: AppStoreFlags): AppStoreUploadConfig {
+    const key = this.appleCredentials;
+    if (!key) {
+      this.error(
+        'Run lim ios apple auth first, or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
+      );
     }
     return {
       ...(flags['asc-app-id'] !== undefined && { appId: flags['asc-app-id'] }),
-      apiKeyId: flags['asc-key-id'],
-      ...(flags['asc-issuer-id'] && { apiIssuerId: flags['asc-issuer-id'] }),
-      apiPrivateKeyBase64: await this.readFileBase64(flags['asc-key'], '--asc-key'),
+      ...(key.kind === 'secret' ?
+        { apiKeySecret: key.target }
+      : {
+          apiKeyId: key.keyId,
+          ...(key.issuerId && { apiIssuerId: key.issuerId }),
+          apiPrivateKeyBase64: key.privateKeyP8Base64,
+        }),
       ...(flags['asc-wait-timeout'] !== undefined && { waitTimeoutSeconds: flags['asc-wait-timeout'] }),
       ...(flags['auto-build-number'] && { autoIncrementBuildNumber: true }),
     };
@@ -739,6 +813,7 @@ function hasAppStoreFlags(flags: AppStoreFlags): boolean {
     flags['asc-key-id'] !== undefined ||
     flags['asc-issuer-id'] !== undefined ||
     flags['asc-key'] !== undefined ||
+    flags['asc-key-secret'] !== undefined ||
     flags['asc-wait-timeout'] !== undefined ||
     flags['auto-build-number']
   );
@@ -748,6 +823,7 @@ function hasASCCredentialFlags(flags: AppStoreFlags): boolean {
   return (
     flags['asc-key-id'] !== undefined ||
     flags['asc-issuer-id'] !== undefined ||
-    flags['asc-key'] !== undefined
+    flags['asc-key'] !== undefined ||
+    flags['asc-key-secret'] !== undefined
   );
 }

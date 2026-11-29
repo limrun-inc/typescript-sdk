@@ -34,6 +34,7 @@ import {
   isTestingAction,
   observeExecLogs,
   type AppStoreUploadConfig,
+  type AppStoreConnectTeamKey,
   type ExecChildProcess,
   type ExecLogOptions,
   type ExecLogResult,
@@ -42,7 +43,16 @@ import {
   type XctestEvent,
 } from '../exec-client';
 
-export type { AppStoreUploadConfig, ExecLogOptions, ExecLogResult, WebhookConfig } from '../exec-client';
+export type {
+  AppStoreConnectInlineKey,
+  AppStoreConnectKey,
+  AppStoreConnectKeySecret,
+  AppStoreConnectTeamKey,
+  AppStoreUploadConfig,
+  ExecLogOptions,
+  ExecLogResult,
+  WebhookConfig,
+} from '../exec-client';
 import {
   syncFolder as syncFolderImpl,
   type AdditionalFileSyncEntry,
@@ -218,6 +228,20 @@ export type XcodeSigningConfig = {
    * are matched to bundles by the application-identifier inside them.
    */
   provisioningProfilesBase64?: string[];
+  /**
+   * Secret ID or name/<exact name> holding the signing certificate, read by
+   * the build itself instead of certificateP12Base64 and certificatePassword.
+   * The value is the JSON saved for an appleCertificate. The instance role
+   * needs `secret:<target>:read`. Requires a server with credential secret
+   * support.
+   */
+  certificateSecret?: string;
+  /**
+   * Secrets holding provisioning profiles saved for appleProvisioningProfile.
+   * The build adds them to provisioningProfilesBase64. The instance role
+   * needs `secret:<target>:read` for each.
+   */
+  provisioningProfileSecrets?: string[];
 };
 
 export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 'debugging';
@@ -230,9 +254,6 @@ export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 
 export type XcodeCloudSigningConfig = {
   method: XcodeCloudSigningMethod;
   teamId: string;
-  apiKeyId: string;
-  apiIssuerId: string;
-  apiPrivateKeyBase64: string;
   /**
    * Base64-encoded entitlements plists keyed by bundle id, embedded into
    * the archive so cloud signing preserves capability entitlements
@@ -242,7 +263,7 @@ export type XcodeCloudSigningConfig = {
    * limbuild servers silently ignore this field.
    */
   entitlements?: Record<string, string>;
-};
+} & AppStoreConnectTeamKey;
 
 export type ReactNativeBuildConfig = {
   /**

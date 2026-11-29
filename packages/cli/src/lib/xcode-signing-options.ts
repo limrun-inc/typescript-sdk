@@ -1,7 +1,11 @@
+import type { AppleCredentials } from './apple-auth-credentials';
+
 export interface XcodeSigningFlagValues {
   'certificate-p12'?: string;
   'certificate-password'?: string;
   'provisioning-profile'?: string[];
+  'certificate-secret'?: string;
+  'provisioning-profile-secret'?: string[];
 }
 
 export interface XcodeCloudSigningFlagValues extends XcodeSigningFlagValues {
@@ -63,7 +67,9 @@ export function hasSigningFlags(flags: XcodeSigningFlagValues): boolean {
   return (
     flags['certificate-p12'] !== undefined ||
     flags['certificate-password'] !== undefined ||
-    flags['provisioning-profile'] !== undefined
+    flags['provisioning-profile'] !== undefined ||
+    flags['certificate-secret'] !== undefined ||
+    flags['provisioning-profile-secret'] !== undefined
   );
 }
 
@@ -77,12 +83,21 @@ export function signingFlagsProblem(flags: XcodeSigningFlagValues): string | und
   if (!hasSigningFlags(flags)) {
     return undefined;
   }
-  if (
-    flags['certificate-p12'] === undefined ||
-    flags['certificate-password'] === undefined ||
-    flags['provisioning-profile'] === undefined
-  ) {
-    return 'Signed device builds require --certificate-p12, --certificate-password, and --provisioning-profile.';
+  const fromSecret = flags['certificate-secret'] !== undefined;
+  const fromFile = flags['certificate-p12'] !== undefined || flags['certificate-password'] !== undefined;
+  if (fromSecret && fromFile) {
+    return 'Use either --certificate-secret or --certificate-p12 with --certificate-password, not both.';
+  }
+  const certificate =
+    fromSecret || (flags['certificate-p12'] !== undefined && flags['certificate-password'] !== undefined);
+  const profiles =
+    flags['provisioning-profile'] !== undefined || flags['provisioning-profile-secret'] !== undefined;
+  if (!certificate || !profiles) {
+    return 'Signed device builds require --certificate-p12 with --certificate-password, or --certificate-secret, plus --provisioning-profile or --provisioning-profile-secret.';
+  }
+  const secrets = flags['provisioning-profile-secret'] ?? [];
+  if (new Set(secrets).size !== secrets.length) {
+    return '--provisioning-profile-secret names the same profile twice.';
   }
   return undefined;
 }
@@ -91,7 +106,10 @@ export function hasCloudSigningFlags(flags: XcodeCloudSigningFlagValues): boolea
   return flags['signing-method'] !== undefined || flags['team-id'] !== undefined;
 }
 
-export function cloudSigningFlagsProblem(flags: XcodeCloudSigningFlagValues): string | undefined {
+export function cloudSigningFlagsProblem(
+  flags: XcodeCloudSigningFlagValues,
+  saved?: AppleCredentials,
+): string | undefined {
   if (flags.entitlements !== undefined && flags['signing-method'] === undefined) {
     return '--entitlements requires --signing-method.';
   }
@@ -106,13 +124,21 @@ export function cloudSigningFlagsProblem(flags: XcodeCloudSigningFlagValues): st
     return parsed.problem;
   }
   if (hasSigningFlags(flags)) {
-    return 'Cloud signing flags cannot be combined with --certificate-p12, --certificate-password, or --provisioning-profile.';
+    return 'Cloud signing flags cannot be combined with the manual signing flags (--certificate-p12, --certificate-password, --provisioning-profile, --certificate-secret, --provisioning-profile-secret).';
   }
   const missing: string[] = [];
-  if (flags['team-id'] === undefined) missing.push('--team-id');
-  if (flags['asc-key-id'] === undefined) missing.push('--asc-key-id');
-  if (flags['asc-issuer-id'] === undefined) missing.push('--asc-issuer-id');
-  if (flags['asc-key'] === undefined) missing.push('--asc-key');
+  if (!flags['team-id'] && !saved?.teamID) missing.push('--team-id');
+  if (saved?.kind === 'secret') {
+    if (!saved.hasIssuer) {
+      return `Cloud signing needs a team API key, but ${saved.target.slice(
+        5,
+      )} has no issuer ID. Run lim ios apple auth to save a team key.`;
+    }
+  } else {
+    if (!flags['asc-key-id'] && !saved?.keyId) missing.push('--asc-key-id');
+    if (!flags['asc-issuer-id'] && !saved?.issuerId) missing.push('--asc-issuer-id');
+    if (!flags['asc-key'] && !saved?.privateKeyP8Base64) missing.push('--asc-key');
+  }
   if (missing.length > 0) {
     return `--signing-method requires ${missing.join(', ')}.`;
   }

@@ -9,16 +9,6 @@ import { isLoginRequiredError } from './auth';
  * withAuth's re-login relies on all come for free.
  */
 
-export type SecretData = Record<string, string>;
-
-export type PutSecretResult = {
-  data: SecretData;
-  /** True when this call created the secret, false on a get-or-create hit. */
-  created: boolean;
-};
-
-export const androidSigningKeySecretType = 'androidSigningKey';
-
 /**
  * Wraps transport errors with call context. Auth errors pass through untouched, including a 403
  * that asks for a login, so withAuth can re-login or show its workload identity guidance.
@@ -258,63 +248,4 @@ export async function deleteTunnel(client: Limrun, organizationId: string, tunne
     }
     rethrow(err, `Failed to delete tunnel ${tunnelId}`);
   }
-}
-
-function secretPath(organizationId: string, secretType: string, secretName: string): string {
-  return `/v1/organizations/${encodeURIComponent(organizationId)}/secrets/${encodeURIComponent(
-    secretType,
-  )}/${encodeURIComponent(secretName)}`;
-}
-
-/** Fetches a secret's data, or undefined when it does not exist. */
-export async function getSecret(
-  client: Limrun,
-  organizationId: string,
-  secretType: string,
-  secretName: string,
-): Promise<SecretData | undefined> {
-  let body: { data?: SecretData };
-  try {
-    body = await client.get(secretPath(organizationId, secretType, secretName));
-  } catch (err) {
-    if (err instanceof NotFoundError) {
-      return undefined;
-    }
-    rethrow(err, `Failed to fetch the ${secretType} secret ${secretName}`);
-  }
-  if (!body.data) {
-    throw new Error(`The Limrun API returned a ${secretType} secret without data.`);
-  }
-  return body.data;
-}
-
-/**
- * Get-or-create put. The response data is authoritative: on a hit the
- * submitted data was NOT stored and the caller must adopt the returned
- * material instead. Creation is signaled by the response body's
- * `created` today and by HTTP 201 after the status-split hardening;
- * accept both so either server version works.
- */
-export async function putSecret(
-  client: Limrun,
-  organizationId: string,
-  secretType: string,
-  secretName: string,
-  data: SecretData,
-): Promise<PutSecretResult> {
-  let body: { data?: SecretData; created?: boolean };
-  let response: Response;
-  try {
-    ({ data: body, response } = await client
-      .put<{ data?: SecretData; created?: boolean }>(secretPath(organizationId, secretType, secretName), {
-        body: { data },
-      })
-      .withResponse());
-  } catch (err) {
-    rethrow(err, `Failed to store the ${secretType} secret ${secretName}`);
-  }
-  if (!body.data) {
-    throw new Error(`The Limrun API returned a ${secretType} secret without data.`);
-  }
-  return { data: body.data, created: body.created ?? response.status === 201 };
 }

@@ -50,7 +50,7 @@ test('metadata commands never call value access methods', async () => {
     const { instance, secrets } = setup(
       command,
       { name: 'npm/token', target: 'npm/token' },
-      { type: 'generic', metadata: '{"registry":"npm"}' },
+      command === SecretGet ? {} : { type: 'generic', metadata: '{"registry":"npm"}' },
     );
     await instance.run();
     expect(secrets.read).not.toHaveBeenCalled();

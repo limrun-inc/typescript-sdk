@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import XcodeBuild from './build';
+import { fakeSecretsClient } from '../../lib/fake-secrets-client';
+import { LimrunSigningSecretStore } from '../../lib/limrun-signing-store';
 
 const directory = mkdtempSync(join(tmpdir(), 'lim-appstore-test-'));
 const keyPath = join(directory, 'AuthKey.p8');
@@ -186,4 +188,81 @@ test('rejects expo-no-clean with XcodeGen before authenticating', async () => {
   });
   await expect(command.run()).rejects.toThrow(/cannot be combined with Expo/);
   expect(withAuth).not.toHaveBeenCalled();
+});
+
+// A missing upload login must fail before creating a billed Xcode instance.
+test.each([undefined, 'MISSING'])(
+  'rejects missing Apple credentials for team %j before instance work',
+  async (teamID) => {
+    const fake = fakeSecretsClient();
+    if (teamID)
+      await new LimrunSigningSecretStore(fake.client).put(
+        'appStoreConnectApiKey',
+        'TEAM/APP_STORE_CONNECT_API_KEY',
+        {
+          keyId: 'KEY',
+          privateKeyP8Base64: 'private',
+          teamID: 'TEAM',
+        },
+      );
+    const parsed = await parse(['--upload-to-appstore', ...(teamID ? ['--team-id', teamID] : [])]);
+    const resolveXcodeTargetOrCreate = jest.fn();
+    const command = Object.assign(Object.create(XcodeBuild.prototype), {
+      parse: async () => ({ ...parsed, args: {} }),
+      setParsedFlags: jest.fn(),
+      withAuth: async (run: () => Promise<unknown>) => run(),
+      resolveXcodeTargetOrCreate,
+      info: jest.fn(),
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    Object.defineProperty(command, 'client', { value: fake.client });
+    await expect(command.run()).rejects.toThrow('Run lim ios apple auth first');
+    expect(resolveXcodeTargetOrCreate).not.toHaveBeenCalled();
+  },
+);
+
+test('an empty team flag uses the saved team in the cloud signing request', async () => {
+  const fake = fakeSecretsClient();
+  await new LimrunSigningSecretStore(fake.client).put(
+    'appStoreConnectApiKey',
+    'TEAM/APP_STORE_CONNECT_API_KEY',
+    {
+      keyId: 'KEY',
+      issuerId: 'ISSUER',
+      privateKeyP8Base64: 'private',
+      teamID: 'TEAM',
+    },
+  );
+  const { flags } = await parse(['--signing-method', 'app-store-connect', '--team-id', '']);
+  const proc = Object.assign(Promise.resolve({ exitCode: 0 }), {
+    command: { on: jest.fn() },
+    stdout: { on: jest.fn() },
+    stderr: { on: jest.fn() },
+  });
+  const xcodebuild = jest.fn(() => proc);
+  const command = Object.assign(Object.create(XcodeBuild.prototype), {
+    parse: async () => ({ args: { path: directory }, flags }),
+    setParsedFlags: jest.fn(),
+    withAuth: async (run: () => Promise<void>) => run(),
+    resolveXcodeTargetOrCreate: async () => ({ type: 'xcode', id: 'sandbox_test' }),
+    applyBuildCacheToTarget: jest.fn(),
+    resolveXcodeClientForWork: async () => ({ sync: async () => ({ bytesSent: 0 }), xcodebuild }),
+    ensureInstancePermissions: jest.fn(),
+    info: jest.fn(),
+    isJsonEnabled: () => true,
+    outputEvent: jest.fn(),
+  });
+  Object.defineProperty(command, 'client', { value: fake.client });
+  await command.run();
+  expect(xcodebuild).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      cloudSigning: expect.objectContaining({
+        teamId: 'TEAM',
+        apiKeySecret: 'name/TEAM/APP_STORE_CONNECT_API_KEY',
+      }),
+    }),
+  );
 });

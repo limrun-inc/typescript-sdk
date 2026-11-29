@@ -36,6 +36,7 @@ export interface GradleBuildFlagValues extends WebhookFlagValues {
   'auto-version-code'?: boolean;
   'playstore-service-account'?: string;
   'playstore-access-token'?: string;
+  'playstore-secret'?: string;
   'playstore-track'?: string;
   'playstore-release-status'?: string;
   'playstore-package'?: string;
@@ -88,6 +89,7 @@ export function validateSigningFlags(flags: GradleBuildFlagValues): void {
 
 const PLAYSTORE_DEPENDENT_FLAGS = [
   'playstore-service-account',
+  'playstore-secret',
   'playstore-track',
   'playstore-release-status',
   'playstore-package',
@@ -114,16 +116,13 @@ export function validatePlaystoreFlags(flags: GradleBuildFlagValues): void {
       '--upload-to-playstore publishes the signed release AAB and requires --sign or the --keystore flags.',
     );
   }
-  if (flags['playstore-service-account'] && flags['playstore-access-token']) {
+  const credentials = ['playstore-service-account', 'playstore-access-token', 'playstore-secret'] as const;
+  if (credentials.filter((flag) => flags[flag]).length > 1) {
     throw new Error(
-      'Use either --playstore-service-account or --playstore-access-token for --upload-to-playstore, not both.',
+      'Use one of --playstore-service-account, --playstore-access-token or --playstore-secret for --upload-to-playstore, not several.',
     );
   }
-  if (!flags['playstore-service-account'] && !flags['playstore-access-token']) {
-    throw new Error(
-      '--upload-to-playstore requires --playstore-service-account or --playstore-access-token.',
-    );
-  }
+  // With none of them, the command uses the Google sign-in saved by lim android play auth.
   if (flags['playstore-track'] === 'production' && !flags['playstore-release-status']) {
     // The server rejects this too, but only after the sync; a doomed
     // combination must not leave a billed instance behind.

@@ -136,6 +136,94 @@ lim logout
 
 The CLI stores configuration in `~/.lim/config.yaml`. This file is compatible with the Go-based `lim` CLI — if you've already logged in with the Go version, the TypeScript CLI will use the same credentials.
 
+## Store authentication
+
+Connect your store accounts once on your own computer:
+
+```bash
+lim ios apple auth
+lim android play auth
+```
+
+Apple sign-in prompts for your Apple Account password and verification code in
+the terminal. It creates or reuses an App Store Connect API key with the `ADMIN`
+role for signing and uploads. You must be an administrator of the Apple team.
+Use `--team-id` to select a team, or choose one at the prompt. The Apple password
+is never saved.
+
+Google sign-in uses the bundled Limrun Desktop OAuth client. Run the command on
+the same computer as your browser. The signed-in account needs publishing access
+to the app in Play Console. To use your own Desktop app client, pass
+`--client-config /path/to/client_secret.json`.
+
+The commands save credentials as secrets in your Limrun organization, so they
+need secret write permission. Apple keys are named
+`<team>/APP_STORE_CONNECT_API_KEY` and the Google login `GOOGLE_PLAY_OAUTH`
+(`--secret-name` picks another). Limrun keeps only descriptive metadata, such as
+the key ID; values go directly to Google Secret Manager. Anyone allowed to read a
+store secret can sign or publish with it, so keep store logins in a personal
+organization or restrict who can read them. Remove a login with
+`lim secret delete <name>`, and revoke the Apple API key or Google OAuth grant
+with the provider to revoke it everywhere.
+
+Builds use saved credentials when explicit credentials are absent:
+
+```bash
+lim xcode build . --upload-to-appstore
+lim gradle build . --sign --upload-to-playstore
+```
+
+The build reads the saved credential itself, with the instance's own identity:
+the CLI grants the instance `secret:<name>:read` and sends only the secret name,
+so keys never come back to your computer. `--sign` creates the app's upload key
+on first use as `<application-id>/ANDROID_UPLOAD_KEY`; `lim android play
+generate-keystore` creates the same key ahead of time and `export-keystore`
+writes it to files for Play App Signing enrollment.
+
+`--upload-to-appstore` without signing flags signs with Apple cloud signing
+(`--signing-method app-store-connect`), so you never manage certificates or
+profiles. To sign with your own certificate instead, name stored secrets
+explicitly: `--certificate-secret <team>/DISTRIBUTION` (saved by
+`lim ios apple ensure-certificate`) and one `--provisioning-profile-secret
+<team>/<uuid>` per bundle (saved by `lim ios apple save-profile`). Find them with
+`lim ios apple secrets --bundle-id <bundle id>`. The CLI checks
+from metadata that each profile allows the certificate, and never picks stored
+certificates or profiles on its own.
+
+For multiple saved Apple teams, pass `--team-id` on the build, or name the key
+with `--asc-key-secret`. `--playstore-secret` names a Play credential, such as a
+service account saved in the Console. Explicit `--asc-key-id` and `--asc-key`
+credentials take precedence as a group, and the Google service-account and
+access-token flags take precedence over the saved login. Store app records and
+signing prerequisites still apply. Authentication itself does not create an app
+listing or a build instance.
+
+Check what is saved, how builds use each credential, and what is missing:
+
+```bash
+lim ios apple secrets --team-id YOUR_TEAM_ID --bundle-id com.example.app
+lim android play secrets --application-id com.example.app
+```
+
+They read metadata only, never a value, and do not sign in to Apple or Google.
+With `--json` they return `secrets` (each with a `usage` hint such as the build
+flag to pass) and `missing` (each with the `command` that saves it), so scripts
+and agents can tell whether a release can run before starting one.
+
+Manage resources through the same command groups:
+
+```bash
+lim ios apple list-bundle-ids --team-id YOUR_TEAM_ID
+lim ios apple create-app --bundle-id com.example.app --name "Example app"
+lim android play publish --asset-name app-release.aab --package-name com.example.app
+```
+
+Use `lim ios apple --help` and `lim android play --help` for all actions. Apple
+portal actions use a fresh interactive login; private downloads require an output
+file. Play signing enrollment requires a Google-approved Console
+OAuth scope. See the [store account guide](https://docs.limrun.com/docs/guides/store-authentication)
+for resource actions, signing files, and scope requirements.
+
 ## Feedback and support
 
 Send product feedback from the terminal, including before your first login.
@@ -1616,8 +1704,17 @@ lim secret delete packages/npm
 ```
 
 `create` creates metadata only and returns a conflict if the name already exists.
-`get` returns metadata; without a name, it lists visible secrets using `--limit` and
-`--offset`. `update` replaces the metadata object without reading or writing the
+`get` returns metadata; `list` (or `get` without a name) lists visible secrets using
+`--limit` and `--offset`. Filter a listing with `--name`, `--type` and repeatable
+`--metadata KEY=VALUE` (or `--metadata KEY` to require the key). Names, types and
+values accept `*` and `?`, and a metadata list matches when any element does:
+
+```bash
+lim secret list --type appleProvisioningProfile --metadata bundleIDs=com.example.app
+lim secret list --name 'packages/*' --metadata registry=npm
+```
+
+`update` replaces the metadata object without reading or writing the
 value. Names and types cannot be changed. Metadata is stored by Limrun and must not
 contain credentials.
 
