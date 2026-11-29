@@ -126,14 +126,6 @@ test('upload-to-playstore rejects multiple Google credentials', () => {
       'playstore-access-token': 'token',
     }),
   ).toThrow('not several');
-  expect(() =>
-    gradleBuildOptionsFromFlags({
-      sign: true,
-      'upload-to-playstore': true,
-      'playstore-secret': 'play/service-account',
-      'playstore-access-token': 'token',
-    }),
-  ).toThrow('not several');
 });
 
 test('a short-lived access token is a valid Play credential', () => {

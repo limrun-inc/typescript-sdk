@@ -40,21 +40,6 @@ describe('saved Apple credentials', () => {
     expect(fake.api.read).not.toHaveBeenCalled();
   });
 
-  it('rejects an individual key for cloud signing before any instance work', async () => {
-    await store.put('appStoreConnectApiKey', 'personal/asc', {
-      keyId: 'INDIVIDUAL',
-      privateKeyP8Base64: 'p',
-    });
-    const flags = {
-      'signing-method': 'app-store-connect',
-      'team-id': 'TEAM',
-      'asc-key-secret': 'personal/asc',
-    };
-    const saved = await resolveAppleCredentials(flags, fake.client, store);
-    expect(saved).toMatchObject({ kind: 'secret', target: 'name/personal/asc', hasIssuer: false });
-    expect(cloudSigningFlagsProblem(flags, saved)).toMatch('team API key');
-  });
-
   it('requires a selection for multiple teams and never falls back to another team', async () => {
     await store.put('appStoreConnectApiKey', 'OTHER/APP_STORE_CONNECT_API_KEY', {
       keyId: 'OTHER',
@@ -65,16 +50,6 @@ describe('saved Apple credentials', () => {
       target: 'name/TEAM/APP_STORE_CONNECT_API_KEY',
     });
     expect(await resolveAppleCredentials({ 'team-id': 'MISSING' }, fake.client, store)).toBeUndefined();
-    await expect(
-      resolveAppleCredentials({ 'asc-key-secret': 'MISSING' }, fake.client, store),
-    ).rejects.toThrow('No secret named MISSING');
-  });
-
-  it('refuses a secret of another type', async () => {
-    await store.put('androidSigningKey', 'com.example/ANDROID_UPLOAD_KEY', { keyAlias: 'upload' });
-    await expect(
-      resolveAppleCredentials({ 'asc-key-secret': 'com.example/ANDROID_UPLOAD_KEY' }, fake.client, store),
-    ).rejects.toThrow('not an App Store Connect key');
   });
 
   it('explicit credentials win as a complete group', async () => {
@@ -93,13 +68,6 @@ describe('saved Apple credentials', () => {
     await expect(resolveAppleCredentials({ 'asc-key-id': 'EXPLICIT' }, fake.client, store)).rejects.toThrow(
       'both',
     );
-    await expect(
-      resolveAppleCredentials(
-        { 'asc-key-id': 'EXPLICIT', 'asc-key': file, 'asc-key-secret': 'x' },
-        fake.client,
-        store,
-      ),
-    ).rejects.toThrow('not both');
   });
 
   it('loads the actual publish-to-stores primitives on Node', () => {

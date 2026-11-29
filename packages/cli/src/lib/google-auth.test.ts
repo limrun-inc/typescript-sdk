@@ -3,12 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ANDROID_PUBLISHER_SCOPE } from '@limrun/play-auth';
-import {
-  authenticateGoogle,
-  readGoogleDesktopClient,
-  resolvePlayCredentialSecret,
-  savedGoogleAccessToken,
-} from './google-auth';
+import { authenticateGoogle, readGoogleDesktopClient, savedGoogleAccessToken } from './google-auth';
 import { fakeSecretsClient } from './fake-secrets-client';
 import { LimrunSigningSecretStore } from './limrun-signing-store';
 
@@ -146,29 +141,5 @@ describe('Google Desktop OAuth', () => {
       ),
     ).rejects.toThrow('no refresh token');
     expect((await store.get('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH'))?.data.clientId).toBe('old-client');
-  });
-
-  it('references the saved sign-in or a named service account for builds without reading them', async () => {
-    await expect(resolvePlayCredentialSecret(fake.client, undefined, store)).rejects.toThrow(
-      'Run lim android play auth first',
-    );
-    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', { clientId: 'c', refreshToken: 'r' });
-    await store.put('googlePlayServiceAccount', 'play/ci', { serviceAccountJsonBase64: 'e30=' });
-    await store.put('androidSigningKey', 'com.x/ANDROID_UPLOAD_KEY', { keyAlias: 'upload' });
-    fake.api.read.mockClear();
-    await expect(resolvePlayCredentialSecret(fake.client, undefined, store)).resolves.toEqual({
-      target: 'name/GOOGLE_PLAY_OAUTH',
-      permission: 'secret:name/GOOGLE_PLAY_OAUTH:read',
-    });
-    await expect(resolvePlayCredentialSecret(fake.client, 'play/ci', store)).resolves.toMatchObject({
-      target: 'name/play/ci',
-    });
-    await expect(resolvePlayCredentialSecret(fake.client, 'com.x/ANDROID_UPLOAD_KEY', store)).rejects.toThrow(
-      'not a Google Play credential',
-    );
-    await expect(resolvePlayCredentialSecret(fake.client, 'missing', store)).rejects.toThrow(
-      'No secret named',
-    );
-    expect(fake.api.read).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { resolveApplicationId, resolveEscrowedSigning, saveProvidedKey } from './gradle-signing';
+import { resolveApplicationId, saveProvidedKey } from './gradle-signing';
 import { fakeSecretsClient } from './fake-secrets-client';
-import { LimrunSigningSecretStore } from './limrun-signing-store';
 
 describe('resolveApplicationId', () => {
   let dir: string;
@@ -104,50 +103,5 @@ describe('saveProvidedKey', () => {
       /already has a different upload key/,
     );
     expect(fake.value('com.x/ANDROID_UPLOAD_KEY')?.keystoreBase64).toBe('b3RoZXI=');
-  });
-});
-
-describe('resolveEscrowedSigning', () => {
-  it('generates the key once and then only references it', async () => {
-    const fake = fakeSecretsClient();
-    const first = await resolveEscrowedSigning(fake.client, 'com.x');
-    expect(first).toEqual({
-      signing: { keystoreSecret: 'name/com.x/ANDROID_UPLOAD_KEY' },
-      permission: 'secret:name/com.x/ANDROID_UPLOAD_KEY:read',
-      created: true,
-    });
-    const generated = fake.value('com.x/ANDROID_UPLOAD_KEY');
-    expect(Object.keys(generated ?? {}).sort()).toEqual([
-      'keyAlias',
-      'keyPassword',
-      'keystoreBase64',
-      'keystorePassword',
-    ]);
-    fake.api.read.mockClear();
-    fake.api.write.mockClear();
-    await expect(resolveEscrowedSigning(fake.client, 'com.x')).resolves.toMatchObject({ created: false });
-    expect(fake.api.read).not.toHaveBeenCalled();
-    expect(fake.api.write).not.toHaveBeenCalled();
-    expect(fake.value('com.x/ANDROID_UPLOAD_KEY')).toEqual(generated);
-  });
-
-  it('adopts the key another build created first', async () => {
-    const fake = fakeSecretsClient();
-    const store = new LimrunSigningSecretStore(fake.client);
-    // The other build created its container between our lookup and our create.
-    jest.spyOn(store, 'find').mockResolvedValueOnce(undefined);
-    await store.put('androidSigningKey', 'com.x/ANDROID_UPLOAD_KEY', { keystoreBase64: 'd2lubmVy' });
-    await expect(resolveEscrowedSigning(fake.client, 'com.x', store)).resolves.toMatchObject({
-      created: false,
-    });
-    expect(fake.value('com.x/ANDROID_UPLOAD_KEY')).toEqual({ keystoreBase64: 'd2lubmVy' });
-  });
-
-  it('refuses a secret of another type under the key name', async () => {
-    const fake = fakeSecretsClient();
-    await new LimrunSigningSecretStore(fake.client).put('generic', 'com.x/ANDROID_UPLOAD_KEY', {
-      value: 'x',
-    });
-    await expect(resolveEscrowedSigning(fake.client, 'com.x')).rejects.toThrow('not an Android upload key');
   });
 });

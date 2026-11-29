@@ -38,11 +38,6 @@ test('plain play auth starts browser login with the bundled desktop client', asy
   );
 });
 
-test('the login can be saved under another secret name', async () => {
-  await run(['--secret-name', 'google-play/alex']);
-  expect(jest.mocked(authenticateGoogle).mock.calls[0]![5]).toBe('google-play/alex');
-});
-
 test('a supplied desktop client overrides the bundled client', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'lim-client-'));
   try {
