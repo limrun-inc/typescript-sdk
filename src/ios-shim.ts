@@ -1,7 +1,6 @@
-import fs from 'fs';
-import http, { type IncomingMessage, type ServerResponse } from 'http';
-import os from 'os';
-import path from 'path';
+import { Buffer } from 'buffer';
+import type { IncomingMessage, ServerResponse } from 'http';
+import { fs, http, os, path } from './internal/node-builtins';
 
 import type { InstalledApp, InstanceClient } from './ios-client';
 

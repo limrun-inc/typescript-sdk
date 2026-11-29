@@ -1,6 +1,4 @@
-import path from 'path';
-import net from 'net';
-import { execFile } from 'child_process';
+import { child_process, path, net } from './internal/node-builtins';
 
 import type { InstanceClient } from './ios-client';
 
@@ -10,7 +8,9 @@ export const MAESTRO_RUNNER_PORT = 22087;
 
 // Maestro installs as a .bat/.cmd wrapper on Windows, which spawn can only
 // execute through a shell.
-export const maestroSpawnOptions = { shell: process.platform === 'win32' } as const;
+export const maestroSpawnOptions = {
+  shell: typeof process !== 'undefined' && process.platform === 'win32',
+} as const;
 
 export type MaestroRun = {
   maestroVersion: string;
@@ -106,27 +106,32 @@ export async function isMaestroRunnerRunning(runnerUrl: string, token: string): 
 
 function detectMaestroVersion(): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('maestro', ['--version'], { encoding: 'utf8', ...maestroSpawnOptions }, (error, stdout) => {
-      if (error) {
-        reject(
-          new Error(
-            'Failed to run `maestro --version`. Install the Maestro CLI first: https://docs.maestro.dev/getting-started/installing-maestro',
-          ),
-        );
-        return;
-      }
-      // stdout only: update notices can also start with a version string and
-      // land on stderr or after the real version.
-      const version = stdout
-        .split('\n')
-        .map((line) => line.trim())
-        .find((line) => /^\d+\.\d+\.\d+/.test(line));
-      if (!version) {
-        reject(new Error('Could not parse the Maestro CLI version from `maestro --version` output.'));
-        return;
-      }
-      resolve(version);
-    });
+    child_process.execFile(
+      'maestro',
+      ['--version'],
+      { encoding: 'utf8', ...maestroSpawnOptions },
+      (error, stdout) => {
+        if (error) {
+          reject(
+            new Error(
+              'Failed to run `maestro --version`. Install the Maestro CLI first: https://docs.maestro.dev/getting-started/installing-maestro',
+            ),
+          );
+          return;
+        }
+        // stdout only: update notices can also start with a version string and
+        // land on stderr or after the real version.
+        const version = stdout
+          .split('\n')
+          .map((line) => line.trim())
+          .find((line) => /^\d+\.\d+\.\d+/.test(line));
+        if (!version) {
+          reject(new Error('Could not parse the Maestro CLI version from `maestro --version` output.'));
+          return;
+        }
+        resolve(version);
+      },
+    );
   });
 }
 

@@ -1,8 +1,7 @@
-import fs from 'fs';
-import http, { type IncomingMessage, type ServerResponse } from 'http';
-import os from 'os';
-import path from 'path';
-import { WebSocketServer } from 'ws';
+import { Buffer } from 'buffer';
+import type { IncomingMessage, ServerResponse } from 'http';
+import { fs, http, os, path } from './internal/node-builtins';
+import { WebSocketServer } from './internal/ws';
 
 import type { DeviceInfo, ElementTree, ElementTreeNode, InstanceClient, PerformAction } from './ios-client';
 

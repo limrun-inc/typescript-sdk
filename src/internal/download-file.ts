@@ -1,7 +1,5 @@
-import fs from 'fs';
-import path from 'path';
-import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
+import { Buffer } from 'buffer';
+import { fs, path, stream, streamPromises } from './node-builtins';
 
 import { nodeProxyTransport } from './proxy-transport';
 
@@ -32,7 +30,7 @@ export async function downloadFileToLocalPath(
       throw new Error('Download failed: response body is missing');
     }
     await fs.promises.mkdir(path.dirname(localPath), { recursive: true });
-    const source = Readable.fromWeb(response.body as any);
+    const source = stream.Readable.fromWeb(response.body as any);
     if (onProgress) {
       const totalBytes = Number(response.headers.get('content-length') ?? 0);
       let downloadedBytes = 0;
@@ -41,7 +39,7 @@ export async function downloadFileToLocalPath(
         onProgress(downloadedBytes, totalBytes);
       });
     }
-    await pipeline(source, fs.createWriteStream(localPath));
+    await streamPromises.pipeline(source, fs.createWriteStream(localPath));
     return;
   }
 }

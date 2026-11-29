@@ -1,4 +1,4 @@
-jest.mock('node:child_process', () => ({
+jest.mock('child_process', () => ({
   execFile: jest.fn(
     (_file: string, _args: readonly string[], callback: (error: Error | null) => void): void => {
       process.nextTick(() => callback(null));
@@ -46,7 +46,7 @@ jest.mock('ws', () => {
   return { WebSocket: MockWebSocket };
 });
 
-import { execFile } from 'node:child_process';
+import { execFile } from 'child_process';
 
 describe('Android ADB tunnel', () => {
   test('passes the adb command and arguments separately', async () => {

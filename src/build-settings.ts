@@ -1,3 +1,5 @@
+import { Buffer } from 'buffer';
+
 // Structural validation only. The server owns the key rules (it reserves a
 // few managed keys), so the client checks only shape and size and lets the
 // server reject what it does not accept. Changing a server rule then needs no

@@ -1,5 +1,4 @@
-import fs from 'fs';
-import path from 'path';
+import { fs, path } from './node-builtins';
 import { downloadFileToLocalPath } from './download-file';
 
 /** Keep an existing destination intact if the HTTP stream fails partway through. */

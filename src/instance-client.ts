@@ -1,11 +1,9 @@
+import { Buffer } from 'buffer';
 import { assetSourceFields, type AssetSource } from './internal/asset-source';
 export type { AssetSource } from './internal/asset-source';
-import { WebSocket, Data } from 'ws';
-import { execFile } from 'node:child_process';
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
-import crypto from 'crypto';
+import { WebSocket, Data } from './internal/ws';
+import { child_process, fs, path, os, crypto } from './internal/node-builtins';
+import { uuid4 } from './internal/utils/uuid';
 
 import { downloadFileToLocalPath } from './internal/download-file';
 import { bootstrapAndroidBasisCache } from './internal/android-basis-cache';
@@ -1994,7 +1992,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       });
       try {
         await new Promise<void>((resolve, reject) => {
-          execFile(
+          child_process.execFile(
             options.adbPath ?? 'adb',
             ['connect', `${tunnel.address.address}:${tunnel.address.port}`],
             (err) => {
@@ -2048,7 +2046,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         return Promise.reject(new Error('WebSocket is not connected or connection is not open.'));
       }
       const fields = assetSourceFields(source);
-      const id = crypto.randomUUID();
+      const id = uuid4();
       const assetRequest: AssetRequest = { type: 'asset', ...fields, id };
       return new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => {

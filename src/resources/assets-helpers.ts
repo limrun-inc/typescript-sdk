@@ -1,6 +1,5 @@
-import { basename } from 'path';
-import { createHash } from 'crypto';
-import { promises as fs } from 'fs';
+import { Buffer } from 'buffer';
+import { crypto, fs, path } from '../internal/node-builtins';
 
 import { RequestOptions } from '../internal/request-options';
 import { nodeProxyTransport } from '../internal/proxy-transport';
@@ -98,7 +97,7 @@ export class Assets extends GeneratedAssets {
   ): Promise<AssetGetOrUploadResponse> {
     const creationResponse = await this.getOrCreate(
       {
-        name: body.name ?? basename(body.path),
+        name: body.name ?? path.basename(body.path),
         kind: body.kind ?? 'App',
         ...(body.platform && { platform: body.platform }),
         ...(body.ttl && { ttl: body.ttl }),
@@ -106,8 +105,8 @@ export class Assets extends GeneratedAssets {
       },
       options,
     );
-    const data = await fs.readFile(body.path);
-    const md5 = createHash('md5').update(data).digest('hex');
+    const data = await fs.promises.readFile(body.path);
+    const md5 = crypto.createHash('md5').update(data).digest('hex');
     if (creationResponse.md5 && creationResponse.md5 === md5) {
       return {
         id: creationResponse.id,

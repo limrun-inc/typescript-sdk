@@ -1,10 +1,5 @@
-import fs from 'fs';
-import path from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { child_process, fs, path, util } from './internal/node-builtins';
 import ignorePkg, { type Ignore } from 'ignore';
-
-const execFileAsync = promisify(execFile);
 
 export type IgnoreFn = (relativePath: string) => boolean;
 
@@ -69,7 +64,7 @@ type GitTrackedSets = {
 
 async function getGitTrackedSets(rootDir: string): Promise<GitTrackedSets | null> {
   try {
-    const { stdout } = await execFileAsync('git', ['ls-files', '-z'], {
+    const { stdout } = await util.promisify(child_process.execFile)('git', ['ls-files', '-z'], {
       cwd: rootDir,
       maxBuffer: 256 * 1024 * 1024,
     });

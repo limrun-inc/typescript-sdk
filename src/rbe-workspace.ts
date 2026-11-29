@@ -1,5 +1,4 @@
-import fs from 'fs';
-import path from 'path';
+import { fs, path } from './internal/node-builtins';
 
 /**
  * Generates the .limrun/ workspace companion for Limrun remote execution: a Bazel

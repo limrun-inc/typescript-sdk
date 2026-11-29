@@ -33,6 +33,8 @@
   "dependencies": {
     "@limrun/xdelta3-wasm": "0.2.0",
     "@types/har-format": "^1.2.16",
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
     "eventsource-client": "^1.2.0",
     "https-proxy-agent": "7.0.6",
     "ignore": "^7.0.5",
@@ -53,6 +55,7 @@
     "@types/yauzl": "^3.4.0",
     "@typescript-eslint/eslint-plugin": "8.31.1",
     "@typescript-eslint/parser": "8.31.1",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.1",
     "eslint-plugin-unused-imports": "^4.1.4",
     "iconv-lite": "^0.6.3",

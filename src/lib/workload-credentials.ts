@@ -1,3 +1,4 @@
+import { fs } from '../internal/node-builtins';
 import type { MergedRequestInit } from '../internal/types';
 
 /** A workload JWT, or a function that returns the current one on every exchange. */
@@ -17,8 +18,7 @@ export function workloadTokenReader(token: WorkloadToken): WorkloadIdentityReade
 
 export function workloadTokenFileReader(path: string): WorkloadIdentityReader {
   return async () => {
-    const { readFile } = await import('node:fs/promises');
-    return readFile(path, 'utf8');
+    return fs.promises.readFile(path, 'utf8');
   };
 }
 

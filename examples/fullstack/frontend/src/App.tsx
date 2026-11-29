@@ -1,17 +1,18 @@
+import { createInstanceClient, Ios } from '@limrun/api';
 import { RemoteControl } from '@limrun/ui';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+type InstanceData = {
+  id: string;
+  apiUrl: string;
+  webrtcUrl: string;
+  token: string;
+  platform: 'android' | 'ios';
+  iosModel?: 'iphone' | 'ipad' | 'watch';
+};
 
 function App() {
-  const [instanceData, setInstanceData] = useState<
-    | {
-        id: string;
-        webrtcUrl: string;
-        token: string;
-        platform: 'android' | 'ios';
-        iosModel?: 'iphone' | 'ipad' | 'watch';
-      }
-    | undefined
-  >();
+  const [instanceData, setInstanceData] = useState<InstanceData | undefined>();
   const [loading, setLoading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -19,10 +20,45 @@ function App() {
   const [iosModel, setIosModel] = useState<'iphone' | 'ipad' | 'watch'>('iphone');
   const [openUrl, setOpenUrl] = useState('');
   const [withExpoGo54, setWithExpoGo54] = useState(false);
+  const [appLog, setAppLog] = useState<string[]>([]);
+  // The instance client stays connected so onExit can report when Expo Go exits.
+  const disconnectRef = useRef<(() => void) | undefined>(undefined);
+
+  useEffect(() => () => disconnectRef.current?.(), []);
+
+  // Launch Expo Go from the page through the instance's API, and show its logs if it exits.
+  const launchExpoGo = async (instance: InstanceData) => {
+    const log = (line: string) => setAppLog((lines) => [...lines, line]);
+    if (instance.platform === 'ios') {
+      const ios = await Ios.createInstanceClient({ apiUrl: instance.apiUrl, token: instance.token });
+      disconnectRef.current = () => ios.disconnect();
+      await ios.launchApp('host.exp.Exponent', {
+        mode: 'RelaunchIfRunning',
+        onExit: async (logs, info) => {
+          log(`Expo Go exited (reason: ${info.reason})`);
+          if (info.crash) log(`${info.crash.longMsg}\n${info.crash.stackTrace}`);
+          logs.forEach(log);
+        },
+      });
+    } else {
+      const android = await createInstanceClient({ apiUrl: instance.apiUrl, token: instance.token });
+      disconnectRef.current = () => android.disconnect();
+      await android.launchApp('host.exp.exponent', {
+        mode: 'RelaunchIfRunning',
+        onExit: async (logs, info) => {
+          log(`Expo Go exited (reason: ${info.reason})`);
+          if (info.crash) log(info.crash.stackTrace);
+          logs.forEach(log);
+        },
+      });
+    }
+    log('Expo Go launched.');
+  };
 
   const createInstance = async () => {
     try {
       setError(undefined);
+      setAppLog([]);
       setLoading(true);
 
       const response = await fetch('http://localhost:3000/create-instance', {
@@ -41,7 +77,9 @@ function App() {
         return;
       }
 
-      setInstanceData({ id: data.id, webrtcUrl: data.webrtcUrl, token: data.token, platform, iosModel });
+      const instance: InstanceData = { ...data, platform, iosModel };
+      setInstanceData(instance);
+      if (withExpoGo54) await launchExpoGo(instance);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unknown error occurred');
     } finally {
@@ -55,6 +93,8 @@ function App() {
     try {
       setError(undefined);
       setStopping(true);
+      disconnectRef.current?.();
+      disconnectRef.current = undefined;
 
       const response = await fetch('http://localhost:3000/stop-instance', {
         method: 'POST',
@@ -255,6 +295,23 @@ function App() {
             >
               {stopping ? 'Stopping...' : 'Stop Instance'}
             </button>
+            {appLog.length > 0 && (
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '12px',
+                  maxHeight: '300px',
+                  overflow: 'auto',
+                  backgroundColor: '#1e1e1e',
+                  color: '#d4d4d4',
+                  borderRadius: '6px',
+                  fontSize: '12px',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {appLog.join('\n')}
+              </pre>
+            )}
           </>
         )}
       </div>

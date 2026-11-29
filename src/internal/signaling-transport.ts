@@ -1,5 +1,5 @@
-import { randomUUID } from 'crypto';
-import { WebSocket, Data } from 'ws';
+import { uuid4 } from './utils/uuid';
+import { WebSocket, Data } from './ws';
 import { nodeProxyTransport } from './proxy-transport';
 import { isNonRetryableError } from '../tunnel';
 
@@ -170,7 +170,7 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
 
   const isOpen = (): boolean => !!ws && ws.readyState === WebSocket.OPEN;
 
-  const generateId = (): string => `ts-client-${randomUUID()}`;
+  const generateId = (): string => `ts-client-${uuid4()}`;
 
   const request = <T>(
     type: string,

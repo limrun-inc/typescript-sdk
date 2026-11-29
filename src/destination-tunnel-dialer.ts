@@ -1,7 +1,6 @@
-import dns from 'dns';
-import net from 'net';
-import tls from 'tls';
-import { WebSocket, type RawData } from 'ws';
+import { Buffer } from 'buffer';
+import { dns, net, tls } from './internal/node-builtins';
+import { WebSocket, type RawData } from './internal/ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { toBuffer } from './internal/destination-tunnel-wire-reader';
 import {

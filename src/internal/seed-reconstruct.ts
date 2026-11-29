@@ -1,7 +1,5 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
-import { Readable } from 'stream';
+import { Buffer } from 'buffer';
+import { crypto, fs, path, stream } from './node-builtins';
 
 import { nodeProxyTransport } from './proxy-transport';
 
@@ -465,7 +463,7 @@ async function downloadRange(
 
   const expectedLength = range.end - range.start + 1;
   let received = 0;
-  const source = Readable.fromWeb(response.body as any);
+  const source = stream.Readable.fromWeb(response.body as any);
   for await (const value of source) {
     const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
     if (received + chunk.byteLength > expectedLength) {

@@ -1,5 +1,4 @@
-import fs from 'fs';
-import path from 'path';
+import { fs, path } from './node-builtins';
 import { extractZipToDirectory } from '../app-archive';
 
 /**

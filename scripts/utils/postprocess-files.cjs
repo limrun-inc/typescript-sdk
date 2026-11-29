@@ -93,6 +93,17 @@ async function postprocess() {
       };
     }
   }
+  // Browser bundlers (webpack, Vite, esbuild, Rollup) read the `browser` map and load `x.browser.js`
+  // wherever the package imports `x.js`, which keeps Node's built-ins out of web apps.
+  /** @type {Record<string, string>} */
+  const browserMap = {};
+  for await (const file of walk(distDir)) {
+    const rel = path.relative(distDir, file).split(path.sep).join('/');
+    if (rel.startsWith('src/')) continue;
+    const match = /^(.*)\.browser\.(m?js)$/.exec(rel);
+    if (match) browserMap[`./${match[1]}.${match[2]}`] = `./${rel}`;
+  }
+
   await fs.promises.writeFile(
     'dist/package.json',
     JSON.stringify(
@@ -102,6 +113,7 @@ async function postprocess() {
         ),
         {
           exports: newExports,
+          browser: Object.fromEntries(Object.entries(browserMap).sort(([a], [b]) => a.localeCompare(b))),
         },
       ),
       null,

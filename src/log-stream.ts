@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events';
-import { WebSocket, Data } from 'ws';
+import { WebSocket, Data } from './internal/ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { followAppLogEvents, type AppLogEventsSource } from './internal/app-log-events';
 
