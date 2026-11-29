@@ -12,10 +12,16 @@ export async function savePrivateFile(file: string, contents: () => Promise<Uint
     await handle.writeFile(data);
     return { output };
   } catch (error) {
-    if (!received) await rm(output, { force: true });
-    throw error;
+    // Never leave a partial file: it would block a retry with EEXIST.
+    await handle.close().catch(() => undefined);
+    await rm(output, { force: true });
+    if (!received) throw error;
+    throw new Error(
+      `Could not write ${output}: ${error instanceof Error ? error.message : String(error)}. ` +
+        'The download completed, so Apple may not offer this private key again.',
+    );
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 }
 

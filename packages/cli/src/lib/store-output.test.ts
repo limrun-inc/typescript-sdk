@@ -1,7 +1,7 @@
 import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { savePrivateFiles } from './store-output';
+import { savePrivateFile, savePrivateFiles } from './store-output';
 
 jest.mock('node:fs/promises', () => ({
   ...jest.requireActual('node:fs/promises'),
@@ -58,4 +58,24 @@ test('cleans reservations when key generation fails', async () => {
     }),
   ).rejects.toThrow('generation failed');
   for (const file of files) await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test('a failed single write removes the partial file and says the download was consumed', async () => {
+  const [file] = files;
+  jest.mocked(open).mockImplementation(async (...args) => {
+    const handle = await realOpen(...args);
+    const write = handle.writeFile.bind(handle);
+    jest.spyOn(handle, 'writeFile').mockImplementationOnce(async () => {
+      await write('partial');
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    });
+    return handle;
+  });
+  await expect(savePrivateFile(file!, async () => 'one-time key')).rejects.toThrow(
+    /disk full.*may not offer this private key again/,
+  );
+  await expect(stat(file!)).rejects.toMatchObject({ code: 'ENOENT' });
+  jest.mocked(open).mockImplementation(realOpen);
+  await savePrivateFile(file!, async () => 'retried');
+  expect(await readFile(file!, 'utf8')).toBe('retried');
 });

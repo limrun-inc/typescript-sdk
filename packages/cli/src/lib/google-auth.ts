@@ -92,7 +92,7 @@ export async function resolvePlayCredentialSecret(
   store = new LimrunSigningSecretStore(client),
 ): Promise<{ target: string; permission: string }> {
   const name = explicit ?? GOOGLE_PLAY_OAUTH_SECRET_NAME;
-  const secret = await store.find(name);
+  const secret = await store.ready(name);
   if (!secret) {
     throw new Error(
       explicit ?

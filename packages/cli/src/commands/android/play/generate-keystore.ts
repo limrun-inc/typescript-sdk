@@ -22,15 +22,15 @@ export default class GeneratePlayKeystore extends BaseCommand {
     const name = androidUploadKeySecretName(applicationId);
     await this.withAuth(async () => {
       const store = new LimrunSigningSecretStore(this.client);
-      if (await store.find(name)) {
-        this.error(`An upload key already exists for ${applicationId}. Use export-keystore to reuse it.`);
-      }
+      // create keeps an existing key, including one another build is still saving.
       const { created } = await store.create(
         ANDROID_SIGNING_KEY_TYPE,
         name,
         await generateAndroidUploadKeystore(applicationId),
       );
-      if (!created) this.error(`Another client saved an upload key for ${applicationId} first.`);
+      if (!created) {
+        this.error(`An upload key already exists for ${applicationId}. Use export-keystore to reuse it.`);
+      }
       this.outputJson({ applicationId, secret: name });
     });
   }

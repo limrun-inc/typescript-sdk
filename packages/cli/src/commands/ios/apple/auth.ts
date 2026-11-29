@@ -1,5 +1,5 @@
 import { appStoreConnectApiKeySecretName, ensureAppStoreConnectApiKeySecret } from '@limrun/apple-auth';
-import { LimrunSigningSecretStore } from '../../../lib/limrun-signing-store';
+import { LimrunSigningSecretStore, withAuthRetries } from '../../../lib/limrun-signing-store';
 import { BaseCommand } from '../../../base-command';
 import { appleSessionFlags, withAppleSession } from '../../../lib/apple-session';
 
@@ -13,7 +13,10 @@ export default class AppleAuth extends BaseCommand {
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
       const { token } = await this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] });
-      const store = new LimrunSigningSecretStore(this.client);
+      const store = withAuthRetries(
+        () => new LimrunSigningSecretStore(this.client),
+        (fn) => this.withAuth(fn),
+      );
       await withAppleSession(token, store, flags, async ({ relay, team }) => {
         const result = await ensureAppStoreConnectApiKeySecret({
           relay,

@@ -24,7 +24,7 @@ export async function resolveSigningSecrets(
 ): Promise<ResolvedSigningSecrets> {
   const result: ResolvedSigningSecrets = { permissions: [] };
   const lookup = async (name: string, type: string, what: string) => {
-    const secret = await store.find(name);
+    const secret = await store.ready(name);
     if (!secret) throw new Error(`No secret named ${name} was found.`);
     if (secret.type !== type) throw new Error(`The secret ${name} holds a ${secret.type}, not ${what}.`);
     const target = `name/${name}`;

@@ -160,6 +160,7 @@ test.each([
     argv: ['--hot-reload', '--certificate-p12', certificatePath, '--provisioning-profile', profilePath],
     error: /cannot use signing flags/,
   },
+  { argv: ['--hot-reload', '--upload-to-appstore'], error: /cannot upload to App Store Connect/ },
 ])('rejects hot-reload with $argv before authenticating', async ({ argv, error }) => {
   const parsed = await parse(argv);
   const withAuth = jest.fn();

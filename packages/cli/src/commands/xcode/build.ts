@@ -326,6 +326,9 @@ export default class XcodeBuild extends BaseCommand {
     if (flags['hot-reload'] && (hasSigningFlags(flags) || hasCloudSigningFlags(flags))) {
       this.error('--hot-reload builds are for development and cannot use signing flags.');
     }
+    if (flags['hot-reload'] && flags['upload-to-appstore']) {
+      this.error('--hot-reload builds are for development and cannot upload to App Store Connect.');
+    }
     if (flags.ios && flags.sdk && (DEVICE_SDKS.has(flags.sdk) || flags.sdk === 'macosx')) {
       this.error(
         '--ios builds run on a simulator. Use --sdk iphonesimulator, --sdk watchsimulator, or omit --sdk.',

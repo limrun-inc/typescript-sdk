@@ -1,5 +1,5 @@
 import { fakeSecretsClient } from './fake-secrets-client';
-import { LimrunSigningSecretStore, signingSecretMetadata } from './limrun-signing-store';
+import { LimrunSigningSecretStore, signingSecretMetadata, withAuthRetries } from './limrun-signing-store';
 
 const noSleep = async () => {};
 
@@ -97,6 +97,34 @@ describe('LimrunSigningSecretStore', () => {
     });
   });
 
+  it('create never writes over a container another client created, even after waiting', async () => {
+    const fake = fakeSecretsClient();
+    await fake.client.secrets.create({ name: 'orphan', type: 'androidSigningKey' });
+    const store = new LimrunSigningSecretStore(fake.client, { sleep: noSleep, valueTimeoutMs: 0 });
+    await expect(store.create('androidSigningKey', 'orphan', { keystoreBase64: 'ours' })).rejects.toThrow(
+      'lim secret delete orphan',
+    );
+    expect(fake.api.write).not.toHaveBeenCalled();
+  });
+
+  it('ready waits for provisioning and reports secrets that never become ready', async () => {
+    const fake = fakeSecretsClient({ initialState: 'pending' });
+    await fake.client.secrets.create({ name: 'new', type: 'androidSigningKey' });
+    let polls = 0;
+    const store = new LimrunSigningSecretStore(fake.client, {
+      sleep: async () => {
+        if (++polls === 2) fake.markReady();
+      },
+    });
+    await expect(store.ready('new')).resolves.toMatchObject({ name: 'new', state: 'ready' });
+    await expect(store.ready('missing')).resolves.toBeUndefined();
+
+    const stuck = fakeSecretsClient({ initialState: 'pending' });
+    await stuck.client.secrets.create({ name: 'stuck', type: 'androidSigningKey' });
+    const impatient = new LimrunSigningSecretStore(stuck.client, { sleep: noSleep, readyTimeoutMs: 0 });
+    await expect(impatient.ready('stuck')).rejects.toThrow('still being prepared');
+  });
+
   it('rejects stored values that are not flat string JSON without echoing them', async () => {
     const fake = fakeSecretsClient();
     const store = new LimrunSigningSecretStore(fake.client);
@@ -122,5 +150,30 @@ describe('LimrunSigningSecretStore', () => {
     expect(
       signingSecretMetadata('googlePlayOAuth', { clientId: 'c', clientSecret: 's', refreshToken: 'r' }),
     ).toEqual({ clientId: 'c' });
+  });
+
+  it('retries a store write through the login retry with a fresh store', async () => {
+    const fake = fakeSecretsClient();
+    let builds = 0;
+    let failed = false;
+    const withAuth = async <T>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch {
+        return fn(); // what a re-login does after an expired session
+      }
+    };
+    const store = withAuthRetries(() => {
+      builds++;
+      const real = new LimrunSigningSecretStore(fake.client);
+      if (!failed) {
+        failed = true;
+        jest.spyOn(real, 'put').mockRejectedValueOnce(new Error('expired session'));
+      }
+      return real;
+    }, withAuth);
+    await store.put('googlePlayOAuth', 'GOOGLE_PLAY_OAUTH', { clientId: 'c', refreshToken: 'r' });
+    expect(builds).toBe(2);
+    expect(fake.value('GOOGLE_PLAY_OAUTH')).toEqual({ clientId: 'c', refreshToken: 'r' });
   });
 });

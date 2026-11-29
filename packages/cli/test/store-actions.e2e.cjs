@@ -112,15 +112,14 @@ async function setup(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   // Isolate the real CLI's local files and send Google Secret Manager traffic to the fake.
   const preload = path.join(directory, 'preload.cjs');
+  // The preload reads the fake's address from the environment rather than from generated code.
   await writeFile(
     preload,
-    `require('node:os').homedir = () => ${JSON.stringify(directory)};
+    `require('node:os').homedir = () => process.env.LIM_E2E_HOME;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
-  return realFetch(url.replace('https://secretmanager.googleapis.com/', ${JSON.stringify(
-    base + '/google/',
-  )}), init);
+  return realFetch(url.replace('https://secretmanager.googleapis.com/', process.env.LIM_E2E_GOOGLE), init);
 };
 `,
   );
@@ -129,6 +128,8 @@ globalThis.fetch = (input, init) => {
     LIM_DISABLE_TELEMETRY: '1',
     LIM_API_KEY: 'lim-e2e-unused',
     LIM_API_ENDPOINT: base,
+    LIM_E2E_HOME: directory,
+    LIM_E2E_GOOGLE: `${base}/google/`,
   };
   async function run(args, succeeds = true) {
     let result;

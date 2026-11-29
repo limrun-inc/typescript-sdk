@@ -143,7 +143,7 @@ export async function resolveEscrowedSigning(
   const name = androidUploadKeySecretName(applicationId);
   const target = `name/${name}`;
   const reference = { signing: { keystoreSecret: target }, permission: `secret:${target}:read` };
-  const existing = await store.find(name);
+  const existing = await store.ready(name);
   if (existing) {
     if (existing.type !== ANDROID_SIGNING_KEY_TYPE) {
       throw new Error(`The secret ${name} holds a ${existing.type}, not an Android upload key.`);

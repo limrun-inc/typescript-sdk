@@ -66,6 +66,7 @@ export async function resolveAppleCredentials(
     }
     secret = keys[0];
   }
+  if (secret && secret.state !== 'ready') secret = await store.ready(secret.name);
   if (!secret) return undefined;
   if (secret.type !== APP_STORE_CONNECT_API_KEY_TYPE) {
     throw new Error(`The secret ${secret.name} holds a ${secret.type}, not an App Store Connect key.`);

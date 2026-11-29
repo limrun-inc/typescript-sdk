@@ -3,7 +3,11 @@ import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../../base-command';
 import { authenticateGoogle, readGoogleDesktopClient } from '../../../lib/google-auth';
 import { LIMRUN_GOOGLE_DESKTOP_CLIENT } from '../../../lib/google-desktop-client';
-import { GOOGLE_PLAY_OAUTH_SECRET_NAME, LimrunSigningSecretStore } from '../../../lib/limrun-signing-store';
+import {
+  GOOGLE_PLAY_OAUTH_SECRET_NAME,
+  LimrunSigningSecretStore,
+  withAuthRetries,
+} from '../../../lib/limrun-signing-store';
 
 export default class PlayAuth extends BaseCommand {
   static summary = "Sign in to Google Play and save the login in your organization's Limrun secrets";
@@ -54,7 +58,10 @@ export default class PlayAuth extends BaseCommand {
           // The printed URL lets the user continue if no browser opener is available.
         }
       },
-      new LimrunSigningSecretStore(this.client),
+      withAuthRetries(
+        () => new LimrunSigningSecretStore(this.client),
+        (fn) => this.withAuth(fn),
+      ),
       fetch,
       flags['console-scope'] as typeof PLAY_CONSOLE_SCOPE | typeof PLAY_DEVELOPER_APP_SCOPE | undefined,
       flags['secret-name'],

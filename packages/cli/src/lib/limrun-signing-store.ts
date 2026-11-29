@@ -112,6 +112,22 @@ export class LimrunSigningSecretStore {
     return secrets.find((secret) => secret.name === name);
   }
 
+  /**
+   * Metadata of a secret that is ready to read, waiting while new storage is provisioned.
+   * Builds only get grants for ready secrets, so a reference to a pending one would fail later.
+   */
+  async ready(name: string): Promise<SecretMetadata | undefined> {
+    const deadline = Date.now() + this.readyTimeoutMs;
+    for (let metadata = await this.find(name); ; metadata = await this.find(name)) {
+      if (!metadata || metadata.state === 'ready') return metadata;
+      if (metadata.state === 'deleting') throw new Error(`The secret ${name} is being deleted.`);
+      if (Date.now() >= deadline) {
+        throw new Error(`Secret storage for ${name} is still being prepared. Retry shortly.`);
+      }
+      await this.sleep(1000);
+    }
+  }
+
   /** Metadata of every secret of one type, without values. */
   async listType(type: string): Promise<SecretMetadata[]> {
     const result: SecretMetadata[] = [];
@@ -157,18 +173,23 @@ export class LimrunSigningSecretStore {
     data: SigningSecretData,
   ): Promise<{ secret: SigningSecret; created: boolean }> {
     const { metadata, created } = await this.container(type, name, data);
-    if (!created) {
-      // The creator writes right after the container is ready, so wait for that value.
-      const deadline = Date.now() + this.valueTimeoutMs;
-      for (;;) {
-        const existing = await this.readValue(metadata);
-        if (existing) return { secret: { type, name, data: existing }, created: false };
-        if (Date.now() >= deadline) break;
-        await this.sleep(1000);
-      }
+    if (created) {
+      await this.client.secrets.write(metadata.id, JSON.stringify(data), this.valueOptions());
+      return { secret: { type, name, data }, created: true };
     }
-    await this.client.secrets.write(metadata.id, JSON.stringify(data), this.valueOptions());
-    return { secret: { type, name, data }, created: true };
+    // The creator writes right after the container is ready, so wait for that value. Never
+    // write over it: a slow creator's key may already be registered with a store.
+    const deadline = Date.now() + this.valueTimeoutMs;
+    for (;;) {
+      const existing = await this.readValue(metadata);
+      if (existing) return { secret: { type, name, data: existing }, created: false };
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `The secret ${name} exists but has no value. If no other build is saving it, delete it with lim secret delete ${name} and retry.`,
+        );
+      }
+      await this.sleep(1000);
+    }
   }
 
   async delete(type: string, name: string): Promise<void> {
@@ -270,4 +291,23 @@ function checkType(metadata: SecretMetadata, type: string): void {
       `The secret ${metadata.name} holds a ${metadata.type}, not a ${type}. Rename or delete it first.`,
     );
   }
+}
+
+type StoreMethods = Pick<LimrunSigningSecretStore, 'get' | 'put' | 'list' | 'delete'>;
+
+/**
+ * Run each secret call through the command's login retry. Store writes happen after an Apple or
+ * Google sign-in, and losing them to an expired Limrun session would discard the new credential.
+ * The store is built per call because a login retry replaces the command's client.
+ */
+export function withAuthRetries(
+  store: () => StoreMethods,
+  withAuth: <T>(fn: () => Promise<T>) => Promise<T>,
+): StoreMethods {
+  return {
+    get: (type, name) => withAuth(() => store().get(type, name)),
+    put: (type, name, data) => withAuth(() => store().put(type, name, data)),
+    list: () => withAuth(() => store().list()),
+    delete: (type, name) => withAuth(() => store().delete(type, name)),
+  };
 }
