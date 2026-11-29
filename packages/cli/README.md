@@ -224,6 +224,17 @@ file. Play signing enrollment requires a Google-approved Console
 OAuth scope. See the [store account guide](https://docs.limrun.com/docs/guides/store-authentication)
 for resource actions, signing files, and scope requirements.
 
+## Feedback and support
+
+Send product feedback from the terminal, including before your first login.
+
+```sh
+lim feedback "Show the cache hit rate per target"
+lim feedback "My login link expired" --guest --kind ticket --email me@example.com
+```
+
+The command prints a ticket reference. Signed-in requests appear under Support in your organization. Guest requests can receive staff replies by email after you reply to the confirmation message. Omit the email address for one-way feedback. Use `--request-id <uuid>` to retry the same submission.
+
 ## Fast First Run
 
 ```bash
@@ -507,10 +518,10 @@ This is the iOS-oriented equivalent of `lim xcode attach-simulator ios_abc123 --
 
 ```bash
 # Install an app (local file auto-uploads, or use URL)
-lim ios install-app ./MyApp.ipa
-lim ios install-app https://example.com/app.ipa
-lim ios install-app https://example.com/app.ipa --md5 <hex-digest>
-lim ios install-app ./MyApp.ipa --launch-mode RelaunchIfRunning
+lim ios install ./MyApp.ipa
+lim ios install https://example.com/app.ipa
+lim ios install https://example.com/app.ipa --md5 <hex-digest>
+lim ios install ./MyApp.ipa --launch-mode RelaunchIfRunning
 
 # Launch — streams the app's logs until the app exits or Ctrl+C
 lim ios launch-app com.example.myapp
@@ -740,7 +751,7 @@ lim android scroll down --resource-id com.example:id/list --amount 500
 lim android element-tree
 
 # Install app
-lim android install-app ./app.apk
+lim android install ./app.apk
 
 # Open URL
 lim android open-url https://example.com
