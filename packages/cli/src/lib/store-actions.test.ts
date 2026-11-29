@@ -5,17 +5,25 @@ import path from 'node:path';
 import { withAppleSession, type AppleSessionContext } from './apple-session';
 import { fakeSecretsClient } from './fake-secrets-client';
 import { LimrunSigningSecretStore } from './limrun-signing-store';
-import ListBundles from '../commands/ios/apple/list-bundle-ids';
-import AssignGroups from '../commands/ios/apple/assign-app-groups';
-import CreateApp from '../commands/ios/apple/create-app';
-import FindApp from '../commands/ios/apple/find-app';
-import CreateApiKey from '../commands/ios/apple/create-api-key';
-import DownloadKey from '../commands/ios/apple/download-developer-key';
-import RegenerateProfile from '../commands/ios/apple/regenerate-profile';
-import EnrollSigning from '../commands/android/play/enroll-signing';
-import Publish from '../commands/android/play/publish';
-import GenerateKeystore from '../commands/android/play/generate-keystore';
-import ExportKeystore from '../commands/android/play/export-keystore';
+
+import { COMMANDS as accounts } from '../commands/ios/apple/accounts';
+import { COMMANDS as bundleIds } from '../commands/ios/apple/bundle-ids';
+import { COMMANDS as keys } from '../commands/ios/apple/keys';
+import { COMMANDS as profiles } from '../commands/ios/apple/profiles';
+import { COMMANDS as keystore } from '../commands/android/play/keystore';
+import { COMMANDS as publishing } from '../commands/android/play/publishing';
+
+const ListBundles = bundleIds['ios:apple:list-bundle-ids'];
+const AssignGroups = bundleIds['ios:apple:assign-app-groups'];
+const CreateApp = accounts['ios:apple:create-app'];
+const FindApp = accounts['ios:apple:find-app'];
+const CreateApiKey = keys['ios:apple:create-api-key'];
+const DownloadKey = keys['ios:apple:download-developer-key'];
+const RegenerateProfile = profiles['ios:apple:regenerate-profile'];
+const EnrollSigning = publishing['android:play:enroll-signing'];
+const Publish = publishing['android:play:publish'];
+const GenerateKeystore = keystore['android:play:generate-keystore'];
+const ExportKeystore = keystore['android:play:export-keystore'];
 
 jest.mock('./apple-session', () => ({
   ...jest.requireActual('./apple-session'),
