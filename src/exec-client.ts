@@ -136,8 +136,8 @@ export type XcodeBuildExecRequest = {
   fileFromSecret?: Record<string, string>;
   gitInit?: boolean;
   /**
-   * Build a Debug simulator app that later builds with this option can update
-   * in place while it runs. See XcodeBuildOptions.hotReload.
+   * Build a Debug simulator or Mac app that later builds with this option can
+   * update in place while it runs. See XcodeBuildOptions.hotReload.
    */
   hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
