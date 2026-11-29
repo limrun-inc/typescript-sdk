@@ -27,8 +27,9 @@ export class WorkloadCredentials {
   private cached?: { token: string; expires: number; refreshAt: number };
   private pending: Promise<string> | undefined;
 
+  /** endpoint is the token service. Without one, every exchange fails rather than go elsewhere. */
   constructor(
-    private endpoint: string,
+    private endpoint: string | undefined,
     private readIdentity: WorkloadIdentityReader,
     private fetcher: typeof fetch,
     private fetchOptions?: MergedRequestInit,
@@ -45,6 +46,10 @@ export class WorkloadCredentials {
   }
 
   private async exchange(): Promise<string> {
+    if (!this.endpoint)
+      throw new Error(
+        "A Limrun workload identity is exchanged at the region's token service; set STS_URL or LIMRUN_STS_BASE_URL",
+      );
     const identity = await this.readIdentity();
     const jwt =
       identity === null ? undefined
