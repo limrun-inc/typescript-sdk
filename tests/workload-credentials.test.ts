@@ -67,6 +67,7 @@ test('empty workload scopes fail before calling the asset endpoint', async () =>
     apiKey: null,
     workloadTokenFile: tokenFile,
     baseURL: 'https://director.example',
+    stsBaseURL: 'https://sts.example',
     fetch: fetcher,
     maxRetries: 0,
   });
@@ -76,42 +77,57 @@ test('empty workload scopes fail before calling the asset endpoint', async () =>
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+// Instance pods get DIRECTOR_URL and STS_URL. The pod's identity goes only to the region's token
+// service, and requests go to director with the token it returns.
 test.each([
   {
     name: 'discovered workload identity',
     options: {},
     endpoint: 'https://director.example',
+    sts: 'https://sts.example',
     exchanges: true,
   },
   {
     name: 'explicit workload file overrides discovery',
     options: { workloadTokenFile: 'configured' },
     endpoint: 'https://director.example',
+    sts: 'https://sts.example',
     exchanges: true,
   },
   {
     name: 'explicit base URL overrides director discovery',
     options: { baseURL: 'https://custom.example' },
     endpoint: 'https://custom.example',
+    sts: 'https://sts.example',
+    exchanges: true,
+  },
+  {
+    name: 'explicit token service overrides STS discovery',
+    options: { stsBaseURL: 'https://sts-custom.example' },
+    endpoint: 'https://director.example',
+    sts: 'https://sts-custom.example',
     exchanges: true,
   },
   {
     name: 'explicit key bypasses workload discovery',
     options: { apiKey: 'explicit' },
     endpoint: 'https://api.limrun.com',
+    sts: 'https://sts.example',
     exchanges: false,
   },
-])('$name', async ({ options, endpoint, exchanges }) => {
+])('$name', async ({ options, endpoint, sts, exchanges }) => {
   jest.replaceProperty(process, 'env', {
     ...process.env,
     LIM_API_KEY: '',
     LIMRUN_BASE_URL: '',
+    LIMRUN_STS_BASE_URL: '',
     DIRECTOR_URL: 'https://director.example',
+    STS_URL: 'https://sts.example',
     LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE: options.workloadTokenFile ? 'missing-file' : tokenFile,
   });
   const fetcher = jest.fn(async (url: unknown, init?: RequestInit) => {
     if (String(url).endsWith('/v1/access_tokens')) {
-      expect(url).toBe(`${endpoint}/v1/access_tokens`);
+      expect(url).toBe(`${sts}/v1/access_tokens`);
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer projected');
       return Response.json({ token: 'exchanged', expiresAt: new Date(Date.now() + 600000).toISOString() });
     }
@@ -129,6 +145,24 @@ test.each([
   });
   await client.assets.createUploadURL('asset_01h455vb4pex5vsknk084sn02q');
   expect(fetcher).toHaveBeenCalledTimes(exchanges ? 2 : 1);
+});
+
+test('workload identity without a token service never reaches director', async () => {
+  jest.replaceProperty(process, 'env', {
+    ...process.env,
+    LIM_API_KEY: '',
+    LIMRUN_BASE_URL: '',
+    LIMRUN_STS_BASE_URL: '',
+    STS_URL: '',
+    DIRECTOR_URL: 'https://director.example',
+    LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE: tokenFile,
+  });
+  const fetcher = jest.fn();
+  const client = new Limrun({ fetch: fetcher, maxRetries: 0 });
+  await expect(client.assets.createUploadURL('asset_01h455vb4pex5vsknk084sn02q')).rejects.toThrow(
+    'set STS_URL or LIMRUN_STS_BASE_URL',
+  );
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 test('null workload token file disables identity and director discovery', async () => {
@@ -161,6 +195,7 @@ test('workload exchange uses client transport options without allowing credentia
     apiKey: null,
     workloadTokenFile: tokenFile,
     baseURL: 'https://director.example',
+    stsBaseURL: 'https://sts.example',
     fetch: fetcher,
     fetchOptions: { dispatcher, keepalive: true, redirect: 'follow' },
   });

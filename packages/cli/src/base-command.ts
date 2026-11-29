@@ -83,6 +83,17 @@ type CachePublicationWatch = { opened: Promise<void>; done: Promise<CachePublica
 const CACHE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
 
 /** An instance that was over before it reported any disk snapshot state. */
+/**
+ * The token service workload identities are exchanged at. LIMRUN_STS_BASE_URL overrides it, then
+ * STS_URL, which Limrun sets in instance pods to their region's service, the one that verifies the
+ * pod's identity. Otherwise it is https://sts.limrun.com.
+ */
+function stsBaseURL(): string {
+  return (
+    process.env['LIMRUN_STS_BASE_URL']?.trim() || process.env['STS_URL']?.trim() || 'https://sts.limrun.com'
+  );
+}
+
 function isSnapshotGoneError(err: unknown): boolean {
   return err instanceof XcodeCacheGoneError || err instanceof GradleSnapshotGoneError;
 }
@@ -159,6 +170,7 @@ export abstract class BaseCommand extends Command {
       this._client = new Limrun({
         apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
         baseURL,
+        stsBaseURL: stsBaseURL(),
         userAgent: `lim/${VERSION}`,
         ...(this.shouldSuppressInfo() ? { logLevel: 'warn' as const } : {}),
       });

@@ -178,7 +178,10 @@ export interface ClientOptions {
   workloadTokenInjected?: boolean | null;
   /** Customer federation binding ID. Defaults to LIMRUN_WORKLOAD_IDENTITY_BINDING_ID. */
   bindingId?: string | null;
-  /** Token service base URL. Federation defaults to https://sts.limrun.com. */
+  /**
+   * Token service base URL. Defaults to LIMRUN_STS_BASE_URL, then https://sts.limrun.com for federation,
+   * or STS_URL, the region's token service that Limrun sets in instance pods, for a Limrun workload identity.
+   */
   stsBaseURL?: string;
   /**
    * Defaults to process.env['LIM_API_KEY'].
@@ -350,7 +353,7 @@ export class Limrun {
       this.workloadCredentials = new WorkloadCredentials(
         opts.stsBaseURL ??
           readEnv('LIMRUN_STS_BASE_URL') ??
-          (bindingId ? 'https://sts.limrun.com' : this.baseURL),
+          (bindingId ? 'https://sts.limrun.com' : readEnv('STS_URL')),
         identity,
         this.fetch,
         this.fetchOptions,
