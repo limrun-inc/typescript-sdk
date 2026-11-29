@@ -185,7 +185,8 @@ writes it to files for Play App Signing enrollment.
 profiles. To sign with your own certificate instead, name stored secrets
 explicitly: `--certificate-secret <team>/DISTRIBUTION` (saved by
 `lim ios apple ensure-certificate`) and one `--provisioning-profile-secret
-<team>/<uuid>` per bundle (saved by `lim ios apple save-profile`). The CLI checks
+<team>/<uuid>` per bundle (saved by `lim ios apple save-profile`). Find them with
+`lim secret list --type appleProvisioningProfile --metadata bundleIDs=<bundle id>`. The CLI checks
 from metadata that each profile allows the certificate, and never picks stored
 certificates or profiles on its own.
 
@@ -1679,8 +1680,17 @@ lim secret delete packages/npm
 ```
 
 `create` creates metadata only and returns a conflict if the name already exists.
-`get` returns metadata; without a name, it lists visible secrets using `--limit` and
-`--offset`. `update` replaces the metadata object without reading or writing the
+`get` returns metadata; `list` (or `get` without a name) lists visible secrets using
+`--limit` and `--offset`. Filter a listing with `--name`, `--type` and repeatable
+`--metadata KEY=VALUE` (or `--metadata KEY` to require the key). Names, types and
+values accept `*` and `?`, and a metadata list matches when any element does:
+
+```bash
+lim secret list --type appleProvisioningProfile --metadata bundleIDs=com.example.app
+lim secret list --name 'packages/*' --metadata registry=npm
+```
+
+`update` replaces the metadata object without reading or writing the
 value. Names and types cannot be changed. Metadata is stored by Limrun and must not
 contain credentials.
 

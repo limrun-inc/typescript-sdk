@@ -50,7 +50,7 @@ test('metadata commands never call value access methods', async () => {
     const { instance, secrets } = setup(
       command,
       { name: 'npm/token', target: 'npm/token' },
-      { type: 'generic', metadata: '{"registry":"npm"}' },
+      command === SecretGet ? {} : { type: 'generic', metadata: '{"registry":"npm"}' },
     );
     await instance.run();
     expect(secrets.read).not.toHaveBeenCalled();
@@ -156,3 +156,33 @@ test.each([['--stdin'], ['--file', '-']])(
     }
   },
 );
+
+test('filtered listing pages through every secret and applies limits after filtering', async () => {
+  const make = (i: number) => ({
+    id: `secret_${i}`,
+    name: `team/${i}`,
+    type: i % 2 ? 'appleCertificate' : 'generic',
+    metadata: { index: String(i) },
+    state: 'ready',
+    createdAt: '2026-11-29T00:00:00Z',
+  });
+  const all = Array.from({ length: 150 }, (_, i) => make(i));
+  const { instance, secrets } = setup(SecretGet, {}, { type: 'appleCertificate', limit: 2, offset: 1 });
+  secrets.list.mockImplementation(async ({ offset }: { offset: number }) => ({
+    secrets: all.slice(offset, offset + 100),
+  }));
+  await instance.run();
+  expect(secrets.list).toHaveBeenCalledTimes(2);
+  expect(instance.outputResult.mock.calls[0][0]).toEqual({ secrets: [make(3), make(5)] });
+  const table = instance.outputResult.mock.calls[0][1] as string;
+  expect(table).toContain('team/3');
+  expect(table).toContain('index=5');
+  expect(table).not.toContain('team/1 ');
+  expect(secrets.read).not.toHaveBeenCalled();
+});
+
+test('filters are rejected with a single secret target', async () => {
+  const { instance, secrets } = setup(SecretGet, { target: 'npm/token' }, { type: 'generic' });
+  await expect(instance.run()).rejects.toThrow('Omit the secret name');
+  expect(secrets.get).not.toHaveBeenCalled();
+});
