@@ -228,6 +228,20 @@ export type XcodeSigningConfig = {
    * are matched to bundles by the application-identifier inside them.
    */
   provisioningProfilesBase64?: string[];
+  /**
+   * Secret ID or name/<exact name> holding the signing certificate, read by
+   * the build itself instead of certificateP12Base64 and certificatePassword.
+   * The value is the JSON saved for an appleCertificate. The instance role
+   * needs `secret:<target>:read`. Requires a server with credential secret
+   * support.
+   */
+  certificateSecret?: string;
+  /**
+   * Secrets holding provisioning profiles saved for appleProvisioningProfile.
+   * The build adds them to provisioningProfilesBase64. The instance role
+   * needs `secret:<target>:read` for each.
+   */
+  provisioningProfileSecrets?: string[];
 };
 
 export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 'debugging';

@@ -169,7 +169,7 @@ with the provider to revoke it everywhere.
 Builds use saved credentials when explicit credentials are absent:
 
 ```bash
-lim xcode build . --sdk iphoneos --signing-method app-store-connect --upload-to-appstore
+lim xcode build . --upload-to-appstore
 lim gradle build . --sign --upload-to-playstore
 ```
 
@@ -179,6 +179,15 @@ so keys never come back to your computer. `--sign` creates the app's upload key
 on first use as `<application-id>/ANDROID_UPLOAD_KEY`; `lim android play
 generate-keystore` creates the same key ahead of time and `export-keystore`
 writes it to files for Play App Signing enrollment.
+
+`--upload-to-appstore` without signing flags signs with Apple cloud signing
+(`--signing-method app-store-connect`), so you never manage certificates or
+profiles. To sign with your own certificate instead, name stored secrets
+explicitly: `--certificate-secret <team>/DISTRIBUTION` (saved by
+`lim ios apple ensure-certificate`) and one `--provisioning-profile-secret
+<team>/<uuid>` per bundle (saved by `lim ios apple save-profile`). The CLI checks
+from metadata that each profile allows the certificate, and never picks stored
+certificates or profiles on its own.
 
 For multiple saved Apple teams, pass `--team-id` on the build, or name the key
 with `--asc-key-secret`. `--playstore-secret` names a Play credential, such as a

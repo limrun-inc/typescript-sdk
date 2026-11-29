@@ -113,6 +113,10 @@ export type XcodeBuildExecRequest = {
     certificatePassword?: string;
     /** One profile per embedded bundle. */
     provisioningProfilesBase64?: string[];
+    /** Secret read by the build instead of the inline certificate fields. */
+    certificateSecret?: string;
+    /** Profile secrets the build adds to provisioningProfilesBase64. */
+    provisioningProfileSecrets?: string[];
   };
   cloudSigning?: {
     method: 'app-store-connect' | 'release-testing' | 'debugging';
