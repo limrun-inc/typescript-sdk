@@ -186,7 +186,7 @@ profiles. To sign with your own certificate instead, name stored secrets
 explicitly: `--certificate-secret <team>/DISTRIBUTION` (saved by
 `lim ios apple ensure-certificate`) and one `--provisioning-profile-secret
 <team>/<uuid>` per bundle (saved by `lim ios apple save-profile`). Find them with
-`lim secret list --type appleProvisioningProfile --metadata bundleIDs=<bundle id>`. The CLI checks
+`lim ios apple secrets --bundle-id <bundle id>`. The CLI checks
 from metadata that each profile allows the certificate, and never picks stored
 certificates or profiles on its own.
 
@@ -197,6 +197,18 @@ credentials take precedence as a group, and the Google service-account and
 access-token flags take precedence over the saved login. Store app records and
 signing prerequisites still apply. Authentication itself does not create an app
 listing or a build instance.
+
+Check what is saved, how builds use each credential, and what is missing:
+
+```bash
+lim ios apple secrets --team-id YOUR_TEAM_ID --bundle-id com.example.app
+lim android play secrets --application-id com.example.app
+```
+
+They read metadata only, never a value, and do not sign in to Apple or Google.
+With `--json` they return `secrets` (each with a `usage` hint such as the build
+flag to pass) and `missing` (each with the `command` that saves it), so scripts
+and agents can tell whether a release can run before starting one.
 
 Manage resources through the same command groups:
 
