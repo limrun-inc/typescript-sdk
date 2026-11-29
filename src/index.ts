@@ -194,6 +194,10 @@ export {
   type MacosLaunchAppOptions,
   type MacosLaunchAppResult,
   type MacosInstalledApp,
+  type MacosSyncOptions,
+  type MacosSyncResult,
+  type MacosFileEntry,
+  type PullResult,
 } from './resources/macos-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {

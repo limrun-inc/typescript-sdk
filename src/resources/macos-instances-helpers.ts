@@ -41,6 +41,21 @@ import {
   type DestinationTunnelStatus,
 } from '../internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
+import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-sync';
+import { createIgnoreFn } from '../folder-sync-ignore';
+import { deriveBasisCache, type SyncResult } from './daemon-client-shared';
+import {
+  pullQuery,
+  pullTarget,
+  pullToLocalPath,
+  pushFile as pushLocalFile,
+  type PullResult,
+} from '../internal/file-transfer';
+import { nodeProxyTransport } from '../internal/proxy-transport';
+import nodePath from 'path';
+import { createHash } from 'crypto';
+
+export type { PullResult } from '../internal/file-transfer';
 
 export type MacosCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: MacosInstance }
@@ -126,6 +141,44 @@ export interface MacosPoint {
 /** Modifier keys held while a key is pressed. */
 export type MacosModifier = 'shift' | 'control' | 'option' | 'command';
 
+/** Options of {@link MacosClient.sync}. */
+export interface MacosSyncOptions {
+  /**
+   * The guest folder the local folder syncs into: absolute, or relative to the guest user's
+   * home. Defaults to `sync/<local folder name>`.
+   */
+  destination?: string;
+  /** Keep watching the local folder and sync each change. Defaults to false. */
+  watch?: boolean;
+  /** Directory for the client-side sync cache. Defaults to one under the OS temp directory. */
+  basisCacheDir?: string;
+  /**
+   * Predicate for paths to leave out, on top of the folder's .gitignore files. Called with the
+   * path relative to the folder, forward slashes, and a trailing '/' for folders.
+   */
+  ignore?: (relativePath: string) => boolean;
+  /** Predicate for paths to sync that .gitignore would leave out, with `ignore`'s convention. */
+  include?: (relativePath: string) => boolean;
+  /** Called after every successful sync, including watch-triggered ones. */
+  onSyncComplete?: FolderSyncOptions['onSyncComplete'];
+}
+
+/** What {@link MacosClient.sync} did. */
+export interface MacosSyncResult extends SyncResult {
+  /** The guest folder the files went to, as it was sent. */
+  destination: string;
+}
+
+/** One entry of {@link MacosClient.listFiles}. */
+export interface MacosFileEntry {
+  name: string;
+  /** The listed path joined with `name`, in the form it was asked; usable with pull and deleteFile. */
+  path: string;
+  isDirectory: boolean;
+  /** Size in bytes of a regular file. */
+  size?: number;
+}
+
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
 export interface MacosSshAccess {
   /** The guest account the key logs in as. */
@@ -179,6 +232,34 @@ export interface MacosClient {
     remotePort: number,
     options?: TcpTunnelOptions & { hostname?: string },
   ): Promise<Tunnel>;
+
+  /**
+   * Upload a local folder into the guest and keep it in step: the first sync sends every file,
+   * later ones only what changed, as xdelta3 patches where that is smaller. Files the local
+   * folder no longer has are removed from the guest folder; files created in the guest folder
+   * are left alone. The folder's .gitignore files apply. What lands belongs to the guest user, so
+   * `run(..., { cwd: destination })` builds in it, and a disk snapshot keeps it.
+   */
+  sync(localFolder: string, options?: MacosSyncOptions): Promise<MacosSyncResult>;
+
+  /**
+   * Upload a local file to a guest path, absolute or relative to the guest user's home. Parent
+   * folders are created and a file already there is replaced. Resolves with the absolute path.
+   */
+  pushFile(localPath: string, remotePath: string): Promise<string>;
+
+  /**
+   * Download a guest file or folder to `localPath`; a folder is unpacked there, merging with
+   * what is already there. When `localPath` is an existing folder, the file or folder lands
+   * inside it under the remote's name. Defaults to the remote's name in the current directory.
+   */
+  pull(remotePath: string, localPath?: string): Promise<PullResult>;
+
+  /** List a guest folder, the guest user's home when `path` is omitted. Links are not followed. */
+  listFiles(path?: string): Promise<MacosFileEntry[]>;
+
+  /** Delete a guest file, or a folder with everything in it. */
+  deleteFile(path: string): Promise<void>;
 
   /** A JPEG of the screen. Its pixels are the coordinates the input methods take. */
   screenshot(): Promise<Buffer>;
@@ -438,8 +519,88 @@ class MacosInstancesHelpers extends MacosInstances {
     ): Promise<T> =>
       transport.request<T>(type, params, transform ?? ((() => undefined) as () => T), timeoutMs);
 
+    const filesUrl = (path: string, extra = '') =>
+      `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
+    const checked = async (response: Response, what: string) => {
+      if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
+      return response;
+    };
+
     return {
       run: createBuildRun({ apiUrl, token, log }),
+
+      async sync(localFolder, options = {}) {
+        const destination = (
+          options.destination ?? `sync/${nodePath.basename(nodePath.resolve(localFolder))}`
+        ).replace(/\/+$/, '');
+        const rootName = nodePath.posix.basename(destination);
+        if (!destination || rootName === '~' || rootName === '.' || rootName === '..') {
+          throw new Error(
+            `destination "${options.destination}" must name a folder of its own, such as sync/app`,
+          );
+        }
+        // One cache per local folder and destination, so two destinations never share a basis.
+        const { cacheKey, basisCacheDir } = deriveBasisCache(localFolder, options.basisCacheDir);
+        const scoped =
+          options.basisCacheDir ??
+          nodePath.join(basisCacheDir, createHash('sha1').update(destination).digest('hex').slice(0, 8));
+        const result = await syncFolderImpl(localFolder, {
+          apiUrl,
+          token,
+          udid: cacheKey,
+          install: false,
+          launchMode: 'None',
+          url: `${apiUrl}/folder-sync?${new URLSearchParams({ path: destination }).toString()}`,
+          rootName,
+          ignoreFn: await createIgnoreFn(localFolder, {
+            basisCacheDir: scoped,
+            log,
+            xcodeDefaults: false,
+            nestedGitignore: true,
+            ...(options.ignore ? { additional: options.ignore } : {}),
+            ...(options.include ? { include: options.include } : {}),
+          }),
+          basisCacheDir: scoped,
+          watch: options.watch ?? false,
+          log,
+          syncSymlinks: true,
+          ...(options.onSyncComplete ? { onSyncComplete: options.onSyncComplete } : {}),
+        });
+        return {
+          destination,
+          ...(result.bytesSent !== undefined ? { bytesSent: result.bytesSent } : {}),
+          ...(result.stopWatching ? { stopWatching: result.stopWatching } : {}),
+        };
+      },
+
+      pushFile(localPath, remotePath) {
+        if (!remotePath) throw new Error('remotePath must not be empty');
+        return pushLocalFile(filesUrl(remotePath), token, localPath, true);
+      },
+
+      async pull(remotePath, localPath) {
+        if (!remotePath) throw new Error('remotePath must not be empty');
+        const target = await pullTarget(remotePath, localPath);
+        return pullToLocalPath(filesUrl(remotePath, pullQuery()), token, remotePath, target);
+      },
+
+      async listFiles(path) {
+        const query = path ? `?${new URLSearchParams({ path }).toString()}` : '';
+        const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await checked(response as unknown as Response, `Listing of '${path ?? '~'}'`);
+        return ((await response.json()) as { entries: MacosFileEntry[] }).entries;
+      },
+
+      async deleteFile(path) {
+        if (!path) throw new Error('path must not be empty');
+        const response = await nodeProxyTransport.fetch(filesUrl(path), {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await checked(response as unknown as Response, `Deletion of '${path}'`);
+      },
 
       disconnect: () => transport.disconnect(),
       keepAlive: () => transport.keepAlive(),
