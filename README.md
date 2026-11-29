@@ -589,16 +589,18 @@ Note that React Native is not supported at this time.
 
 ### Browsers
 
-Vite, webpack and esbuild bundle the SDK for the browser without extra configuration or Node.js
-polyfills; with Rollup, set `browser: true` on `@rollup/plugin-node-resolve`. API calls work in the
-page, and so do the Android and iOS instance clients (`createInstanceClient` and
-`Ios.createInstanceClient`). Features that work with local files, processes or TCP sockets throw an
-error that says they need Node.js. Examples are syncing a folder or an app, downloading to a local
-path, port forwarding and the HTTP proxy.
+A web page can drive a device with the instance clients: `Ios.createInstanceClient`,
+`createInstanceClient` for Android and `client.macosInstances.createClient`. Pass them the instance's
+`apiUrl` and `token`. They send the same device messages as the Limrun console, such as installing and
+launching apps, opening URLs, capturing logs, events and performance, and recording video and the
+speaker. Vite, webpack and esbuild bundle them without extra configuration or Node.js polyfills. With
+Rollup, set `browser: true` on `@rollup/plugin-node-resolve`.
 
-Don't put your API key in a web page. Mint a short-lived access token on your server with
-`client.accessTokens.create()` and send the page that token. In a browser, the client refuses any
-other API key unless you pass `dangerouslyAllowBrowser: true`.
+Keep API calls, such as creating and deleting instances, on your server with your API key. Features
+that use local files, processes or TCP sockets throw an error in a browser saying they need Node.js.
+Examples are syncing a folder or an app, saving to a local path, port forwarding and the HTTP proxy.
+`new Limrun()` refuses an API key in a browser unless you pass `dangerouslyAllowBrowser: true`.
+Short-lived access tokens (`lim_st_...`) are allowed.
 
 If you are interested in other runtime environments, please open or upvote an issue on GitHub.
 

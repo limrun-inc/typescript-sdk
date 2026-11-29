@@ -4,14 +4,13 @@ This example shows how you can integrate Limrun instances in your application.
 
 It has two components:
 
-- `backend/`: The calls that need your Limrun API key. It creates the instance and mints a
-  short-lived access token that can only delete that instance.
-- `frontend/`: A web page that streams the instance with the `RemoteControl` React component and
-  calls `@limrun/api` directly from the browser. It launches Expo Go through the instance client,
-  shows Expo Go's logs if it exits, and stops the instance with the access token.
+- `backend/`: The calls you need to make in your server with your Limrun API key: creating and
+  stopping instances.
+- `frontend/`: How to mount the Limrun `RemoteControl` React component to stream the instance, and
+  how to send the device messages from the page with `@limrun/api`'s instance clients. With Expo
+  Go selected, the page launches it and shows its logs if it exits.
 
-Your API key never reaches the browser. The page gets the instance's own token and the access
-token, both scoped to the one instance.
+Your API key never reaches the browser. The page only gets the instance's own token.
 
 ## Quick Start
 

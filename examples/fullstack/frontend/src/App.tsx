@@ -1,4 +1,4 @@
-import { createInstanceClient, Ios, Limrun } from '@limrun/api';
+import { createInstanceClient, Ios } from '@limrun/api';
 import { RemoteControl } from '@limrun/ui';
 import { useEffect, useRef, useState } from 'react';
 
@@ -7,7 +7,6 @@ type InstanceData = {
   apiUrl: string;
   webrtcUrl: string;
   token: string;
-  accessToken: string;
   platform: 'android' | 'ios';
   iosModel?: 'iphone' | 'ipad' | 'watch';
 };
@@ -88,7 +87,6 @@ function App() {
     }
   };
 
-  // The page deletes the instance itself, with the access token the backend minted for it.
   const stopInstance = async () => {
     if (!instanceData) return;
 
@@ -98,11 +96,16 @@ function App() {
       disconnectRef.current?.();
       disconnectRef.current = undefined;
 
-      const limrun = new Limrun({ apiKey: instanceData.accessToken });
-      if (instanceData.platform === 'ios') {
-        await limrun.iosInstances.delete(instanceData.id);
-      } else {
-        await limrun.androidInstances.delete(instanceData.id);
+      const response = await fetch('http://localhost:3000/stop-instance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instanceId: instanceData.id, platform: instanceData.platform }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.message || 'Failed to stop instance');
+        return;
       }
 
       setInstanceData(undefined);

@@ -10,8 +10,8 @@ if (!apiKey) {
   process.exit(1);
 }
 
-// The API key stays on this server. The browser gets the instance's own token and a short-lived
-// access token that can only delete that instance, and makes every other call itself.
+// API calls stay on this server with the API key. The browser gets the instance's own token and
+// sends the device its messages itself, through @limrun/api's instance clients.
 const limrun = new Limrun({ apiKey });
 
 const app = express();
@@ -87,18 +87,48 @@ app.post(
         };
       }
 
-      // Lets the page stop this instance with @limrun/api, and nothing else.
-      const accessToken = await limrun.accessTokens.create({
-        permissions: [`${platform}:${instance.id}:delete`],
-        ttlSeconds: 4 * 60 * 60,
-      });
-
-      return res.status(200).json({ ...instance, accessToken: accessToken.token });
+      return res.status(200).json(instance);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'An unknown error occurred';
       return res.status(500).json({
         status: 'error',
         message: 'Internal server error: ' + message,
+      });
+    }
+  },
+);
+
+app.post(
+  '/stop-instance',
+  async (req: Request<{}, {}, { instanceId: string; platform: 'android' | 'ios' }>, res: Response) => {
+    try {
+      const { instanceId, platform = 'android' } = req.body;
+      if (!instanceId) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Instance ID is required',
+        });
+      }
+
+      console.log(`Stopping ${platform} instance`, instanceId);
+
+      if (platform === 'ios') {
+        await limrun.iosInstances.delete(instanceId);
+      } else {
+        await limrun.androidInstances.delete(instanceId);
+      }
+
+      console.log('Instance stopped successfully');
+
+      return res.status(200).json({
+        status: 'success',
+        message: 'Instance stopped successfully',
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'An unknown error occurred';
+      return res.status(500).json({
+        status: 'error',
+        message: 'Failed to stop instance: ' + message,
       });
     }
   },

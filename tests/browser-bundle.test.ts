@@ -131,7 +131,20 @@ async function startMockServer(): Promise<MockServer> {
             height: 874,
           }),
         );
+        return;
       }
+      if (message.type === 'deviceInfo' || message.type === 'screenshot') return;
+      // Every other request succeeds with the fields its result parser reads.
+      const reply: Record<string, unknown> =
+        message.type === 'listApps' ?
+          pathname === '/ws' ?
+            { payload: { apps: [{ packageName: 'com.example', name: 'Example' }] } }
+          : { apps: JSON.stringify([{ bundleId: 'com.example', name: 'Example', installType: 'user' }]) }
+        : message.type === 'appInstallation' ?
+          { result: 'success', bundleId: 'com.example', url: message.url }
+        : pathname === '/ws' ? { payload: {} }
+        : { recordingId: message.recordingId };
+      socket.send(JSON.stringify({ type: `${message.type}Result`, id: message.id, ...reply }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -212,6 +225,68 @@ describe('browser bundle', () => {
     expect(result.model).toBe('iPhone 16 Pro');
     expect(result.nodeOnly.name).toBe('LimrunError');
     expect(result.nodeOnly.message).toMatch(/needs Node\.js and is not available in a browser/);
+  }, 30_000);
+
+  // The device messages a web console sends: installs, launches, captures, recordings and sound.
+  test('sends the console device operations from a page', async () => {
+    const context = browserContext();
+    vm.runInContext(bundle, context);
+    context['serverUrl'] = server.url;
+
+    const run = vm.runInContext(
+      `(async () => {
+        const { Limrun, Ios, createInstanceClient } = LimrunSDK;
+        const results = {};
+        const step = async (name, call) => {
+          try {
+            await call();
+            results[name] = 'ok';
+          } catch (err) {
+            results[name] = err.message;
+          }
+        };
+        const options = { apiUrl: serverUrl, token: 't', logLevel: 'none' };
+
+        const ios = await Ios.createInstanceClient(options);
+        await step('ios.openUrl', () => ios.openUrl('https://example.com'));
+        await step('ios.installApp', () => ios.installApp('https://example.com/app.zip', { md5: 'abc' }));
+        await step('ios.launchApp', () => ios.launchApp('com.example', { mode: 'RelaunchIfRunning', env: { A: '1' } }));
+        await step('ios.listApps', () => ios.listApps());
+        await step('ios.startEventCapture', () => ios.startEventCapture({ persist: true }));
+        await step('ios.startAppLogCapture', () => ios.startAppLogCapture({ bundleId: 'com.example', persist: true }));
+        await step('ios.startRecording', () => ios.startRecording({ persist: true }));
+        await step('ios.stopRecording', () => ios.stopRecording({ presignedUrl: 'https://example.com/upload' }));
+        await step('ios.startPerformanceCapture', () => ios.startPerformanceCapture());
+        await step('ios.startSpeakerRecording', () => ios.startSpeakerRecording({ recordingId: 'r1' }));
+        await step('ios.stopSpeakerRecording', () => ios.stopSpeakerRecording('r1'));
+        await step('ios.stopRecording to a local path', () => ios.stopRecording({ localPath: '/tmp/r.mp4' }));
+        ios.disconnect();
+
+        const android = await createInstanceClient(options);
+        await step('android.openUrl', () => android.openUrl('https://example.com'));
+        await step('android.launchApp', () => android.launchApp('com.example'));
+        await step('android.listApps', () => android.listApps());
+        await step('android.startEventCapture', () => android.startEventCapture({ persist: true }));
+        await step('android.startAppLogCapture', () => android.startAppLogCapture({ bundleId: 'com.example' }));
+        await step('android.startRecording', () => android.startRecording({ persist: true }));
+        android.disconnect();
+
+        const mac = await new Limrun({ baseURL: serverUrl }).macosInstances.createClient(options);
+        await step('macos.launchApp', () => mac.launchApp('com.apple.TextEdit'));
+        await step('macos.startEventCapture', () => mac.startEventCapture({ persist: true }));
+        await step('macos.startPerformanceCapture', () => mac.startPerformanceCapture());
+        await step('macos.startSpeakerRecording', () => mac.startSpeakerRecording({ recordingId: 'r1' }));
+        mac.disconnect();
+        return results;
+      })()`,
+      context,
+    );
+
+    const results = await run;
+    const { ['ios.stopRecording to a local path']: localPath, ...operations } = results;
+    expect(Object.entries(operations).filter(([, outcome]) => outcome !== 'ok')).toEqual([]);
+    expect(Object.keys(operations)).toHaveLength(21);
+    expect(localPath).toMatch(/needs Node\.js and is not available in a browser/);
   }, 30_000);
 
   test('keeps long-lived API keys out of web pages', () => {
