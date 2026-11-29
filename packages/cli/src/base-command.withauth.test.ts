@@ -250,3 +250,46 @@ describe('withAuth on a missing instance', () => {
     );
   });
 });
+
+describe('workload identity token service', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    { name: 'defaults to sts.limrun.com', env: {}, sts: 'https://sts.limrun.com' },
+    {
+      name: "uses the instance pod's region",
+      env: { STS_URL: 'https://sts.region.example' },
+      sts: 'https://sts.region.example',
+    },
+    {
+      name: 'LIMRUN_STS_BASE_URL overrides STS_URL',
+      env: { STS_URL: 'https://sts.region.example', LIMRUN_STS_BASE_URL: 'https://sts.custom.example' },
+      sts: 'https://sts.custom.example',
+    },
+  ])('$name', async ({ env, sts }) => {
+    readConfigMock.mockReturnValue({} as never);
+    process.env = {
+      ...saved,
+      LIM_API_KEY: '',
+      LIMRUN_STS_BASE_URL: '',
+      STS_URL: '',
+      LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: '',
+      LIMRUN_WORKLOAD_IDENTITY_TOKEN: 'projected',
+      DIRECTOR_URL: 'https://director.example',
+      ...env,
+    };
+    const urls: string[] = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      urls.push(String(url));
+      return Response.json({ message: 'denied' }, { status: 403 });
+    });
+    await expect(
+      makeCommand().getClient().assets.createUploadURL('asset_01h455vb4pex5vsknk084sn02q'),
+    ).rejects.toThrow('Workload token exchange returned HTTP 403');
+    expect(urls).toEqual([`${sts}/v1/access_tokens`]);
+  });
+});
