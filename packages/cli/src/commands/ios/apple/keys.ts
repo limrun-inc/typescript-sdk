@@ -50,14 +50,17 @@ const downloadDeveloperKey = appleAction({
     }),
   },
   run: async (context, flags) =>
-    savePrivateFile(flags.output, async () =>
-      downloadBytes(
-        await apple.downloadAppleDeveloperKey({
-          relay: context.relay,
-          teamId: context.team!.teamId,
-          keyId: flags['id'],
-        }),
-      ),
+    savePrivateFile(
+      flags.output,
+      async () =>
+        downloadBytes(
+          await apple.downloadAppleDeveloperKey({
+            relay: context.relay,
+            teamId: context.team!.teamId,
+            keyId: flags['id'],
+          }),
+        ),
+      { oneTimeDownload: true },
     ),
 });
 
@@ -115,6 +118,7 @@ const downloadApiKey = appleAction({
       async () =>
         (await apple.downloadAppStoreConnectApiKeyPrivateKey({ relay: context.relay, keyId: flags.id }))
           .privateKeyPem,
+      { oneTimeDownload: true },
     ),
 });
 

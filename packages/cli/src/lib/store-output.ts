@@ -2,7 +2,11 @@ import { open, rm, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 
 // Reserve the destination before consuming an Apple key's one-time download.
-export async function savePrivateFile(file: string, contents: () => Promise<Uint8Array | string>) {
+export async function savePrivateFile(
+  file: string,
+  contents: () => Promise<Uint8Array | string>,
+  options: { oneTimeDownload?: boolean } = {},
+) {
   const output = path.resolve(file);
   const handle = await open(output, 'wx', 0o600);
   let received = false;
@@ -15,7 +19,7 @@ export async function savePrivateFile(file: string, contents: () => Promise<Uint
     // Never leave a partial file: it would block a retry with EEXIST.
     await handle.close().catch(() => undefined);
     await rm(output, { force: true });
-    if (!received) throw error;
+    if (!received || !options.oneTimeDownload) throw error;
     throw new Error(
       `Could not write ${output}: ${error instanceof Error ? error.message : String(error)}. ` +
         'The download completed, so Apple may not offer this private key again.',

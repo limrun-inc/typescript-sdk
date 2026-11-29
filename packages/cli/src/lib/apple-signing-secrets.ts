@@ -49,8 +49,17 @@ export async function resolveSigningSecrets(
 function checkProfileMatchesCertificate(profile: SecretMetadata, certificate: SecretMetadata): void {
   const details = (secret: SecretMetadata) => secret.metadata ?? {};
   const serial = details(certificate)['serialNumber'];
-  const allowed = details(profile)['certificateSerialNumbers'];
-  if (typeof serial === 'string' && Array.isArray(allowed) && allowed.length) {
+  // Clients store the list as an array or as the value's comma-separated string.
+  const value = details(profile)['certificateSerialNumbers'];
+  const allowed =
+    Array.isArray(value) ? value
+    : typeof value === 'string' ?
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+    : [];
+  if (typeof serial === 'string' && allowed.length) {
     const normalize = (value: unknown) => String(value).toUpperCase().replace(/^0+/, '');
     if (!allowed.some((value) => normalize(value) === normalize(serial))) {
       throw new Error(
