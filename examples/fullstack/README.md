@@ -1,25 +1,35 @@
 # Fullstack Limrun Integration
 
-This example show show you can integrate Limrun instances in your application.
+This example shows how you can integrate Limrun instances in your application.
 
 It has two components:
 
-- `backend/`: The calls you need to make in your server with your Limrun API key.
-- `frontend/`: How to mount the Limrun `RemoteControl` React component in your frontend
-  to stream the created instance.
+- `backend/`: The calls that need your Limrun API key. It creates the instance and mints a
+  short-lived access token that can only delete that instance.
+- `frontend/`: A web page that streams the instance with the `RemoteControl` React component and
+  calls `@limrun/api` directly from the browser. It launches Expo Go through the instance client,
+  shows Expo Go's logs if it exits, and stops the instance with the access token.
+
+Your API key never reaches the browser. The page gets the instance's own token and the access
+token, both scoped to the one instance.
 
 ## Quick Start
 
-Clone this repo and enter this example folder:
+Clone this repo:
 
 ```bash
 git clone https://github.com/limrun-inc/typescript-sdk.git
+cd typescript-sdk
 ```
 
 1. Get an API Key from `Limrun Console` > `Settings` page [here](https://console.limrun.com/settings).
 1. Make it available as environment variable.
    ```bash
    export LIM_API_KEY="you api key"
+   ```
+1. Build the SDK from this checkout. The frontend uses it from `dist/`.
+   ```bash
+   yarn install --ignore-scripts && yarn build
    ```
 1. Start the backend.
    ```bash
