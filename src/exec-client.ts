@@ -117,11 +117,8 @@ export type XcodeBuildExecRequest = {
   cloudSigning?: {
     method: 'app-store-connect' | 'release-testing' | 'debugging';
     teamId: string;
-    apiKeyId: string;
-    apiIssuerId: string;
-    apiPrivateKeyBase64: string;
     entitlements?: Record<string, string>;
-  };
+  } & AppStoreConnectTeamKey;
   /** Wire name retained for compatibility with the limbuild exec API. */
   testflight?: AppStoreUploadConfig;
   buildSettings?: Record<string, string>;
@@ -225,13 +222,29 @@ export type GradleReactNativeConfig = {
  * passwords live only for the build's duration and never appear in
  * streamed output.
  */
-export type GradleSigningConfig = {
-  /** Base64-encoded PKCS12 or JKS upload keystore. */
-  keystoreBase64: string;
-  keystorePassword: string;
-  keyAlias: string;
-  keyPassword: string;
-};
+export type GradleSigningConfig =
+  | {
+      /** Base64-encoded PKCS12 or JKS upload keystore. */
+      keystoreBase64: string;
+      keystorePassword: string;
+      keyAlias: string;
+      keyPassword: string;
+      keystoreSecret?: never;
+    }
+  | {
+      /**
+       * Secret ID or name/<exact name> holding the upload key, read by the
+       * build itself. The value is the JSON saved for an androidSigningKey:
+       * keystoreBase64, keystorePassword, keyAlias and keyPassword. The
+       * instance role needs `secret:<target>:read`. Requires a server with
+       * credential secret support.
+       */
+      keystoreSecret: string;
+      keystoreBase64?: never;
+      keystorePassword?: never;
+      keyAlias?: never;
+      keyPassword?: never;
+    };
 
 export type GradleBuildExecRequest = {
   command: 'gradlebuild';
@@ -259,8 +272,8 @@ export type GradleBuildExecRequest = {
 
 /**
  * Publish the built AAB to a Google Play track after a successful build.
- * Requires signing. Exactly one of accessToken or serviceAccountJsonBase64
- * must be set; the credential is held in memory for the build duration
+ * Requires signing. Exactly one of accessToken, serviceAccountJsonBase64 or
+ * credentialsSecret must be set; the credential is held in memory for the build duration
  * only. Progress and failure causes stream as `playstore` SSE events.
  */
 export type GradlePlaystoreConfig = {
@@ -268,6 +281,15 @@ export type GradlePlaystoreConfig = {
   accessToken?: string;
   /** Base64-encoded service-account JSON key invited in Play Console. */
   serviceAccountJsonBase64?: string;
+  /**
+   * Secret ID or name/<exact name> holding the Play credential, read by the
+   * build itself: serviceAccountJsonBase64 as saved for a
+   * googlePlayServiceAccount, or clientId, clientSecret and refreshToken
+   * from a Google sign-in. The build refreshes a sign-in's access token
+   * itself. The instance role needs `secret:<target>:read`. Requires a
+   * server with credential secret support.
+   */
+  credentialsSecret?: string;
   /**
    * Play track ID, passed to Google verbatim: internal (default), alpha,
    * beta, production, or a custom closed-testing track. Publishing
@@ -424,6 +446,41 @@ export type PlaystoreEvent = {
   message?: string;
 };
 
+/**
+ * An App Store Connect API key passed inline. Prefer {@link AppStoreConnectKeySecret}
+ * so the private key stays in Limrun secret storage.
+ */
+export type AppStoreConnectInlineKey = {
+  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
+  apiKeyId: string;
+  /** Issuer ID for team API keys. Omit for individual API keys. */
+  apiIssuerId?: string;
+  /** Base64-encoded content of the .p8 private key file. */
+  apiPrivateKeyBase64: string;
+  apiKeySecret?: never;
+};
+
+/**
+ * An App Store Connect API key read from Limrun secret storage by the build
+ * itself. The value is the JSON saved for an appStoreConnectApiKey: keyId,
+ * privateKeyP8Base64 and, for team keys, issuerId. The instance role needs
+ * `secret:<target>:read`. Requires a server with credential secret support.
+ */
+export type AppStoreConnectKeySecret = {
+  /** Secret ID or name/<exact name>, e.g. name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY. */
+  apiKeySecret: string;
+  apiKeyId?: never;
+  apiIssuerId?: never;
+  apiPrivateKeyBase64?: never;
+};
+
+export type AppStoreConnectKey = AppStoreConnectInlineKey | AppStoreConnectKeySecret;
+
+/** Cloud signing needs a team key, which always has an issuer ID. */
+export type AppStoreConnectTeamKey =
+  | (AppStoreConnectInlineKey & { apiIssuerId: string })
+  | AppStoreConnectKeySecret;
+
 export type AppStoreUploadConfig = {
   /**
    * Optional App Store Connect app ID. Its bundle ID must exactly match the
@@ -431,12 +488,6 @@ export type AppStoreUploadConfig = {
    * exact bundle-ID match automatically.
    */
   appId?: string;
-  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
-  apiKeyId: string;
-  /** Issuer ID for team API keys. Omit for individual API keys. */
-  apiIssuerId?: string;
-  /** Base64-encoded content of the .p8 private key file. */
-  apiPrivateKeyBase64: string;
   /**
    * How long the server watches for App Store Connect's processing verdict
    * after the upload. A FAILED verdict within the window fails the build;
@@ -451,7 +502,7 @@ export type AppStoreUploadConfig = {
    * App Store Connect before upload.
    */
   autoIncrementBuildNumber?: boolean;
-};
+} & AppStoreConnectKey;
 
 type DataListener = (chunk: string) => void;
 type CloseListener = () => void;

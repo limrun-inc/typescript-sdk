@@ -34,6 +34,7 @@ import {
   isTestingAction,
   observeExecLogs,
   type AppStoreUploadConfig,
+  type AppStoreConnectTeamKey,
   type ExecChildProcess,
   type ExecLogOptions,
   type ExecLogResult,
@@ -42,7 +43,16 @@ import {
   type XctestEvent,
 } from '../exec-client';
 
-export type { AppStoreUploadConfig, ExecLogOptions, ExecLogResult, WebhookConfig } from '../exec-client';
+export type {
+  AppStoreConnectInlineKey,
+  AppStoreConnectKey,
+  AppStoreConnectKeySecret,
+  AppStoreConnectTeamKey,
+  AppStoreUploadConfig,
+  ExecLogOptions,
+  ExecLogResult,
+  WebhookConfig,
+} from '../exec-client';
 import {
   syncFolder as syncFolderImpl,
   type AdditionalFileSyncEntry,
@@ -230,9 +240,6 @@ export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 
 export type XcodeCloudSigningConfig = {
   method: XcodeCloudSigningMethod;
   teamId: string;
-  apiKeyId: string;
-  apiIssuerId: string;
-  apiPrivateKeyBase64: string;
   /**
    * Base64-encoded entitlements plists keyed by bundle id, embedded into
    * the archive so cloud signing preserves capability entitlements
@@ -242,7 +249,7 @@ export type XcodeCloudSigningConfig = {
    * limbuild servers silently ignore this field.
    */
   entitlements?: Record<string, string>;
-};
+} & AppStoreConnectTeamKey;
 
 export type ReactNativeBuildConfig = {
   /**
