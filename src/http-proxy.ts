@@ -1,6 +1,4 @@
-import http from 'http';
-import https from 'https';
-import { pipeline } from 'stream';
+import { http, https, stream } from './internal/node-builtins';
 
 export type HttpProxy = {
   port: number;
@@ -144,7 +142,7 @@ export async function startForwardHttpProxy({
         res.writeHead(upstreamResponse.statusCode ?? 502, withoutHopByHop(upstreamResponse.headers));
         // pipeline tears down whichever side is still alive when the other one
         // dies, instead of leaking it or raising an unhandled 'error'.
-        pipeline(upstreamResponse, res, () => {});
+        stream.pipeline(upstreamResponse, res, () => {});
       },
     );
 
@@ -164,7 +162,7 @@ export async function startForwardHttpProxy({
         upstream.destroy();
       }
     });
-    pipeline(req, upstream, () => {});
+    stream.pipeline(req, upstream, () => {});
   });
 
   // HTTPS clients open CONNECT tunnels; we deliberately keep TLS traffic off this

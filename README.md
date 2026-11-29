@@ -587,6 +587,19 @@ The following runtimes are supported:
 
 Note that React Native is not supported at this time.
 
+### Browsers
+
+Vite, webpack and esbuild bundle the SDK for the browser without extra configuration or Node.js
+polyfills; with Rollup, set `browser: true` on `@rollup/plugin-node-resolve`. API calls work in the
+page, and so do the Android and iOS instance clients (`createInstanceClient` and
+`Ios.createInstanceClient`). Features that work with local files, processes or TCP sockets throw an
+error that says they need Node.js. Examples are syncing a folder or an app, downloading to a local
+path, port forwarding and the HTTP proxy.
+
+Don't put your API key in a web page. Mint a short-lived access token on your server with
+`client.accessTokens.create()` and send the page that token. In a browser, the client refuses any
+other API key unless you pass `dangerouslyAllowBrowser: true`.
+
 If you are interested in other runtime environments, please open or upvote an issue on GitHub.
 
 ## Contributing

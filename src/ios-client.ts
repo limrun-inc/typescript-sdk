@@ -1,9 +1,7 @@
+import { Buffer } from 'buffer';
 import { assetSourceFields, type AssetSource } from './internal/asset-source';
 export type { AssetSource } from './internal/asset-source';
-import os from 'os';
-import crypto from 'crypto';
-import path from 'path';
-import fs from 'fs';
+import { os, crypto, path, fs } from './internal/node-builtins';
 import { EventEmitter } from 'events';
 import { assertPort, startReverseTcpTunnel, type ReverseTunnel } from './tunnel';
 import {
@@ -3271,8 +3269,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
       // Send request asynchronously
       if (!transport.isOpen()) {
-        // Defer error to next tick to allow caller to attach listeners
-        process.nextTick(() => {
+        // Defer the error so the caller can attach listeners first
+        queueMicrotask(() => {
           simctlExecutions.delete(id);
           execution._handleError(new Error('WebSocket is not connected or connection is not open.'));
         });

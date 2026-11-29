@@ -1,5 +1,6 @@
-import os from 'os';
-import { WebSocket, type RawData } from 'ws';
+import { Buffer } from 'buffer';
+import { os } from './internal/node-builtins';
+import { WebSocket, type RawData } from './internal/ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { deriveDestinationTunnelURL, deriveTunnelConnectURL } from './internal/destination-tunnel-url';
 import {

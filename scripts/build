@@ -49,6 +49,9 @@ node scripts/utils/postprocess-files.cjs
 (cd dist && node -e 'require("@limrun/api")')
 (cd dist && node -e 'import("@limrun/api")' --input-type=module)
 
+# make sure a browser bundle of the package pulls in no Node built-ins
+node scripts/utils/check-browser-bundle.cjs
+
 if [ -e ./scripts/build-deno ]
 then
   ./scripts/build-deno

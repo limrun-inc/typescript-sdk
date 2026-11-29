@@ -16,7 +16,7 @@ import { sleep } from './internal/utils/sleep';
 export type { Logger, LogLevel } from './internal/utils/log';
 import { castToError, isAbortError } from './internal/errors';
 import type { APIResponseProps } from './internal/parse';
-import { getPlatformHeaders } from './internal/detect-platform';
+import { getPlatformHeaders, isRunningInBrowser } from './internal/detect-platform';
 import * as Shims from './internal/shims';
 import * as Opts from './internal/request-options';
 import { stringifyQuery } from './internal/utils/query';
@@ -189,6 +189,14 @@ export interface ClientOptions {
   apiKey?: string | null | undefined;
 
   /**
+   * Allow an API key in a browser. A long-lived API key in a web page is readable by anyone who
+   * loads it, so in a browser the client refuses one unless this is true. Access tokens
+   * (`lim_st_...`), minted on your server with `client.accessTokens.create()` and limited to
+   * what the page needs, are allowed without it.
+   */
+  dangerouslyAllowBrowser?: boolean | undefined;
+
+  /**
    * Identify your application before the SDK's default User-Agent, for example "my-app/1.0".
    * Explicit User-Agent headers in defaultHeaders or request options override this value.
    */
@@ -310,6 +318,13 @@ export class Limrun {
       throw new Error(
         'Federation requires workloadToken, workloadTokenFile, LIMRUN_WORKLOAD_IDENTITY_TOKEN, or LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE',
       );
+    if (apiKey && !opts.dangerouslyAllowBrowser && !apiKey.startsWith('lim_st_') && isRunningInBrowser()) {
+      throw new Errors.LimrunError(
+        'This looks like a browser, where an API key would be readable by anyone who loads the page. ' +
+          'Mint a short-lived access token on your server with client.accessTokens.create() and pass that ' +
+          'as apiKey instead, or set dangerouslyAllowBrowser: true if you understand the risk.',
+      );
+    }
     const options: ClientOptions = {
       apiKey,
       ...opts,

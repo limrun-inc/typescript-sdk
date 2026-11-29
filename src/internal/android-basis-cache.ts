@@ -1,6 +1,4 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import { crypto, fs, path } from './node-builtins';
 
 import { downloadFileToLocalPath } from './download-file';
 import { nodeProxyTransport } from './proxy-transport';

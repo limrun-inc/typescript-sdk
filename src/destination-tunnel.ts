@@ -1,7 +1,6 @@
-import crypto from 'crypto';
-import net from 'net';
+import { Buffer } from 'buffer';
+import { crypto, net, url } from './internal/node-builtins';
 // A default import: browsers bundle this module (through the macOS client) and only Node runs it.
-import url from 'url';
 import {
   DestinationTunnelProtocolError,
   readArray,

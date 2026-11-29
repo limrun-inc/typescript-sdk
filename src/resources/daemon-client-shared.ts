@@ -1,9 +1,7 @@
 // Helpers and platform-neutral types shared by the per-instance build-daemon
 // clients (xcode, gradle).
 
-import os from 'os';
-import path from 'path';
-import crypto from 'crypto';
+import { os, path, crypto } from '../internal/node-builtins';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';

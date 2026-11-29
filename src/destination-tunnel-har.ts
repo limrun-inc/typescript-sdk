@@ -1,5 +1,6 @@
+import { Buffer } from 'buffer';
 import type { Entry as HAREntry, Request as HARRequest, Response as HARResponse } from 'har-format';
-import * as zlib from 'zlib';
+import { zlib } from './internal/node-builtins';
 import { DESTINATION_TUNNEL_DEFAULT_MAX_BODY_BYTES } from './destination-tunnel';
 import type {
   DestinationTunnelInspectionComplete,

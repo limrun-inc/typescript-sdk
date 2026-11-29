@@ -1,6 +1,6 @@
-import * as crypto from 'crypto';
-import * as net from 'net';
-import { WebSocket } from 'ws';
+import { Buffer } from 'buffer';
+import { crypto, net } from './internal/node-builtins';
+import { WebSocket } from './internal/ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 
 /**

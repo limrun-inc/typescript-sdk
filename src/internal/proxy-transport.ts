@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import type { Agent as HttpAgent } from 'http';
 import net from 'net';
 import tls from 'tls';
