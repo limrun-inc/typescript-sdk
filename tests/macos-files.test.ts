@@ -23,6 +23,10 @@ async function tar(
   return Buffer.concat(chunks);
 }
 
+// Node has zstd from 22.15; on an older Node the client asks for and sends nothing compressed.
+const zstd = typeof (zlib as any).createZstdDecompress === 'function';
+const pullQuery = zstd ? 'archive=tar&compression=zstd' : 'archive=tar';
+
 describe('macOS files', () => {
   let server: import('http').Server;
   let signaling: import('ws').WebSocketServer;
@@ -70,8 +74,13 @@ describe('macOS files', () => {
         if (req.method === 'DELETE') return json(200, { ok: true });
         switch (url.searchParams.get('path')) {
           case 'sync/project':
-            res.writeHead(200, { 'Content-Type': 'application/x-tar', 'X-Limrun-Compression': 'zstd' });
-            return res.end((zlib as any).zstdCompressSync(project));
+            // Compressed only when asked, as the guest agent does.
+            if (url.searchParams.get('compression') === 'zstd') {
+              res.writeHead(200, { 'Content-Type': 'application/x-tar', 'X-Limrun-Compression': 'zstd' });
+              return res.end((zlib as any).zstdCompressSync(project));
+            }
+            res.writeHead(200, { 'Content-Type': 'application/x-tar' });
+            return res.end(project);
           case 'evil':
             res.writeHead(200, { 'Content-Type': 'application/x-tar' });
             return res.end(evil);
@@ -117,8 +126,8 @@ describe('macOS files', () => {
       expect(requests[0]).toMatchObject({
         method: 'PUT',
         url: '/files?path=Desktop%2Fnotes.txt',
-        encoding: 'zstd',
       });
+      expect(requests[0]!.encoding).toBe(zstd ? 'zstd' : undefined);
       expect(requests[0]!.body.toString()).toBe('hello '.repeat(1000));
 
       await expect(mac.listFiles('Desktop')).resolves.toEqual([
@@ -159,8 +168,8 @@ describe('macOS files', () => {
       expect(await fs.readlink(path.join(root, 'abs'))).toBe('/etc/hosts');
 
       expect(requests.map((r) => r.url)).toEqual([
-        '/files?path=Library%2FLogs%2Fapp.log&archive=tar&compression=zstd',
-        '/files?path=sync%2Fproject&archive=tar&compression=zstd',
+        `/files?path=Library%2FLogs%2Fapp.log&${pullQuery}`,
+        `/files?path=sync%2Fproject&${pullQuery}`,
       ]);
     } finally {
       mac.disconnect();

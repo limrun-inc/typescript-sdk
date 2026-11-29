@@ -171,7 +171,8 @@ describe('iOS pull', () => {
       ).resolves.toEqual({ path: path.join(dir, 'photo.jpg'), isDirectory: false });
       expect(await fs.readFile(path.join(dir, 'photo.jpg'), 'utf8')).toBe('photo');
       expect(mockFetch).toHaveBeenCalledWith(
-        'https://example.test/v1/ios_123/api/files?name=Documents%2Fphoto.jpg&bundleId=com.example.app&containerType=data&archive=tar&compression=zstd',
+        'https://example.test/v1/ios_123/api/files?name=Documents%2Fphoto.jpg&bundleId=com.example.app&containerType=data&archive=tar' +
+          (typeof (require('zlib') as any).createZstdDecompress === 'function' ? '&compression=zstd' : ''),
         { method: 'GET', headers: { Authorization: 'Bearer token' } },
       );
     } finally {
