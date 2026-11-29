@@ -189,6 +189,7 @@ export {
   type MacosLaunchMode,
   type MacosLaunchAppOptions,
   type MacosLaunchAppResult,
+  type MacosInstalledApp,
 } from './resources/macos-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {

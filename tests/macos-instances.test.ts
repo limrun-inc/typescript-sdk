@@ -118,6 +118,15 @@ describe('macOS client', () => {
         return send({ type: 'startSpeakerRecordingResult', id, recordingId: 'spk-1' });
       case 'stopSpeakerRecording':
         return send({ type: 'stopSpeakerRecordingResult', id, recordingId: 'spk-1' });
+      case 'listApps':
+        return send({
+          type: 'listAppsResult',
+          id,
+          apps: JSON.stringify([
+            { bundleId: 'com.apple.TextEdit', name: 'TextEdit', installType: 'system', pid: 7 },
+            { bundleId: 'com.example.app', name: 'Example', installType: 'user', installedAt: 1 },
+          ]),
+        });
       case 'launchApp':
         return send({ type: 'launchAppResult', id, bundleId: 'com.example.app', pid: 42, launched: true });
       case 'terminateApp':
@@ -278,6 +287,10 @@ describe('macOS client', () => {
       );
       expect(fs.existsSync(speakerPath)).toBe(true);
 
+      expect(await mac.listApps()).toEqual([
+        { bundleId: 'com.apple.TextEdit', name: 'TextEdit', installType: 'system', pid: 7 },
+        { bundleId: 'com.example.app', name: 'Example', installType: 'user', installedAt: 1 },
+      ]);
       expect(
         await mac.launchApp('Example', { mode: 'RelaunchIfRunning', arguments: ['-v'], env: { A: 'b' } }),
       ).toEqual({ bundleId: 'com.example.app', pid: 42, launched: true });
@@ -308,6 +321,7 @@ describe('macOS client', () => {
         { type: 'startVideoRecordingSession', audio: false },
         { type: 'startSpeakerRecording' },
         { type: 'stopSpeakerRecording' },
+        { type: 'listApps' },
         {
           type: 'launchApp',
           bundleId: 'Example',

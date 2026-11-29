@@ -874,6 +874,7 @@ lim macos ssh 8080                       # Forward localhost:8080 to the guest's
 ssh -p 8080 limrun@localhost             # ...then connect
 lim macos forward 3000                   # Reach a server in the guest at localhost:3000, in the background
 lim macos forward 8080:3000              # ...or on another local port
+lim macos list-apps                      # List the guest's apps, with a PID for running ones
 lim macos launch-app com.apple.TextEdit  # Launch an app by bundle ID, name or path
 lim macos terminate-app com.apple.TextEdit
 ```
