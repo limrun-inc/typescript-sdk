@@ -67,7 +67,7 @@ export default class Feedback extends BaseCommand {
         this.error(`Could not confirm submission. Retry with --request-id ${requestId}.`);
       }
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
+        const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
         const detail = typeof body?.message === 'string' ? ` ${body.message}` : '';
         const retry =
           res.status === 408 || res.status === 429 || res.status >= 500 ?
