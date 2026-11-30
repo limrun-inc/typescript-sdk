@@ -1,4 +1,11 @@
-import Limrun, { createInstanceClient, Ios, type AdbShellResult, type InstanceClient } from '@limrun/api';
+import Limrun, {
+  createInstanceClient,
+  Ios,
+  streamPerformance,
+  type AdbShellResult,
+  type InstanceClient,
+  type PerformanceStreamHandlers,
+} from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
 import { spawnSessionDaemon } from './daemon';
@@ -206,4 +213,39 @@ export function streamIosPerformance(
   handlers: Ios.PerformanceStreamHandlers,
 ): () => void {
   return Ios.streamPerformance({ ...connection, ...handlers });
+}
+
+/** Where an Android instance's runtime answers, and the token it accepts. */
+export type AndroidConnection = { apiUrl: string; token: string };
+
+/** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
+export async function resolveAndroidConnection(
+  lim: Limrun,
+  target: LastAndroidInstance,
+): Promise<AndroidConnection> {
+  if (target.apiUrl && target.token) return { apiUrl: target.apiUrl, token: target.token };
+  const instance = await lim.androidInstances.get(target.id);
+  const apiUrl = instance.status.apiUrl;
+  const token = instanceToken(instance);
+  if (!apiUrl) {
+    throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
+  }
+  saveInstanceCache(instance.metadata.id, {
+    apiUrl,
+    adbWebSocketUrl: instance.status.adbWebSocketUrl,
+    token,
+    endpointWebSocketUrl: instance.status.endpointWebSocketUrl,
+    mcpUrl: instance.status.mcpUrl,
+    signedStreamUrl: instance.status.signedStreamUrl,
+    targetHttpPortUrlPrefix: instance.status.targetHttpPortUrlPrefix,
+  });
+  return { apiUrl, token };
+}
+
+/** Tails an Android instance's performance samples over SSE alone; reading them needs no control WebSocket. */
+export function streamAndroidPerformance(
+  connection: AndroidConnection,
+  handlers: PerformanceStreamHandlers,
+): () => void {
+  return streamPerformance({ ...connection, ...handlers });
 }

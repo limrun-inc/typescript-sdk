@@ -551,10 +551,12 @@ lim ios syslog
 lim ios syslog --json
 ```
 
-#### App Performance (iOS only)
+#### App Performance
 
 The instance samples the CPU and memory of every app you install once a second
-and keeps the last ten minutes, so `lim ios perf` answers at once.
+and keeps the last ten minutes, so `lim ios perf` and `lim android perf` answer
+at once. Android measures each app's main process and reports no disk rates;
+saved captures are iOS only.
 
 ```bash
 # CPU, memory and its peak, threads, disk rates and busiest threads of each app
@@ -569,6 +571,9 @@ lim ios perf --follow
 # Save the samples of a whole session, then list the saved files
 lim ios create --perf --persist-ttl 24h
 lim ios perf-captures
+
+# The same on Android, by package name
+lim android perf --app com.example.myapp --since 2m
 ```
 
 #### Video Recording
