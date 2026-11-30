@@ -171,3 +171,138 @@ test.each([GradleBuild, GradleSync])(
     expect(projectSnapshotKey).toHaveBeenCalledWith('/different-repo/apps/android');
   },
 );
+
+const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+const derivedPermissions = [
+  'asset:name/shared/github.com/acme/monorepo/apps/android*:read',
+  'asset:name/shared/github.com/acme/monorepo/apps/android:create',
+  'asset:name/shared/github.com/acme/monorepo/apps/android:upload',
+  'asset:name/shared/github.com/acme/monorepo/apps/android:update',
+];
+
+// With --snapshot-encryption-key the names and the key go to the running instance instead of its
+// spec, so these also stand in for the live role and the build daemon.
+class EncryptedCommand extends TestCommand {
+  permissions: string[] = [];
+  update = jest.fn(async (_id: string, params: { spec: { role: { permissions: string[] } } }) => {
+    this.permissions = params.spec.role.permissions;
+  });
+  restoreSnapshot = jest
+    .fn()
+    .mockResolvedValue({ restore: { phase: 'skipped', reason: 'no_match' }, save: { phase: 'idle' } });
+  get = jest.fn(() => {
+    const live = {
+      metadata: { id: target.id },
+      spec: { role: { permissions: this.permissions } },
+      status: { state: 'ready', apiUrl: 'https://daemon.example', token: 'gradle-token' },
+    };
+    return Object.assign(Promise.resolve(live), {
+      withResponse: async () => ({ data: live, response: { headers: new Headers({ etag: '"1"' }) } }),
+    });
+  });
+  protected override get client(): BaseCommand['client'] {
+    return {
+      gradleInstances: {
+        create: this.create,
+        get: this.get,
+        update: this.update,
+        createClient: async () => ({ restoreSnapshot: this.restoreSnapshot }),
+        followSnapshot: this.follow,
+        bindSnapshotKey: this.bind,
+      },
+    } as unknown as BaseCommand['client'];
+  }
+  applyToTarget(flags: Record<string, unknown>) {
+    return this.applyGradleSnapshotToTarget(
+      target,
+      { restoreSnapshot: this.restoreSnapshot } as never,
+      flags,
+    );
+  }
+}
+
+test('an encryption key keeps the names off the spec and sends them with the key to the instance', async () => {
+  const cmd = new EncryptedCommand([], {} as never);
+  Object.assign(cmd, { getCommandParts: () => ['gradle', 'build'] });
+  cmd.create.mockImplementation(async (params: { spec: { role: { permissions: string[] } } }) => {
+    cmd.permissions = params.spec.role.permissions;
+    return instance;
+  });
+  cmd.configure({ 'snapshot-encryption-key': encryptionKey }, '/repo/apps/android');
+  await expect(cmd.resolve()).resolves.toEqual(target);
+  expect(cmd.create).toHaveBeenCalledWith({
+    wait: true,
+    spec: { role: { permissions: derivedPermissions } },
+  });
+  expect(cmd.update).not.toHaveBeenCalled();
+  // These names never reach the spec, so the restore is read from the
+  // instance itself.
+  expect(cmd.restoreSnapshot).toHaveBeenCalledWith({
+    key: 'github.com/acme/monorepo/apps/android',
+    encryptionKey,
+    onUpdate: expect.any(Function),
+  });
+  expect(cmd.follow).not.toHaveBeenCalled();
+  // This run created the instance and already sent the request.
+  await cmd.applyToTarget({ 'snapshot-encryption-key': encryptionKey });
+  expect(cmd.restoreSnapshot).toHaveBeenCalledTimes(1);
+});
+
+test('an existing instance gets the snapshot permissions, then the request, and binds no key', async () => {
+  load.mockReturnValue(target);
+  const cmd = new EncryptedCommand([], {} as never);
+  const flags = { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey };
+  cmd.configure(flags, '/repo/apps/android');
+  await expect(cmd.resolve()).resolves.toEqual(target);
+  await cmd.applyToTarget(flags);
+  expect(cmd.create).not.toHaveBeenCalled();
+  expect(cmd.bind).not.toHaveBeenCalled();
+  expect(cmd.update).toHaveBeenCalledWith(target.id, {
+    ifMatch: '"1"',
+    spec: {
+      role: {
+        permissions: [
+          'asset:name/shared/myapp-main*:read',
+          'asset:name/shared/myapp-main:create',
+          'asset:name/shared/myapp-main:upload',
+          'asset:name/shared/myapp-main:update',
+        ],
+      },
+    },
+  });
+  expect(cmd.restoreSnapshot).toHaveBeenCalledWith({
+    key: 'myapp-main',
+    encryptionKey,
+    onUpdate: expect.any(Function),
+  });
+  expect(cmd.update.mock.invocationCallOrder[0]).toBeLessThan(
+    cmd.restoreSnapshot.mock.invocationCallOrder[0]!,
+  );
+});
+
+test('a malformed encryption key is refused before an instance is created', async () => {
+  const cmd = new EncryptedCommand([], {} as never);
+  Object.assign(cmd, { getCommandParts: () => ['gradle', 'build'] });
+  cmd.configure({ 'snapshot-encryption-key': Buffer.alloc(16).toString('base64') }, '/repo/apps/android');
+  await expect(cmd.resolve()).rejects.toThrow(
+    '--snapshot-encryption-key must be 32 bytes in standard base64',
+  );
+  expect(cmd.create).not.toHaveBeenCalled();
+});
+
+test("an instance that already holds other names refuses in the daemon's words", async () => {
+  load.mockReturnValue(target);
+  const cmd = new EncryptedCommand([], {} as never);
+  const flags = { 'snapshot-key': 'other', 'snapshot-encryption-key': encryptionKey };
+  cmd.configure(flags, '/repo/apps/android');
+  cmd.restoreSnapshot.mockRejectedValue(
+    Object.assign(new Error('Disk snapshot request failed: 409'), {
+      status: 409,
+      body: 'the instance already restores and saves other snapshot keys\n',
+    }),
+  );
+  await expect(cmd.applyToTarget(flags)).rejects.toThrow(
+    'Disk snapshot: the instance already restores and saves other snapshot keys',
+  );
+  expect(cmd.follow).not.toHaveBeenCalled();
+});

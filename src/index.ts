@@ -276,6 +276,8 @@ export {
   GradleSnapshotGoneError,
   GradleSnapshotTimeoutError,
   type GradleSnapshotConfig,
+  type GradleSnapshotRequest,
+  type GradleSnapshotRestoreOptions,
   type GradleInstanceSnapshot,
   type GradleSnapshotRestoreStatus,
   type GradleSnapshotSaveStatus,

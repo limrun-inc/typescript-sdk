@@ -15,6 +15,33 @@ export type GradleSnapshotConfig = {
 };
 
 /**
+ * What a client tells a running instance about its disk snapshot. The names and the encryption key
+ * live only in the instance's memory, never on its spec, so the instance's role must allow them:
+ * read on each restore key's asset name, and create, upload and update on `key`'s. The asset name
+ * of snapshot key `k` is `shared/k`.
+ */
+export type GradleSnapshotRequest = {
+  /** Save under this key at termination. Set once. Defaults to restoring this key too. */
+  key?: string;
+  /** Restore in order, trying an exact match then the newest literal-prefix match for each entry. */
+  restoreKeys?: string[];
+  /**
+   * A base64 AES-256 key, 32 random bytes, that encrypts the save and decrypts the restore. Limrun
+   * stores no copy, so a lost key makes the snapshot unreadable. Generate one with
+   * `openssl rand -base64 32`.
+   */
+  encryptionKey?: string;
+};
+
+/** A snapshot request, and how to watch the restore it starts. */
+export type GradleSnapshotRestoreOptions = GradleSnapshotRequest & {
+  /** Called once per distinct restore state, including the state the request answers with. */
+  onUpdate?: (snapshot: GradleInstanceSnapshot) => void;
+  /** How long to wait for the restore to end. The instance bounds it at fifteen minutes. */
+  timeoutMs?: number;
+};
+
+/**
  * How far a restore got. `disabled` and `skipped` are not failures: they describe an ordinary
  * cold instance, which is perfectly usable. Only `failed` means the workspace was supposed to be
  * warm and something actually broke.
