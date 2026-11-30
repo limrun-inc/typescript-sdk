@@ -65,6 +65,8 @@ export type FolderSyncOptions = {
   compression?: 'zstd' | 'gzip' | 'identity';
   /** Folder the files sync into on the instance. Defaults to the local folder's name. */
   rootName?: string;
+  /** Endpoint the batches post to. Defaults to `${apiUrl}/sync`. */
+  url?: string;
   /**
    * Called after every successful sync: the one-shot sync, the initial sync
    * in watch mode, and each watch-triggered re-sync.
@@ -215,7 +217,7 @@ async function httpFolderSyncBatch(
   payloadFiles: { filePath: string }[],
   compression: 'zstd' | 'gzip' | 'identity',
 ): Promise<FolderSyncHttpResponse> {
-  const url = folderSyncHttpUrl(opts.apiUrl);
+  const url = opts.url ?? folderSyncHttpUrl(opts.apiUrl);
   const headers: Record<string, string> = {
     // OpenAPI route expects application/octet-stream.
     'Content-Type': 'application/octet-stream',

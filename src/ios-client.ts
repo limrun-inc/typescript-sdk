@@ -18,6 +18,8 @@ import { prepareAppBundlePath, watchAppArchive } from './app-archive';
 import { downloadFileToLocalPath } from './internal/download-file';
 import { sleep } from './internal/utils/sleep';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { pullQuery, pullTarget, pullToLocalPath, type PullResult } from './internal/file-transfer';
+export type { PullResult } from './internal/file-transfer';
 import { requestBlockedDomains } from './internal/blocked-domains';
 import { postTrustedCaCertificate } from './internal/trusted-ca';
 import {
@@ -1608,6 +1610,18 @@ export type InstanceClient = {
    * @returns A promise that resolves to the file content.
    */
   pullFile: (name: string, opts?: ContainerTargetOptions) => Promise<Buffer>;
+
+  /**
+   * Download a file or folder from the simulator to `localPath`; a folder arrives as a tar,
+   * compressed with zstd, and is unpacked there, merging with what is already there. When
+   * `localPath` is an existing folder, the file or folder lands inside it under the remote's
+   * name. Defaults to the remote's name in the current directory.
+   *
+   * `name` addresses what {@link pullFile} does: the sandbox staging folder, or a relative path
+   * inside the app container when `opts.bundleId` is set. An instance that predates folder pulls
+   * refuses a folder.
+   */
+  pull: (name: string, localPath?: string, opts?: ContainerTargetOptions) => Promise<PullResult>;
 
   /**
    * List a directory in the simulator staging folder or an app container.
@@ -3410,6 +3424,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return Buffer.from(await response.arrayBuffer());
     };
 
+    const pull = async (
+      name: string,
+      localPath?: string,
+      opts?: ContainerTargetOptions,
+    ): Promise<PullResult> => {
+      const target = await pullTarget(name, localPath);
+      return pullToLocalPath(`${buildFilesUrl(name, opts)}&${pullQuery()}`, options.token, name, target);
+    };
+
     const listFiles = async (path = '.', opts?: ContainerTargetOptions): Promise<IosFileEntry[]> => {
       const params = new URLSearchParams();
       if (path && path !== '.') {
@@ -3818,6 +3841,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       xcodebuild,
       pushFile,
       pullFile,
+      pull,
       listFiles,
       deleteFile,
       setCameraVideo,

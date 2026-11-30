@@ -136,6 +136,10 @@ export {
   type MacosSshAccess,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
+  type MacosSyncOptions,
+  type MacosSyncResult,
+  type MacosFileEntry,
+  type PullResult,
 } from './macos-instances-helpers';
 
 export {
