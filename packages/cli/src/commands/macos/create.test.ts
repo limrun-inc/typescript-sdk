@@ -1,4 +1,7 @@
 import MacosCreate from './create';
+import { openInBrowser } from '../../lib/browser';
+
+jest.mock('../../lib/browser', () => ({ openInBrowser: jest.fn().mockResolvedValue(true) }));
 
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
@@ -26,13 +29,14 @@ function setup(flags: Record<string, unknown>) {
   const command = Object.assign(Object.create(MacosCreate.prototype), {
     parse: async () => ({
       args: {},
-      flags: { record: false, events: false, perf: false, 'persist-ttl': '72h', ...flags },
+      flags: { record: false, events: false, perf: false, open: false, 'persist-ttl': '72h', ...flags },
     }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     consoleStreamUrl: () => 'https://console.example/stream/macos_test',
     info,
     output: jest.fn(),
+    shouldSuppressInfo: () => false,
   });
   const getOrUpload = jest.fn(async ({ name }: { name: string }) => ({
     name,
@@ -202,4 +206,21 @@ test('a failed install names the running instance', async () => {
     /Installing https:\/\/example.com\/Bad.zip failed: the asset holds no macOS app\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
   );
   expect(guest.disconnect).toHaveBeenCalled();
+});
+
+describe('macos create --open', () => {
+  beforeEach(() => jest.mocked(openInBrowser).mockClear());
+
+  it('opens the console URL once the instance is ready', async () => {
+    const { command, info } = setup({ open: true });
+    await command.run();
+    expect(openInBrowser).toHaveBeenCalledWith('https://console.example/stream/macos_test');
+    expect(info).toHaveBeenCalledWith('Opened the console in your browser.');
+  });
+
+  it('does not open the browser with --no-open', async () => {
+    const { command } = setup({ open: false });
+    await command.run();
+    expect(openInBrowser).not.toHaveBeenCalled();
+  });
 });
