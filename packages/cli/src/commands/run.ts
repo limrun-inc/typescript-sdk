@@ -6,7 +6,7 @@ import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
 import { readConfig, registerCreatedInstance } from '../lib/config';
-import { detectProject, type ProjectDetection } from '../lib/project-detection';
+import { detectProject, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
@@ -15,18 +15,21 @@ import {
   ensureSampleRepo,
   installProjectSkills,
   SAMPLE_APPS,
+  type SampleApp,
   type SampleKind,
   type SkillInstallResult,
 } from '../lib/onboarding';
 import { captureTelemetry, telemetryErrorCategory, type TelemetryProperties } from '../lib/telemetry';
 import { snapshotFlags } from '../lib/cache-flags';
 import { wantsRestore } from '../lib/cache';
+import type { MacosInstance } from '@limrun/api/resources/macos-instances';
 
 const VERSION = require('../../package.json').version;
 
 const XCODE_SKILL = 'limrun-xcode';
 const IOS_SIMULATOR_SKILL = 'limrun-ios-simulator';
 const EXPO_SKILL = 'limrun-expo-development';
+const MACOS_SKILL = 'limrun-macos';
 type DetectedProject = Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>;
 type RunFlow = 'existing_project' | 'sample' | 'unknown';
 type RunFailureStage =
@@ -43,6 +46,7 @@ type RunFailureStage =
   | 'sync'
   | 'build'
   | 'simulator_attach'
+  | 'macos_attach'
   | 'stream_url'
   | 'unknown';
 type BuildAndLaunchOptions = {
@@ -66,15 +70,27 @@ export default class Run extends BaseCommand {
     'ios-id': Flags.string({
       description:
         'Attach this existing iOS simulator before building, so the console can stream build output live.',
+      exclusive: ['macos-id'],
+    }),
+    'macos-id': Flags.string({
+      description:
+        'Build a Mac app with --sdk macosx and install it on this existing macOS instance. Uses the Mac project in the current folder, or clones the macOS sample when there is none.',
+      exclusive: ['ios-id'],
     }),
   };
   static hiddenAliases = ['go'];
   static summary = 'Get started with Limrun';
-  static description = 'Prepare your app for Limrun, or launch a working sample in a cloud simulator.';
-  static examples = ['<%= config.bin %> run', '<%= config.bin %> run --ios-id ios_abc123'];
+  static description =
+    'Prepare your app for Limrun, or launch a working sample in a cloud simulator. With --macos-id, build a Mac app and run it on that macOS instance.';
+  static examples = [
+    '<%= config.bin %> run',
+    '<%= config.bin %> run --ios-id ios_abc123',
+    '<%= config.bin %> run --macos-id macos_abc123',
+  ];
   private reporter = new ProgressReporter(() => this.shouldSuppressInfo());
   private runFailureStage: RunFailureStage = 'initialization';
   private iosInstanceId: string | undefined;
+  private macosInstanceId: string | undefined;
 
   async run(): Promise<void> {
     const startedAt = Date.now();
@@ -86,6 +102,7 @@ export default class Run extends BaseCommand {
       this.setParsedFlags(flags);
       quiet = Boolean(flags.quiet);
       this.iosInstanceId = flags['ios-id'];
+      this.macosInstanceId = flags['macos-id'];
 
       this.runFailureStage = 'project_detection';
       const detection = detectProject(process.cwd());
@@ -94,9 +111,13 @@ export default class Run extends BaseCommand {
         project_kind: projectKind,
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
+        explicit_macos: Boolean(this.macosInstanceId),
       });
 
       this.runFailureStage = 'project_selection';
+      if (this.macosInstanceId && detection.kind !== 'sample') {
+        this.ensureMacProject(detection);
+      }
       const useDetectedProject =
         detection.kind !== 'sample' ? await this.shouldUseDetectedProject(detection) : false;
       flow = detection.kind !== 'sample' && useDetectedProject ? 'existing_project' : 'sample';
@@ -113,7 +134,9 @@ export default class Run extends BaseCommand {
 
       const apiKey = flags['api-key'] || readConfig().apiKey;
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
-      if (detection.kind === 'native-ios' && useDetectedProject) {
+      if (this.macosInstanceId && detection.kind === 'native-ios' && useDetectedProject) {
+        await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], apiKey, allowAuthRetry);
+      } else if (detection.kind === 'native-ios' && useDetectedProject) {
         await this.setupExistingProject(
           detection,
           [XCODE_SKILL, IOS_SIMULATOR_SKILL],
@@ -169,7 +192,9 @@ export default class Run extends BaseCommand {
     const projectPath = humanPath(projectRoot);
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
-    this.reporter.success(`Detected an iOS/Expo project at ${projectPath}`);
+    this.reporter.success(
+      `Detected ${this.macosInstanceId ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
+    );
     this.runFailureStage = 'skills_install';
     const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
       installProjectSkills({ projectRoot, skillNames }),
@@ -198,16 +223,34 @@ export default class Run extends BaseCommand {
     this.outputNextSteps(projectRoot, 'Make a change and rebuild with Limrun skills.');
   }
 
+  // A Mac run builds with the macosx SDK, so the project must have a Mac target.
+  // Without one, stop before anything is created: cloning the Mac sample into
+  // someone's iOS or Expo project is never what they meant.
+  private ensureMacProject(detection: DetectedProject): void {
+    if (detection.kind === 'native-ios' && hasMacosTarget(detection.projectDir)) {
+      return;
+    }
+    const kind = detection.kind === 'expo' ? 'an Expo' : 'an iOS';
+    this.error(
+      `Found ${kind} project at ${userFacingAbsolutePath(
+        detection.projectDir,
+      )} with no macOS target, so it can't be ` +
+        'built with --sdk macosx. Add a macOS target to it, or run this command from an empty folder ' +
+        'to clone the macOS sample app.',
+    );
+  }
+
   private async shouldUseDetectedProject(detection: DetectedProject): Promise<boolean> {
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
       return true;
     }
     const projectPath = interactivePathLabel(humanPath(detection.projectDir));
+    const projectKind = this.macosInstanceId ? 'a Mac' : 'an iOS/Expo';
     const response = await prompts(
       {
         type: 'select',
         name: 'choice',
-        message: `Found an iOS/Expo project at ${projectPath}. What do you want to use?`,
+        message: `Found ${projectKind} project at ${projectPath}. What do you want to use?`,
         choices: [
           { title: `Use ${projectPath}`, value: 'project' },
           { title: 'Clone and run the sample app', value: 'sample' },
@@ -261,6 +304,9 @@ export default class Run extends BaseCommand {
   }
 
   private async promptSampleKind(): Promise<SampleKind> {
+    if (this.macosInstanceId) {
+      return 'macos';
+    }
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
       return DEFAULT_SAMPLE_KIND;
     }
@@ -269,7 +315,7 @@ export default class Run extends BaseCommand {
         type: 'select',
         name: 'kind',
         message: 'Which sample project do you want to run?',
-        choices: Object.values(SAMPLE_APPS).map((sample) => ({
+        choices: iosSampleApps().map((sample) => ({
           title: sample.displayName,
           value: sample.kind,
         })),
@@ -297,6 +343,15 @@ export default class Run extends BaseCommand {
     const samplePathFromStart = humanPath(sample.path, cwd);
     this.reporter.success(`${sample.reused ? 'Using existing' : 'Cloned'} ${samplePathFromStart}`);
     process.chdir(sample.path);
+    if (sampleApp.platform === 'macos') {
+      // The iOS samples ship their skills; refresh the Mac ones so the agent
+      // that opens the sample next has the current build and macOS workflows.
+      this.runFailureStage = 'skills_install';
+      const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
+        installProjectSkills({ projectRoot: sample.path, skillNames: [XCODE_SKILL, MACOS_SKILL] }),
+      );
+      this.printSkillSummary(results);
+    }
     this.runFailureStage = 'env_setup';
     this.printEnvWarnings(ensureProjectEnvApiKey(sample.path, apiKey).warnings);
     this.reporter.success('Configured .env for Limrun');
@@ -339,6 +394,8 @@ export default class Run extends BaseCommand {
         this.runFailureStage = 'simulator_attach';
         let simulator =
           this.iosInstanceId ? await this.client.iosInstances.get(this.iosInstanceId) : undefined;
+        this.runFailureStage = 'macos_attach';
+        const macos = this.macosInstanceId ? await this.readyMacosInstance(this.macosInstanceId) : undefined;
         this.runFailureStage = 'instance_create';
         const sandbox = await this.reporter.withProgress('Preparing a Limrun Xcode build sandbox', () =>
           this.client.xcodeInstances.create({
@@ -369,6 +426,12 @@ export default class Run extends BaseCommand {
           // An installError here belongs to an older build on a reused sandbox.
           // The new build will install again; validate its result after building.
         }
+        if (macos) {
+          // Attached before building: every successful macosx build then
+          // installs and launches the app on this Mac.
+          this.runFailureStage = 'macos_attach';
+          await this.reporter.withProgress('Attaching your macOS instance', () => xcode.attachMacOS(macos));
+        }
 
         this.runFailureStage = 'sync';
         await this.reporter.withProgress('Syncing project to the sandbox', () =>
@@ -376,7 +439,7 @@ export default class Run extends BaseCommand {
         );
 
         this.runFailureStage = 'build';
-        const build = xcode.xcodebuild();
+        const build = xcode.xcodebuild(macos ? { sdk: 'macosx' } : undefined);
         this.reporter.start(progressLabel);
         build.stdout.on('data', (line: string) => this.reporter.appendLog(line));
         build.stderr.on('data', (line: string) => this.reporter.appendLog(line));
@@ -399,6 +462,13 @@ export default class Run extends BaseCommand {
         }
         this.reporter.stop('success', `Built in ${formatDurationMs(Date.now() - buildStart)}`);
         if (snapshotTip) this.info(snapshotTip.trim());
+
+        if (macos) {
+          // A macosx build installs and launches the app on the attached Mac
+          // itself, so there is no separate launch step.
+          this.runFailureStage = 'stream_url';
+          return this.consoleStreamUrl(macos.metadata.id);
+        }
 
         // Attaching the simulator makes the sandbox install and launch the
         // build it just produced.
@@ -454,6 +524,17 @@ export default class Run extends BaseCommand {
     }
   }
 
+  private async readyMacosInstance(id: string): Promise<MacosInstance> {
+    const instance = await this.client.macosInstances.get(id);
+    if (instance.status.state !== 'ready' || !instance.status.apiUrl) {
+      this.error(
+        `macOS instance ${id} is ${instance.status.state}, not ready. Create one with \`lim macos create\`, then rerun with its ID.`,
+      );
+    }
+    registerCreatedInstance(instance);
+    return instance;
+  }
+
   private outputProjectRecovery(projectPath: string, fromDir = process.cwd()): void {
     this.output('');
     this.output(`Project is available at ${humanPath(projectPath, fromDir)}.`);
@@ -468,6 +549,10 @@ export default class Run extends BaseCommand {
     this.output('');
     this.output(`- Prompt it: "${prompt}"`);
   }
+}
+
+function iosSampleApps(): SampleApp[] {
+  return Object.values(SAMPLE_APPS).filter((sample) => sample.platform === 'ios');
 }
 
 function humanPath(absolutePath: string, fromDir = process.cwd()): string {
