@@ -974,7 +974,7 @@ installed; without it the app installs closed:
 ```bash
 lim macos install ./build/Hello.app --launch-mode ForegroundIfRunning
 lim macos install --asset-name preview/my-app/pr-12-macos
-lim macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning  # Install before it is ready
+lim macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning  # Install once it is ready
 ```
 
 `lim macos ssh` authorizes your default public key (`~/.ssh/id_ed25519.pub`, `id_ecdsa.pub` or `id_rsa.pub`), or

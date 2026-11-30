@@ -11,7 +11,7 @@ import { macosSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { parseTunnelHeaders } from '../../lib/tunnel-headers';
-import { uploadMacApp } from '../../lib/mac-app-upload';
+import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -89,7 +89,7 @@ export default class MacosCreate extends BaseCommand {
     }),
     'install-asset': Flags.string({
       description:
-        'Existing asset name of a Mac app, a tar.gz or zip of one .app, to install into ~/Applications before the instance is ready. Repeat for more.',
+        'Existing asset name of a Mac app, a tar.gz or zip of one .app, to install into ~/Applications once the instance is ready. Repeat for more.',
       multiple: true,
     }),
     'install-url': Flags.string({
@@ -99,7 +99,7 @@ export default class MacosCreate extends BaseCommand {
     }),
     install: Flags.string({
       description:
-        'Local Mac app, an .app folder or an archive of one, to upload and install before the instance is ready. Repeat for more.',
+        'Local Mac app, an .app folder or an archive of one, to upload and install once the instance is ready. Repeat for more.',
       multiple: true,
     }),
     'asset-ttl': Flags.string({
@@ -147,17 +147,17 @@ export default class MacosCreate extends BaseCommand {
         ...(labels && { labels }),
       };
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
-      // Uploaded apps install from their signed URL, so the instance needs no read grant for them.
-      const uploadedUrls: string[] = [];
+      // Apps install over the instance's appInstallation message once it is ready. Each is resolved
+      // to a signed URL here, before the instance exists, so a missing asset fails before billing and
+      // the instance needs no read grant.
+      const apps: Array<{ url: string; md5?: string }> = [];
+      for (const name of flags['install-asset'] ?? []) apps.push(await macAppDownload(this.client, name));
+      for (const url of flags['install-url'] ?? []) apps.push({ url });
       for (const file of flags.install ?? []) {
         const asset = await uploadMacApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
-        uploadedUrls.push(asset.signedDownloadUrl);
+        apps.push({ url: asset.signedDownloadUrl, ...(asset.md5 && { md5: asset.md5 }) });
       }
       const launchMode = flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning' | undefined;
-      const initialAssets: NonNullable<MacosInstanceCreateParams['spec']>['initialAssets'] = [
-        ...(flags['install-asset'] ?? []).map((assetName) => ({ source: 'AssetName' as const, assetName })),
-        ...[...(flags['install-url'] ?? []), ...uploadedUrls].map((url) => ({ source: 'URL' as const, url })),
-      ].map((asset) => ({ ...asset, ...(launchMode && { launchMode }) }));
       const params: MacosInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -173,7 +173,6 @@ export default class MacosCreate extends BaseCommand {
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(tunnelHeaders && { tunnelHeaders }),
-          ...(initialAssets.length > 0 && { initialAssets }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
@@ -181,12 +180,20 @@ export default class MacosCreate extends BaseCommand {
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
-      if (snapshot || wantsCaptures) {
+      if (snapshot || wantsCaptures || apps.length > 0) {
         const guest = await this.client.macosInstances.createClient({ instance, logLevel: 'none' });
         try {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
           if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));
+          // After the restore, so a restored home folder never replaces the apps.
+          for (const app of apps) {
+            const installed = await guest.installApp(app.url, {
+              ...(app.md5 && { md5: app.md5 }),
+              ...(launchMode && { launchMode }),
+            });
+            this.info(`Installed ${installed.bundleId}.`);
+          }
           if (wantsCaptures) {
             const started = await startPersistedCaptures(guest, {
               record: flags.record,

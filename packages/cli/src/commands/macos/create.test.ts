@@ -19,6 +19,7 @@ function setup(flags: Record<string, unknown>) {
     startAppLogCapture: jest.fn().mockResolvedValue(undefined),
     startEventCapture: jest.fn().mockResolvedValue(undefined),
     startPerformanceCapture: jest.fn().mockResolvedValue(undefined),
+    installApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.hello' }),
   };
   const createClient = jest.fn().mockResolvedValue(guest);
   const info = jest.fn();
@@ -37,10 +38,13 @@ function setup(flags: Record<string, unknown>) {
     name,
     signedDownloadUrl: `https://storage.example/${name}`,
   }));
+  const list = jest.fn(async ({ nameFilter }: { nameFilter: string }) => [
+    { name: nameFilter, signedDownloadUrl: 'https://storage.example/pr-12-macos.tar.gz', md5: 'abc' },
+  ]);
   Object.defineProperty(command, 'client', {
-    value: { macosInstances: { create, createClient }, assets: { getOrUpload } },
+    value: { macosInstances: { create, createClient }, assets: { getOrUpload, list } },
   });
-  return { command, create, createClient, guest, info, getOrUpload };
+  return { command, create, createClient, guest, info, getOrUpload, list };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
@@ -145,23 +149,38 @@ test('--reuse-if-exists asks the guest to restore, which keeps a disk that alrea
   );
 });
 
-test('installs named, linked and uploaded Mac apps before the instance is ready, opening them', async () => {
+test('installs named, linked and uploaded Mac apps over the guest client once ready, after the restore', async () => {
   const fs = await import('fs');
   const os = await import('os');
   const path = await import('path');
   const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-app-')), 'Hello.app.zip');
   fs.writeFileSync(archive, 'zip');
-  const { command, create, getOrUpload } = setup({
+  const { command, create, guest, getOrUpload, list } = setup({
+    'snapshot-key': 'my-mac',
     'install-asset': ['preview/my-app/pr-12-macos'],
     'install-url': ['https://example.com/Helper.app.zip'],
     install: [archive],
     'launch-mode': 'ForegroundIfRunning',
   });
+  const order: string[] = [];
+  guest.restoreSnapshot.mockImplementation(
+    async () => (order.push('restore'), { phase: 'restored', key: 'my-mac' }),
+  );
+  guest.installApp.mockImplementation(
+    async (url: string) => (order.push(url), { bundleId: 'com.example.hello' }),
+  );
   await command.run();
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ nameFilter: 'preview/my-app/pr-12-macos' }));
   expect(getOrUpload).toHaveBeenCalledWith({ path: archive, name: 'Hello.app.zip' });
-  expect(create.mock.calls[0][0].spec.initialAssets).toEqual([
-    { source: 'AssetName', assetName: 'preview/my-app/pr-12-macos', launchMode: 'ForegroundIfRunning' },
-    { source: 'URL', url: 'https://example.com/Helper.app.zip', launchMode: 'ForegroundIfRunning' },
-    { source: 'URL', url: 'https://storage.example/Hello.app.zip', launchMode: 'ForegroundIfRunning' },
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('initialAssets');
+  expect(order).toEqual([
+    'restore',
+    'https://storage.example/pr-12-macos.tar.gz',
+    'https://example.com/Helper.app.zip',
+    'https://storage.example/Hello.app.zip',
   ]);
+  expect(guest.installApp).toHaveBeenNthCalledWith(1, 'https://storage.example/pr-12-macos.tar.gz', {
+    md5: 'abc',
+    launchMode: 'ForegroundIfRunning',
+  });
 });
