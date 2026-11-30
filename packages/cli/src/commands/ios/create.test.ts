@@ -54,8 +54,8 @@ test('omits tunnelHeaders without --tunnel-header', async () => {
   expect(create.mock.calls[0][0].spec).not.toHaveProperty('tunnelHeaders');
 });
 
-test('--simulator-snapshot-key restores and saves the simulator under that key', async () => {
-  const { command, create } = setup({ 'simulator-snapshot-key': 'myapp-main' });
+test('--snapshot-key restores and saves the simulator under that key', async () => {
+  const { command, create } = setup({ 'snapshot-key': 'myapp-main' });
   create.mockResolvedValue({
     metadata: { id: 'ios_test' },
     spec: { region: 'eu-north1' },
@@ -69,7 +69,7 @@ test('--simulator-snapshot-key restores and saves the simulator under that key',
 });
 
 test('warns when the simulator snapshot cannot save', async () => {
-  const { command, create } = setup({ 'simulator-snapshot-key': 'myapp-main' });
+  const { command, create } = setup({ 'snapshot-key': 'myapp-main' });
   command.warn = jest.fn();
   create.mockResolvedValue({
     metadata: { id: 'ios_test' },
@@ -87,19 +87,44 @@ test('warns when the simulator snapshot cannot save', async () => {
   expect(command.warn).toHaveBeenCalledWith(expect.stringContaining('previous snapshot stays'));
 });
 
-test('omits deviceState without --simulator-snapshot-key', async () => {
+test('omits deviceState without --snapshot-key', async () => {
   const { command, create } = setup({});
   await command.run();
   expect(create.mock.calls[0][0].spec).not.toHaveProperty('deviceState');
 });
 
-test('--snapshot-key without --xcode points to --simulator-snapshot-key', async () => {
-  const { command, create } = setup({ 'snapshot-key': 'myapp-main' });
+test('--xcode-snapshot-key needs --xcode', async () => {
+  const { command, create } = setup({ 'xcode-snapshot-key': 'myapp-main' });
   command.error = jest.fn((message: string) => {
     throw new Error(message);
   });
-  await expect(command.run()).rejects.toThrow('--simulator-snapshot-key');
+  await expect(command.run()).rejects.toThrow('require --xcode');
   expect(create).not.toHaveBeenCalled();
+});
+
+test('Xcode snapshot errors name the --xcode-snapshot-* flags', async () => {
+  const { command, create } = setup({
+    xcode: true,
+    'xcode-snapshot-ttl': '1h',
+    'xcode-snapshot-restore-keys': 'main',
+  });
+  command.error = jest.fn((message: string) => {
+    throw Object.assign(new Error(message), { oclif: { exit: 2 } });
+  });
+  await expect(command.run()).rejects.toThrow(
+    '--xcode-snapshot-ttl needs a save key with --xcode-snapshot-restore-keys.',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--xcode-snapshot-key sets the Xcode sandbox snapshot, not the simulator one', async () => {
+  const { command, create } = setup({ xcode: true, 'xcode-snapshot-key': 'build-main' });
+  const xcodeCreate = jest.fn().mockRejectedValue(new Error('stop after the Xcode create request'));
+  Object.assign(command.client, { xcodeInstances: { create: xcodeCreate } });
+  command.client.iosInstances.delete = jest.fn();
+  await expect(command.run()).rejects.toThrow('stop after the Xcode create request');
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('deviceState');
+  expect(xcodeCreate.mock.calls[0][0].spec.cache).toEqual({ key: 'build-main' });
 });
 
 test('restores keychain assets by name and URL without an encryption key', async () => {

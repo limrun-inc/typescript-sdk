@@ -3,7 +3,7 @@ import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
-import { snapshotFlags } from '../../lib/cache-flags';
+import { xcodeSnapshotFlags, xcodeSnapshotMessage, xcodeSnapshotOptions } from '../../lib/cache-flags';
 import { parseSnapshotConfig, wantsRestore } from '../../lib/cache';
 import { Args, Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
@@ -38,7 +38,7 @@ export default class IosCreate extends BaseCommand {
     '<%= config.bin %> ios create --force-bundle-id com.example.myapp',
     '<%= config.bin %> ios create --tunnel staging',
     "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
-    '<%= config.bin %> ios create --simulator-snapshot-key myapp-main',
+    '<%= config.bin %> ios create --snapshot-key myapp-main',
     "<%= config.bin %> ios create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> ios create --record --events --app-logs com.example.myapp --persist-ttl 24h',
     '<%= config.bin %> ios create --perf --persist-ttl 24h',
@@ -52,7 +52,7 @@ export default class IosCreate extends BaseCommand {
   };
 
   static flags = {
-    ...snapshotFlags,
+    ...xcodeSnapshotFlags,
     ...BaseCommand.baseFlags,
     ...BaseCommand.permissionFlags,
     ...secretEnvFlags,
@@ -76,7 +76,7 @@ export default class IosCreate extends BaseCommand {
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is in organization settings.',
     }),
-    'simulator-snapshot-key': Flags.string({
+    'snapshot-key': Flags.string({
       description:
         'Simulator snapshot key to restore before the instance becomes ready and to save back to when it terminates. ' +
         'A snapshot keeps installed apps, their data, the keychain and privacy permissions. Keys are shared by your ' +
@@ -194,13 +194,18 @@ export default class IosCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
-    if (!flags.xcode && (parseSnapshotConfig(flags) || flags['no-snapshot'])) {
-      this.error(
-        'Disk snapshot options on ios create configure the Xcode sandbox and require --xcode. ' +
-          "To keep the simulator's apps and data, use --simulator-snapshot-key.",
-      );
+    const xcodeSnapshot = xcodeSnapshotOptions(flags);
+    let cache: ReturnType<typeof parseSnapshotConfig>;
+    try {
+      if (!flags.xcode && (parseSnapshotConfig(xcodeSnapshot) || xcodeSnapshot['no-snapshot'])) {
+        this.error('--xcode-snapshot-* options configure the Xcode sandbox and require --xcode.');
+      }
+      cache =
+        flags.xcode ? this.cacheConfigFromFlags('xcode', xcodeSnapshot, '--xcode-snapshot-key') : undefined;
+    } catch (error) {
+      if (!(error instanceof Error) || 'oclif' in error) throw error;
+      this.error(xcodeSnapshotMessage(error.message));
     }
-    const cache = flags.xcode ? this.cacheConfigFromFlags() : undefined;
     if (flags.attach && flags.xcode) {
       this.error('Use either --attach or --xcode, not both.');
     }
@@ -290,8 +295,7 @@ export default class IosCreate extends BaseCommand {
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
-      if (flags['simulator-snapshot-key'])
-        params.spec!.deviceState = { key: flags['simulator-snapshot-key'] };
+      if (flags['snapshot-key']) params.spec!.deviceState = { key: flags['snapshot-key'] };
 
       const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
@@ -437,10 +441,10 @@ export default class IosCreate extends BaseCommand {
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
       const deviceState = instance.status.deviceState;
-      if (flags['simulator-snapshot-key'] && deviceState) {
+      if (flags['snapshot-key'] && deviceState) {
         const restore = deviceState.restore;
         const detail = restore.message ? `: ${restore.message}` : '';
-        this.info(`  Simulator snapshot ${flags['simulator-snapshot-key']}: ${restore.phase}${detail}`);
+        this.info(`  Simulator snapshot ${flags['snapshot-key']}: ${restore.phase}${detail}`);
         if (deviceState.save.phase === 'disabled') {
           this.warn(
             'Saving is disabled for this instance, so the previous snapshot stays when it terminates.',
