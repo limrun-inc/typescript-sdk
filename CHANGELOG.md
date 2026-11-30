@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.81.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.80.1...v0.81.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ios:** lim ios create --xcode --snapshot-key used to set the Xcode sandbox's disk snapshot; use --xcode-snapshot-key for that now.
+
+### Features
+
+* **cli:** show Android app performance with lim android perf ([#789](https://github.com/limrun-inc/typescript-sdk/issues/789)) ([ec7732d](https://github.com/limrun-inc/typescript-sdk/commit/ec7732ded9e462f2f151448f1a86b4713c57c65e))
+* encrypt Gradle disk snapshots with a key the caller holds ([#790](https://github.com/limrun-inc/typescript-sdk/issues/790)) ([dbc9072](https://github.com/limrun-inc/typescript-sdk/commit/dbc9072a2e6343fcf4ad72893a9641c91670b27c))
+* **ios:** lim ios create --snapshot-key restores and saves the simulator ([#794](https://github.com/limrun-inc/typescript-sdk/issues/794)) ([272b8fe](https://github.com/limrun-inc/typescript-sdk/commit/272b8fede94915433852b919c3d5058bc214d18b))
+
+
+### Chores
+
+* **cli:** release 0.66.1 with SDK 0.80.1 ([#792](https://github.com/limrun-inc/typescript-sdk/issues/792)) ([4127c32](https://github.com/limrun-inc/typescript-sdk/commit/4127c32ee35ad9640391e2d57ff7095a6468273d))
+
 ## [0.80.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.80.0...v0.80.1) (2026-11-30)
 
 
