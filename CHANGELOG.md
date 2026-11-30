@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.80.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.6...v0.80.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** submit feedback and support requests from the terminal ([#704](https://github.com/limrun-inc/typescript-sdk/issues/704)) ([ff615d8](https://github.com/limrun-inc/typescript-sdk/commit/ff615d8af7e1f22ee93aa8db940dc38936e9c225))
+* install named assets from SDK clients and CLI ([#667](https://github.com/limrun-inc/typescript-sdk/issues/667)) ([0338e0c](https://github.com/limrun-inc/typescript-sdk/commit/0338e0c5b37803295e4dc0d614703ba092fa2a8a))
+* **macos:** list a macOS instance's apps from the SDK and CLI ([#783](https://github.com/limrun-inc/typescript-sdk/issues/783)) ([6606cc2](https://github.com/limrun-inc/typescript-sdk/commit/6606cc20bc812b9243fe8b7a482c8f64c2eced7c))
+* **macos:** sync folders and push, pull, list and delete guest files ([#784](https://github.com/limrun-inc/typescript-sdk/issues/784)) ([85a2198](https://github.com/limrun-inc/typescript-sdk/commit/85a21987e7a16f2fa0e78c62046e5361943e3e43))
+* mint and revoke access tokens at the Limrun token service ([#683](https://github.com/limrun-inc/typescript-sdk/issues/683)) ([3f5c4c9](https://github.com/limrun-inc/typescript-sdk/commit/3f5c4c90c57acd35cea3096e0c8cd1dd1029afe1))
+* **xcode:** hot reload Mac apps on an attached macOS instance ([#780](https://github.com/limrun-inc/typescript-sdk/issues/780)) ([e63285f](https://github.com/limrun-inc/typescript-sdk/commit/e63285fa8d37089e0359437cf2e86f0548581d67))
+
+
+### Bug Fixes
+
+* **cli:** type the feedback error body so the CLI builds ([#781](https://github.com/limrun-inc/typescript-sdk/issues/781)) ([d467cce](https://github.com/limrun-inc/typescript-sdk/commit/d467cced622dcd2a08fa6860b9f7e49165c8c2e1))
+* exchange Limrun workload identities at the region's token service ([#779](https://github.com/limrun-inc/typescript-sdk/issues/779)) ([3b2c0f1](https://github.com/limrun-inc/typescript-sdk/commit/3b2c0f1c117fb5dde46c72e2f622a6c6b215eea2))
+
+
+### Chores
+
+* **cli:** release 0.65.5 with SDK 0.79.6 ([#777](https://github.com/limrun-inc/typescript-sdk/issues/777)) ([63858a3](https://github.com/limrun-inc/typescript-sdk/commit/63858a32dff190de24a7845f4c513cb6cd0e16c9))
+
 ## [0.79.6](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.5...v0.79.6) (2026-11-28)
 
 
