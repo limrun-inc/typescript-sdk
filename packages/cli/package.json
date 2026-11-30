@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.65.5",
+  "version": "0.66.0",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.79.6",
+    "@limrun/api": "0.80.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",

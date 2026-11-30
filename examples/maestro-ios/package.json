@@ -10,7 +10,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@limrun/api": "^0.79.6"
+    "@limrun/api": "^0.80.0"
   },
   "devDependencies": {
     "@types/node": "^25.5.2",
