@@ -1,6 +1,7 @@
 import { Flags } from '@oclif/core';
 import { type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
 import { BaseCommand } from '../../base-command';
+import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
@@ -20,6 +21,7 @@ export default class MacosCreate extends BaseCommand {
 
   static examples = [
     '<%= config.bin %> macos create',
+    '<%= config.bin %> macos create --no-open',
     '<%= config.bin %> macos create --jurisdiction eu',
     '<%= config.bin %> macos create --label env=dev --display-name review-mac --inactivity-timeout 30m',
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
@@ -109,6 +111,11 @@ export default class MacosCreate extends BaseCommand {
     'launch-mode': Flags.string({
       description: 'Open the installed apps once installed. Omit to install them without opening.',
       options: ['ForegroundIfRunning', 'RelaunchIfRunning'],
+    }),
+    open: Flags.boolean({
+      description: 'Open the Console URL in your browser once the instance is ready. Use --no-open to skip.',
+      default: true,
+      allowNo: true,
     }),
     'reuse-if-exists': Flags.boolean({
       description:
@@ -227,6 +234,12 @@ export default class MacosCreate extends BaseCommand {
           }
         } finally {
           guest.disconnect();
+        }
+      }
+
+      if (flags.open && !this.shouldSuppressInfo()) {
+        if (await openInBrowser(consoleUrl)) {
+          this.info('Opened the console in your browser.');
         }
       }
 
