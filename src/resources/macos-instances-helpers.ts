@@ -560,7 +560,8 @@ class MacosInstancesHelpers extends MacosInstances {
           url: `${apiUrl}/folder-sync?${new URLSearchParams({ path: destination }).toString()}`,
           rootName,
           ignoreFn: await createIgnoreFn(localFolder, {
-            basisCacheDir: scoped,
+            // The whole cache, every destination's folder in it, stays out of the walk.
+            basisCacheDir,
             log,
             xcodeDefaults: false,
             nestedGitignore: true,

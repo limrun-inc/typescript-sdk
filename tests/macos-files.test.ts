@@ -224,6 +224,17 @@ describe('macOS files', () => {
       await mac.sync(local, { destination: 'one', basisCacheDir: shared });
       const second = await mac.sync(local, { destination: 'two', basisCacheDir: shared });
       expect(second.bytesSent).toBe('print(1)'.length);
+
+      // A cache inside the synced folder stays out of the walk, every destination's folder in it.
+      const inside = path.join(local, '.limsync');
+      await mac.sync(local, { destination: 'three', basisCacheDir: inside });
+      requests.length = 0;
+      await mac.sync(local, { destination: 'four', basisCacheDir: inside });
+      expect(
+        meta(requests[0]!.body)
+          .files.map((f: { path: string }) => f.path)
+          .sort(),
+      ).toEqual(['Sources/main.swift', 'entry']);
       await expect(mac.sync(local, { destination: '~' })).rejects.toThrow('folder of its own');
     } finally {
       mac.disconnect();
