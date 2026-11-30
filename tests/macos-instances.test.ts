@@ -129,6 +129,21 @@ describe('macOS client', () => {
         });
       case 'launchApp':
         return send({ type: 'launchAppResult', id, bundleId: 'com.example.app', pid: 42, launched: true });
+      case 'appInstallation':
+        return msg['url'] === 'https://storage.example/ios.tar.gz' ?
+            send({
+              type: 'appInstallationResult',
+              id,
+              url: msg['url'],
+              error: 'the asset holds no macOS app',
+            })
+          : send({
+              type: 'appInstallationResult',
+              id,
+              ...(msg['url'] && { url: msg['url'] }),
+              ...(msg['assetName'] && { assetName: msg['assetName'] }),
+              bundleId: 'com.example.hello',
+            });
       case 'terminateApp':
         return send({
           type: 'terminateAppResult',
@@ -338,6 +353,40 @@ describe('macOS client', () => {
         { type: 'stopEventCapture' },
         { type: 'startPerformanceCapture', ttlSeconds: 3600 },
         { type: 'stopPerformanceCapture' },
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test("installs Mac apps from a URL or an asset name with limulator's appInstallation", async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(
+        await mac.installApp('https://storage.example/hello.tar.gz', {
+          md5: 'abc',
+          launchMode: 'RelaunchIfRunning',
+        }),
+      ).toEqual({ bundleId: 'com.example.hello', url: 'https://storage.example/hello.tar.gz' });
+      expect(await mac.installAppByName('preview/pr-1-macos')).toEqual({
+        bundleId: 'com.example.hello',
+        assetName: 'preview/pr-1-macos',
+      });
+      await expect(mac.installApp('https://storage.example/ios.tar.gz')).rejects.toThrow(
+        'the asset holds no macOS app',
+      );
+      expect(() => mac.installApp('')).toThrow('url must not be empty');
+      expect(sent()).toEqual([
+        {
+          type: 'appInstallation',
+          url: 'https://storage.example/hello.tar.gz',
+          md5: 'abc',
+          launchMode: 'RelaunchIfRunning',
+        },
+        { type: 'appInstallation', assetName: 'preview/pr-1-macos' },
+        { type: 'appInstallation', url: 'https://storage.example/ios.tar.gz' },
       ]);
     } finally {
       mac.disconnect();

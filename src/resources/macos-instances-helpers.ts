@@ -1,4 +1,5 @@
 import { LogStream } from '../log-stream';
+import { assetSourceFields, type AssetSource } from '../internal/asset-source';
 import {
   openSignalingTransport,
   type ConnectionState,
@@ -102,6 +103,28 @@ export interface MacosLaunchAppOptions {
   arguments?: string[];
   /** Environment variables for the app. */
   env?: Record<string, string>;
+}
+
+export interface MacosInstallAppOptions {
+  /** The archive's MD5. The instance checks the download against it. */
+  md5?: string;
+  /**
+   * Opens the app once installed. Omit it to install the app closed, for example to launch it with
+   * {@link MacosClient.launchApp} and its own environment. A copy that runs stops while the new
+   * one installs, so either mode starts the new copy.
+   */
+  launchMode?: MacosLaunchMode;
+  /** Defaults to 10 minutes: the instance downloads the whole archive first. */
+  timeoutMs?: number;
+}
+
+export interface MacosInstallAppResult {
+  /** Bundle ID of the installed app. */
+  bundleId: string;
+  /** The supplied URL, when installed from one. */
+  url?: string;
+  /** The supplied asset name, when installed from one. */
+  assetName?: string;
 }
 
 /** One app of {@link MacosClient.listApps}, in the fields iOS's listApps returns. */
@@ -362,6 +385,16 @@ export interface MacosClient {
    */
   launchApp(app: string, options?: MacosLaunchAppOptions): Promise<MacosLaunchAppResult>;
 
+  /**
+   * Install a Mac app into the guest user's ~/Applications from a tar.gz or zip of one `.app`
+   * bundle, such as the asset `lim xcode build --sdk macosx --upload` publishes. The source is a
+   * URL, or `{ assetName }`, which the instance resolves with its role's asset read permission.
+   */
+  installApp(source: AssetSource, options?: MacosInstallAppOptions): Promise<MacosInstallAppResult>;
+
+  /** Install an app by exact asset name using the instance role. */
+  installAppByName(assetName: string, options?: MacosInstallAppOptions): Promise<MacosInstallAppResult>;
+
   /** Stop every process of an app. Succeeds when the app is not running. */
   terminateApp(bundleId: string): Promise<void>;
 
@@ -521,6 +554,26 @@ class MacosInstancesHelpers extends MacosInstances {
       timeoutMs?: number,
     ): Promise<T> =>
       transport.request<T>(type, params, transform ?? ((() => undefined) as () => T), timeoutMs);
+
+    // limulator's appInstallation, which the instance takes for a Mac app.
+    const installApp = (
+      source: AssetSource,
+      options?: MacosInstallAppOptions,
+    ): Promise<MacosInstallAppResult> =>
+      send(
+        'appInstallation',
+        {
+          ...assetSourceFields(source),
+          ...(options?.md5 !== undefined && { md5: options.md5 }),
+          ...(options?.launchMode !== undefined && { launchMode: options.launchMode }),
+        },
+        (msg): MacosInstallAppResult => ({
+          bundleId: msg['bundleId'],
+          ...(msg['url'] !== undefined && { url: msg['url'] }),
+          ...(msg['assetName'] !== undefined && { assetName: msg['assetName'] }),
+        }),
+        options?.timeoutMs ?? installAppTimeoutMs,
+      );
 
     const filesUrl = (path: string, extra = '') =>
       `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
@@ -725,6 +778,12 @@ class MacosInstancesHelpers extends MacosInstances {
         );
       },
 
+      installApp,
+
+      installAppByName(assetName, options) {
+        return installApp({ assetName }, options);
+      },
+
       async terminateApp(bundleId) {
         await send('terminateApp', { bundleId });
       },
@@ -873,6 +932,7 @@ const captureStopTimeoutMs = 300_000;
 const recordingStopTimeoutMs = 180_000;
 // A first launch or a relaunch can take longer than the default, as on iOS.
 const launchAppTimeoutMs = 90_000;
+const installAppTimeoutMs = 10 * 60_000;
 
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 
