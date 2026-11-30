@@ -29,7 +29,7 @@ import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/bloc
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
 import { persistFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
-import type { SessionLogLine, SessionEvent } from './resources/session-artifacts';
+import type { PerformanceSample, SessionLogLine, SessionEvent } from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
 
 export { type PersistOption } from './internal/persist-option';
@@ -373,6 +373,14 @@ export type InstanceClient = {
     onEvent: (event: SessionEvent) => void;
     onError?: (error: Error) => void;
   }) => () => void;
+  /**
+   * Tail the running apps' {@link PerformanceSample}s; no capture is needed.
+   * On connect the instance replays its recent samples, so a late subscriber
+   * still sees history. Same reconnect and lifecycle semantics as
+   * {@link streamAppLogCapture}, except that a gap longer than the replay
+   * window loses the samples in between.
+   */
+  streamPerformance: (handlers: PerformanceStreamHandlers) => () => void;
   /** Send an application-level keepAlive message on the control websocket. */
   keepAlive: () => void;
   /**
@@ -470,6 +478,44 @@ export type InstanceClient = {
  * Controls the verbosity of logging in the client
  */
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
+
+export type PerformanceStreamOptions = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+  onSample: (sample: PerformanceSample) => void;
+  /**
+   * Called after each connection's replay of recent samples. Android instances
+   * do not send the signal yet, so it is never called for them today.
+   */
+  onReplayed?: (() => void) | undefined;
+  /**
+   * Called at most once, when the stream closes for good: at once with a
+   * SessionStreamRejectedError (status 404 when the instance is gone or its runtime
+   * predates performance), or after the give-up window when it stays unreachable.
+   */
+  onError?: ((error: Error) => void) | undefined;
+};
+
+/** What a performance stream reports to, without the instance's address. */
+export type PerformanceStreamHandlers = Omit<PerformanceStreamOptions, 'apiUrl' | 'token'>;
+
+/**
+ * Tails the running apps' {@link PerformanceSample}s of an Android instance with only its apiUrl
+ * and token, without the WebSocket an {@link InstanceClient} opens. The instance samples every app
+ * you installed once a second; on connect it replays its recent samples, then sends new ones.
+ * Call the returned function to stop.
+ */
+export function streamPerformance(options: PerformanceStreamOptions): () => void {
+  return streamSessionEntries<PerformanceSample>({
+    url: `${options.apiUrl}/session/performance/events`,
+    token: options.token,
+    onEntry: options.onSample,
+    onReplayed: options.onReplayed,
+    onError: options.onError,
+  });
+}
 
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 export enum RecordingQuality {
@@ -1560,6 +1606,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             stopEventCapture,
             streamAppLogCapture,
             streamEventCapture,
+            streamPerformance: (handlers: PerformanceStreamHandlers) =>
+              streamPerformance({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
             keepAlive,
             disconnect,
             startAdbTunnel,
