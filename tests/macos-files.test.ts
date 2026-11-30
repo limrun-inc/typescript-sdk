@@ -197,14 +197,14 @@ describe('macOS files', () => {
       const cache = path.join(dir, 'cache');
 
       const result = await mac.sync(local, { basisCacheDir: cache });
-      expect(result.destination).toBe('sync/MyApp');
+      expect(result.destination).toBe('MyApp');
       await mac.sync(local, {
         destination: '/Users/limrun/Projects/App/',
         basisCacheDir: path.join(dir, 'c2'),
       });
 
       expect(requests.map((r) => r.url)).toEqual([
-        '/folder-sync?path=sync%2FMyApp',
+        '/folder-sync?path=MyApp',
         '/folder-sync?path=%2FUsers%2Flimrun%2FProjects%2FApp',
       ]);
       const meta = (body: Buffer) => JSON.parse(body.subarray(4, 4 + body.readUInt32BE(0)).toString());

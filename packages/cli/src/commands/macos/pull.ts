@@ -7,7 +7,7 @@ export default class MacosPull extends BaseCommand {
     "Download a guest file or folder, absolute or relative to the guest user's home. A folder is unpacked locally, merging with what is already there. When the local path is an existing folder, the file or folder lands inside it under its own name.";
   static examples = [
     '<%= config.bin %> macos pull Library/Logs/app.log',
-    '<%= config.bin %> macos pull sync/MyApp/.build/release ./release',
+    '<%= config.bin %> macos pull MyApp/.build/release ./release',
     '<%= config.bin %> macos pull /tmp/report.json ./out/ --json',
   ];
 

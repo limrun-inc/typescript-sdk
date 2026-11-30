@@ -6,7 +6,7 @@ export default class MacosLs extends BaseCommand {
   static summary = 'List a folder in a macOS instance';
   static description =
     "List a guest folder, absolute or relative to the guest user's home; the home when omitted. Links are listed as themselves.";
-  static examples = ['<%= config.bin %> macos ls', '<%= config.bin %> macos ls sync/MyApp --json'];
+  static examples = ['<%= config.bin %> macos ls', '<%= config.bin %> macos ls MyApp --json'];
 
   static args = {
     path: Args.string({

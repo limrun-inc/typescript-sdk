@@ -15,7 +15,7 @@ export default class MacosSync extends BaseCommand {
     '<%= config.bin %> macos sync',
     '<%= config.bin %> macos sync ./MyApp --watch',
     '<%= config.bin %> macos sync ./MyApp --destination Projects/MyApp',
-    '<%= config.bin %> macos run --cwd sync/MyApp -- swift build',
+    '<%= config.bin %> macos run --cwd MyApp -- swift build',
   ];
 
   static args = {
@@ -33,7 +33,7 @@ export default class MacosSync extends BaseCommand {
     id: Flags.string({ description: 'macOS instance ID. Defaults to the last created macOS instance.' }),
     destination: Flags.string({
       description:
-        "Guest folder to sync into, absolute or relative to the guest user's home. Defaults to sync/<local folder name>.",
+        "Guest folder to sync into, absolute or relative to the guest user's home. Defaults to ~/<local folder name>.",
     }),
     watch: Flags.boolean({
       description: 'Keep watching the local folder and sync each change',

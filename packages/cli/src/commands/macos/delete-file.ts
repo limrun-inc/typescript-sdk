@@ -7,7 +7,7 @@ export default class MacosDeleteFile extends BaseCommand {
     "Delete a guest file, or a folder with everything in it, absolute or relative to the guest user's home. Deleting a synced folder makes the next sync into it send every file.";
   static examples = [
     '<%= config.bin %> macos delete-file Desktop/old.txt',
-    '<%= config.bin %> macos delete-file sync/MyApp',
+    '<%= config.bin %> macos delete-file MyApp',
   ];
 
   static args = {

@@ -145,7 +145,7 @@ export type MacosModifier = 'shift' | 'control' | 'option' | 'command';
 export interface MacosSyncOptions {
   /**
    * The guest folder the local folder syncs into: absolute, or relative to the guest user's
-   * home. Defaults to `sync/<local folder name>`.
+   * home. Defaults to the local folder's name in the home, `~/<local folder name>`.
    */
   destination?: string;
   /** Keep watching the local folder and sync each change. Defaults to false. */
@@ -530,13 +530,14 @@ class MacosInstancesHelpers extends MacosInstances {
       run: createBuildRun({ apiUrl, token, log }),
 
       async sync(localFolder, options = {}) {
-        const destination = (
-          options.destination ?? `sync/${nodePath.basename(nodePath.resolve(localFolder))}`
-        ).replace(/\/+$/, '');
+        const destination = (options.destination ?? nodePath.basename(nodePath.resolve(localFolder))).replace(
+          /\/+$/,
+          '',
+        );
         const rootName = nodePath.posix.basename(destination);
         if (!destination || rootName === '~' || rootName === '.' || rootName === '..') {
           throw new Error(
-            `destination "${options.destination}" must name a folder of its own, such as sync/app`,
+            `destination "${options.destination}" must name a folder of its own, such as ~/app`,
           );
         }
         // One cache per local folder and destination, so two destinations never share a basis.
