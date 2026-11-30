@@ -555,8 +555,8 @@ lim ios syslog --json
 
 The instance samples the CPU and memory of every app you install once a second
 and keeps the last ten minutes, so `lim ios perf` and `lim android perf` answer
-at once. Android measures each app's main process and reports no disk rates;
-saved captures are iOS only.
+at once. Android measures each app's main process, and an instance on an
+older runtime shows no disk rates; saved captures are iOS only.
 
 ```bash
 # CPU, memory and its peak, threads, disk rates and busiest threads of each app

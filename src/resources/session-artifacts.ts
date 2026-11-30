@@ -112,8 +112,9 @@ export interface PerformanceThread {
  * stores them one-per-line in `performance` artifacts. Rates cover the second
  * since the previous sample of the same process, so a process's first sample
  * has none. On Android only an app's main process is sampled, the footprint is
- * its anonymous and shared memory in RAM plus swap, the peak is the highest
- * sampled footprint, and disk rates are absent.
+ * its anonymous and shared memory in RAM plus swap, and the peak is the highest
+ * sampled footprint. An Android instance whose runtime cannot read the disk
+ * counters leaves the disk rates out.
  */
 export interface PerformanceSample {
   /** Epoch milliseconds, same clock as SessionLogLine. */
