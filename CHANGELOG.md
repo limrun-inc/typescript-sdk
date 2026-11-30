@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.80.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.80.0...v0.80.1) (2026-11-30)
+
+
+### Features
+
+* **android:** stream app performance samples ([#788](https://github.com/limrun-inc/typescript-sdk/issues/788)) ([bba095d](https://github.com/limrun-inc/typescript-sdk/commit/bba095de0c6418d25b9052160d3a479fe4543380))
+* **macos:** install Mac apps on a running instance ([#787](https://github.com/limrun-inc/typescript-sdk/issues/787)) ([49d5002](https://github.com/limrun-inc/typescript-sdk/commit/49d5002c95889584aab59a0a16bfe5f17c5ac481))
+
+
+### Bug Fixes
+
+* **assets:** type the SDK a build targets, and release @limrun/api 0.80.1 ([#791](https://github.com/limrun-inc/typescript-sdk/issues/791)) ([6661bdb](https://github.com/limrun-inc/typescript-sdk/commit/6661bdb92ad6ec9fcfca3c96cb2f7532b4a4c1bc))
+
+
+### Chores
+
+* **cli:** release 0.66.0 with SDK 0.80.0 ([#785](https://github.com/limrun-inc/typescript-sdk/issues/785)) ([9a22b97](https://github.com/limrun-inc/typescript-sdk/commit/9a22b97f3b381c0e2d53c0838ea2ec4b43614a85))
+
 ## [0.80.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.79.6...v0.80.0) (2026-11-30)
 
 
