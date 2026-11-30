@@ -170,17 +170,36 @@ test('installs named, linked and uploaded Mac apps over the guest client once re
     async (url: string) => (order.push(url), { bundleId: 'com.example.hello' }),
   );
   await command.run();
-  expect(list).toHaveBeenCalledWith(expect.objectContaining({ nameFilter: 'preview/my-app/pr-12-macos' }));
+  // Each named app is checked before the create and resolved again just before its install.
+  expect(list.mock.calls.map(([q]) => q.nameFilter)).toEqual([
+    'preview/my-app/pr-12-macos',
+    'preview/my-app/pr-12-macos',
+    'Hello.app.zip',
+  ]);
   expect(getOrUpload).toHaveBeenCalledWith({ path: archive, name: 'Hello.app.zip' });
   expect(create.mock.calls[0][0].spec).not.toHaveProperty('initialAssets');
   expect(order).toEqual([
     'restore',
     'https://storage.example/pr-12-macos.tar.gz',
     'https://example.com/Helper.app.zip',
-    'https://storage.example/Hello.app.zip',
+    'https://storage.example/pr-12-macos.tar.gz',
   ]);
   expect(guest.installApp).toHaveBeenNthCalledWith(1, 'https://storage.example/pr-12-macos.tar.gz', {
     md5: 'abc',
     launchMode: 'ForegroundIfRunning',
   });
+});
+
+test('a failed install names the running instance', async () => {
+  const { command, guest } = setup({ 'install-url': ['https://example.com/Bad.zip'] });
+  guest.installApp.mockRejectedValue(new Error('the asset holds no macOS app'));
+  Object.assign(command, {
+    error: (message: string) => {
+      throw new Error(message);
+    },
+  });
+  await expect(command.run()).rejects.toThrow(
+    /Installing https:\/\/example.com\/Bad.zip failed: the asset holds no macOS app\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
+  );
+  expect(guest.disconnect).toHaveBeenCalled();
 });

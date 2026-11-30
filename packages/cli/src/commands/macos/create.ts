@@ -147,15 +147,19 @@ export default class MacosCreate extends BaseCommand {
         ...(labels && { labels }),
       };
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
-      // Apps install over the instance's appInstallation message once it is ready. Each is resolved
-      // to a signed URL here, before the instance exists, so a missing asset fails before billing and
-      // the instance needs no read grant.
-      const apps: Array<{ url: string; md5?: string }> = [];
-      for (const name of flags['install-asset'] ?? []) apps.push(await macAppDownload(this.client, name));
+      // Apps install over the instance's appInstallation message once it is ready. A named or uploaded
+      // app is checked here, before the instance exists, so a missing one fails before billing; its
+      // signed URL is fetched again just before the install, since boot and a restore can outlast it.
+      // The instance needs no read grant either way.
+      const apps: Array<{ name: string } | { url: string }> = [];
+      for (const name of flags['install-asset'] ?? []) {
+        await macAppDownload(this.client, name);
+        apps.push({ name });
+      }
       for (const url of flags['install-url'] ?? []) apps.push({ url });
       for (const file of flags.install ?? []) {
         const asset = await uploadMacApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
-        apps.push({ url: asset.signedDownloadUrl, ...(asset.md5 && { md5: asset.md5 }) });
+        apps.push({ name: asset.name });
       }
       const launchMode = flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning' | undefined;
       const params: MacosInstanceCreateParams = {
@@ -188,11 +192,23 @@ export default class MacosCreate extends BaseCommand {
           if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));
           // After the restore, so a restored home folder never replaces the apps.
           for (const app of apps) {
-            const installed = await guest.installApp(app.url, {
-              ...(app.md5 && { md5: app.md5 }),
-              ...(launchMode && { launchMode }),
-            });
-            this.info(`Installed ${installed.bundleId}.`);
+            const label = 'name' in app ? app.name : app.url;
+            try {
+              const download: { url: string; md5?: string } =
+                'name' in app ? await macAppDownload(this.client, app.name) : app;
+              const installed = await guest.installApp(download.url, {
+                ...(download.md5 && { md5: download.md5 }),
+                ...(launchMode && { launchMode }),
+              });
+              this.info(`Installed ${installed.bundleId}.`);
+            } catch (err) {
+              // The instance runs and bills; say which one, so the caller can use or delete it.
+              this.error(
+                `Installing ${label} failed: ${err instanceof Error ? err.message : String(err)}\n` +
+                  `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+                  `Delete it with: lim macos delete ${instance.metadata.id}`,
+              );
+            }
           }
           if (wantsCaptures) {
             const started = await startPersistedCaptures(guest, {
