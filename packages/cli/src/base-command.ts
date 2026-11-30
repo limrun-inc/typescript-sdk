@@ -1041,8 +1041,11 @@ export abstract class BaseCommand extends Command {
   }
 
   /** Derive a project key only when creating a sandbox with no explicit snapshot settings. */
-  protected cacheConfigFromFlags(kind: SnapshotKind = 'xcode'): BuildSnapshotConfig | undefined {
-    const flags = this.parsedFlags;
+  protected cacheConfigFromFlags(
+    kind: SnapshotKind = 'xcode',
+    flags: Record<string, unknown> | undefined = this.parsedFlags,
+    keyFlag = '--snapshot-key',
+  ): BuildSnapshotConfig | undefined {
     if (!flags) return undefined;
     const asString = (name: string) =>
       typeof flags[name] === 'string' ? (flags[name] as string) : undefined;
@@ -1058,7 +1061,7 @@ export abstract class BaseCommand extends Command {
       this.info(
         config?.key ?
           `Disk snapshot key: ${config.key}`
-        : 'Could not derive a disk snapshot key from Git origin. Use --snapshot-key to enable snapshots.',
+        : `Could not derive a disk snapshot key from Git origin. Use ${keyFlag} to enable snapshots.`,
       );
     }
     return config;

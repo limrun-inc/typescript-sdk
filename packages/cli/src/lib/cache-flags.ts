@@ -44,6 +44,65 @@ export const snapshotFlags = {
 };
 
 /**
+ * Xcode disk snapshot flags on lim ios create, where --snapshot-key belongs to the simulator and
+ * these configure the Xcode sandbox that --xcode creates. The cache-* aliases keep their old meaning.
+ */
+export const xcodeSnapshotFlags = {
+  'no-xcode-snapshot': Flags.boolean({
+    description: 'Create the Xcode sandbox without a disk snapshot.',
+    exclusive: [
+      'xcode-snapshot-key',
+      'xcode-snapshot-restore-keys',
+      'xcode-snapshot-ttl',
+      'xcode-snapshot-paths',
+    ],
+  }),
+  'xcode-snapshot-ttl': Flags.string({
+    description:
+      "Expire the Xcode sandbox's saved disk snapshot after this duration from publication, for example 12h or 7d. Defaults to 30 days.",
+  }),
+  'xcode-snapshot-key': Flags.string({
+    aliases: ['cache-key'],
+    description:
+      'Disk snapshot key the Xcode sandbox restores and publishes at termination. Defaults to the Git origin host/repository plus the project subdirectory. Also used to restore when --xcode-snapshot-restore-keys is omitted.',
+  }),
+  'xcode-snapshot-restore-keys': Flags.string({
+    aliases: ['cache-restore-keys'],
+    description:
+      'Comma-separated disk snapshot keys the Xcode sandbox restores from, tried in this order: exact match first, then keys starting with the given prefix, newest archive first.',
+  }),
+  'xcode-snapshot-paths': Flags.string({
+    aliases: ['cache-paths'],
+    description:
+      'Comma-separated project-root-relative paths to include in the Xcode disk snapshot, such as "Pods". Defaults to the whole workspace.',
+  }),
+};
+
+/** The shared snapshot helpers read unprefixed names; this maps the --xcode-snapshot-* values to them. */
+export function xcodeSnapshotOptions(flags: {
+  'no-xcode-snapshot'?: boolean;
+  'xcode-snapshot-ttl'?: string;
+  'xcode-snapshot-key'?: string;
+  'xcode-snapshot-restore-keys'?: string;
+  'xcode-snapshot-paths'?: string;
+}) {
+  return {
+    'no-snapshot': flags['no-xcode-snapshot'],
+    'snapshot-ttl': flags['xcode-snapshot-ttl'],
+    'snapshot-key': flags['xcode-snapshot-key'],
+    'snapshot-restore-keys': flags['xcode-snapshot-restore-keys'],
+    'snapshot-paths': flags['xcode-snapshot-paths'],
+  };
+}
+
+/** Rewrites a shared snapshot error to name the --xcode-snapshot-* flags the user typed. */
+export function xcodeSnapshotMessage(message: string): string {
+  return message
+    .replace(/--no-snapshot/g, '--no-xcode-snapshot')
+    .replace(/--snapshot-/g, '--xcode-snapshot-');
+}
+
+/**
  * macOS disk snapshot flags. Like Gradle's, a macOS snapshot keeps a fixed set of state (what the
  * guest changed since it started), so there are no paths, and snapshots are opt-in.
  */
