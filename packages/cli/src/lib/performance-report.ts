@@ -3,8 +3,8 @@ import { formatBinaryBytes } from './bytes';
 import { formatDurationMs } from './duration';
 import { formatPercent, formatThreads, latestPerApp, samplesInWindow, summarize } from './performance';
 
-// What `lim ios perf` and `lim macos perf` share: both instances sample every app once a second,
-// keep ten minutes of history and replay it when a stream opens.
+// What `lim ios perf`, `lim android perf` and `lim macos perf` share: each instance samples every
+// app once a second, keeps ten minutes of history and replays it when a stream opens.
 
 // The instance replays its history in one burst when the stream opens, says when the replay
 // ends, then sends each app's sample once a second. Runtimes that predate that signal end the

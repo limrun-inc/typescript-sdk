@@ -8,6 +8,7 @@ import {
   getAndroidInstanceClient,
   getIosInstanceClient,
   sendSessionCommand,
+  streamAndroidPerformance,
   streamIosPerformance,
 } from './lib/instance-client-factory';
 import { SessionStreamRejectedError } from '@limrun/api';
@@ -36,6 +37,7 @@ jest.mock('./lib/instance-client-factory', () => ({
   getIosInstanceClient: jest.fn(),
   sendSessionCommand: jest.fn(),
   streamIosPerformance: jest.fn(),
+  streamAndroidPerformance: jest.fn(),
 }));
 jest.mock('./lib/daemon', () => ({
   ...jest.requireActual('./lib/daemon'),
@@ -1003,6 +1005,54 @@ describe('xcode test NDJSON', () => {
 
     expect(cmd.resolveXcodeClientForWork).toHaveBeenCalledWith(target, undefined);
     expect(client.xcodebuild!.mock.calls[0][0]).toEqual({ action: 'test-without-building' });
+  });
+});
+
+describe('android perf', () => {
+  const NOW = 600_000;
+  const sample = (ts: number, bundleId: string, cpuPercent: number) => ({
+    ts,
+    bundleId,
+    pid: 100,
+    startedAt: 0,
+    cpuPercent,
+    footprintBytes: 10,
+    peakFootprintBytes: 20,
+    threadCount: 3,
+  });
+  let emit: (sample: unknown) => void;
+  let fail: (error: Error) => void;
+  let stop: jest.Mock;
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+    stop = jest.fn();
+    jest.mocked(streamAndroidPerformance).mockImplementation((_connection, handlers) => {
+      emit = handlers.onSample as (sample: unknown) => void;
+      fail = handlers.onError!;
+      return stop;
+    });
+  });
+
+  // Android runtimes send no replayed event, so the pause after the burst ends the history read.
+  test('prints the newest sample of each app once the replay burst ends', async () => {
+    const run = command('android/perf').run();
+    await jest.advanceTimersByTimeAsync(0);
+    emit(sample(NOW - 2000, 'com.example.app', 10));
+    emit(sample(NOW - 1000, 'com.example.app', 20));
+    await jest.advanceTimersByTimeAsync(700);
+    await run;
+    expect(JSON.parse(stdout)).toEqual([sample(NOW - 1000, 'com.example.app', 20)]);
+    expect(stop).toHaveBeenCalled();
+    // Reading samples needs no control WebSocket.
+    expect(getAndroidInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test('explains a 404 from an instance whose runtime predates performance', async () => {
+    const run = command('android/perf').run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow('runtime from before app performance');
+    expect(stdout).toBe('');
   });
 });
 
