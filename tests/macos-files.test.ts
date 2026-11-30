@@ -218,6 +218,12 @@ describe('macOS files', () => {
         ]),
       );
       expect(meta(requests[1]!.body).rootName).toBe('App');
+
+      // A shared cache still keeps each destination's basis apart: a new destination gets every file.
+      const shared = path.join(dir, 'shared');
+      await mac.sync(local, { destination: 'one', basisCacheDir: shared });
+      const second = await mac.sync(local, { destination: 'two', basisCacheDir: shared });
+      expect(second.bytesSent).toBe('print(1)'.length);
       await expect(mac.sync(local, { destination: '~' })).rejects.toThrow('folder of its own');
     } finally {
       mac.disconnect();

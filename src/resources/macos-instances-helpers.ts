@@ -150,7 +150,10 @@ export interface MacosSyncOptions {
   destination?: string;
   /** Keep watching the local folder and sync each change. Defaults to false. */
   watch?: boolean;
-  /** Directory for the client-side sync cache. Defaults to one under the OS temp directory. */
+  /**
+   * Directory for the client-side sync cache, which keeps a folder per destination inside it.
+   * Defaults to one under the OS temp directory.
+   */
   basisCacheDir?: string;
   /**
    * Predicate for paths to leave out, on top of the folder's .gitignore files. Called with the
@@ -542,9 +545,12 @@ class MacosInstancesHelpers extends MacosInstances {
         }
         // One cache per local folder and destination, so two destinations never share a basis.
         const { cacheKey, basisCacheDir } = deriveBasisCache(localFolder, options.basisCacheDir);
-        const scoped =
-          options.basisCacheDir ??
-          nodePath.join(basisCacheDir, createHash('sha1').update(destination).digest('hex').slice(0, 8));
+        // A folder of its own under the cache for each destination, given or default: a basis
+        // describes what one guest folder holds, so two destinations never share one.
+        const scoped = nodePath.join(
+          basisCacheDir,
+          createHash('sha1').update(destination).digest('hex').slice(0, 8),
+        );
         const result = await syncFolderImpl(localFolder, {
           apiUrl,
           token,
