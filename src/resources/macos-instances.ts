@@ -250,6 +250,14 @@ export namespace MacosInstanceCreateParams {
     jurisdiction?: 'us' | 'eu' | 'as';
 
     /**
+     * Mac apps to install into the guest user's ~/Applications before the instance
+     * becomes ready, in order. Each is a tar.gz or zip of one .app bundle, such as the
+     * asset `lim xcode build --sdk macosx --upload` publishes. An app that fails to
+     * install fails the create.
+     */
+    initialAssets?: Array<Spec.InitialAsset>;
+
+    /**
      * @deprecated A region is only a preference, not a hard pin; use jurisdiction to
      * constrain where the instance runs.
      */
@@ -277,6 +285,25 @@ export namespace MacosInstanceCreateParams {
   }
 
   export namespace Spec {
+    export interface InitialAsset {
+      source: 'URL' | 'AssetName' | 'AssetID';
+
+      kind?: 'App';
+
+      assetId?: string;
+
+      assetName?: string;
+
+      /**
+       * Opens the app once it is installed. Omit it to install the app without opening
+       * it. A Mac app that already runs is stopped while its new copy installs, so both
+       * modes start the new copy.
+       */
+      launchMode?: 'ForegroundIfRunning' | 'RelaunchIfRunning';
+
+      url?: string;
+    }
+
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation';
 

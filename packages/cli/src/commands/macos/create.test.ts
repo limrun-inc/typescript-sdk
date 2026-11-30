@@ -33,8 +33,14 @@ function setup(flags: Record<string, unknown>) {
     info,
     output: jest.fn(),
   });
-  Object.defineProperty(command, 'client', { value: { macosInstances: { create, createClient } } });
-  return { command, create, createClient, guest, info };
+  const getOrUpload = jest.fn(async ({ name }: { name: string }) => ({
+    name,
+    signedDownloadUrl: `https://storage.example/${name}`,
+  }));
+  Object.defineProperty(command, 'client', {
+    value: { macosInstances: { create, createClient }, assets: { getOrUpload } },
+  });
+  return { command, create, createClient, guest, info, getOrUpload };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
@@ -137,4 +143,25 @@ test('--reuse-if-exists asks the guest to restore, which keeps a disk that alrea
   expect(info).toHaveBeenCalledWith(
     'Disk snapshot: this instance already restored my-mac; its disk is kept as it is.',
   );
+});
+
+test('installs named, linked and uploaded Mac apps before the instance is ready, opening them', async () => {
+  const fs = await import('fs');
+  const os = await import('os');
+  const path = await import('path');
+  const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-app-')), 'Hello.app.zip');
+  fs.writeFileSync(archive, 'zip');
+  const { command, create, getOrUpload } = setup({
+    'install-asset': ['preview/my-app/pr-12-macos'],
+    'install-url': ['https://example.com/Helper.app.zip'],
+    install: [archive],
+    'launch-mode': 'ForegroundIfRunning',
+  });
+  await command.run();
+  expect(getOrUpload).toHaveBeenCalledWith({ path: archive, name: 'Hello.app.zip' });
+  expect(create.mock.calls[0][0].spec.initialAssets).toEqual([
+    { source: 'AssetName', assetName: 'preview/my-app/pr-12-macos', launchMode: 'ForegroundIfRunning' },
+    { source: 'URL', url: 'https://example.com/Helper.app.zip', launchMode: 'ForegroundIfRunning' },
+    { source: 'URL', url: 'https://storage.example/Hello.app.zip', launchMode: 'ForegroundIfRunning' },
+  ]);
 });

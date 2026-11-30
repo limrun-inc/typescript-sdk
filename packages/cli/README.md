@@ -967,6 +967,16 @@ lim macos launch-app com.apple.TextEdit  # Launch an app by bundle ID, name or p
 lim macos terminate-app com.apple.TextEdit
 ```
 
+Install a Mac app into the guest's `~/Applications`, from a `.app` folder, a tar.gz or zip of one, or an asset.
+`lim xcode build --sdk macosx --upload <asset-name>` publishes such an asset. `--launch-mode` opens the app once
+installed; without it the app installs closed:
+
+```bash
+lim macos install ./build/Hello.app --launch-mode ForegroundIfRunning
+lim macos install --asset-name preview/my-app/pr-12-macos
+lim macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning  # Install before it is ready
+```
+
 `lim macos ssh` authorizes your default public key (`~/.ssh/id_ed25519.pub`, `id_ecdsa.pub` or `id_rsa.pub`), or
 creates one in `~/.lim/ssh`; pass `--public-key` to use another. Password logins stay off. The forward runs in a
 background process, which the command prints with its PID; stop it with `kill <pid>`. Pass `--no-detach` to keep it in
