@@ -1,5 +1,15 @@
 import { DeviceDetachUnavailableError } from '../device-detach';
+import { directInstanceHttpError } from '../internal/direct-instance-errors';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import {
+  GradleSnapshotRequestUnavailableError,
+  GradleSnapshotTimeoutError,
+  isGradleRestoreTerminal,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotRequest,
+  type GradleSnapshotRestoreOptions,
+} from '../gradle-snapshot';
+import { sleep } from '../internal/utils/sleep';
 import type { AndroidInstance } from './android-instances';
 import { pullBuildFile } from '../internal/build-pull-file';
 import { normalizeAssetUpload, type BuildUpload } from '../lib/asset-permissions';
@@ -115,6 +125,15 @@ export type GradleClient = {
   run(commandLine: string, options?: GradleRunOptions): ExecChildProcess;
   /** Replay an existing build's logs, optionally following it to completion. */
   observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult>;
+  /**
+   * Give the instance its disk snapshot names and encryption key, restore, and resolve with the
+   * restore's final state. Call it once the instance is ready and before syncing. The instance
+   * keeps the names for its lifetime: asking again with the same names answers with the restore
+   * that already ran, other names are refused with HTTP 409. A failed or skipped restore leaves a
+   * usable cold workspace. The restore is read from the instance itself, because these names
+   * never reach the instance's spec.
+   */
+  restoreSnapshot(options: GradleSnapshotRestoreOptions): Promise<GradleInstanceSnapshot>;
 };
 
 // Machine-local or regenerable files that must never reach the build
@@ -129,6 +148,29 @@ function gradleDefaultIgnore(relativePath: string): boolean {
     return true;
   }
   return segments.length === 1 && (trimmed === '.gradle' || trimmed === '.kotlin' || trimmed === 'build');
+}
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** The build daemon's own snapshot report: its restore names the key it matched `key`. */
+type InstanceSnapshotReport = {
+  restore: Omit<GradleInstanceSnapshot['restore'], 'phase' | 'matchedKey'> & { phase: string; key?: string };
+  save: GradleInstanceSnapshot['save'];
+};
+
+/** The daemon's report in the shape `getSnapshot` returns, so one set of readers handles both. */
+function instanceSnapshot({ restore, save }: InstanceSnapshotReport): GradleInstanceSnapshot {
+  const { key, phase, ...rest } = restore;
+  return {
+    // Older images report one phase for download and extraction, which `getSnapshot` calls downloading.
+    restore: {
+      ...rest,
+      phase: (phase === 'restoring' ? 'downloading' : phase) as GradleInstanceSnapshot['restore']['phase'],
+      ...(key && { matchedKey: key }),
+    },
+    save,
+  };
 }
 
 // GradleBuildLog is one persisted build record from the director's
@@ -270,6 +312,48 @@ class GradleInstancesHelpers extends GradleInstances {
 
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
+      },
+
+      async restoreSnapshot({ onUpdate, timeoutMs = RESTORE_TIMEOUT_MS, key, restoreKeys, encryptionKey }) {
+        const snapshotRequest = async (body?: GradleSnapshotRequest): Promise<GradleInstanceSnapshot> => {
+          const response = await nodeProxyTransport.fetch(`${apiUrl}/snapshot`, {
+            method: body ? 'POST' : 'GET',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          if (response.status === 404) {
+            await response.text().catch(() => undefined);
+            throw new GradleSnapshotRequestUnavailableError();
+          }
+          if (!response.ok) {
+            // The body is the daemon's reason, which never repeats the encryption key.
+            throw directInstanceHttpError(
+              'Disk snapshot request',
+              response.status,
+              (await response.text()).trim(),
+              response.headers,
+            );
+          }
+          return instanceSnapshot((await response.json()) as InstanceSnapshotReport);
+        };
+        const deadline = Date.now() + timeoutMs;
+        let state = await snapshotRequest({
+          ...(key !== undefined && { key }),
+          ...(restoreKeys !== undefined && { restoreKeys }),
+          ...(encryptionKey !== undefined && { encryptionKey }),
+        });
+        let reported = '';
+        for (;;) {
+          const seen = `${state.restore.phase}/${state.restore.reason ?? ''}`;
+          if (seen !== reported) {
+            reported = seen;
+            onUpdate?.(state);
+          }
+          if (isGradleRestoreTerminal(state.restore.phase)) return state;
+          if (Date.now() >= deadline) throw new GradleSnapshotTimeoutError('restore', timeoutMs, state);
+          await sleep(1000);
+          state = await snapshotRequest();
+        }
       },
     };
   }

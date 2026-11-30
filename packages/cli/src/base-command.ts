@@ -43,6 +43,8 @@ import { defaultSleep as sleep } from '@limrun/api';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
 import {
   gradleSnapshotConfig,
+  gradleSnapshotPermissions,
+  gradleSnapshotRequest,
   parseSnapshotConfig,
   restoreOutcome,
   restoreProgressLine,
@@ -52,8 +54,9 @@ import {
   wantsRestore,
   type SnapshotState,
   type BuildSnapshotConfig,
+  type CacheFlags,
 } from './lib/cache';
-import type { XcodeClient, XcodeSelectResult } from '@limrun/api';
+import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
@@ -1062,7 +1065,13 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async buildSnapshotTip(instanceId: string, kind: SnapshotKind = 'xcode'): Promise<string> {
-    if (this.isJsonEnabled() || this.parsedFlags?.['no-snapshot']) return '';
+    // A key sent with --snapshot-encryption-key lives in the instance, not in the config read here.
+    if (
+      this.isJsonEnabled() ||
+      this.parsedFlags?.['no-snapshot'] ||
+      this.parsedFlags?.['snapshot-encryption-key']
+    )
+      return '';
     try {
       const options = { timeout: 2000, maxRetries: 0 };
       const snapshot =
@@ -1112,17 +1121,92 @@ export abstract class BaseCommand extends Command {
         `Instance ${instanceId} was gone before its disk snapshot restore finished (last phase: ${result.state.restore.phase}).`,
       );
     }
-    const outcome = restoreOutcome(result.state, Date.now() - start);
+    this.reportRestoreOutcome(result.state, Date.now() - start);
+  }
+
+  /** Prints how a restore ended, warning only when the warm workspace asked for is not there. */
+  private reportRestoreOutcome(state: SnapshotState, elapsedMs: number): void {
+    const outcome = restoreOutcome(state, elapsedMs);
     if (outcome.failed) {
       this.warn(outcome.line);
     } else {
       this.info(outcome.line);
     }
-    if (result.state.restore.phase !== 'restored') {
-      for (const line of skippedKeyLines(result.state)) {
+    if (state.restore.phase !== 'restored') {
+      for (const line of skippedKeyLines(state)) {
         this.info(line);
       }
     }
+  }
+
+  /**
+   * The Gradle snapshot request --snapshot-encryption-key asks for, or undefined without it. With a
+   * request the names and the key go to the instance itself instead of onto its spec.
+   */
+  protected gradleSnapshotRequestFromFlags(
+    config: BuildSnapshotConfig | undefined,
+  ): GradleSnapshotRequest | undefined {
+    const encryptionKey = this.parsedFlags?.['snapshot-encryption-key'];
+    if (typeof encryptionKey !== 'string' || !encryptionKey) return undefined;
+    // Checked here rather than as exclusive flags, which would make --help read as if the key
+    // excluded --snapshot-key too.
+    if (this.parsedFlags?.['no-snapshot']) {
+      throw new Error('--snapshot-encryption-key cannot be combined with --no-snapshot.');
+    }
+    if (this.parsedFlags?.['snapshot-ttl']) {
+      throw new Error('--snapshot-ttl cannot be combined with --snapshot-encryption-key.');
+    }
+    return gradleSnapshotRequest(config, encryptionKey);
+  }
+
+  /**
+   * Applies Gradle snapshot flags to a target a command is about to sync to. With
+   * --snapshot-encryption-key the instance gets the names and the key, unless this run created it
+   * and already sent them; without it, an existing instance gets its save key bound as before.
+   */
+  protected async applyGradleSnapshotToTarget(
+    target: { id: string },
+    gradleClient: GradleClient,
+    flags: CacheFlags,
+  ): Promise<void> {
+    if (!this.parsedFlags?.['snapshot-encryption-key']) {
+      return this.applyBuildCacheToTarget(target, parseSnapshotConfig(flags), 'gradle');
+    }
+    if (this.wasCreatedThisRun(target.id)) return;
+    const request = this.gradleSnapshotRequestFromFlags(this.cacheConfigFromFlags('gradle'));
+    if (request) await this.requestGradleSnapshot(target.id, gradleClient, request);
+  }
+
+  /**
+   * Sends a Gradle instance its snapshot names and encryption key, and reports its restore. The
+   * instance keeps them only in memory, so every command that works on it sends them again: the
+   * same names are accepted, and a restarted instance gets them back. Its role gets the asset
+   * permissions the names need first.
+   */
+  protected async requestGradleSnapshot(
+    id: string,
+    gradleClient: GradleClient,
+    request: GradleSnapshotRequest,
+  ): Promise<void> {
+    await this.ensureInstancePermissions(id, gradleSnapshotPermissions(request));
+    const start = Date.now();
+    this.info('Restoring disk snapshot...');
+    let state: SnapshotState;
+    try {
+      state = await gradleClient.restoreSnapshot({
+        ...request,
+        onUpdate: (snapshot) => {
+          const line = restoreProgressLine(snapshot);
+          if (line) this.info(line);
+        },
+      });
+    } catch (err) {
+      if (isDirectInstanceHttpError(err, 400) || isDirectInstanceHttpError(err, 409)) {
+        this.error(`Disk snapshot: ${err.body.trim()}`);
+      }
+      throw err;
+    }
+    this.reportRestoreOutcome(state, Date.now() - start);
   }
 
   /**
@@ -1760,11 +1844,18 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneGradleInstance(): Promise<LastGradleInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
-    const snapshot = gradleSnapshotConfig(this.cacheConfigFromFlags('gradle'));
+    const config = this.cacheConfigFromFlags('gradle');
+    const request = this.gradleSnapshotRequestFromFlags(config);
+    const snapshot = request ? undefined : gradleSnapshotConfig(config);
     const instance = await this.client.gradleInstances.create({
       wait: true,
       spec: {
-        role: { permissions: delegatedPermissions ?? [] },
+        role: {
+          permissions: [
+            ...(delegatedPermissions ?? []),
+            ...(request ? gradleSnapshotPermissions(request) : []),
+          ],
+        },
         ...(inactivityTimeout && { inactivityTimeout }),
         ...(snapshot ? { snapshot } : {}),
       },
@@ -1773,7 +1864,9 @@ export abstract class BaseCommand extends Command {
     // The save path builds the record from the instance we just created, so
     // the returned union member is necessarily the gradle shape.
     const target = registerCreatedInstance(instance) as LastGradleInstance;
-    if (wantsRestore(snapshot)) {
+    if (request) {
+      await this.requestGradleSnapshot(instance.metadata.id, await this.resolveGradleClient(target), request);
+    } else if (wantsRestore(snapshot)) {
       await this.awaitCacheRestore(instance.metadata.id, 'gradle');
     }
     return target;

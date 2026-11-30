@@ -190,6 +190,35 @@ Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-name
 types remain supported. Snapshot methods expose the saved key as
 `save.snapshotKey`; legacy methods keep `save.cacheKey`.
 
+A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
+it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the
+instance's role the snapshot's asset names (key `k` is the asset `shared/k`) and
+send the names and the key to the running instance:
+
+```ts
+const key = 'myapp-main';
+const instance = await client.gradleInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        `asset:name/shared/${key}:read`,
+        `asset:name/shared/${key}:create`,
+        `asset:name/shared/${key}:upload`,
+        `asset:name/shared/${key}:update`,
+      ],
+    },
+  },
+});
+const gradle = await client.gradleInstances.createClient({ instance });
+// SNAPSHOT_KEY holds 32 random bytes in base64, such as from: openssl rand -base64 32
+const { restore } = await gradle.restoreSnapshot({ key, encryptionKey: process.env.SNAPSHOT_KEY });
+```
+
+`restoreSnapshot` resolves when the restore ends; check `restore.phase` before
+syncing. The instance encrypts its save at termination with the same key. A
+restore with another key fails with `key_mismatch` and the stored snapshot is kept.
+
 ## macOS instances
 
 A macOS instance is a full macOS virtual machine. Create one and wait until it is ready:

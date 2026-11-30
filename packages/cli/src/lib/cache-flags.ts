@@ -22,6 +22,16 @@ export const buildSnapshotFlags = {
   }),
 };
 
+/** Gradle can also encrypt its snapshot with a key the caller holds. */
+export const gradleSnapshotFlags = {
+  ...buildSnapshotFlags,
+  'snapshot-encryption-key': Flags.string({
+    env: 'LIM_SNAPSHOT_ENCRYPTION_KEY',
+    description:
+      'Base64 AES-256 key, 32 random bytes, that encrypts the disk snapshot this instance saves and decrypts the one it restores. Generate one with: openssl rand -base64 32. Limrun stores no copy, so a lost key makes the snapshot unreadable. The key goes only to the instance, which keeps it in memory.',
+  }),
+};
+
 /** Xcode also supports saving selected workspace paths. */
 export const snapshotFlags = {
   ...buildSnapshotFlags,

@@ -1,4 +1,4 @@
-import type { XcodeCacheConfig } from '@limrun/api';
+import type { GradleSnapshotRequest, XcodeCacheConfig } from '@limrun/api';
 import { formatDurationMs, parseDurationSeconds } from './duration';
 
 /**
@@ -93,6 +93,44 @@ export function gradleSnapshotConfig(
   };
 }
 
+/**
+ * The request that sends a Gradle snapshot's names and encryption key to the instance itself, so
+ * neither lands on its spec. It refuses a malformed key before anything is created.
+ */
+export function gradleSnapshotRequest(
+  config: BuildSnapshotConfig | undefined,
+  encryptionKey: string,
+): GradleSnapshotRequest {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encryptionKey) || Buffer.from(encryptionKey, 'base64').length !== 32) {
+    throw new Error(
+      '--snapshot-encryption-key must be 32 bytes in standard base64. Generate one with: openssl rand -base64 32',
+    );
+  }
+  if (!config?.key && !config?.restoreKeys) {
+    throw new Error(
+      '--snapshot-encryption-key needs --snapshot-key, or a Git origin to derive the key from.',
+    );
+  }
+  return {
+    ...(config.key ? { key: config.key } : {}),
+    ...(config.restoreKeys ? { restoreKeys: config.restoreKeys } : {}),
+    encryptionKey,
+  };
+}
+
+/**
+ * The role permissions a Gradle snapshot request needs. Snapshot key `k` is the asset `shared/k`.
+ * The instance reads the names it restores, each as a prefix since a restore falls back to the
+ * newest name starting with the key, and creates, uploads and updates the name it saves under.
+ */
+export function gradleSnapshotPermissions({ key, restoreKeys }: GradleSnapshotRequest): string[] {
+  const reads = restoreKeys ?? (key ? [key] : []);
+  return [
+    ...reads.map((name) => `asset:name/shared/${name}*:read`),
+    ...(key ? ['create', 'upload', 'update'].map((verb) => `asset:name/shared/${key}:${verb}`) : []),
+  ];
+}
+
 /** @deprecated Use parseSnapshotConfig. */
 export const parseCacheConfig = parseSnapshotConfig;
 
@@ -149,6 +187,8 @@ const REASONS: Record<string, string> = {
   restore_deadline: 'the restore ran past the time limit',
   not_requested: 'no client asked for the restore in time',
   save_deadline: 'publication ran past the time limit',
+  key_missing: 'no --snapshot-encryption-key for an encrypted snapshot',
+  key_mismatch: 'wrong --snapshot-encryption-key',
 };
 
 function explain(reason: string | undefined): string | undefined {
