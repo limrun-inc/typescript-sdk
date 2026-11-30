@@ -1,3 +1,4 @@
+import { LimrunError } from './core/error';
 import { followPhaseStream, type PhaseStreamAuth } from './internal/instance-phase-stream';
 
 /**
@@ -139,6 +140,18 @@ export type GradleSnapshotFollowResult = {
   /** True if the instance disappeared before reaching a terminal phase. */
   gone: boolean;
 };
+
+/**
+ * The instance answered a snapshot request with 404: its image may predate snapshot requests, or
+ * it may no longer exist. It is not a NotFoundError, so a caller does not take a running instance
+ * for a gone one.
+ */
+export class GradleSnapshotRequestUnavailableError extends LimrunError {
+  constructor() {
+    super('Disk snapshot requests are unavailable; this instance may predate them or no longer exist.');
+    this.name = 'GradleSnapshotRequestUnavailableError';
+  }
+}
 
 /** The instance disappeared before reporting its disk snapshot state. */
 export class GradleSnapshotGoneError extends Error {

@@ -1,6 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
-import Limrun from '../src';
+import Limrun, { GradleSnapshotRequestUnavailableError, NotFoundError } from '../src';
 import { isDirectInstanceHttpError } from '../src/internal/direct-instance-errors';
 
 type DaemonCall = {
@@ -91,4 +91,15 @@ test("a daemon's refusal carries its status and reason", async () => {
       expect((err as Error).message).not.toContain(encryptionKey);
     },
   );
+});
+
+test('a 404 from the daemon is not a gone instance', async () => {
+  await withDaemon([{ status: 404, body: '' }], async (apiUrl) => {
+    const lim = new Limrun({ apiKey: 'management-key' });
+    const client = await lim.gradleInstances.createClient({ apiUrl, token: 'gradle-token' });
+    const err = await client.restoreSnapshot({ key: 'app', encryptionKey }).catch((e: unknown) => e);
+    // A CLI would replace an instance it took for gone, so the daemon's 404 must not read as one.
+    expect(err).toBeInstanceOf(GradleSnapshotRequestUnavailableError);
+    expect(err).not.toBeInstanceOf(NotFoundError);
+  });
 });

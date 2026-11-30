@@ -2,6 +2,7 @@ import { DeviceDetachUnavailableError } from '../device-detach';
 import { directInstanceHttpError } from '../internal/direct-instance-errors';
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import {
+  GradleSnapshotRequestUnavailableError,
   GradleSnapshotTimeoutError,
   isGradleRestoreTerminal,
   type GradleInstanceSnapshot,
@@ -320,6 +321,10 @@ class GradleInstancesHelpers extends GradleInstances {
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             ...(body ? { body: JSON.stringify(body) } : {}),
           });
+          if (response.status === 404) {
+            await response.text().catch(() => undefined);
+            throw new GradleSnapshotRequestUnavailableError();
+          }
           if (!response.ok) {
             // The body is the daemon's reason, which never repeats the encryption key.
             throw directInstanceHttpError(

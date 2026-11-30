@@ -274,6 +274,7 @@ export {
   isGradleSaveTerminal,
   isGradleSnapshotTerminal,
   GradleSnapshotGoneError,
+  GradleSnapshotRequestUnavailableError,
   GradleSnapshotTimeoutError,
   type GradleSnapshotConfig,
   type GradleSnapshotRequest,
