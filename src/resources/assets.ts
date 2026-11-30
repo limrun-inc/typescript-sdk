@@ -99,6 +99,13 @@ export interface Asset {
    */
   platform?: 'ios' | 'android' | 'xcode';
 
+  /**
+   * The xcodebuild SDK the artifact was built against, e.g. "iphonesimulator" or
+   * "macosx", recorded at build time. Empty for hand-uploaded assets. Only a "macosx"
+   * build installs on a macOS instance.
+   */
+  targetSdk?: string;
+
   signedDownloadUrl?: string;
 
   signedUploadUrl?: string;
