@@ -91,13 +91,13 @@ export interface Asset {
    * @deprecated Deprecated: alias of platform, always mirrors it. Use platform
    * instead.
    */
-  os?: 'ios' | 'android' | 'xcode';
+  os?: 'ios' | 'android' | 'xcode' | 'macos';
 
   /**
    * The platform this asset is for. If not set, the asset is available for all
    * platforms.
    */
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
 
   /**
    * The xcodebuild SDK the artifact was built against, e.g. "iphonesimulator" or
@@ -156,7 +156,7 @@ export interface AssetGetOrCreateResponse {
    */
   md5?: string;
 
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
 }
 
 export interface AssetListParams {
@@ -222,7 +222,7 @@ export interface AssetGetOrCreateParams {
 
   kind?: 'App' | 'Keychain';
 
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
 
   /**
    * Optional time-to-live as a Go duration string (e.g. "24h"). When set, the asset
@@ -266,7 +266,7 @@ export interface AssetGetOrCreateParams {
 
 export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot';
 
-export type AssetPlatform = 'ios' | 'android' | 'xcode';
+export type AssetPlatform = 'ios' | 'android' | 'xcode' | 'macos';
 
 export declare namespace Assets {
   export {
