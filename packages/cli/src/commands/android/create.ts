@@ -360,6 +360,7 @@ export default class AndroidCreate extends BaseCommand {
           apiUrl: instance.status.apiUrl!,
           adbUrl: instance.status.adbWebSocketUrl,
           token: instanceToken(instance),
+          adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 

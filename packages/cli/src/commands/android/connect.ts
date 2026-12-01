@@ -54,7 +54,9 @@ export default class AndroidConnect extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      const { client } = await getAndroidInstanceClient(this.client, resolvedInstance);
+      const { client } = await getAndroidInstanceClient(this.client, resolvedInstance, {
+        adbPath: flags['adb-path'],
+      });
 
       const tunnel = await client.startAdbTunnel();
       this.outputResult(

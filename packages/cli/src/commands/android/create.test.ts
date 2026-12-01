@@ -1,9 +1,15 @@
+import { createInstanceClient } from '@limrun/api';
 import { startDetached } from '../../lib/detached';
 import AndroidCreate, { androidDeviceSelection } from './create';
 
 jest.mock('../../lib/detached', () => ({
   ...jest.requireActual('../../lib/detached'),
   startDetached: jest.fn(),
+}));
+
+jest.mock('@limrun/api', () => ({
+  ...jest.requireActual('@limrun/api'),
+  createInstanceClient: jest.fn(),
 }));
 
 jest.mock('../../lib/config', () => ({
@@ -99,4 +105,20 @@ describe('--connect in the background', () => {
     );
     expect(command.output).not.toHaveBeenCalledWith(expect.stringMatching(/^- kill/));
   });
+});
+
+test('--connect in the foreground runs adb from --adb-path', async () => {
+  jest.mocked(createInstanceClient).mockResolvedValue({
+    startAdbTunnel: jest.fn().mockRejectedValue(new Error('tunnel not under test')),
+  } as never);
+  const { command, create } = setup({ connect: true, daemon: false, 'adb-path': '/opt/adb' });
+  create.mockResolvedValue({
+    metadata: { id: 'android_test' },
+    status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
+  });
+  command.shouldSuppressInfo = () => false;
+
+  await expect(command.run()).rejects.toThrow('tunnel not under test');
+
+  expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
 });
