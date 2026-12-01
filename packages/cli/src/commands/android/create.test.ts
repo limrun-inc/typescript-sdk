@@ -17,6 +17,19 @@ jest.mock('../../lib/config', () => ({
   registerCreatedInstance: jest.fn(),
 }));
 
+const captureClient = {
+  startRecording: jest.fn().mockResolvedValue(undefined),
+  startAppLogCapture: jest.fn().mockResolvedValue(undefined),
+  startEventCapture: jest.fn().mockResolvedValue(undefined),
+  startPerformanceCapture: jest.fn().mockResolvedValue(undefined),
+  disconnect: jest.fn(),
+};
+
+jest.mock('@limrun/api', () => ({
+  ...jest.requireActual('@limrun/api'),
+  createInstanceClient: jest.fn(async () => captureClient),
+}));
+
 test('Android 15 tablet selection maps to separate OS and model fields', () => {
   expect(androidDeviceSelection('15', 'tablet')).toEqual({
     clues: [{ kind: 'OSVersion', osVersion: '15' }],
@@ -76,6 +89,21 @@ test('omits tunnelHeaders without --tunnel-header', async () => {
   await command.run();
 
   expect(create.mock.calls[0][0].spec).not.toHaveProperty('tunnelHeaders');
+});
+
+test('--perf starts a performance capture kept for --persist-ttl once the instance is ready', async () => {
+  const { command, create } = setup({ perf: true, 'persist-ttl': '24h' });
+  create.mockResolvedValue({
+    metadata: { id: 'android_test' },
+    status: { state: 'ready', apiUrl: 'https://instance.example.test/android/api', token: 'instance-token' },
+  });
+
+  await command.run();
+
+  expect(captureClient.startPerformanceCapture).toHaveBeenCalledWith({ ttlSeconds: 86400 });
+  expect(captureClient.startEventCapture).not.toHaveBeenCalled();
+  expect(captureClient.disconnect).toHaveBeenCalled();
+  expect(command.info).toHaveBeenCalledWith('Started persisted performance capture (kept for 24h).');
 });
 
 describe('--connect in the background', () => {
