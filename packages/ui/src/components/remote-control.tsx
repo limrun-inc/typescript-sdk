@@ -39,6 +39,7 @@ const MacbookFrame = lazy(() => import('./macbook-frame'));
 
 import { ANDROID_KEYS, AMOTION_EVENT, MAC_INPUT_ACTION, codeMap } from '../core/constants';
 import { macKeyCodeFor } from '../core/mac-keys';
+import { typedTextFor } from '../core/typed-text';
 import { MacPointer, type MacTouchScreen, type MacTouchType } from '../core/mac-pointer';
 import { DeviceModeToggle, useDeviceView } from './device-view';
 import type { PlaybackStats } from '../core/playback-stats';
@@ -46,6 +47,7 @@ import type { PlaybackStats } from '../core/playback-stats';
 import {
   createTouchControlMessage,
   createInjectKeycodeMessage,
+  createInjectTextMessage,
   createSetClipboardMessage,
   createTwoFingerTouchControlMessage,
   createMacKeyMessage,
@@ -338,6 +340,8 @@ export interface RemoteControlProps {
 export interface RemoteControlHandle {
   openUrl: (url: string) => void;
   sendKeyEvent: (event: ImperativeKeyboardEvent) => void;
+  // Enters text into the focused input, as a paste does. Any character works, whatever the keyboard layout.
+  sendText: (text: string) => void;
   screenshot: (display?: 'outer' | 'inner') => Promise<ScreenshotData>;
   terminateApp: (bundleId: string) => Promise<void>;
   reconnect: () => void;
@@ -752,6 +756,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
     // guest keeps it held and later clicks and keys run as a shortcut.
     const heldMacKeysRef = useRef(new Set<number>());
+    // Keys whose press went out as text; their release has nothing to send.
+    const textKeysRef = useRef(new Set<string>());
     // A macOS guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
@@ -1880,6 +1886,35 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         }
       }
 
+      // The device types by key position on a US keyboard. A key the user's layout gives another
+      // character goes as text, so that character arrives.
+      if (event.type === 'keydown') {
+        const text = typedTextFor(event.nativeEvent);
+        if (text !== null) {
+          textKeysRef.current.add(event.code);
+          // AltGr and Option reached the device as key presses of their own. Release them, or
+          // they turn the typed character into a shortcut.
+          if (event.ctrlKey || event.altKey) {
+            for (const keycode of [
+              ANDROID_KEYS.KEYCODE_CTRL_LEFT,
+              ANDROID_KEYS.KEYCODE_CTRL_RIGHT,
+              ANDROID_KEYS.KEYCODE_ALT_LEFT,
+              ANDROID_KEYS.KEYCODE_ALT_RIGHT,
+            ]) {
+              sendBinaryControlMessage(
+                createInjectKeycodeMessage(ANDROID_KEYS.ACTION_UP, keycode, 0, ANDROID_KEYS.META_NONE),
+              );
+            }
+          }
+          sendBinaryControlMessage(createInjectTextMessage(text));
+          return;
+        }
+        // A release lost to a blur must not swallow this key's next release.
+        textKeysRef.current.delete(event.code);
+      } else if (textKeysRef.current.delete(event.code)) {
+        return;
+      }
+
       // Handle general key presses (including Arrows, Enter, Backspace, Delete, Letters, Numbers, Symbols)
       const keyInfo = getAndroidKeycodeAndMeta(event);
 
@@ -2359,6 +2394,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     useImperativeHandle(ref, () => ({
       openUrl: (url) => clientRef.current?.openUrl(url),
       sendKeyEvent: (event) => clientRef.current?.sendKeyEvent(event),
+      sendText: (text) => clientRef.current?.sendText(text),
       screenshot: (display) =>
         clientRef.current?.screenshot(display) ?? Promise.reject(new Error('Simulator disconnected')),
       terminateApp: (bundleId) =>
