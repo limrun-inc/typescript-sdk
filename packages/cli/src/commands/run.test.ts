@@ -25,7 +25,7 @@ function buildProcess(exitCode: number) {
   });
 }
 
-function macRun(macos: object = readyMac, exitCode = 0) {
+function macRun(macos: object = readyMac, exitCode = 0, macosInstanceId: string | null = 'macos_test') {
   const cmd = new Run([], {} as never);
   const calls: string[] = [];
   const xcode = {
@@ -43,13 +43,14 @@ function macRun(macos: object = readyMac, exitCode = 0) {
     }),
   };
   const client = {
-    macosInstances: { get: jest.fn().mockResolvedValue(macos) },
+    macosInstances: { get: jest.fn().mockResolvedValue(macos), create: jest.fn().mockResolvedValue(macos) },
     iosInstances: { create: jest.fn(), get: jest.fn() },
     xcodeInstances: { create: jest.fn().mockResolvedValue(sandbox), createClient: async () => xcode },
   };
   Object.defineProperty(cmd, 'client', { value: client });
   Object.assign(cmd, {
-    macosInstanceId: 'macos_test',
+    platform: 'macos',
+    macosInstanceId: macosInstanceId ?? undefined,
     _parsedFlags: { 'no-snapshot': true },
     withAuth: async (fn: () => Promise<unknown>) => fn(),
     reporter: {
@@ -72,7 +73,7 @@ function macRun(macos: object = readyMac, exitCode = 0) {
   };
 }
 
-describe('lim run --macos-id', () => {
+describe('lim run macos', () => {
   it('attaches the Mac before building with the macosx SDK and returns its console URL', async () => {
     const { client, xcode, calls, launch } = macRun();
 
@@ -104,9 +105,24 @@ describe('lim run --macos-id', () => {
     await expect(launch()).rejects.toThrow('Build failed with exit code 65');
   });
 
+  it('creates a Mac before building when no ID is given', async () => {
+    const { client, xcode, launch } = macRun(readyMac, 0, null);
+
+    await expect(launch()).resolves.toBe('https://console.example/stream/macos_test');
+
+    expect(client.macosInstances.get).not.toHaveBeenCalled();
+    expect(client.macosInstances.create).toHaveBeenCalledWith(
+      expect.objectContaining({ wait: true, reuseIfExists: true }),
+    );
+    expect(xcode.attachMacOS).toHaveBeenCalledWith(readyMac);
+    expect(client.macosInstances.create.mock.invocationCallOrder[0]).toBeLessThan(
+      xcode.xcodebuild.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it('picks the macOS sample without prompting', async () => {
     const cmd = new Run([], {} as never);
-    Object.assign(cmd, { macosInstanceId: 'macos_test' });
+    Object.assign(cmd, { platform: 'macos' });
     const prompt = cmd as unknown as { promptSampleKind(): Promise<string> };
 
     await expect(prompt.promptSampleKind()).resolves.toBe('macos');
@@ -135,9 +151,12 @@ describe('lim run --macos-id', () => {
       return tempDir;
     }
 
-    function ensureMacProject(detection: object): void {
+    function ensureMacProject(detection: object, platform = 'macos'): void {
       const cmd = new Run([], {} as never);
-      (cmd as unknown as { ensureMacProject(detection: object): void }).ensureMacProject(detection);
+      Object.assign(cmd, { platform });
+      (
+        cmd as unknown as { ensureProjectTargetsPlatform(detection: object): void }
+      ).ensureProjectTargetsPlatform(detection);
     }
 
     it('accepts a native project with a Mac target', () => {
@@ -152,11 +171,75 @@ describe('lim run --macos-id', () => {
       );
     });
 
+    it('refuses to run a Mac-only project on a simulator', () => {
+      const projectDir = project('macosx');
+      expect(() => ensureMacProject({ kind: 'native-ios', projectDir }, 'ios')).toThrow(
+        /Mac project .* with no iOS target/,
+      );
+    });
+
     it('refuses an Expo project', () => {
       expect(() => ensureMacProject({ kind: 'expo', projectDir: tempDir })).toThrow(
         /Expo project .* with no macOS target/,
       );
     });
+  });
+});
+
+describe('platform selection', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-run-platform-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  function resolve(options: { requested?: string; instanceId?: string; sdkroots?: string[] }) {
+    let detection: object = { kind: 'sample' };
+    if (options.sdkroots) {
+      const xcodeproj = path.join(tempDir, 'App.xcodeproj');
+      fs.mkdirSync(xcodeproj);
+      fs.writeFileSync(
+        path.join(xcodeproj, 'project.pbxproj'),
+        options.sdkroots.map((sdk) => `SDKROOT = ${sdk};\n`).join(''),
+      );
+      detection = { kind: 'native-ios', projectDir: tempDir };
+    }
+    const cmd = new Run([], {} as never) as unknown as {
+      resolvePlatform(options: object): string;
+    };
+    return cmd.resolvePlatform({ ...options, detection });
+  }
+
+  it.each([
+    [{}, 'ios'],
+    [{ requested: 'macos' }, 'macos'],
+    [{ instanceId: 'macos_euna_abc' }, 'macos'],
+    [{ instanceId: 'ios_euna_abc' }, 'ios'],
+    [{ sdkroots: ['macosx'] }, 'macos'],
+    [{ sdkroots: ['iphoneos', 'macosx'] }, 'ios'],
+    [{ sdkroots: ['iphoneos'] }, 'ios'],
+    [{ requested: 'ios', sdkroots: ['macosx'] }, 'ios'],
+  ])('%j runs on %s', (options, expected) => {
+    expect(resolve(options)).toBe(expected);
+  });
+
+  it('refuses an ID of another platform', () => {
+    expect(() => resolve({ requested: 'ios', instanceId: 'macos_euna_abc' })).toThrow(
+      'macos_euna_abc is not an iOS instance. Pass its platform: lim run macos.',
+    );
+  });
+
+  it('asks for the platform when the ID does not tell it', () => {
+    expect(() => resolve({ instanceId: 'u/u123/preview' })).toThrow("Can't tell the platform");
+  });
+
+  it('keeps --ios-id as a hidden alias of ios --id', () => {
+    expect(Run.flags['ios-id']).toMatchObject({ hidden: true, exclusive: ['id'] });
+    expect(Run.args.platform.options).toEqual(['ios', 'macos']);
   });
 });
 

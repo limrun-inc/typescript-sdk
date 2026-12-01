@@ -206,11 +206,17 @@ export function detectProject(root = process.cwd()): ProjectDetection {
   return { kind: 'sample' };
 }
 
-// Build settings that put a target on the Mac. Mac Catalyst targets build with
-// the iOS SDK, so SUPPORTS_MACCATALYST is deliberately not a match.
-const PBXPROJ_MACOS_RE = /\bSDKROOT\s*=\s*"?macosx"?\s*;|\bSUPPORTED_PLATFORMS\s*=\s*"[^"]*\bmacosx\b/;
+// Build settings that put a target on a platform. Mac Catalyst targets build
+// with the iOS SDK, so SUPPORTS_MACCATALYST is deliberately not a Mac match.
+const PBXPROJ_TARGET_RE = {
+  macos: /\bSDKROOT\s*=\s*"?macosx"?\s*;|\bSUPPORTED_PLATFORMS\s*=\s*"[^"]*\bmacosx\b/,
+  ios: /\bSDKROOT\s*=\s*"?iphoneos"?\s*;|\bSUPPORTED_PLATFORMS\s*=\s*"[^"]*\biphone(?:os|simulator)\b/,
+};
 // XcodeGen targets: `platform: macOS`, or a list that includes it.
-const XCODEGEN_MACOS_RE = /^\s*(?:-\s*)?platform:\s*(?:\[[^\]\n]*\bmacOS\b[^\]\n]*\]|macOS\b)/m;
+const XCODEGEN_TARGET_RE = {
+  macos: /^\s*(?:-\s*)?platform:\s*(?:\[[^\]\n]*\bmacOS\b[^\]\n]*\]|macOS\b)/m,
+  ios: /^\s*(?:-\s*)?platform:\s*(?:\[[^\]\n]*\biOS\b[^\]\n]*\]|iOS\b)/m,
+};
 
 function readTextFile(filePath: string): string | undefined {
   if (!isPlainFile(filePath)) return undefined;
@@ -221,18 +227,25 @@ function readTextFile(filePath: string): string | undefined {
   }
 }
 
-/**
- * Whether the Xcode project in `projectDir` has a target that builds with the
- * macosx SDK. Reads every .xcodeproj (and XcodeGen project.yml) up to two
- * folders deep, so a workspace that references a nested project is covered.
- */
-export function hasMacosTarget(projectDir: string): boolean {
+// Reads every .xcodeproj (and XcodeGen project.yml) up to two folders deep,
+// so a workspace that references a nested project is covered.
+function hasXcodeTarget(projectDir: string, platform: 'ios' | 'macos'): boolean {
   for (const dir of walkDirs(projectDir)) {
-    if (XCODEGEN_MACOS_RE.test(readTextFile(path.join(dir, 'project.yml')) ?? '')) return true;
+    if (XCODEGEN_TARGET_RE[platform].test(readTextFile(path.join(dir, 'project.yml')) ?? '')) return true;
     for (const project of iosProjectFiles(dir).projects) {
       const pbxproj = readTextFile(path.join(dir, project, 'project.pbxproj'));
-      if (pbxproj && PBXPROJ_MACOS_RE.test(pbxproj)) return true;
+      if (pbxproj && PBXPROJ_TARGET_RE[platform].test(pbxproj)) return true;
     }
   }
   return false;
+}
+
+/** Whether the Xcode project in `projectDir` has a target that builds with the macosx SDK. */
+export function hasMacosTarget(projectDir: string): boolean {
+  return hasXcodeTarget(projectDir, 'macos');
+}
+
+/** Whether the Xcode project in `projectDir` has a target that builds with the iOS SDK. */
+export function hasIosTarget(projectDir: string): boolean {
+  return hasXcodeTarget(projectDir, 'ios');
 }

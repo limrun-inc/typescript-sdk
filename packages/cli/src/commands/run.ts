@@ -1,12 +1,12 @@
 import { delegatedPermissionsFromFlags } from '../lib/delegated-permissions';
 import os from 'os';
 import path from 'path';
-import { Flags } from '@oclif/core';
+import { Args, Flags } from '@oclif/core';
 import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
 import { readConfig, registerCreatedInstance } from '../lib/config';
-import { detectProject, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
+import { detectProject, hasIosTarget, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
@@ -32,6 +32,8 @@ const EXPO_SKILL = 'limrun-expo-development';
 const MACOS_SKILL = 'limrun-macos';
 type DetectedProject = Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>;
 type RunFlow = 'existing_project' | 'sample' | 'unknown';
+const RUN_PLATFORMS = ['ios', 'macos'] as const;
+type RunPlatform = (typeof RUN_PLATFORMS)[number];
 type RunFailureStage =
   | 'initialization'
   | 'project_detection'
@@ -64,31 +66,41 @@ export default class Run extends BaseCommand {
     'api-key': BaseCommand.baseFlags['api-key'],
     quiet: BaseCommand.baseFlags.quiet,
   } as unknown as typeof BaseCommand.baseFlags;
+  static args = {
+    platform: Args.string({
+      description:
+        'Platform to run on. Defaults to the one the project in this folder targets, or ios when it targets several or there is no project.',
+      options: [...RUN_PLATFORMS],
+      required: false,
+    }),
+  };
   static flags = {
     ...BaseCommand.permissionFlags,
     ...snapshotFlags,
-    'ios-id': Flags.string({
+    id: Flags.string({
       description:
-        'Attach this existing iOS simulator before building, so the console can stream build output live.',
-      exclusive: ['macos-id'],
+        'Existing instance to run the app on, such as the one open in the console: an iOS simulator or a macOS instance. Without it, one is created.',
     }),
-    'macos-id': Flags.string({
-      description:
-        'Build a Mac app with --sdk macosx and install it on this existing macOS instance. Uses the Mac project in the current folder, or clones the macOS sample when there is none.',
-      exclusive: ['ios-id'],
+    // Kept for the console's onboarding prompt and older docs: lim run ios --id <id>.
+    'ios-id': Flags.string({
+      description: 'Same as `lim run ios --id <id>`.',
+      hidden: true,
+      exclusive: ['id'],
     }),
   };
   static hiddenAliases = ['go'];
   static summary = 'Get started with Limrun';
   static description =
-    'Prepare your app for Limrun, or launch a working sample in a cloud simulator. With --macos-id, build a Mac app and run it on that macOS instance.';
+    'Build your app, or a working sample when the folder has no project, and run it on a Limrun iOS simulator or macOS instance. Installs the Limrun agent skills for the platform.';
   static examples = [
     '<%= config.bin %> run',
-    '<%= config.bin %> run --ios-id ios_abc123',
-    '<%= config.bin %> run --macos-id macos_abc123',
+    '<%= config.bin %> run ios --id ios_abc123',
+    '<%= config.bin %> run macos --id macos_abc123',
+    '<%= config.bin %> run macos',
   ];
   private reporter = new ProgressReporter(() => this.shouldSuppressInfo());
   private runFailureStage: RunFailureStage = 'initialization';
+  private platform: RunPlatform = 'ios';
   private iosInstanceId: string | undefined;
   private macosInstanceId: string | undefined;
 
@@ -98,25 +110,32 @@ export default class Run extends BaseCommand {
     let flow: RunFlow = 'unknown';
     let quiet = false;
     try {
-      const { flags } = await this.parse(Run);
+      const { args, flags } = await this.parse(Run);
       this.setParsedFlags(flags);
       quiet = Boolean(flags.quiet);
-      this.iosInstanceId = flags['ios-id'];
-      this.macosInstanceId = flags['macos-id'];
 
       this.runFailureStage = 'project_detection';
       const detection = detectProject(process.cwd());
       projectKind = detection.kind;
+      const instanceId = flags.id ?? flags['ios-id'];
+      this.platform = this.resolvePlatform({
+        requested: (args.platform as RunPlatform | undefined) ?? (flags['ios-id'] ? 'ios' : undefined),
+        instanceId,
+        detection,
+      });
+      if (this.platform === 'macos') this.macosInstanceId = instanceId;
+      else this.iosInstanceId = instanceId;
       await captureTelemetry('cli_run_started', {
         project_kind: projectKind,
+        platform: this.platform,
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
         explicit_macos: Boolean(this.macosInstanceId),
       });
 
       this.runFailureStage = 'project_selection';
-      if (this.macosInstanceId && detection.kind !== 'sample') {
-        this.ensureMacProject(detection);
+      if (detection.kind !== 'sample') {
+        this.ensureProjectTargetsPlatform(detection);
       }
       const useDetectedProject =
         detection.kind !== 'sample' ? await this.shouldUseDetectedProject(detection) : false;
@@ -134,7 +153,7 @@ export default class Run extends BaseCommand {
 
       const apiKey = flags['api-key'] || readConfig().apiKey;
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
-      if (this.macosInstanceId && detection.kind === 'native-ios' && useDetectedProject) {
+      if (this.platform === 'macos' && detection.kind === 'native-ios' && useDetectedProject) {
         await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], apiKey, allowAuthRetry);
       } else if (detection.kind === 'native-ios' && useDetectedProject) {
         await this.setupExistingProject(
@@ -193,7 +212,7 @@ export default class Run extends BaseCommand {
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
     this.reporter.success(
-      `Detected ${this.macosInstanceId ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
+      `Detected ${this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
     );
     this.runFailureStage = 'skills_install';
     const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
@@ -223,21 +242,61 @@ export default class Run extends BaseCommand {
     this.outputNextSteps(projectRoot, 'Make a change and rebuild with Limrun skills.');
   }
 
-  // A Mac run builds with the macosx SDK, so the project must have a Mac target.
-  // Without one, stop before anything is created: cloning the Mac sample into
-  // someone's iOS or Expo project is never what they meant.
-  private ensureMacProject(detection: DetectedProject): void {
-    if (detection.kind === 'native-ios' && hasMacosTarget(detection.projectDir)) {
-      return;
+  // The platform comes from the argument, the instance ID's prefix, or what the
+  // project in this folder targets, in that order.
+  private resolvePlatform({
+    requested,
+    instanceId,
+    detection,
+  }: {
+    requested: RunPlatform | undefined;
+    instanceId: string | undefined;
+    detection: ProjectDetection;
+  }): RunPlatform {
+    const fromId = instanceId ? platformFromInstanceId(instanceId) : undefined;
+    if (requested && fromId && requested !== fromId) {
+      this.error(
+        `${instanceId} is not ${platformLabel(requested)} instance. Pass its platform: lim run ${fromId}.`,
+      );
     }
-    const kind = detection.kind === 'expo' ? 'an Expo' : 'an iOS';
-    this.error(
-      `Found ${kind} project at ${userFacingAbsolutePath(
-        detection.projectDir,
-      )} with no macOS target, so it can't be ` +
-        'built with --sdk macosx. Add a macOS target to it, or run this command from an empty folder ' +
-        'to clone the macOS sample app.',
-    );
+    if (requested) return requested;
+    if (fromId) return fromId;
+    if (instanceId) {
+      this.error(`Can't tell the platform of ${instanceId}. Pass it: lim run ios|macos --id ${instanceId}.`);
+    }
+    if (
+      detection.kind === 'native-ios' &&
+      hasMacosTarget(detection.projectDir) &&
+      !hasIosTarget(detection.projectDir)
+    ) {
+      return 'macos';
+    }
+    return 'ios';
+  }
+
+  // Stop before anything is created when the project can't be built for the
+  // platform: cloning the Mac sample into someone's iOS or Expo project, or
+  // building a Mac-only project for a simulator, is never what they meant.
+  private ensureProjectTargetsPlatform(detection: DetectedProject): void {
+    const projectPath = userFacingAbsolutePath(detection.projectDir);
+    if (this.platform === 'macos') {
+      if (detection.kind === 'native-ios' && hasMacosTarget(detection.projectDir)) return;
+      const kind = detection.kind === 'expo' ? 'an Expo' : 'an iOS';
+      this.error(
+        `Found ${kind} project at ${projectPath} with no macOS target, so it can't be built with ` +
+          '--sdk macosx. Add a macOS target to it, or run this command from an empty folder to clone ' +
+          'the macOS sample app.',
+      );
+    }
+    if (
+      detection.kind === 'native-ios' &&
+      hasMacosTarget(detection.projectDir) &&
+      !hasIosTarget(detection.projectDir)
+    ) {
+      this.error(
+        `Found a Mac project at ${projectPath} with no iOS target. Run it on a Mac with \`lim run macos\`.`,
+      );
+    }
   }
 
   private async shouldUseDetectedProject(detection: DetectedProject): Promise<boolean> {
@@ -245,7 +304,7 @@ export default class Run extends BaseCommand {
       return true;
     }
     const projectPath = interactivePathLabel(humanPath(detection.projectDir));
-    const projectKind = this.macosInstanceId ? 'a Mac' : 'an iOS/Expo';
+    const projectKind = this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo';
     const response = await prompts(
       {
         type: 'select',
@@ -304,7 +363,7 @@ export default class Run extends BaseCommand {
   }
 
   private async promptSampleKind(): Promise<SampleKind> {
-    if (this.macosInstanceId) {
+    if (this.platform === 'macos') {
       return 'macos';
     }
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
@@ -395,7 +454,12 @@ export default class Run extends BaseCommand {
         let simulator =
           this.iosInstanceId ? await this.client.iosInstances.get(this.iosInstanceId) : undefined;
         this.runFailureStage = 'macos_attach';
-        const macos = this.macosInstanceId ? await this.readyMacosInstance(this.macosInstanceId) : undefined;
+        const macos =
+          this.platform !== 'macos' ? undefined
+          : this.macosInstanceId ? await this.readyMacosInstance(this.macosInstanceId)
+          : await this.reporter.withProgress('Creating a Limrun macOS instance', () =>
+              this.createMacosInstance(displayName, labels),
+            );
         this.runFailureStage = 'instance_create';
         const sandbox = await this.reporter.withProgress('Preparing a Limrun Xcode build sandbox', () =>
           this.client.xcodeInstances.create({
@@ -524,6 +588,21 @@ export default class Run extends BaseCommand {
     }
   }
 
+  // Created before building, unlike a simulator: a Mac build installs only on
+  // a Mac that is already attached.
+  private async createMacosInstance(
+    displayName: string,
+    labels: Record<string, string>,
+  ): Promise<MacosInstance> {
+    const instance = await this.client.macosInstances.create({
+      wait: true,
+      reuseIfExists: true,
+      metadata: { displayName, labels },
+    });
+    registerCreatedInstance(instance);
+    return instance;
+  }
+
   private async readyMacosInstance(id: string): Promise<MacosInstance> {
     const instance = await this.client.macosInstances.get(id);
     if (instance.status.state !== 'ready' || !instance.status.apiUrl) {
@@ -549,6 +628,14 @@ export default class Run extends BaseCommand {
     this.output('');
     this.output(`- Prompt it: "${prompt}"`);
   }
+}
+
+function platformFromInstanceId(id: string): RunPlatform | undefined {
+  return RUN_PLATFORMS.find((platform) => id.startsWith(`${platform}_`));
+}
+
+function platformLabel(platform: RunPlatform): string {
+  return platform === 'macos' ? 'a macOS' : 'an iOS';
 }
 
 function iosSampleApps(): SampleApp[] {

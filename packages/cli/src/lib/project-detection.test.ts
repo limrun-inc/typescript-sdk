@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { hasMacosTarget } from './project-detection';
+import { hasIosTarget, hasMacosTarget } from './project-detection';
 
 describe('hasMacosTarget', () => {
   let projectDir: string;
@@ -63,5 +63,15 @@ describe('hasMacosTarget', () => {
 
   it('is false without a project', () => {
     expect(hasMacosTarget(projectDir)).toBe(false);
+    expect(hasIosTarget(projectDir)).toBe(false);
+  });
+
+  it.each([
+    ['SDKROOT = iphoneos;', true],
+    ['SDKROOT = auto;\n\t\t\t\tSUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";', true],
+    ['SDKROOT = macosx;', false],
+  ])('hasIosTarget reads %s', (settings, expected) => {
+    writePbxproj('.', settings);
+    expect(hasIosTarget(projectDir)).toBe(expected);
   });
 });
