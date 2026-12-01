@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { hasIosTarget, hasMacosTarget } from './project-detection';
+import { detectAndroidProject, hasIosTarget, hasMacosTarget } from './project-detection';
 
 describe('hasMacosTarget', () => {
   let projectDir: string;
@@ -73,5 +73,49 @@ describe('hasMacosTarget', () => {
   ])('hasIosTarget reads %s', (settings, expected) => {
     writePbxproj('.', settings);
     expect(hasIosTarget(projectDir)).toBe(expected);
+  });
+});
+
+describe('detectAndroidProject', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-android-project-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function write(relativePath: string, content = ''): void {
+    const file = path.join(root, relativePath);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+
+  it('finds an app module applied through the version catalog', () => {
+    write('settings.gradle.kts', 'include(":app")\n');
+    write('app/build.gradle.kts', 'plugins {\n    alias(libs.plugins.android.application)\n}\n');
+    expect(detectAndroidProject(root)).toBe(root);
+  });
+
+  it('finds a Groovy app in a subfolder', () => {
+    write('android/settings.gradle', "include ':app'\n");
+    write('android/app/build.gradle', "apply plugin: 'com.android.application'\n");
+    expect(detectAndroidProject(root)).toBe(path.join(root, 'android'));
+  });
+
+  it('ignores a Gradle project without an Android app', () => {
+    write('settings.gradle.kts', 'include(":lib")\n');
+    write('lib/build.gradle.kts', 'plugins { kotlin("jvm") }\n');
+    expect(detectAndroidProject(root)).toBeUndefined();
+  });
+
+  it("leaves an Expo app's generated android folder to the Expo flow", () => {
+    write('package.json', JSON.stringify({ dependencies: { expo: '56.0.0' } }));
+    write('app.json', '{}');
+    write('android/settings.gradle', '');
+    write('android/app/build.gradle', "apply plugin: 'com.android.application'\n");
+    expect(detectAndroidProject(root)).toBeUndefined();
   });
 });

@@ -239,11 +239,222 @@ describe('platform selection', () => {
 
   it('keeps --ios-id as a hidden alias of ios --id', () => {
     expect(Run.flags['ios-id']).toMatchObject({ hidden: true, exclusive: ['id'] });
-    expect(Run.args.platform.options).toEqual(['ios', 'macos']);
+    expect(Run.args.platform.options).toEqual(['ios', 'macos', 'android']);
   });
 });
 
-it('keeps the macOS sample out of the iOS sample picker', () => {
+it('keeps the macOS and Android samples out of the iOS sample picker', () => {
   const ios = Object.values(SAMPLE_APPS).filter((sample) => sample.platform === 'ios');
   expect(ios.map((sample) => sample.kind)).toEqual(['swift', 'expo56', 'bazel']);
+});
+
+const readyEmulator = {
+  metadata: { id: 'android_test' },
+  status: {
+    state: 'ready',
+    apiUrl: 'https://emu.example',
+    signedStreamUrl: 'https://console.example/signed',
+  },
+};
+
+function androidRun({
+  androidInstanceId = 'android_test' as string | null,
+  exitCode = 0,
+  stderr = [] as string[],
+  status = { attached: true, installedLastBuild: true } as object,
+} = {}) {
+  const cmd = new Run([], {} as never);
+  const calls: string[] = [];
+  const stdout = new EventEmitter();
+  const stderrStream = new EventEmitter();
+  const gradle = {
+    attachEmulator: jest.fn(async () => {
+      calls.push('attachEmulator');
+      return status;
+    }),
+    getEmulator: jest.fn(async () => status),
+    sync: jest.fn(async () => {
+      calls.push('sync');
+    }),
+    gradlebuild: jest.fn(() => {
+      calls.push('gradlebuild');
+      const result = new Promise((resolve) =>
+        setImmediate(() => {
+          for (const line of stderr) stderrStream.emit('data', line);
+          resolve({ exitCode });
+        }),
+      );
+      return Object.assign(result, { stdout, stderr: stderrStream });
+    }),
+  };
+  const client = {
+    androidInstances: {
+      get: jest.fn().mockResolvedValue(readyEmulator),
+      create: jest.fn(async () => {
+        calls.push('createEmulator');
+        return readyEmulator;
+      }),
+      delete: jest.fn().mockResolvedValue(undefined),
+    },
+    gradleInstances: {
+      create: jest.fn().mockResolvedValue({ metadata: { id: 'gradle_test' } }),
+      createClient: async () => gradle,
+    },
+  };
+  Object.defineProperty(cmd, 'client', { value: client });
+  Object.assign(cmd, {
+    platform: 'android',
+    androidInstanceId: androidInstanceId ?? undefined,
+    _parsedFlags: { 'no-snapshot': true },
+    withAuth: async (fn: () => Promise<unknown>) => fn(),
+    reporter: {
+      withProgress: (_label: string, fn: () => Promise<unknown>) => fn(),
+      start: jest.fn(),
+      stop: jest.fn(),
+      appendLog: jest.fn(),
+    },
+    outputProjectRecovery: jest.fn(),
+    consoleStreamUrl: (id: string) => `https://console.example/stream/${id}`,
+    info: jest.fn(),
+  });
+  const launch = cmd as unknown as { buildAndLaunchProject(options: object): Promise<string> };
+  return {
+    client,
+    gradle,
+    calls,
+    launch: () => launch.buildAndLaunchProject({ projectRoot: '/repo', failureLabel: 'Build failed' }),
+  };
+}
+
+describe('lim run android', () => {
+  it('attaches the emulator before building and checks the install the build made', async () => {
+    const { client, gradle, calls, launch } = androidRun();
+
+    await expect(launch()).resolves.toBe('https://console.example/signed');
+
+    expect(client.gradleInstances.create).toHaveBeenCalledWith(
+      expect.objectContaining({ wait: true, reuseIfExists: true }),
+    );
+    expect(calls).toEqual(['attachEmulator', 'sync', 'gradlebuild']);
+    expect(gradle.getEmulator).toHaveBeenCalled();
+    expect(client.androidInstances.create).not.toHaveBeenCalled();
+  });
+
+  it('creates an emulator after a successful build when no ID is given', async () => {
+    const { client, calls, launch } = androidRun({ androidInstanceId: null });
+
+    await expect(launch()).resolves.toBe('https://console.example/signed');
+
+    expect(calls).toEqual(['sync', 'gradlebuild', 'createEmulator', 'attachEmulator']);
+    expect(client.androidInstances.create).toHaveBeenCalledWith(
+      expect.objectContaining({ wait: true, reuseIfExists: true }),
+    );
+  });
+
+  it('turns the install warning into an error with a way out', async () => {
+    const { client, launch } = androidRun({
+      stderr: [
+        'Warning: failed to sync APK to emulator: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.example.app signatures do not match newer version; ignoring!]',
+      ],
+      status: { attached: true, installedLastBuild: false },
+    });
+
+    await expect(launch()).rejects.toThrow(
+      'lim android adb-shell --id android_test -- pm uninstall com.example.app',
+    );
+    // The caller's emulator is never deleted.
+    expect(client.androidInstances.delete).not.toHaveBeenCalled();
+  });
+
+  it('fails when the attached emulator did not get the build', async () => {
+    const { launch } = androidRun({ status: { attached: true, installedLastBuild: false } });
+
+    await expect(launch()).rejects.toThrow('the built app was not installed on it');
+  });
+
+  it('deletes the emulator it created when the install fails', async () => {
+    const { client, launch } = androidRun({
+      androidInstanceId: null,
+      status: { attached: true, installedLastBuild: false, installError: 'boom' },
+    });
+
+    await expect(launch()).rejects.toThrow('Failed to install the built app on the emulator: boom');
+    expect(client.androidInstances.delete).toHaveBeenCalledWith('android_test');
+  });
+
+  it('does not create an emulator when the build fails', async () => {
+    const { client, launch } = androidRun({ androidInstanceId: null, exitCode: 1 });
+
+    await expect(launch()).rejects.toThrow('Build failed with exit code 1');
+    expect(client.androidInstances.create).not.toHaveBeenCalled();
+  });
+
+  it('clones the Kotlin sample', () => {
+    expect(SAMPLE_APPS.android).toMatchObject({
+      platform: 'android',
+      repo: 'https://github.com/limrun-inc/sample-kotlin-minapi-33',
+    });
+  });
+});
+
+describe('Android project selection', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-run-android-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  function command(platform: string) {
+    const cmd = new Run([], {} as never);
+    Object.assign(cmd, { platform });
+    return cmd as unknown as {
+      resolvePlatform(options: object): string;
+      projectForPlatform(detection: object, androidDir: string | undefined): object | undefined;
+      projectSkills(project: object): string[];
+      ensureProjectTargetsPlatform(project: object): void;
+    };
+  }
+
+  it.each([
+    [{ instanceId: 'android_euna_abc' }, 'android'],
+    [{ androidDir: '/repo' }, 'android'],
+  ])('%j runs on %s', (options, expected) => {
+    expect(command('ios').resolvePlatform({ detection: { kind: 'sample' }, ...options })).toBe(expected);
+  });
+
+  it('keeps iOS as the default when an Xcode project sits next to the Android app', () => {
+    const detection = { kind: 'native-ios', projectDir: '/repo/ios' };
+    expect(command('ios').resolvePlatform({ detection, androidDir: '/repo/android' })).toBe('ios');
+  });
+
+  it('builds the Android app, not the Xcode project next to it', () => {
+    const detection = { kind: 'native-ios', projectDir: '/repo/ios' };
+    expect(command('android').projectForPlatform(detection, '/repo/android')).toEqual({
+      kind: 'android',
+      projectDir: '/repo/android',
+    });
+  });
+
+  it('builds an Expo app with Gradle and adds the Expo skill', () => {
+    const cmd = command('android');
+    const detection = { kind: 'expo', projectDir: '/repo' };
+    const project = cmd.projectForPlatform(detection, undefined)!;
+    expect(project).toBe(detection);
+    expect(cmd.projectSkills(project)).toEqual([
+      'limrun-gradle',
+      'limrun-android-emulator',
+      'limrun-expo-development',
+    ]);
+  });
+
+  it('refuses an iOS-only project', () => {
+    const projectDir = tempDir;
+    expect(() => command('android').ensureProjectTargetsPlatform({ kind: 'native-ios', projectDir })).toThrow(
+      /iOS project .* with no Android app/,
+    );
+  });
 });
