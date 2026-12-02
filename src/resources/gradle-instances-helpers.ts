@@ -1,15 +1,13 @@
 import { DeviceDetachUnavailableError } from '../device-detach';
-import { directInstanceHttpError } from '../internal/direct-instance-errors';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import {
   GradleSnapshotRequestUnavailableError,
   GradleSnapshotTimeoutError,
   isGradleRestoreTerminal,
   type GradleInstanceSnapshot,
-  type GradleSnapshotRequest,
   type GradleSnapshotRestoreOptions,
 } from '../gradle-snapshot';
-import { sleep } from '../internal/utils/sleep';
 import type { AndroidInstance } from './android-instances';
 import { pullBuildFile } from '../internal/build-pull-file';
 import { normalizeAssetUpload, type BuildUpload } from '../lib/asset-permissions';
@@ -315,45 +313,33 @@ class GradleInstancesHelpers extends GradleInstances {
       },
 
       async restoreSnapshot({ onUpdate, timeoutMs = RESTORE_TIMEOUT_MS, key, restoreKeys, encryptionKey }) {
-        const snapshotRequest = async (body?: GradleSnapshotRequest): Promise<GradleInstanceSnapshot> => {
-          const response = await nodeProxyTransport.fetch(`${apiUrl}/snapshot`, {
-            method: body ? 'POST' : 'GET',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            ...(body ? { body: JSON.stringify(body) } : {}),
-          });
-          if (response.status === 404) {
-            await response.text().catch(() => undefined);
-            throw new GradleSnapshotRequestUnavailableError();
-          }
-          if (!response.ok) {
-            // The body is the daemon's reason, which never repeats the encryption key.
-            throw directInstanceHttpError(
-              'Disk snapshot request',
-              response.status,
-              (await response.text()).trim(),
-              response.headers,
-            );
-          }
-          return instanceSnapshot((await response.json()) as InstanceSnapshotReport);
-        };
-        const deadline = Date.now() + timeoutMs;
-        let state = await snapshotRequest({
-          ...(key !== undefined && { key }),
-          ...(restoreKeys !== undefined && { restoreKeys }),
-          ...(encryptionKey !== undefined && { encryptionKey }),
-        });
         let reported = '';
-        for (;;) {
-          const seen = `${state.restore.phase}/${state.restore.reason ?? ''}`;
-          if (seen !== reported) {
-            reported = seen;
-            onUpdate?.(state);
-          }
-          if (isGradleRestoreTerminal(state.restore.phase)) return state;
-          if (Date.now() >= deadline) throw new GradleSnapshotTimeoutError('restore', timeoutMs, state);
-          await sleep(1000);
-          state = await snapshotRequest();
-        }
+        let state: GradleInstanceSnapshot | undefined;
+        await followDaemonSnapshot<InstanceSnapshotReport>({
+          apiUrl,
+          token,
+          request: {
+            ...(key !== undefined && { key }),
+            ...(restoreKeys !== undefined && { restoreKeys }),
+            ...(encryptionKey !== undefined && { encryptionKey }),
+          },
+          timeoutMs,
+          onStatus: (report) => {
+            const current = instanceSnapshot(report);
+            state = current;
+            const seen = `${current.restore.phase}/${current.restore.reason ?? ''}/${
+              current.restore.doneBytes ?? ''
+            }`;
+            if (seen !== reported) {
+              reported = seen;
+              onUpdate?.(current);
+            }
+            return isGradleRestoreTerminal(current.restore.phase);
+          },
+          unavailableError: () => new GradleSnapshotRequestUnavailableError(),
+          timeoutError: () => new GradleSnapshotTimeoutError('restore', timeoutMs, state),
+        });
+        return state!;
       },
     };
   }

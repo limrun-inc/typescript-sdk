@@ -76,6 +76,9 @@ describe('macOS client', () => {
   let apiUrl: string;
   const requests: Array<{ method: string; path: string; auth?: string; body: unknown }> = [];
   const signals: Array<Record<string, unknown>> = [];
+  // Whether the instance serves POST /snapshot and its status stream, as limacvm does since they
+  // were added; an older one answers 404 and restores over signaling only.
+  let servesSnapshotRequests = false;
   const signalingUrls: string[] = [];
 
   // Replies to a signaling request, as limacvm does; streams send several messages.
@@ -176,7 +179,31 @@ describe('macOS client', () => {
           ...(req.headers.authorization && { auth: req.headers.authorization }),
           body,
         });
-        if (req.url === '/exec') {
+        if (servesSnapshotRequests && req.url === '/snapshot') {
+          const save = { phase: 'idle' };
+          if (req.method === 'POST') {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ restore: { phase: 'resolving' }, save }));
+          } else {
+            const events = [
+              { restore: { phase: 'downloading', key: 'my-mac', bytes: 10, doneBytes: 4 }, save },
+              {
+                restore: {
+                  phase: 'restored',
+                  key: 'my-mac',
+                  matchKind: 'exact_hit',
+                  bytes: 10,
+                  doneBytes: 10,
+                },
+                save,
+              },
+            ];
+            res.setHeader('Content-Type', 'text/event-stream');
+            res.end(
+              events.map((e, i) => `id: ${i + 1}\nevent: snapshot\ndata: ${JSON.stringify(e)}\n\n`).join(''),
+            );
+          }
+        } else if (req.url === '/exec') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ execId: 'run-1' }));
         } else if (req.url!.startsWith('/exec/run-1/events')) {
@@ -259,8 +286,10 @@ describe('macOS client', () => {
       expect(restored).toEqual({ phase: 'restored', key: 'my-mac', matchKind: 'exact_hit' });
       expect(progress).toEqual(['resolving', 'downloading', 'restored']);
 
+      // This instance predates POST /snapshot, so the restore falls back to signaling.
       expect(requests.filter((r) => r.method === 'POST').map((r) => [r.path, r.auth])).toEqual([
         ['/exec', 'Bearer control'],
+        ['/snapshot', 'Bearer control'],
       ]);
       expect(sent()).toEqual([
         { type: 'enableSsh', publicKey: 'ssh-ed25519 AAAA test' },
@@ -276,6 +305,39 @@ describe('macOS client', () => {
       mac.disconnect();
     }
     expect(mac.getConnectionState()).toBe('disconnected');
+  });
+
+  test('restores through POST /snapshot and its stream when the instance serves them', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    servesSnapshotRequests = true;
+    requests.length = 0;
+    signals.length = 0;
+    try {
+      const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+      const progress: string[] = [];
+      const restored = await mac.restoreSnapshot({
+        key: 'my-mac',
+        encryptionKey,
+        onProgress: (p) => progress.push(`${p.phase} ${p.doneBytes ?? 0}`),
+      });
+      expect(restored).toEqual({
+        phase: 'restored',
+        key: 'my-mac',
+        matchKind: 'exact_hit',
+        totalBytes: 10,
+        doneBytes: 10,
+      });
+      expect(progress).toEqual(['resolving 0', 'downloading 4', 'restored 10']);
+      expect(requests.map((r) => [r.method, r.path, r.auth, r.body])).toEqual([
+        ['POST', '/snapshot', 'Bearer control', { key: 'my-mac', encryptionKey }],
+        ['GET', '/snapshot', 'Bearer control', undefined],
+      ]);
+      expect(signals).toEqual([]);
+    } finally {
+      servesSnapshotRequests = false;
+      mac.disconnect();
+    }
   });
 
   test('records the screen, runs apps, captures logs, events and performance, and trusts CAs', async () => {
