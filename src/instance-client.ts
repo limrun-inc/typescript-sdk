@@ -27,7 +27,7 @@ import {
 import { deriveDestinationTunnelURL } from './internal/destination-tunnel-url';
 import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/blocked-domains';
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
-import { persistFields, type PersistOption } from './internal/persist-option';
+import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
 import type { PerformanceSample, SessionLogLine, SessionEvent } from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
@@ -350,6 +350,17 @@ export type InstanceClient = {
   startEventCapture: (options?: { persist?: PersistOption }) => Promise<void>;
   /** Stop the active event capture. */
   stopEventCapture: () => Promise<void>;
+  /**
+   * Start saving the running apps' {@link PerformanceSample}s. The instance
+   * samples whether or not anything listens, so this capture always persists:
+   * it is uploaded to Limrun's bucket when it stops or the instance
+   * terminates, kept for `ttlSeconds` (server default 72h); list it with
+   * `androidInstances.listPerformanceCaptures`. One performance capture runs
+   * at a time; the server rejects a second start.
+   */
+  startPerformanceCapture: (options?: { ttlSeconds?: number }) => Promise<void>;
+  /** Stop the active performance capture and upload it. */
+  stopPerformanceCapture: () => Promise<void>;
   /**
    * Tail the live app log stream fed by {@link startAppLogCapture}. On
    * connect the instance replays its recent buffer (up to 1000 lines), then
@@ -1039,6 +1050,20 @@ type StopEventCaptureResultMessage = {
   error?: CommandError;
 };
 
+type StartPerformanceCaptureResultMessage = {
+  type: 'startPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
+type StopPerformanceCaptureResultMessage = {
+  type: 'stopPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
 type KnownCommandResultMessage =
   | ScreenshotResultMessage
   | GetElementTreeResultMessage
@@ -1065,7 +1090,9 @@ type KnownCommandResultMessage =
   | StartAppLogCaptureResultMessage
   | StopAppLogCaptureResultMessage
   | StartEventCaptureResultMessage
-  | StopEventCaptureResultMessage;
+  | StopEventCaptureResultMessage
+  | StartPerformanceCaptureResultMessage
+  | StopPerformanceCaptureResultMessage;
 
 type ServerMessage =
   | ScreenshotResponse
@@ -1106,6 +1133,8 @@ type CommandRequestMap = {
   stopAppLogCapture: {};
   startEventCapture: { persist?: boolean; ttlSeconds?: number };
   stopEventCapture: {};
+  startPerformanceCapture: { ttlSeconds?: number };
+  stopPerformanceCapture: {};
 };
 
 type CommandResultMap = {
@@ -1135,6 +1164,8 @@ type CommandResultMap = {
   stopAppLogCapture: EmptyCommandResult;
   startEventCapture: EmptyCommandResult;
   stopEventCapture: EmptyCommandResult;
+  startPerformanceCapture: EmptyCommandResult;
+  stopPerformanceCapture: EmptyCommandResult;
 };
 
 type PendingRequest<T> = {
@@ -1321,6 +1352,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'stopAppLogCaptureResult':
         case 'startEventCaptureResult':
         case 'stopEventCaptureResult':
+        case 'startPerformanceCaptureResult':
+        case 'stopPerformanceCaptureResult':
           return 'id' in message && typeof message.id === 'string';
         default:
           return false;
@@ -1604,6 +1637,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             stopAppLogCapture,
             startEventCapture,
             stopEventCapture,
+            startPerformanceCapture,
+            stopPerformanceCapture,
             streamAppLogCapture,
             streamEventCapture,
             streamPerformance: (handlers: PerformanceStreamHandlers) =>
@@ -1971,6 +2006,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
     const stopEventCapture = async (): Promise<void> => {
       await sendRequest('stopEventCapture', {});
+    };
+
+    const startPerformanceCapture = async (captureOptions?: { ttlSeconds?: number }): Promise<void> => {
+      await sendRequest('startPerformanceCapture', ttlFields(captureOptions?.ttlSeconds));
+    };
+
+    // The stop answers once the capture is uploaded, which grows with its length, as on iOS.
+    const stopPerformanceCapture = async (): Promise<void> => {
+      await sendRequest('stopPerformanceCapture', {}, 300_000);
     };
 
     const streamAppLogCapture = (handlers: {

@@ -1,6 +1,7 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { loadLastMacosInstance } from '../../lib/config';
+import { envInstanceTarget } from '../../lib/set-instance';
 
 export default class MacosGet extends BaseCommand {
   static summary = 'Get a macOS instance';
@@ -22,7 +23,7 @@ export default class MacosGet extends BaseCommand {
     const { args, flags } = await this.parse(MacosGet);
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastMacosInstance()) {
+    if (!args.id && !envInstanceTarget('macos') && !loadLastMacosInstance()) {
       this.info('No recent macOS instance found. Listing macOS instances instead.');
       await this.runListFallback('macos:list');
       return;

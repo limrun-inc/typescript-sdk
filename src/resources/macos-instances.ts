@@ -230,6 +230,16 @@ export namespace MacosInstanceCreateParams {
     clues?: Array<Spec.Clue>;
 
     /**
+     * HTTP headers the instance adds to its own requests to the named domains, next to
+     * `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
+     * itself and decrypts their HTTPS with a certificate authority the guest trusts, so
+     * an app that pins certificates or ships its own trust store cannot reach them. A
+     * tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
+     * The headers apply before the instance becomes ready.
+     */
+    egressHeaders?: Spec.EgressHeaders;
+
+    /**
      * Maximum runtime regardless of activity. Omit to use the organization's macOS
      * default. Set to "0" to disable the hard timeout.
      */
@@ -277,6 +287,19 @@ export namespace MacosInstanceCreateParams {
   }
 
   export namespace Spec {
+    export interface EgressHeaders {
+      /**
+       * One to 64 exact names such as `api.example.com`, or wildcards such as
+       * `*.example.com` that cover every subdomain but not the name itself.
+       */
+      domains: Array<string>;
+
+      /**
+       * One to 16 HTTP headers, by name, to add to those requests.
+       */
+      headers: { [name: string]: string };
+    }
+
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation';
 

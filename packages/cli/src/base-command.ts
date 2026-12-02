@@ -1672,21 +1672,31 @@ export abstract class BaseCommand extends Command {
   }
 
   // macOS commands never create an instance on their own, so a target is an
-  // explicit id or the last macOS instance created in this workspace.
+  // explicit id, the instance LIM_MACOS_INSTANCE_URL and LIM_MACOS_INSTANCE_TOKEN
+  // pin, or the last macOS instance created or set in this workspace.
   protected resolveMacosTarget(providedId: string | undefined): LastMacosInstance {
     const id = this._overrideInstanceId ?? providedId;
+    const envTarget = envInstanceTarget('macos');
     if (id) {
       if (!id.startsWith('macos_')) {
         throw new Error(`Expected a macOS instance, got ${id}`);
       }
       this._lastResolvedInstanceId = id;
+      // A pinned instance keeps its credentials when named by id, so it stays keyless.
+      if (envTarget?.id === id) return envTarget;
+      const last = loadLastMacosInstance();
+      if (last?.id === id && last.apiUrl && last.token) return last;
       return { id, type: 'macos' };
+    }
+    if (envTarget) {
+      this._lastResolvedInstanceId = envTarget.id;
+      return envTarget;
     }
     const target = loadLastMacosInstance();
     if (!target) {
       throw new Error(
         `No instance ID provided and no recent macOS instance found${this.scopeSuffix()}.\n` +
-          'Provide an instance ID or create one first with: lim macos create',
+          'Provide an instance ID, create one first with: lim macos create, or pin one with: lim macos set-instance',
       );
     }
     this._lastResolvedInstanceId = target.id;

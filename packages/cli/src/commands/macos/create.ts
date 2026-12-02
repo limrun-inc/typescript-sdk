@@ -27,6 +27,7 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
     '<%= config.bin %> macos create --tunnel staging',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
     '<%= config.bin %> macos create --record --events --perf --persist-ttl 24h',
     '<%= config.bin %> macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning',
     '<%= config.bin %> macos create --install ./build/Hello.app --launch-mode RelaunchIfRunning',
@@ -85,6 +86,19 @@ export default class MacosCreate extends BaseCommand {
         'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
       multiple: true,
     }),
+    'egress-domain': Flags.string({
+      description:
+        'Domain whose requests from the instance get the --egress-header headers, with no tunnel: an exact name, or a ' +
+        "'*.' wildcard that covers its subdomains but not the name itself. Apps that pin certificates cannot reach " +
+        "it, and a tunnel's domain takes precedence. Repeat to add more.",
+      multiple: true,
+    }),
+    'egress-header': Flags.string({
+      description:
+        "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains, " +
+        'next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
@@ -141,8 +155,18 @@ export default class MacosCreate extends BaseCommand {
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
+    let egressHeaders: { domains: string[]; headers: Record<string, string> } | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      const egressDomains = flags['egress-domain'] ?? [];
+      const egressHeaderMap = parseTunnelHeaders(flags['egress-header'], '--egress-header');
+      if (egressDomains.length > 0 && !egressHeaderMap) {
+        throw new Error('--egress-domain needs at least one --egress-header.');
+      }
+      if (egressHeaderMap && egressDomains.length === 0) {
+        throw new Error('--egress-header needs at least one --egress-domain.');
+      }
+      if (egressHeaderMap) egressHeaders = { domains: egressDomains, headers: egressHeaderMap };
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
@@ -184,6 +208,7 @@ export default class MacosCreate extends BaseCommand {
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(tunnelHeaders && { tunnelHeaders }),
+          ...(egressHeaders && { egressHeaders }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };

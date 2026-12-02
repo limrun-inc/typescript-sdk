@@ -108,12 +108,12 @@ export interface PerformanceThread {
 /**
  * One running app's resource use at one moment, the figures Xcode's debug
  * gauges show. iOS and Android instances sample every running app you
- * installed once a second, delivered live by `streamPerformance`; iOS also
- * stores them one-per-line in `performance` artifacts. Rates cover the second
- * since the previous sample of the same process, so a process's first sample
- * has none. On Android only an app's main process is sampled, the footprint is
- * its anonymous and shared memory in RAM plus swap, the peak is the highest
- * sampled footprint, and disk rates are absent.
+ * installed once a second, delivered live by `streamPerformance` and stored
+ * one-per-line in `performance` artifacts by a performance capture. Rates
+ * cover the second since the previous sample of the same process, so a
+ * process's first sample has none. On Android only an app's main process is
+ * sampled, the footprint is its anonymous and shared memory in RAM plus swap,
+ * and the peak is the highest sampled footprint.
  */
 export interface PerformanceSample {
   /** Epoch milliseconds, same clock as SessionLogLine. */

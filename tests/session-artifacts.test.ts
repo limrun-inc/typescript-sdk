@@ -41,14 +41,17 @@ describe('session artifact resources', () => {
     });
   });
 
-  test('lists iOS performance captures as their own kind', async () => {
+  test.each([
+    ['androidInstances', 'android_123', '/v1/android_instances/android_123/session_artifacts'],
+    ['iosInstances', 'ios_123', '/v1/ios_instances/ios_123/session_artifacts'],
+  ] as const)('lists performance captures from %s as their own kind', async (resourceName, id, pathname) => {
     const { client, requested } = clientReturning([
       { id: 'perf-1', kind: 'performance', downloadUrl: 'https://download.example.test/perf-1.jsonl' },
     ]);
 
-    const captures = await client.iosInstances.listPerformanceCaptures('ios_123');
+    const captures = await client[resourceName].listPerformanceCaptures(id);
 
-    expect(requested.url?.pathname).toBe('/v1/ios_instances/ios_123/session_artifacts');
+    expect(requested.url?.pathname).toBe(pathname);
     expect(requested.url?.searchParams.get('kind')).toBe('performance');
     expect(captures[0]).toMatchObject({ id: 'perf-1', kind: 'performance' });
   });

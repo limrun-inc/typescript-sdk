@@ -139,6 +139,52 @@ test('a malformed --tunnel-header fails before the instance is created', async (
   expect(create).not.toHaveBeenCalled();
 });
 
+test('--egress-domain and --egress-header add egressHeaders to the instance spec', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com', '*.example.net'],
+    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+  });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: { permissions: [] },
+        egressHeaders: {
+          domains: ['api.example.com', '*.example.net'],
+          headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+        },
+      },
+    }),
+  );
+});
+
+test('omits egressHeaders without --egress-domain and --egress-header', async () => {
+  const { command, create } = setup({});
+  await command.run();
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
+});
+
+test('--egress-domain without --egress-header fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-domain': ['api.example.com'] });
+  await expect(command.run()).rejects.toThrow('--egress-domain needs at least one --egress-header.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--egress-header without --egress-domain fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-header': ['X-Run-Id: run-4812'] });
+  await expect(command.run()).rejects.toThrow('--egress-header needs at least one --egress-domain.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('a malformed --egress-header fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['X-Run-Id run-4812'],
+  });
+  await expect(command.run()).rejects.toThrow("--egress-header #1 must look like 'Name: value'.");
+  expect(create).not.toHaveBeenCalled();
+});
+
 test('--reuse-if-exists asks the guest to restore, which keeps a disk that already restored', async () => {
   const { command, guest, info } = setup({ 'snapshot-key': 'my-mac', 'reuse-if-exists': true });
   guest.restoreSnapshot.mockImplementation(async ({ onProgress }) => {

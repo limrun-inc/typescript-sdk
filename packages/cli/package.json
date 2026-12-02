@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.68.0",
+  "version": "0.69.0",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.81.0",
+    "@limrun/api": "0.82.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",
@@ -64,7 +64,7 @@
         "description": "Open support tickets for an organization."
       },
       "android": {
-        "description": "Execute any task on remote Android Emulators: create, list, get, delete, connect, sync, screenshot, tap, tap-element, find-element, element-tree, type, press-key, scroll, open-url, install, launch-app, terminate-app, app-log, logcat, record, play-on-microphone, set-wifi-bandwidth, adb-shell, ca, proxy, blocklist"
+        "description": "Execute any task on remote Android Emulators: create, list, get, delete, connect, sync, screenshot, tap, tap-element, find-element, element-tree, type, press-key, scroll, open-url, install, launch-app, terminate-app, app-log, logcat, perf, perf-captures, record, play-on-microphone, set-wifi-bandwidth, adb-shell, ca, proxy, blocklist"
       },
       "android:blocklist": {
         "description": "Block domains on a running Android instance: add, remove, list, clear"
