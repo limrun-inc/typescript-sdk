@@ -166,3 +166,106 @@ it('enters text through the handle', async () => {
     await cleanup();
   }
 });
+
+// Real key sequences from common layouts, each with what the device must receive. A press that
+// types the US character at its position goes by key; every other character goes as text.
+const layouts: Array<{ name: string; presses: KeyboardEventInit[]; expected: string[] }> = [
+  {
+    name: 'Polish Programmer AltGr on Windows',
+    presses: [{ key: 'ą', code: 'KeyA', ctrlKey: true, altKey: true, modifierAltGraph: true }],
+    expected: [
+      `up:${ANDROID_KEYS.KEYCODE_CTRL_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_CTRL_RIGHT}`,
+      `up:${ANDROID_KEYS.KEYCODE_ALT_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_ALT_RIGHT}`,
+      'text:ą',
+    ],
+  },
+  {
+    name: 'Polish Pro Option on macOS',
+    presses: [{ key: 'ż', code: 'KeyZ', altKey: true }],
+    expected: [`up:${ANDROID_KEYS.KEYCODE_ALT_LEFT}`, `up:${ANDROID_KEYS.KEYCODE_ALT_RIGHT}`, 'text:ż'],
+  },
+  { name: 'Polish 214 letter row', presses: [{ key: 'ł', code: 'Semicolon' }], expected: ['text:ł'] },
+  { name: 'Czech number row', presses: [{ key: 'ě', code: 'Digit2' }], expected: ['text:ě'] },
+  {
+    name: 'German dead acute, then e',
+    presses: [
+      { key: 'Dead', code: 'Equal' },
+      { key: 'é', code: 'KeyE' },
+    ],
+    expected: ['text:é'],
+  },
+  {
+    name: 'French dead circumflex, then o',
+    presses: [
+      { key: 'Dead', code: 'BracketLeft' },
+      { key: 'ô', code: 'KeyO' },
+    ],
+    expected: ['text:ô'],
+  },
+  {
+    name: 'macOS US Option+e, then e',
+    presses: [
+      { key: 'Dead', code: 'KeyE', altKey: true },
+      { key: 'é', code: 'KeyE' },
+    ],
+    expected: ['text:é'],
+  },
+  {
+    name: 'US International dead quote, then space',
+    presses: [
+      { key: 'Dead', code: 'Quote' },
+      { key: "'", code: 'Space' },
+    ],
+    expected: ["text:'"],
+  },
+  {
+    name: 'French AZERTY letters and Shift digits',
+    presses: [
+      { key: 'a', code: 'KeyQ' },
+      { key: '1', code: 'Digit1', shiftKey: true },
+    ],
+    expected: [
+      'text:a',
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_RIGHT}`,
+      'text:1',
+    ],
+  },
+  {
+    name: 'Russian ЙЦУКЕН',
+    presses: [
+      { key: 'п', code: 'KeyG' },
+      { key: 'Ж', code: 'Semicolon', shiftKey: true },
+    ],
+    expected: [
+      'text:п',
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_RIGHT}`,
+      'text:Ж',
+    ],
+  },
+  { name: 'Greek', presses: [{ key: 'λ', code: 'KeyL' }], expected: ['text:λ'] },
+  { name: 'Hebrew', presses: [{ key: 'ש', code: 'KeyA' }], expected: ['text:ש'] },
+  { name: 'Arabic', presses: [{ key: 'ش', code: 'KeyA' }], expected: ['text:ش'] },
+  { name: 'Nordic', presses: [{ key: 'ø', code: 'Semicolon' }], expected: ['text:ø'] },
+  {
+    name: 'US layout stays on key positions',
+    presses: [
+      { key: 'a', code: 'KeyA' },
+      { key: '[', code: 'BracketLeft' },
+    ],
+    expected: [`down:${ANDROID_KEYS.KEYCODE_A}`, `down:${ANDROID_KEYS.KEYCODE_LEFT_BRACKET}`],
+  },
+];
+
+it.each(layouts)('types $name as entered', async ({ presses, expected }) => {
+  const { key, cleanup } = await renderIOS();
+  try {
+    for (const press of presses) await key('keydown', press);
+    expect(sent()).toEqual(expected);
+  } finally {
+    await cleanup();
+  }
+});

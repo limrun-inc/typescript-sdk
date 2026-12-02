@@ -1886,6 +1886,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         }
       }
 
+      // A dead key types nothing yet: the next press reports the accented character, which goes
+      // as text. Sent by position, the dead key would type a stray US character first.
+      if (event.key === 'Dead') {
+        return;
+      }
+
       // The device types by key position on a US keyboard. A key the user's layout gives another
       // character goes as text, so that character arrives.
       if (event.type === 'keydown') {
