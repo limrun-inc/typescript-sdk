@@ -15,13 +15,14 @@ import {
 export default class AndroidPerf extends BaseCommand {
   static summary = 'Show the CPU and memory of apps running on an Android instance';
   static description =
-    "Print each app's CPU, memory footprint and its peak, thread count and busiest threads. The instance " +
+    "Print each app's CPU, memory footprint and its peak, thread count, disk rates and busiest threads. The instance " +
     'samples the main process of every app you installed once a second and keeps the last ten minutes, so the ' +
     'command answers at once and exits. Apps that stopped in that time are listed as stopped. Preinstalled ' +
     "apps are not measured, and CPU counts one busy core as 100%. Memory is the app's anonymous and shared " +
-    'memory in RAM plus swap, without file-backed pages such as code; disk rates are not measured on Android.\n\n' +
+    'memory in RAM plus swap, without file-backed pages such as code.\n\n' +
     'Use --since to summarize part of that history (average and highest CPU, highest memory), and --follow to ' +
-    'stream new samples until interrupted.';
+    'stream new samples until interrupted. Saved captures come from `lim android create --perf`; list them with ' +
+    '`lim android perf-captures`.';
   static examples = [
     '<%= config.bin %> android perf',
     '<%= config.bin %> android perf --app com.example.myapp --since 2m',

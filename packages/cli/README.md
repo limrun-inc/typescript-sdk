@@ -574,6 +574,8 @@ lim ios perf-captures
 
 # The same on Android, by package name
 lim android perf --app com.example.myapp --since 2m
+lim android create --perf --persist-ttl 24h
+lim android perf-captures
 ```
 
 #### Video Recording

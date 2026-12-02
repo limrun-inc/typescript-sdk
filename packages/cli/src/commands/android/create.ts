@@ -159,9 +159,14 @@ export default class AndroidCreate extends BaseCommand {
         'Start a persisted event log capture (taps, scrolls, commands) as soon as the instance is ready. List results with `lim android events`.',
       default: false,
     }),
+    perf: Flags.boolean({
+      description:
+        'Save the CPU and memory of the apps you install, sampled once a second, from the moment the instance is ready. List results with `lim android perf-captures`; read live figures any time with `lim android perf`.',
+      default: false,
+    }),
     'persist-ttl': Flags.string({
       description:
-        'How long captures started by --record, --app-logs, and --events are kept, as a duration like 72h or 90m.',
+        'How long captures started by --record, --app-logs, --events, and --perf are kept, as a duration like 72h or 90m.',
       default: '72h',
     }),
   };
@@ -174,7 +179,7 @@ export default class AndroidCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
-    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events;
+    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events || flags.perf;
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
@@ -274,6 +279,10 @@ export default class AndroidCreate extends BaseCommand {
             events: flags.events,
             ttlSeconds: captureTtlSeconds,
           });
+          if (flags.perf) {
+            await captureClient.startPerformanceCapture({ ttlSeconds: captureTtlSeconds });
+            started.push('performance capture');
+          }
           for (const capture of started) {
             this.info(`Started persisted ${capture} (kept for ${flags['persist-ttl']}).`);
           }
