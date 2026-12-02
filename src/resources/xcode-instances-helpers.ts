@@ -181,10 +181,9 @@ export type XcodeProjectConfig = {
    */
   runTests?: boolean;
   /**
-   * Run the tests through Apple's xcodebuild on the attached simulator and
-   * keep their result bundle, reported as ExecResult.xctest.resultBundle;
-   * fetch it with XcodeClient.pullResultBundle. Needs a testing action and a
-   * test run.
+   * Keep the test run's result bundle, reported as
+   * ExecResult.xctest.resultBundle; fetch it with XcodeClient.pullResultBundle.
+   * Needs a testing action and a test run.
    */
   resultBundle?: boolean;
   /**
