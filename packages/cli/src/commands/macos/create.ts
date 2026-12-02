@@ -11,7 +11,7 @@ import { macosSnapshotPermissions, restoreMacosSnapshot } from '../../lib/macos-
 import { macosSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
-import { parseTunnelHeaders } from '../../lib/tunnel-headers';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
 
 export default class MacosCreate extends BaseCommand {
@@ -27,7 +27,9 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
     '<%= config.bin %> macos create --tunnel staging',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> macos create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> macos create --egress-domain api.example.com --egress-header-from-secret 'Authorization=name/api-key'",
     '<%= config.bin %> macos create --record --events --perf --persist-ttl 24h',
     '<%= config.bin %> macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning',
     '<%= config.bin %> macos create --install ./build/Hello.app --launch-mode RelaunchIfRunning',
@@ -86,17 +88,32 @@ export default class MacosCreate extends BaseCommand {
         'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
       multiple: true,
     }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
+      multiple: true,
+    }),
     'egress-domain': Flags.string({
       description:
-        'Domain whose requests from the instance get the --egress-header headers, with no tunnel: an exact name, or a ' +
-        "'*.' wildcard that covers its subdomains but not the name itself. Apps that pin certificates cannot reach " +
-        "it, and a tunnel's domain takes precedence. Repeat to add more.",
+        'Domain whose requests from the instance carry Limrun-Instance-Id and the --egress-header and ' +
+        "--egress-header-from-secret headers, with no tunnel: an exact name, or a '*.' wildcard that covers its " +
+        "subdomains but not the name itself. Apps that pin certificates cannot reach it, and a tunnel's domain " +
+        'takes precedence. Repeat to add more.',
       multiple: true,
     }),
     'egress-header': Flags.string({
       description:
-        "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains, " +
-        'next to Limrun-Instance-Id. Repeat to add more.',
+        "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains. " +
+        'Sent to the instance once it is ready and kept only in its memory, never stored. Repeat to add more.',
+      multiple: true,
+    }),
+    'egress-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret and " +
+        'adds to its own requests to the --egress-domain domains. The instance role is granted read on the ' +
+        'secret. Repeat to add more.',
       multiple: true,
     }),
     label: Flags.string({
@@ -155,18 +172,47 @@ export default class MacosCreate extends BaseCommand {
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
-    let egressHeaders: { domains: string[]; headers: Record<string, string> } | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let egressHeaders: MacosInstanceCreateParams.Spec.EgressHeaders | undefined;
+    // Plain egress values never go into the spec: they are sent to the instance once it is ready.
+    let egressHeaderValues: Record<string, string> | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
       const egressDomains = flags['egress-domain'] ?? [];
-      const egressHeaderMap = parseTunnelHeaders(flags['egress-header'], '--egress-header');
-      if (egressDomains.length > 0 && !egressHeaderMap) {
-        throw new Error('--egress-domain needs at least one --egress-header.');
+      egressHeaderValues = parseTunnelHeaders(flags['egress-header'], '--egress-header');
+      const egressHeadersFromSecret = parseHeaderSecrets(
+        flags['egress-header-from-secret'],
+        '--egress-header-from-secret',
+      );
+      if ((egressHeaderValues || egressHeadersFromSecret) && egressDomains.length === 0) {
+        throw new Error(
+          `${
+            egressHeaderValues ? '--egress-header' : '--egress-header-from-secret'
+          } needs at least one --egress-domain.`,
+        );
       }
-      if (egressHeaderMap && egressDomains.length === 0) {
-        throw new Error('--egress-header needs at least one --egress-domain.');
+      assertDistinctHeaderNames(
+        egressHeaderValues,
+        '--egress-header',
+        egressHeadersFromSecret,
+        '--egress-header-from-secret',
+      );
+      if (egressDomains.length > 0) {
+        egressHeaders = {
+          domains: egressDomains,
+          ...(egressHeadersFromSecret && { headersFromSecret: egressHeadersFromSecret }),
+        };
       }
-      if (egressHeaderMap) egressHeaders = { domains: egressDomains, headers: egressHeaderMap };
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
@@ -208,6 +254,7 @@ export default class MacosCreate extends BaseCommand {
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(tunnelHeaders && { tunnelHeaders }),
+          ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           ...(egressHeaders && { egressHeaders }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
@@ -216,9 +263,22 @@ export default class MacosCreate extends BaseCommand {
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
-      if (snapshot || wantsCaptures || apps.length > 0) {
+      if (snapshot || wantsCaptures || apps.length > 0 || egressHeaderValues) {
         const guest = await this.client.macosInstances.createClient({ instance, logLevel: 'none' });
         try {
+          // First, so the restore, the installs and every app they open already send the headers.
+          if (egressHeaderValues) {
+            try {
+              await guest.setEgressHeaders(egressHeaderValues);
+            } catch (err) {
+              // The instance runs and bills; say which one, so the caller can use or delete it.
+              this.error(
+                `Setting the egress headers failed: ${err instanceof Error ? err.message : String(err)}\n` +
+                  `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+                  `Delete it with: lim macos delete ${instance.metadata.id}`,
+              );
+            }
+          }
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
           if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));

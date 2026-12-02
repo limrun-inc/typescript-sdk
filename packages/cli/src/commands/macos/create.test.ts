@@ -23,6 +23,7 @@ function setup(flags: Record<string, unknown>) {
     startEventCapture: jest.fn().mockResolvedValue(undefined),
     startPerformanceCapture: jest.fn().mockResolvedValue(undefined),
     installApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.hello' }),
+    setEgressHeaders: jest.fn().mockResolvedValue(['X-Run-Id']),
   };
   const createClient = jest.fn().mockResolvedValue(guest);
   const info = jest.fn();
@@ -139,40 +140,121 @@ test('a malformed --tunnel-header fails before the instance is created', async (
   expect(create).not.toHaveBeenCalled();
 });
 
-test('--egress-domain and --egress-header add egressHeaders to the instance spec', async () => {
-  const { command, create } = setup({
-    'egress-domain': ['api.example.com', '*.example.net'],
-    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+// Lets delegatedPermissionsFromFlags see the flags, as BaseCommand.setParsedFlags does.
+function keepParsedFlags(command: object) {
+  Object.assign(command, {
+    setParsedFlags(this: { _parsedFlags?: unknown }, flags: Record<string, unknown>) {
+      this._parsedFlags = flags;
+    },
   });
+}
+
+test('--tunnel-header-from-secret adds secret references and grants the instance read on them', async () => {
+  const { command, create } = setup({
+    tunnel: 'staging',
+    'tunnel-header-from-secret': ['Authorization=proxy-key'],
+  });
+  keepParsedFlags(command);
   await command.run();
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       spec: {
-        role: { permissions: [] },
-        egressHeaders: {
-          domains: ['api.example.com', '*.example.net'],
-          headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
-        },
+        role: { permissions: ['secret:name/proxy-key:read'] },
+        tunnel: 'staging',
+        tunnelHeadersFromSecret: { Authorization: 'name/proxy-key' },
       },
     }),
   );
 });
 
-test('omits egressHeaders without --egress-domain and --egress-header', async () => {
+test('--egress-header is sent to the ready instance, never put in the spec', async () => {
+  const { command, create, guest } = setup({
+    'egress-domain': ['api.example.com', '*.example.net'],
+    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+  });
+  await command.run();
+  expect(create.mock.calls[0][0].spec).toEqual({
+    role: { permissions: [] },
+    egressHeaders: { domains: ['api.example.com', '*.example.net'] },
+  });
+  expect(guest.setEgressHeaders).toHaveBeenCalledWith({ 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' });
+  expect(guest.disconnect).toHaveBeenCalled();
+});
+
+test('sets the egress headers before restoring a snapshot or installing apps', async () => {
+  const { command, guest } = setup({
+    'snapshot-key': 'my-mac',
+    'install-url': ['https://example.com/Helper.app.zip'],
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['X-Run-Id: run-4812'],
+  });
+  const order: string[] = [];
+  guest.setEgressHeaders.mockImplementation(async () => (order.push('headers'), ['X-Run-Id']));
+  guest.restoreSnapshot.mockImplementation(
+    async () => (order.push('restore'), { phase: 'restored', key: 'my-mac' }),
+  );
+  guest.installApp.mockImplementation(async () => (order.push('install'), { bundleId: 'com.example.hello' }));
+  await command.run();
+  expect(order).toEqual(['headers', 'restore', 'install']);
+});
+
+test('--egress-header-from-secret puts secret references in the spec and grants read on them', async () => {
+  const { command, create, createClient } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header-from-secret': ['Authorization=name/api-key'],
+  });
+  keepParsedFlags(command);
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: { permissions: ['secret:name/api-key:read'] },
+        egressHeaders: { domains: ['api.example.com'], headersFromSecret: { Authorization: 'name/api-key' } },
+      },
+    }),
+  );
+  expect(createClient).not.toHaveBeenCalled();
+});
+
+test('--egress-domain alone puts only the domains in the spec', async () => {
+  const { command, create, createClient } = setup({ 'egress-domain': ['api.example.com'] });
+  await command.run();
+  expect(create.mock.calls[0][0].spec).toEqual({
+    role: { permissions: [] },
+    egressHeaders: { domains: ['api.example.com'] },
+  });
+  expect(createClient).not.toHaveBeenCalled();
+});
+
+test('omits egressHeaders without --egress-domain', async () => {
   const { command, create } = setup({});
   await command.run();
   expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
 });
 
-test('--egress-domain without --egress-header fails before the instance is created', async () => {
-  const { command, create } = setup({ 'egress-domain': ['api.example.com'] });
-  await expect(command.run()).rejects.toThrow('--egress-domain needs at least one --egress-header.');
-  expect(create).not.toHaveBeenCalled();
-});
-
 test('--egress-header without --egress-domain fails before the instance is created', async () => {
   const { command, create } = setup({ 'egress-header': ['X-Run-Id: run-4812'] });
   await expect(command.run()).rejects.toThrow('--egress-header needs at least one --egress-domain.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--egress-header-from-secret without --egress-domain fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-header-from-secret': ['Authorization=api-key'] });
+  await expect(command.run()).rejects.toThrow(
+    '--egress-header-from-secret needs at least one --egress-domain.',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('a header in both --egress-header and --egress-header-from-secret fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['authorization: Bearer x'],
+    'egress-header-from-secret': ['Authorization=api-key'],
+  });
+  await expect(command.run()).rejects.toThrow(
+    'Header "Authorization" is in both --egress-header and --egress-header-from-secret.',
+  );
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -183,6 +265,23 @@ test('a malformed --egress-header fails before the instance is created', async (
   });
   await expect(command.run()).rejects.toThrow("--egress-header #1 must look like 'Name: value'.");
   expect(create).not.toHaveBeenCalled();
+});
+
+test('failing to set the egress headers names the running instance', async () => {
+  const { command, guest } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['X-Run-Id: run-4812'],
+  });
+  guest.setEgressHeaders.mockRejectedValue(new Error('egress headers are not available on this instance'));
+  Object.assign(command, {
+    error: (message: string) => {
+      throw new Error(message);
+    },
+  });
+  await expect(command.run()).rejects.toThrow(
+    /Setting the egress headers failed: egress headers are not available on this instance\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
+  );
+  expect(guest.disconnect).toHaveBeenCalled();
 });
 
 test('--reuse-if-exists asks the guest to restore, which keeps a disk that already restored', async () => {
