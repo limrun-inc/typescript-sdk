@@ -250,6 +250,15 @@ export interface MacosClient {
   enableSsh(publicKey: string): Promise<MacosSshAccess>;
 
   /**
+   * Set the headers the instance adds to its own requests to the domains in its
+   * `spec.egressHeaders`, by name. The values stay in the instance's memory, and each
+   * call replaces the values sent before; an empty object clears them. A name may not
+   * also be in `spec.egressHeaders.headersFromSecret`. Needs a full-control token and
+   * an instance created with `spec.egressHeaders`. Resolves with the header names.
+   */
+  setEgressHeaders(headers: { [name: string]: string }): Promise<string[]>;
+
+  /**
    * Accept TCP connections on `localPort` (on 127.0.0.1 unless `hostname` is
    * given) and carry each one to `remotePort` inside the guest.
    */
@@ -670,6 +679,10 @@ class MacosInstancesHelpers extends MacosInstances {
 
       enableSsh(publicKey: string): Promise<MacosSshAccess> {
         return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
+      },
+
+      setEgressHeaders(headers) {
+        return send('setEgressHeaders', { headers }, (msg) => (msg['headers'] as string[] | undefined) ?? []);
       },
 
       startPortForward(localPort, remotePort, options) {
