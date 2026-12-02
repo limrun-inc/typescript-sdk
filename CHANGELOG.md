@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.82.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.81.0...v0.82.0) (2026-12-02)
+
+
+### Features
+
+* **android:** save app performance samples as performance captures ([#803](https://github.com/limrun-inc/typescript-sdk/issues/803)) ([4fe6b46](https://github.com/limrun-inc/typescript-sdk/commit/4fe6b4638f4701c394969e092684da98ea2fbb22))
+* **assets:** accept the macos platform ([#795](https://github.com/limrun-inc/typescript-sdk/issues/795)) ([e999769](https://github.com/limrun-inc/typescript-sdk/commit/e99976991fc9dfb2299a87fa0c222e318f14307c))
+* **cli:** add lim macos set-instance ([#808](https://github.com/limrun-inc/typescript-sdk/issues/808)) ([202d576](https://github.com/limrun-inc/typescript-sdk/commit/202d57637677c0f163b879ec25bfe7cffc48a26b))
+* **cli:** open macOS instances in the browser on create ([#799](https://github.com/limrun-inc/typescript-sdk/issues/799)) ([428bfb0](https://github.com/limrun-inc/typescript-sdk/commit/428bfb09e8f97962e2d8ae9bcec22b231bbc6dfa))
+* egressHeaders on macOS instances and lim macos create ([#810](https://github.com/limrun-inc/typescript-sdk/issues/810)) ([e668937](https://github.com/limrun-inc/typescript-sdk/commit/e668937f95e2555f398a8eb3355076b47210258e))
+
+
+### Bug Fixes
+
+* **cli:** honor --adb-path in android connect and create ([199c182](https://github.com/limrun-inc/typescript-sdk/commit/199c1827c50217bf12c39735a04b728be7856a13))
+* **cli:** honor --adb-path in android connect and create ([4ae2056](https://github.com/limrun-inc/typescript-sdk/commit/4ae2056b918495526f2fee1cb871b70294437161))
+
+
+### Chores
+
+* **cli:** release 0.67.0 with SDK 0.81.0 ([#796](https://github.com/limrun-inc/typescript-sdk/issues/796)) ([3a52fc3](https://github.com/limrun-inc/typescript-sdk/commit/3a52fc36720577fc01951d87274826d5f1ecd527))
+* **cli:** release 0.68.0 with SDK 0.81.0 ([df8ba18](https://github.com/limrun-inc/typescript-sdk/commit/df8ba18aee195bd7200a9404fc169729d5b2845f))
+* **cli:** release 0.68.0 with SDK 0.81.0 ([584766a](https://github.com/limrun-inc/typescript-sdk/commit/584766a3221ca350e3420031312c72607adf410e))
+
 ## [0.81.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.80.1...v0.81.0) (2026-11-30)
 
 
