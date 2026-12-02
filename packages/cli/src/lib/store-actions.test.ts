@@ -30,6 +30,20 @@ jest.mock('./apple-session', () => ({
   withAppleSession: jest.fn(),
 }));
 
+// These tests cover where the keystore is stored, not how it is made. Inside
+// jest, forge's pure-JS certificate signature takes about 650 ms instead of
+// 11 ms, which timed this suite out on CI runners. play-auth's own tests and
+// test/store-actions.e2e.cjs generate real keystores.
+jest.mock('@limrun/play-auth', () => ({
+  ...jest.requireActual('@limrun/play-auth'),
+  generateAndroidUploadKeystore: jest.fn(async (applicationId: string) => ({
+    keystoreBase64: Buffer.from(`keystore for ${applicationId}`).toString('base64'),
+    keystorePassword: 'keystore-password',
+    keyAlias: 'upload',
+    keyPassword: 'keystore-password',
+  })),
+}));
+
 function setup(CommandClass: typeof Command, argv: string[]) {
   const outputJson = jest.fn();
   const command = Object.assign(Object.create(CommandClass.prototype), {
