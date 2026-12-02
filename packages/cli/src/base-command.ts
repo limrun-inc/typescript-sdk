@@ -40,6 +40,7 @@ import { stopDaemon } from './lib/daemon';
 import { detectInstanceType, setSessionAutoStart } from './lib/instance-client-factory';
 import { deleteCreatedInstance } from './lib/instance-cleanup';
 import { defaultSleep as sleep } from '@limrun/api';
+import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
 import {
   gradleSnapshotConfig,
@@ -1195,12 +1196,27 @@ export abstract class BaseCommand extends Command {
     const start = Date.now();
     this.info('Restoring disk snapshot...');
     let state: SnapshotState;
+    let lastPhase = '';
+    let lastTenth = -1;
     try {
       state = await gradleClient.restoreSnapshot({
         ...request,
         onUpdate: (snapshot) => {
-          const line = restoreProgressLine(snapshot);
-          if (line) this.info(line);
+          // A line per phase, and one per tenth of the download once its size is known.
+          const { phase, bytes, doneBytes } = snapshot.restore;
+          if (phase === 'downloading' && bytes && doneBytes !== undefined) {
+            const tenth = Math.floor((doneBytes / bytes) * 10);
+            if (tenth !== lastTenth) {
+              lastTenth = tenth;
+              this.info(
+                `Disk snapshot restore: downloading ${formatBytes(doneBytes)} of ${formatBytes(bytes)}`,
+              );
+            }
+          } else if (phase !== lastPhase) {
+            const line = restoreProgressLine(snapshot);
+            if (line) this.info(line);
+          }
+          lastPhase = phase;
         },
       });
     } catch (err) {
