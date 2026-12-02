@@ -39,6 +39,7 @@ export {
   createTouchControlMessage,
   createTwoFingerTouchControlMessage,
   createInjectKeycodeMessage,
+  createInjectTextMessage,
   createSetClipboardMessage,
 } from './core/webrtc-messages';
 export {
