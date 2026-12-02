@@ -36,18 +36,27 @@ import {
 } from './destination-tunnel';
 import type { LogLevel, TunnelConnectionState, TunnelConnectionStateCallback } from './tunnel';
 
-const blockedResolvedAddresses = new net.BlockList();
-blockedResolvedAddresses.addSubnet('0.0.0.0', 8, 'ipv4');
-blockedResolvedAddresses.addSubnet('127.0.0.0', 8, 'ipv4');
-blockedResolvedAddresses.addSubnet('169.254.0.0', 16, 'ipv4');
-blockedResolvedAddresses.addSubnet('224.0.0.0', 3, 'ipv4');
-blockedResolvedAddresses.addSubnet('::', 96, 'ipv6');
-blockedResolvedAddresses.addSubnet('fe80::', 10, 'ipv6');
-blockedResolvedAddresses.addSubnet('ff00::', 8, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:0.0.0.0', 104, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:127.0.0.0', 104, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:169.254.0.0', 112, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:224.0.0.0', 99, 'ipv6');
+// Addresses a resolved destination must not dial. Built on first use, never at import: a
+// browser bundle that reaches this module has no net.BlockList, and never dials.
+let blockedResolvedAddressList: net.BlockList | undefined;
+function blockedResolvedAddresses(): net.BlockList {
+  if (!blockedResolvedAddressList) {
+    const list = new net.BlockList();
+    list.addSubnet('0.0.0.0', 8, 'ipv4');
+    list.addSubnet('127.0.0.0', 8, 'ipv4');
+    list.addSubnet('169.254.0.0', 16, 'ipv4');
+    list.addSubnet('224.0.0.0', 3, 'ipv4');
+    list.addSubnet('::', 96, 'ipv6');
+    list.addSubnet('fe80::', 10, 'ipv6');
+    list.addSubnet('ff00::', 8, 'ipv6');
+    list.addSubnet('::ffff:0.0.0.0', 104, 'ipv6');
+    list.addSubnet('::ffff:127.0.0.0', 104, 'ipv6');
+    list.addSubnet('::ffff:169.254.0.0', 112, 'ipv6');
+    list.addSubnet('::ffff:224.0.0.0', 99, 'ipv6');
+    blockedResolvedAddressList = list;
+  }
+  return blockedResolvedAddressList;
+}
 
 export interface DestinationTcpTunnel {
   tunnelId: string;
@@ -72,6 +81,12 @@ export interface DestinationTcpTunnelOptions {
   window?: number;
   /** Private tunnel this session serves; the instance reports it in tunnel status. */
   name?: string;
+  /**
+   * Whether data relayed through the tunnel resets the instance's inactivity
+   * timeout. Defaults to true. Set false when the traffic does not mean anyone
+   * is using the device, such as a dev server that polls the app forever.
+   */
+  resetsInactivityTimeout?: boolean;
   logLevel?: LogLevel;
   maxConnections?: number;
   maxPendingBytesPerConnection?: number;
@@ -85,7 +100,13 @@ export interface DestinationTcpTunnelOptions {
 /** Destination tunnel options the iOS and Android instance clients accept. */
 export type DestinationTunnelStartOptions = Pick<
   DestinationTcpTunnelOptions,
-  'selectors' | 'inspection' | 'onInspectionEvent' | 'onInspectionError' | 'window' | 'logLevel'
+  | 'selectors'
+  | 'inspection'
+  | 'onInspectionEvent'
+  | 'onInspectionError'
+  | 'window'
+  | 'resetsInactivityTimeout'
+  | 'logLevel'
 >;
 
 /** The inspection every instance client starts with: on, without bodies. */
@@ -107,6 +128,9 @@ export function destinationTunnelDialOptions(
     ...(options.onInspectionEvent ? { onInspectionEvent: options.onInspectionEvent } : {}),
     ...(options.onInspectionError ? { onInspectionError: options.onInspectionError } : {}),
     ...(options.window === undefined ? {} : { window: options.window }),
+    ...(options.resetsInactivityTimeout === undefined ?
+      {}
+    : { resetsInactivityTimeout: options.resetsInactivityTimeout }),
     logLevel: options.logLevel ?? logLevel,
   };
 }
@@ -812,6 +836,7 @@ export async function startDestinationTcpTunnel(
         inspection,
         window: creditWindow,
         ...(options.name === undefined ? {} : { name: options.name }),
+        resetsInactivityTimeout: options.resetsInactivityTimeout ?? true,
       });
       pingInterval = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -874,8 +899,8 @@ export function isDialableResolvedAddress(
     if (route.host === 'localhost' && (address === '127.0.0.1' || address === '::1')) return true;
   }
   const version = net.isIP(address);
-  if (version === 4) return !blockedResolvedAddresses.check(address, 'ipv4');
-  if (version === 6) return !blockedResolvedAddresses.check(address, 'ipv6');
+  if (version === 4) return !blockedResolvedAddresses().check(address, 'ipv4');
+  if (version === 6) return !blockedResolvedAddresses().check(address, 'ipv6');
   return false;
 }
 

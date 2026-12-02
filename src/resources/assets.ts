@@ -7,6 +7,20 @@ import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 
 export class Assets extends APIResource {
+  /** Obtain upload URLs and the existing file MD5. Downloads require read permission. */
+  createUploadURL(assetID: string, options?: RequestOptions): APIPromise<AssetUploadURLs> {
+    return this._client.get(path`/v1/assets/${assetID}/upload_urls`, options);
+  }
+
+  /** Update editable metadata. The lookup name cannot be changed. */
+  update(assetID: string, body: AssetUpdateParams, options?: RequestOptions): APIPromise<void> {
+    return this._client.patch(path`/v1/assets/${assetID}`, {
+      body,
+      ...options,
+      headers: buildHeaders([{ Accept: '*/*' }, options?.headers]),
+    });
+  }
+
   /**
    * List organization's all assets with given filters. If none given, return all
    * assets.
@@ -54,7 +68,7 @@ export class Assets extends APIResource {
 export interface Asset {
   id: string;
 
-  kind: 'App' | 'Keychain';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot';
 
   name: string;
 
@@ -77,17 +91,44 @@ export interface Asset {
    * @deprecated Deprecated: alias of platform, always mirrors it. Use platform
    * instead.
    */
-  os?: 'ios' | 'android' | 'xcode';
+  os?: 'ios' | 'android' | 'xcode' | 'macos';
 
   /**
    * The platform this asset is for. If not set, the asset is available for all
    * platforms.
    */
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
+
+  /**
+   * The xcodebuild SDK the artifact was built against, e.g. "iphonesimulator" or
+   * "macosx", recorded at build time. Empty for hand-uploaded assets. Only a "macosx"
+   * build installs on a macOS instance.
+   */
+  targetSdk?: string;
 
   signedDownloadUrl?: string;
 
   signedUploadUrl?: string;
+
+  /** What a kind records about its file. A `MacOSSnapshot` records the macOS build it restores onto. */
+  metadata?: AssetSnapshotMetadata;
+
+  /** SHA-256 of the uploaded file, for assets uploaded in parts. */
+  sha256?: string;
+
+  sizeBytes?: number;
+
+  /** When the last complete upload finished. */
+  publishedAt?: string;
+}
+
+/** The metadata of a `MacOSSnapshot` asset: a macOS instance's saved changes. */
+export interface AssetSnapshotMetadata {
+  /** The guest's macOS build; a snapshot restores only onto the same one. */
+  compatKey: string;
+  format: string;
+  uncompressedSizeBytes: number;
+  sourceInstanceId?: string;
 }
 
 export type AssetListResponse = Array<Asset>;
@@ -95,12 +136,14 @@ export type AssetListResponse = Array<Asset>;
 export interface AssetGetOrCreateResponse {
   id: string;
 
-  kind: 'App' | 'Keychain';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot';
 
   name: string;
 
+  /** Empty unless the credential grants read. */
   signedDownloadUrl: string;
 
+  /** Empty unless the credential grants upload. */
   signedUploadUrl: string;
 
   /**
@@ -113,7 +156,7 @@ export interface AssetGetOrCreateResponse {
    */
   md5?: string;
 
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
 }
 
 export interface AssetListParams {
@@ -136,7 +179,7 @@ export interface AssetListParams {
   /**
    * Filters assets by kind.
    */
-  kindFilter?: 'App' | 'Keychain';
+  kindFilter?: 'App' | 'Keychain' | 'MacOSSnapshot';
 
   /**
    * Maximum number of items to be returned. The default is 50.
@@ -179,7 +222,7 @@ export interface AssetGetOrCreateParams {
 
   kind?: 'App' | 'Keychain';
 
-  platform?: 'ios' | 'android' | 'xcode';
+  platform?: 'ios' | 'android' | 'xcode' | 'macos';
 
   /**
    * Optional time-to-live as a Go duration string (e.g. "24h"). When set, the asset
@@ -221,9 +264,9 @@ export interface AssetGetOrCreateParams {
   deeplink?: string;
 }
 
-export type AssetKind = 'App' | 'Keychain';
+export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot';
 
-export type AssetPlatform = 'ios' | 'android' | 'xcode';
+export type AssetPlatform = 'ios' | 'android' | 'xcode' | 'macos';
 
 export declare namespace Assets {
   export {
@@ -235,5 +278,27 @@ export declare namespace Assets {
     type AssetListParams as AssetListParams,
     type AssetGetParams as AssetGetParams,
     type AssetGetOrCreateParams as AssetGetOrCreateParams,
+    type AssetUpdateParams as AssetUpdateParams,
+    type AssetUploadURLs as AssetUploadURLs,
   };
+}
+
+export interface AssetUpdateParams {
+  displayName?: string;
+  bundleIdentifier?: string;
+  shortVersion?: string;
+  buildVersion?: string;
+  deeplink?: string;
+  targetSdk?: string;
+  ttl?: string;
+}
+
+export interface AssetUploadURLs {
+  /** Existing file MD5. Omitted when no file exists; storage-check failures return an error. */
+  md5?: string;
+  signedUploadUrl: string;
+  /** Upload the icon PNG with PUT and Content-Type: image/png. No other headers are required. */
+  signedIconUploadUrl: string;
+  /** Included only with read permission. */
+  iconUrl?: string;
 }

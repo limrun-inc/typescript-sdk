@@ -1,4 +1,16 @@
+import { createInstanceClient } from '@limrun/api';
+import { startDetached } from '../../lib/detached';
 import AndroidCreate, { androidDeviceSelection } from './create';
+
+jest.mock('../../lib/detached', () => ({
+  ...jest.requireActual('../../lib/detached'),
+  startDetached: jest.fn(),
+}));
+
+jest.mock('@limrun/api', () => ({
+  ...jest.requireActual('@limrun/api'),
+  createInstanceClient: jest.fn(),
+}));
 
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
@@ -17,23 +29,96 @@ test('Android create exposes supported OS versions and models', () => {
   expect(AndroidCreate.flags.model.options).toEqual(['phone', 'tablet']);
 });
 
-test('--tunnel names the private tunnel in the instance spec', async () => {
+function setup(flags: Record<string, unknown>) {
   const create = jest
     .fn()
     .mockResolvedValue({ metadata: { id: 'android_test' }, status: { state: 'ready' } });
   const command = Object.assign(Object.create(AndroidCreate.prototype), {
     parse: async () => ({
-      flags: { connect: false, open: false, 'persist-ttl': '72h', tunnel: 'staging' },
+      flags: { connect: false, open: false, 'persist-ttl': '72h', ...flags },
     }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     consoleStreamUrl: () => 'https://console.example.test/stream/android_test',
     info: jest.fn(),
     output: jest.fn(),
+    warn: jest.fn(),
   });
   Object.defineProperty(command, 'client', { value: { androidInstances: { create } } });
+  return { command, create };
+}
+
+test('--tunnel names the private tunnel in the instance spec', async () => {
+  const { command, create } = setup({ tunnel: 'staging' });
 
   await command.run();
 
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ spec: { tunnel: 'staging' } }));
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ spec: { role: { permissions: [] }, tunnel: 'staging' } }),
+  );
+});
+
+test('--tunnel-header adds the headers to the instance spec', async () => {
+  const { command, create } = setup({ tunnel: 'staging', 'tunnel-header': ['X-Run-Id: run-4812'] });
+
+  await command.run();
+
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: { role: { permissions: [] }, tunnel: 'staging', tunnelHeaders: { 'X-Run-Id': 'run-4812' } },
+    }),
+  );
+});
+
+test('omits tunnelHeaders without --tunnel-header', async () => {
+  const { command, create } = setup({ tunnel: 'staging' });
+
+  await command.run();
+
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('tunnelHeaders');
+});
+
+describe('--connect in the background', () => {
+  beforeEach(() => jest.mocked(startDetached).mockReset());
+
+  test('starts android connect through startDetached and prints the PID that holds the tunnel', async () => {
+    jest.mocked(startDetached).mockResolvedValue({ pid: 99, logPath: '/tmp/connect.log', ready: {} });
+    const { command } = setup({ connect: true, daemon: true, 'adb-path': '/opt/adb', 'api-key': 'k' });
+
+    await command.run();
+
+    expect(startDetached).toHaveBeenCalledWith({
+      name: 'android-connect-android_test',
+      args: ['android', 'connect', '--id', 'android_test', '--adb-path', '/opt/adb', '--api-key', 'k'],
+    });
+    expect(command.output).toHaveBeenCalledWith('- kill 99');
+  });
+
+  test('warns instead of failing when the tunnel does not come up, since the instance exists', async () => {
+    jest.mocked(startDetached).mockRejectedValue(new Error('exited during startup (code 1)'));
+    const { command } = setup({ connect: true, daemon: true });
+
+    await command.run();
+
+    expect(command.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/exited during startup[\s\S]*lim android connect --id android_test/),
+    );
+    expect(command.output).not.toHaveBeenCalledWith(expect.stringMatching(/^- kill/));
+  });
+});
+
+test('--connect in the foreground runs adb from --adb-path', async () => {
+  jest.mocked(createInstanceClient).mockResolvedValue({
+    startAdbTunnel: jest.fn().mockRejectedValue(new Error('tunnel not under test')),
+  } as never);
+  const { command, create } = setup({ connect: true, daemon: false, 'adb-path': '/opt/adb' });
+  create.mockResolvedValue({
+    metadata: { id: 'android_test' },
+    status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
+  });
+  command.shouldSuppressInfo = () => false;
+
+  await expect(command.run()).rejects.toThrow('tunnel not under test');
+
+  expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
 });

@@ -291,6 +291,10 @@ export interface DaemonResponse {
   type: 'stdout' | 'stderr' | 'result' | 'done';
   data?: unknown;
   exitCode?: number;
+  /** On stderr: the failed command's error code, when the instance reported one. */
+  code?: string;
+  /** On stderr: whether a failed text command's input reached the app. */
+  written?: string;
 }
 
 // ---------- Daemon server ----------
@@ -516,15 +520,26 @@ export function startDaemonServer(): void {
 
         case 'element-tree':
           if (type === 'ios') {
-            result = await (client as any).elementTree();
+            result = await (client as any).elementTree(undefined, args[0]);
           } else {
             result = await (client as any).getElementTree(args[0]);
           }
           break;
 
+        // The tree with the keyboard, alert and idle state; element-tree keeps its bare array.
+        case 'read-element-tree':
+          if (type !== 'ios') throw new Error('read-element-tree is only supported on iOS instances');
+          result = await (client as any).readElementTree(undefined, args[0]);
+          break;
+
+        case 'focused-element':
+          if (type !== 'ios') throw new Error('focused-element is only supported on iOS instances');
+          result = await (client as any).focusedElement();
+          break;
+
         case 'device-info':
           if (type !== 'ios') throw new Error('info is only supported on iOS instances');
-          result = (client as any).deviceInfo;
+          result = await (client as any).getDeviceInfo();
           break;
 
         case 'open-url':
@@ -554,6 +569,17 @@ export function startDaemonServer(): void {
         case 'list-apps':
           if (type !== 'ios') throw new Error('list-apps is only supported on iOS instances');
           result = await (client as any).listApps();
+          break;
+
+        case 'install-app-by-name':
+          if (type === 'ios') {
+            result = await (client as any).installAppByName(args[0], args[1]);
+          } else if (type === 'android') {
+            await (client as any).installAppByName(args[0]);
+            result = { sent: true };
+          } else {
+            throw new Error('install-app-by-name requires an iOS or Android instance');
+          }
           break;
 
         case 'install-app':
@@ -590,7 +616,13 @@ export function startDaemonServer(): void {
       send(socket, { type: 'result', data: result });
       send(socket, { type: 'done', exitCode: 0 });
     } catch (err: any) {
-      send(socket, { type: 'stderr', data: err.message || String(err) });
+      // The instance's error code and written fact survive the hop, so --json errors carry them.
+      send(socket, {
+        type: 'stderr',
+        data: err.message || String(err),
+        ...(typeof err?.code === 'string' ? { code: err.code } : {}),
+        ...(typeof err?.written === 'string' ? { written: err.written } : {}),
+      });
       send(socket, { type: 'done', exitCode: 1 });
     }
   }

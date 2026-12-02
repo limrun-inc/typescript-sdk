@@ -1,8 +1,14 @@
+import { createdInstanceOutput } from '../../lib/create-output';
+import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
+import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
+import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
-import { registerCreatedInstance } from '../../lib/config';
+import { registerCreatedInstance, type LastGradleInstance } from '../../lib/config';
 import { type GradleInstanceCreateParams } from '@limrun/api/resources/gradle-instances';
+import { gradleSnapshotConfig, gradleSnapshotPermissions, wantsRestore } from '../../lib/cache';
+import { gradleSnapshotFlags } from '../../lib/cache-flags';
 
 export default class GradleCreate extends BaseCommand {
   static summary = 'Create a new gradle instance';
@@ -12,10 +18,16 @@ export default class GradleCreate extends BaseCommand {
     '<%= config.bin %> gradle create',
     '<%= config.bin %> gradle create --jurisdiction eu',
     '<%= config.bin %> gradle create --label env=dev --display-name ci-builder',
+    '<%= config.bin %> gradle create --snapshot-key myapp-pr51 --snapshot-restore-keys "myapp-pr51,myapp-main"',
+    '<%= config.bin %> gradle create --snapshot-key myapp-main --snapshot-encryption-key "$(cat snapshot.key)"',
   ];
 
   static flags = {
     ...BaseCommand.baseFlags,
+    ...BaseCommand.permissionFlags,
+    ...secretEnvFlags,
+    ...secretFileFlags,
+    ...gradleSnapshotFlags,
     'display-name': Flags.string({
       description: 'Human-friendly display name shown in listings and the console',
     }),
@@ -37,7 +49,9 @@ export default class GradleCreate extends BaseCommand {
       multiple: true,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing matching instance instead of creating a new one',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
   };
@@ -50,6 +64,12 @@ export default class GradleCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
+    const config = this.cacheConfigFromFlags('gradle');
+    const request = this.gradleSnapshotRequestFromFlags(config);
+    const snapshot = request ? undefined : gradleSnapshotConfig(config);
+    if (snapshot && flags['reuse-if-exists']) {
+      this.info('A reused instance keeps the snapshot configuration it was created with.');
+    }
 
     await this.withAuth(async () => {
       const labels = parseLabels(flags.label);
@@ -57,25 +77,47 @@ export default class GradleCreate extends BaseCommand {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
       };
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: GradleInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
+          envFromSecret: parseSecretEnv(flags['env-from-secret']),
+          fileFromSecret: parseSecretFiles(flags['file-from-secret']),
+          role: {
+            permissions: [
+              ...(delegatedPermissions ?? []),
+              ...(request ? gradleSnapshotPermissions(request) : []),
+            ],
+          },
           ...(flags.region && { region: flags.region }),
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(snapshot ? { snapshot } : {}),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
       const instance = await this.client.gradleInstances.create(params);
-      registerCreatedInstance(instance);
+      const consoleUrl = this.consoleBuildUrl(instance.metadata.id);
+      const target = registerCreatedInstance(instance) as LastGradleInstance;
+
+      if (request) {
+        await this.requestGradleSnapshot(
+          instance.metadata.id,
+          await this.resolveGradleClient(target),
+          request,
+        );
+      } else if (wantsRestore(snapshot)) {
+        await this.awaitCacheRestore(instance.metadata.id, 'gradle');
+      }
 
       if (flags.json) {
-        this.outputJson(instance);
+        this.outputJson(createdInstanceOutput(instance, consoleUrl));
         return;
       }
       this.output(`Created gradle instance: ${instance.metadata.id}`);
+      this.output(`Console URL: ${consoleUrl}`);
       this.output(`Region: ${instance.spec.region}`);
       this.output(`Build with: lim gradle build --id ${instance.metadata.id}`);
     });

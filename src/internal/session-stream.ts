@@ -1,26 +1,50 @@
 /**
- * Long-lived tail of a runtime session SSE stream (live app logs or the
- * coalesced event log). The runtime replays its buffer on first connect and
- * tags every entry with a monotonic SSE id; eventsource-client sends
- * Last-Event-ID on reconnect, so the runtime resumes exactly where the
- * stream broke and each entry is delivered exactly once.
+ * Long-lived tail of a runtime session SSE stream (live app logs, the
+ * coalesced event log, or iOS app performance samples). The runtime replays
+ * its buffer on first connect and tags every entry with a monotonic SSE id;
+ * eventsource-client sends Last-Event-ID on reconnect, so the runtime resumes
+ * exactly where the stream broke and each entry is delivered exactly once,
+ * as long as the entries are still in the runtime's buffer.
  *
  * Stream health follows the exec client's model (and reuses its policy): the
  * EventSource reconnects forever on its own, so a dead stream (deleted
  * instance) would otherwise retry silently for good. Proof of life — a
  * delivered entry, a keepalive comment, or a clean connection that stays
  * open healthyConnectionMs — resets the give-up clock; once the stream stays
- * broken past giveUpAfterMs, onError fires once and the stream closes.
+ * broken past giveUpAfterMs, onError fires once and the stream closes. Like
+ * the exec client, a client error other than 408 and 429, or a 204, closes it
+ * at once: the router answers 404 for a missing or terminating instance and
+ * 403 for a token that does not match, and a runtime answers 404 for a stream
+ * it does not serve.
  */
 
 import { createEventSource, type EventSourceMessage } from 'eventsource-client';
 import { sseStreamPolicy } from '../exec-client';
 import { nodeProxyTransport } from './proxy-transport';
-import { sseFetch } from './sse-fetch';
+import { refusesStream, sseFetch } from './sse-fetch';
 import type { Fetch } from './builtin-types';
 
-/** The session stream kept failing past the give-up window; it has been closed. */
-export class SessionStreamLostError extends Error {}
+/** The session stream failed for good and has been closed. */
+export class SessionStreamLostError extends Error {
+  override name = 'SessionStreamLostError';
+}
+
+/**
+ * The session stream was refused with `status` and has been closed. A 404 means the instance is
+ * gone or terminating, or its runtime predates the stream.
+ */
+export class SessionStreamRejectedError extends SessionStreamLostError {
+  override name = 'SessionStreamRejectedError';
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** The SSE event the iOS runtime sends after replaying its buffer. */
+const REPLAYED_EVENT = 'replayed';
 
 export interface SessionStreamOptions<T extends { ts: number }> {
   /** Full URL of the runtime SSE endpoint, without credentials. */
@@ -29,7 +53,15 @@ export interface SessionStreamOptions<T extends { ts: number }> {
   token: string;
   /** Called once per delivered entry, in stream order. */
   onEntry: (entry: T) => void;
-  /** Called at most once, when the stream is given up on and closed. */
+  /**
+   * Called after each connection's replay, the first and every reconnect, so later entries are
+   * live. Android and older iOS runtimes never call it.
+   */
+  onReplayed?: (() => void) | undefined;
+  /**
+   * Called at most once, when the stream closes for good: at once on a refusal, or after the
+   * give-up window when it stays unreachable.
+   */
   onError?: ((error: Error) => void) | undefined;
 }
 
@@ -64,8 +96,18 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
   // transient refusal does not kill a live stream.
   const fetchWithStreamPolicy: Fetch = async (input, init) => {
     const response = await nodeProxyTransport.fetch(input, init);
-    if (!response.ok) {
-      lastStreamError = new Error(`server answered HTTP ${response.status}`);
+    const status = response.status;
+    if (refusesStream(status)) {
+      const reason =
+        status === 404 ? ': the instance no longer exists, or its runtime does not serve this stream' : '';
+      fail(
+        new SessionStreamRejectedError(
+          `session stream to ${options.url} answered HTTP ${status}${reason}`,
+          status,
+        ),
+      );
+    } else if (!response.ok) {
+      lastStreamError = new Error(`server answered HTTP ${status}`);
     }
     cleanResponseThisCycle = response.ok;
     return response;
@@ -132,9 +174,15 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
       }
     },
     onMessage: (message: EventSourceMessage) => {
+      // A closed stream can still hand over the rest of the chunk it was parsing.
+      if (closed) return;
       deadSince = 0;
       proofOfLifeThisCycle = true;
       lastStreamError = undefined;
+      if (message.event === REPLAYED_EVENT) {
+        options.onReplayed?.();
+        return;
+      }
       const data = typeof message.data === 'string' ? message.data : String(message.data ?? '');
       let parsed: unknown;
       try {

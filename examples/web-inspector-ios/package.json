@@ -9,13 +9,13 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@limrun/api": "^0.59.0"
+    "@limrun/api": "^0.80.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.9.2"
   },
   "resolutions": {
-    "@limrun/api/undici": "7.29.1"
+    "@limrun/api/undici": "7.30.1"
   }
 }

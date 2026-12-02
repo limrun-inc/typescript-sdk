@@ -1,3 +1,18 @@
+import { DeviceDetachUnavailableError } from '../device-detach';
+import { directInstanceHttpError } from '../internal/direct-instance-errors';
+import { nodeProxyTransport } from '../internal/proxy-transport';
+import {
+  GradleSnapshotRequestUnavailableError,
+  GradleSnapshotTimeoutError,
+  isGradleRestoreTerminal,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotRequest,
+  type GradleSnapshotRestoreOptions,
+} from '../gradle-snapshot';
+import { sleep } from '../internal/utils/sleep';
+import type { AndroidInstance } from './android-instances';
+import { pullBuildFile } from '../internal/build-pull-file';
+import { normalizeAssetUpload, type BuildUpload } from '../lib/asset-permissions';
 import { GradleInstances, type GradleInstance } from './gradle-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
@@ -23,7 +38,6 @@ import {
   type BuildRunOptions,
   createDaemonLogger,
   deriveBasisCache,
-  mintAssetUploadUrls,
   type BuildLog,
   type LogLevel,
   type SyncResult,
@@ -63,6 +77,9 @@ export type GradleSyncOptions = {
 export type GradleBuildOptions = {
   /** Extra KEY=VALUE entries shared by all build phases; sandbox paths remain managed. */
   env?: string[];
+  /** Secret references resolved by the workload; overrides saved bindings for this operation. */
+  envFromSecret?: Record<string, string>;
+  fileFromSecret?: Record<string, string>;
   /**
    * Gradle tasks to run. Omit for the server default (assembleDebug, or
    * bundleRelease when signing is set).
@@ -71,19 +88,7 @@ export type GradleBuildOptions = {
   /** Relative path to the Gradle root when auto-discovery is ambiguous. */
   projectPath?: string;
   /** Upload the built artifact as a named org asset, or to a presigned URL. */
-  upload?:
-    | {
-        assetName: string;
-        /**
-         * Asset TTL as a Go duration (e.g. "24h", "30m"; "1d" is invalid),
-         * forwarded to assets.getOrCreate. Defaults to 336h (14 days): each
-         * build upload without an explicit ttl pushes the asset's expiry to
-         * 14 days from that upload.
-         */
-        ttl?: string;
-        signedUploadUrl?: never;
-      }
-    | { signedUploadUrl: string; assetName?: never; ttl?: never };
+  upload?: BuildUpload;
   /** React Native / Expo tuning. */
   reactNative?: GradleReactNativeConfig;
   /** Release signing config; presence makes bundleRelease the default task. */
@@ -99,12 +104,36 @@ export type GradleBuildOptions = {
 
 export type GradleRunOptions = BuildRunOptions;
 
+export type EmulatorStatus = {
+  attached: boolean;
+  apiUrl?: string;
+  latestBuildId?: string;
+  installedLastBuild: boolean;
+  installError?: string;
+};
+
 export type GradleClient = {
+  /** Attach an emulator, install the latest retained APK, and auto-install future builds. */
+  attachEmulator(emulator: AndroidInstance | { apiUrl: string; token: string }): Promise<EmulatorStatus>;
+  getEmulator(): Promise<EmulatorStatus>;
+  /** Disconnect the emulator, keeping both instances and installed apps. */
+  detachEmulator(): Promise<EmulatorStatus>;
+  /** Stream a regular file to disk. Paths may be absolute or relative to the synced project root. */
+  pullFile(remotePath: string, localPath: string): Promise<void>;
   sync(localCodePath: string, opts?: GradleSyncOptions): Promise<SyncResult>;
   gradlebuild(options?: GradleBuildOptions): ExecChildProcess;
   run(commandLine: string, options?: GradleRunOptions): ExecChildProcess;
   /** Replay an existing build's logs, optionally following it to completion. */
   observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult>;
+  /**
+   * Give the instance its disk snapshot names and encryption key, restore, and resolve with the
+   * restore's final state. Call it once the instance is ready and before syncing. The instance
+   * keeps the names for its lifetime: asking again with the same names answers with the restore
+   * that already ran, other names are refused with HTTP 409. A failed or skipped restore leaves a
+   * usable cold workspace. The restore is read from the instance itself, because these names
+   * never reach the instance's spec.
+   */
+  restoreSnapshot(options: GradleSnapshotRestoreOptions): Promise<GradleInstanceSnapshot>;
 };
 
 // Machine-local or regenerable files that must never reach the build
@@ -119,6 +148,29 @@ function gradleDefaultIgnore(relativePath: string): boolean {
     return true;
   }
   return segments.length === 1 && (trimmed === '.gradle' || trimmed === '.kotlin' || trimmed === 'build');
+}
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** The build daemon's own snapshot report: its restore names the key it matched `key`. */
+type InstanceSnapshotReport = {
+  restore: Omit<GradleInstanceSnapshot['restore'], 'phase' | 'matchedKey'> & { phase: string; key?: string };
+  save: GradleInstanceSnapshot['save'];
+};
+
+/** The daemon's report in the shape `getSnapshot` returns, so one set of readers handles both. */
+function instanceSnapshot({ restore, save }: InstanceSnapshotReport): GradleInstanceSnapshot {
+  const { key, phase, ...rest } = restore;
+  return {
+    // Older images report one phase for download and extraction, which `getSnapshot` calls downloading.
+    restore: {
+      ...rest,
+      phase: (phase === 'restoring' ? 'downloading' : phase) as GradleInstanceSnapshot['restore']['phase'],
+      ...(key && { matchedKey: key }),
+    },
+    save,
+  };
 }
 
 // GradleBuildLog is one persisted build record from the director's
@@ -166,7 +218,37 @@ class GradleInstancesHelpers extends GradleInstances {
     const log = createDaemonLogger('[GradleInstance]', params.logLevel ?? 'info');
     const client = this._client;
 
+    async function emulatorRequest(
+      body?: { apiUrl: string; token: string },
+      method = body ? 'POST' : 'GET',
+    ): Promise<EmulatorStatus> {
+      const response = await nodeProxyTransport.fetch(`${apiUrl}/emulator`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (method === 'DELETE' && response.status === 404) {
+        await response.text().catch(() => undefined);
+        throw new DeviceDetachUnavailableError('DELETE /emulator');
+      }
+      if (!response.ok)
+        throw new Error(`Emulator attachment returned HTTP ${response.status}: ${await response.text()}`);
+      return (await response.json()) as EmulatorStatus;
+    }
+
     return {
+      getEmulator: () => emulatorRequest(),
+      detachEmulator: () => emulatorRequest(undefined, 'DELETE'),
+      async attachEmulator(emulator) {
+        if ('status' in emulator) {
+          if (!emulator.status.apiUrl) throw new Error('Emulator is not ready: apiUrl is unavailable');
+          return emulatorRequest({ apiUrl: emulator.status.apiUrl, token: instanceToken(emulator) });
+        }
+        return emulatorRequest(emulator);
+      },
+      async pullFile(remotePath: string, localPath: string): Promise<void> {
+        await pullBuildFile(apiUrl, token, remotePath, localPath);
+      },
       async sync(localCodePath: string, opts?: GradleSyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
         const userIgnore = opts?.ignore;
@@ -213,6 +295,8 @@ class GradleInstancesHelpers extends GradleInstances {
         const request: GradleBuildExecRequest = {
           command: 'gradlebuild',
           ...(options?.env?.length && { env: options.env }),
+          ...(options?.envFromSecret && { envFromSecret: options.envFromSecret }),
+          ...(options?.fileFromSecret && { fileFromSecret: options.fileFromSecret }),
           ...(options?.tasks?.length && { tasks: options.tasks }),
           ...(options?.projectPath && { projectPath: options.projectPath }),
           ...(options?.reactNative && { reactNative: options.reactNative }),
@@ -221,28 +305,55 @@ class GradleInstancesHelpers extends GradleInstances {
           ...(options?.playstore && { playstore: options.playstore }),
         };
 
-        if (options?.upload && 'assetName' in options.upload) {
-          const requestPromise = mintAssetUploadUrls(
-            client.assets,
-            options.upload.assetName,
-            options.upload.ttl,
-          ).then((asset) => {
-            request.signedUploadUrl = asset.signedUploadUrl;
-            request.additionalMetadata = { signedDownloadUrl: asset.signedDownloadUrl };
-            return request;
-          });
-          return exec(requestPromise, { apiUrl, token, log });
-        }
-
-        if (options?.upload && 'signedUploadUrl' in options.upload) {
-          request.signedUploadUrl = options.upload.signedUploadUrl;
-        }
+        if (options?.upload) Object.assign(request, normalizeAssetUpload(options.upload));
 
         return exec(request, { apiUrl, token, log });
       },
 
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
+      },
+
+      async restoreSnapshot({ onUpdate, timeoutMs = RESTORE_TIMEOUT_MS, key, restoreKeys, encryptionKey }) {
+        const snapshotRequest = async (body?: GradleSnapshotRequest): Promise<GradleInstanceSnapshot> => {
+          const response = await nodeProxyTransport.fetch(`${apiUrl}/snapshot`, {
+            method: body ? 'POST' : 'GET',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          if (response.status === 404) {
+            await response.text().catch(() => undefined);
+            throw new GradleSnapshotRequestUnavailableError();
+          }
+          if (!response.ok) {
+            // The body is the daemon's reason, which never repeats the encryption key.
+            throw directInstanceHttpError(
+              'Disk snapshot request',
+              response.status,
+              (await response.text()).trim(),
+              response.headers,
+            );
+          }
+          return instanceSnapshot((await response.json()) as InstanceSnapshotReport);
+        };
+        const deadline = Date.now() + timeoutMs;
+        let state = await snapshotRequest({
+          ...(key !== undefined && { key }),
+          ...(restoreKeys !== undefined && { restoreKeys }),
+          ...(encryptionKey !== undefined && { encryptionKey }),
+        });
+        let reported = '';
+        for (;;) {
+          const seen = `${state.restore.phase}/${state.restore.reason ?? ''}`;
+          if (seen !== reported) {
+            reported = seen;
+            onUpdate?.(state);
+          }
+          if (isGradleRestoreTerminal(state.restore.phase)) return state;
+          if (Date.now() >= deadline) throw new GradleSnapshotTimeoutError('restore', timeoutMs, state);
+          await sleep(1000);
+          state = await snapshotRequest();
+        }
       },
     };
   }

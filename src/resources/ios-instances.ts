@@ -36,6 +36,16 @@ export class IosInstances extends APIResource {
     });
   }
 
+  /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
+  update(id: string, params: IosInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+    const { ifMatch, ...body } = params;
+    return this._client.patch(path`/v1/ios_instances/${id}`, {
+      ...options,
+      body,
+      headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
+    });
+  }
+
   /**
    * Get iOS instance with given ID
    */
@@ -67,9 +77,20 @@ export namespace IosInstance {
     labels?: { [key: string]: string };
 
     terminatedAt?: string;
+
+    /**
+     * Billing cutoff for a deletion requested while the region is unavailable.
+     * Absent for normal regional deletions.
+     */
+    terminatingAt?: string;
   }
 
   export interface Spec {
+    /** Current effective permissions. Present on live GETs; historical records may omit it. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    role?: { permissions: string[] };
+
     /**
      * After how many minutes of inactivity should the instance be terminated. The
      * timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -105,7 +126,7 @@ export namespace IosInstance {
      */
     token?: string;
 
-    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminated';
+    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
     apiUrl?: string;
 
@@ -128,19 +149,87 @@ export namespace IosInstance {
     targetHttpPortUrlPrefix?: string;
 
     /**
-     * Machine-readable reason the instance was terminated. Always present once state
-     * is "terminated", never present before that. New values may be added over time,
-     * so treat any unrecognized value as "Unknown". Known values:
+     * How the restore of `spec.deviceState` went. Present only on the create
+     * response; get and list do not carry it.
+     */
+    deviceState?: Status.DeviceState;
+
+    /**
+     * Machine-readable reason for instance termination. Present when state is
+     * "terminating" or "terminated". New values may be added over time, so treat any
+     * unrecognized value as "Unknown". Known values:
      *
      * - "UserRequested": terminated by a delete request to the API.
      * - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+     * - "CapacityTimeout": no instance was free when it was created, and none freed
+     *   up before its wait for capacity ended.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
      */
     terminationReason?: string;
   }
+
+  export namespace Status {
+    export interface DeviceState {
+      restore: DeviceState.Restore;
+      save: DeviceState.Save;
+    }
+
+    export namespace DeviceState {
+      export interface Restore {
+        /**
+         * `restored` applied the saved state. `empty` found nothing under the key, so the
+         * simulator starts clean and the save creates the snapshot. `failed` leaves the
+         * instance ready with saving disabled, because the restore may have left partial
+         * state. `pending` has not finished; in client mode it stays pending until the
+         * caller reports the restore done.
+         */
+        phase: 'pending' | 'restored' | 'empty' | 'failed';
+
+        /**
+         * Client restore mode only: pass it to the simulator's `importDeviceState`
+         * command. An empty string means nothing is saved. It is a presigned URL, so
+         * do not log it.
+         */
+        downloadUrl?: string;
+
+        reason?: string;
+
+        message?: string;
+      }
+
+      export interface Save {
+        /**
+         * `idle` saves when the instance is deleted. `disabled` means no key is set or the
+         * restore did not succeed. The other phases appear while the instance is deleted.
+         */
+        phase: 'disabled' | 'idle' | 'requested' | 'saved' | 'skipped' | 'failed' | 'timed_out';
+
+        reason?: string;
+
+        message?: string;
+
+        sizeBytes?: number;
+      }
+    }
+  }
+}
+
+export interface IosInstanceUpdateParams {
+  /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
+  ifMatch: string;
+  /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
+  metadata?: { labels: { [key: string]: string } };
+  spec?: {
+    /** Replaces saved bindings. Use {} to clear them. */
+    envFromSecret?: Record<string, string>;
+    role?: {
+      /** Replaces the complete list. Use [] to remove delegated permissions. */
+      permissions: string[];
+    };
+  };
 }
 
 export interface IosInstanceCreateParams {
@@ -174,11 +263,27 @@ export namespace IosInstanceCreateParams {
   }
 
   export interface Spec {
+    /** Inline instance role. Omit for the organization's compatibility default. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    role?: {
+      /** Asset permissions delegated by the creator. An empty array grants nothing. */
+      permissions: Array<string>;
+    };
+
     /**
      * ClientLocation takes precedence over ClientIP regardless of clue order. Without
      * either clue, routing uses Cloudflare visitor coordinates, then its client IP.
      */
     clues?: Array<Spec.Clue>;
+
+    /**
+     * Restores the simulator snapshot saved under this key and saves back to it when
+     * the instance is deleted. A snapshot holds installed user apps, their data, app
+     * group containers, the keychain and supported privacy permissions. Keys are shared
+     * by the whole organization and the last save wins.
+     */
+    deviceState?: Spec.DeviceState;
 
     /**
      * Keeps this app in the foreground after it is first observed there. This does not
@@ -213,10 +318,21 @@ export namespace IosInstanceCreateParams {
     jurisdiction?: 'us' | 'eu' | 'as';
 
     /**
-     * The Apple Simulator model. iPhone Duo requires Xcode 27.1 and runs iOS 27, see
-     * the OSVersion clue. Default is iphone.
+     * The Apple Simulator model. iphone-se is an iPhone SE (3rd generation) and
+     * iphone-17e an iPhone 17e, for testing smaller screens. For large App Store
+     * screenshots, choose iphone-16-pro-max or ipad-pro-13. iPhone Duo requires
+     * Xcode 27.1. See the OSVersion clue for the iOS versions each model runs.
+     * Default is iphone.
      */
-    model?: 'iphone' | 'iphone-duo' | 'ipad' | 'watch';
+    model?:
+      | 'iphone'
+      | 'iphone-se'
+      | 'iphone-17e'
+      | 'iphone-16-pro-max'
+      | 'ipad-pro-13'
+      | 'iphone-duo'
+      | 'ipad'
+      | 'watch';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on
@@ -240,14 +356,46 @@ export namespace IosInstanceCreateParams {
     region?: string;
 
     /**
+     * Names the device cannot resolve, so its apps and browser never reach them.
+     * Each entry is an exact name, or a `*.` wildcard that covers every subdomain
+     * but not the name itself: blocking a whole site takes both `example.com` and
+     * `*.example.com`. The list is in force before the instance becomes ready;
+     * change it later with the instance client's `setBlockedDomains`.
+     */
+    blockedDomains?: Array<string>;
+
+    /**
      * Names a private tunnel, created in the console (Network) or the API, that
      * serves this instance. Creation fails while no connector (`lim tunnel run`)
      * holds it, and the instance becomes ready only after the tunnel attaches.
      */
     tunnel?: string;
+
+    /**
+     * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
+     * request it sends through a tunnel, so a service behind one shared tunnel can tell
+     * instances apart. The network capture shows them, so do not put secrets here.
+     */
+    tunnelHeaders?: { [name: string]: string };
   }
 
   export namespace Spec {
+    export interface DeviceState {
+      /**
+       * Snapshot key, up to 128 characters: a letter or digit, followed by letters,
+       * digits or `._-@:+`. A new key starts clean and the first save creates it.
+       */
+      key: string;
+
+      /**
+       * `server` (the default) restores before the instance becomes ready. `client`
+       * returns `status.deviceState.restore.downloadUrl` and leaves the restore to the
+       * caller, who must then call `POST /v1/ios_instances/{id}/device_state/ready`
+       * before the instance can save.
+       */
+      restoreMode?: 'server' | 'client';
+    }
+
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation' | 'OSVersion';
 
@@ -260,8 +408,9 @@ export namespace IosInstanceCreateParams {
       clientLocation?: Clue.ClientLocation;
 
       /**
-       * The major version of iOS, "26" or "27". iphone runs both, iphone-duo runs 27,
-       * ipad and watch run 26. Default is 26, or 27 on iphone-duo.
+       * The major version of iOS, "26" or "27". iphone and ipad run both; iphone-se,
+       * iphone-17e, iphone-duo, iphone-16-pro-max and ipad-pro-13 run 27; watch runs 26.
+       * Default is 26, or 27 on the models that run only 27.
        */
       osVersion?: string;
     }
@@ -288,12 +437,6 @@ export namespace IosInstanceCreateParams {
       assetId?: string;
 
       assetName?: string;
-
-      /**
-       * Base64/base64url-encoded 32-byte key used to decrypt Keychain assets. Required
-       * when kind is Keychain.
-       */
-      encryptionKey?: string;
 
       /**
        * Launch mode specifies how to launch the app after installation.
@@ -331,6 +474,7 @@ export declare namespace IosInstances {
   export {
     type IosInstance as IosInstance,
     type IosInstancesItems as IosInstancesItems,
+    type IosInstanceUpdateParams as IosInstanceUpdateParams,
     type IosInstanceCreateParams as IosInstanceCreateParams,
     type IosInstanceListParams as IosInstanceListParams,
   };

@@ -14,6 +14,60 @@ It is generated with [Stainless](https://www.stainless.com/).
 npm install @limrun/api
 ```
 
+## Workload identity federation
+
+Authenticate with a JWT from your identity provider after an organization admin
+creates a [federation binding](https://docs.limrun.com/docs/platform/workload-identity-federation).
+Point the client at a file your runtime keeps current, such as a Kubernetes projected token:
+
+```ts
+const client = new Limrun({
+  workloadTokenFile: '/var/run/identity/token',
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+Or pass the JWT itself. A string is exchanged as is on every renewal, so it stops working once
+that JWT expires. Pass a function instead when the client outlives the JWT; the SDK calls it
+for every exchange:
+
+```ts
+const client = new Limrun({
+  workloadToken: async () => getIdTokenFromYourProvider(),
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+Some platforms never show the JWT to the workload. Their egress proxy adds it to outbound
+requests instead. Configure the proxy to send the JWT to `sts.limrun.com` in the
+`X-Limrun-Subject-Token` header, and tell the client not to send one:
+
+```ts
+const client = new Limrun({
+  workloadTokenInjected: true,
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+If the proxy terminates TLS with its own certificate authority, Node needs it too, for example
+through `NODE_EXTRA_CA_CERTS`.
+
+Alternatively, set `LIMRUN_WORKLOAD_IDENTITY_BINDING_ID` and one of
+`LIMRUN_WORKLOAD_IDENTITY_TOKEN` (the JWT), `LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE`, or
+`LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED=true`, and use
+the default client constructor. Explicit options take precedence over environment variables,
+and a token over a file. An API key takes precedence over workload identity when configured.
+The SDK caches a short-lived Limrun access token and reads the identity again on renewal.
+The access token never outlives the JWT it was exchanged for. `LIMRUN_STS_BASE_URL` overrides
+the default token service at `https://sts.limrun.com`.
+
+The instance's `status.token` grants `control` on that instance. It permits runtime
+operations and reading the instance record, but cannot create, update, or delete
+instance records. Use your configured API key or federated client for those calls,
+with the corresponding `create`, `update`, or `delete` permission. Existing `all`
+grants include both runtime control and lifecycle management. See the
+[permissions reference](https://docs.limrun.com/docs/reference/permissions).
+
 ## Usage
 
 The full API of this library can be found in [api.md](api.md).
@@ -48,6 +102,71 @@ const androidInstance: Limrun.AndroidInstance = await client.androidInstances.cr
 
 Documentation for each method, request param, and response field are available in docstrings and will appear on hover in most modern editors.
 
+## Workload permissions
+
+An instance's role controls which resources its workload can access. Set
+`spec.role.permissions` when creating an Xcode, Gradle, iOS, Android, or macOS instance:
+
+```ts
+spec: {
+  role: {
+    permissions: ['asset:name/releases/app.apk:upload'],
+  },
+}
+```
+
+Permission strings follow `resource:target:verb`. Assets are the first supported
+resource type. The role is a general workload authorization policy; it is separate
+from build settings and upload destinations.
+
+The creator must have authority to delegate every permission in the list.
+Permissions can be updated explicitly on a live instance. A build request itself
+does not change its role.
+Use `role: { permissions: [] }` when a workload needs no resource access. Omitting
+`role` retains the organization's compatibility default. The SDK sends the
+permission list as supplied and does not infer grants from later operations.
+
+### Asset upload example
+
+Grant access at creation, then pass a concrete `upload.target` when building:
+
+```ts
+const instance = await client.gradleInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        'asset:name/releases/app.apk:create',
+        'asset:name/releases/app.apk:upload',
+        'asset:name/releases/app.apk:update',
+      ],
+    },
+  },
+});
+const gradle = await client.gradleInstances.createClient({ instance });
+await gradle.sync('./android-app', { watch: false });
+await gradle.gradlebuild({ upload: { target: 'name/releases/app.apk' } });
+```
+
+Xcode uses the same upload options:
+`xcode.xcodebuild(undefined, { upload: { target: 'name/releases/app.ipa' } })`.
+Grant the corresponding `.ipa` permissions when creating that Xcode instance.
+`create` permits creating a missing named asset, `upload` permits writing its
+contents, and `update` permits applying metadata and the default expiry.
+An existing asset ID can replace `name/...` in both the permissions and target.
+
+Permissions may use `*` and `?` in name patterns, such as
+`asset:name/releases/app-*.apk:upload`. Assigning any pattern requires the caller
+to have `asset:*:<verb>` or broader authority for that verb. Upload targets are
+always concrete names or IDs. Names are literal, including slashes and colons;
+do not percent-encode them.
+
+An existing signed URL still works with
+`upload: { signedUploadUrl: 'https://storage.example/upload' }` and needs no asset
+grants on the workload. Fetch download URLs through `client.assets` with the
+caller's read permission after the upload completes. See the
+[Xcode example](examples/xcode-sandbox) for a complete build and download flow.
+
 ## Disk snapshots
 
 Pass `spec.snapshot` when creating an Xcode instance to restore a saved workspace
@@ -70,6 +189,96 @@ with `side: 'save'`; subscribe before deleting the instance. See the
 Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-named
 types remain supported. Snapshot methods expose the saved key as
 `save.snapshotKey`; legacy methods keep `save.cacheKey`.
+
+A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
+it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the
+instance's role the snapshot's asset names (key `k` is the asset `shared/k`) and
+send the names and the key to the running instance:
+
+```ts
+const key = 'myapp-main';
+const instance = await client.gradleInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        `asset:name/shared/${key}:read`,
+        `asset:name/shared/${key}:create`,
+        `asset:name/shared/${key}:upload`,
+        `asset:name/shared/${key}:update`,
+      ],
+    },
+  },
+});
+const gradle = await client.gradleInstances.createClient({ instance });
+// SNAPSHOT_KEY holds 32 random bytes in base64, such as from: openssl rand -base64 32
+const { restore } = await gradle.restoreSnapshot({ key, encryptionKey: process.env.SNAPSHOT_KEY });
+```
+
+`restoreSnapshot` resolves when the restore ends; check `restore.phase` before
+syncing. The instance encrypts its save at termination with the same key. A
+restore with another key fails with `key_mismatch` and the stored snapshot is kept.
+
+## macOS instances
+
+A macOS instance is a full macOS virtual machine. Create one and wait until it is ready:
+
+```ts
+const mac = await client.macosInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+To show and control its desktop in a React app, pass the instance's stream URL and
+token to `RemoteControl` from [`@limrun/ui`](packages/ui):
+
+```tsx
+import { RemoteControl } from '@limrun/ui';
+
+<RemoteControl url={mac.status.endpointWebSocketUrl!} token={mac.status.token!} />;
+```
+
+`status.token` controls the whole instance, so keep it on your backend and give a browser
+`status.streamToken` instead. It opens the stream, including keyboard and mouse input, but
+not the instance's API.
+
+To work inside the guest, create a client for the instance. It runs shell commands as the guest's
+user, turns on SSH for a public key and forwards local ports into the guest, and drives the screen:
+
+```ts
+const guest = await client.macosInstances.createClient({ instance: mac });
+const result = await guest.run('sw_vers -productVersion');
+await guest.enableSsh(publicKey);
+const tunnel = await guest.startPortForward(2222, 22); // then: ssh -p 2222 limrun@localhost
+await guest.tap({ x: 640, y: 360 });
+await guest.typeText('hello');
+```
+
+A disk snapshot keeps the guest's changes between instances. It is an asset of kind
+`MacOSSnapshot`, so the instance's role grants it like any asset: read on the names it restores
+from, and create, upload and update on the name it saves under. Restore once the instance is ready;
+the instance saves under `key` when it terminates:
+
+```ts
+const mac = await client.macosInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        'asset:name/my-mac*:read',
+        'asset:name/my-mac:create',
+        'asset:name/my-mac:upload',
+        'asset:name/my-mac:update',
+      ],
+    },
+  },
+});
+const guest = await client.macosInstances.createClient({ instance: mac });
+await guest.restoreSnapshot({ key: 'my-mac', onProgress: (p) => console.log(p.phase, p.doneBytes) });
+```
+
+Delete the instance when you are done with `client.macosInstances.delete(mac.metadata.id)`.
 
 ## Handling errors
 
@@ -397,7 +606,7 @@ TypeScript >= 4.9 is supported.
 The following runtimes are supported:
 
 - Web browsers (Up-to-date Chrome, Firefox, Safari, Edge, and more)
-- Node.js 20 LTS or later ([non-EOL](https://endoflife.date/nodejs)) versions.
+- Node.js 20.9.0 or later ([non-EOL](https://endoflife.date/nodejs)) versions. Before 20.18.1, npm warns that the `undici` dependency expects a newer Node.js, and yarn 1 needs `--ignore-engines`.
 - Deno v1.28.0 or higher.
 - Bun 1.0 or later.
 - Cloudflare Workers.

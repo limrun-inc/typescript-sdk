@@ -1,5 +1,13 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { DUO_BUTTONS, DuoButtonSender, flatDisplayTouch, type DuoButton } from '../core/duo';
+import { DeviceModeToggle, useDeviceView } from './device-view';
+import {
+  DUO_BUTTONS,
+  DuoButtonSender,
+  DuoTouchController,
+  getDuoDisplay,
+  duoDisplayTurns,
+  type DuoButton,
+} from '../core/duo';
 import type { DuoFrameProps } from './duo-frame';
 import { DuoControls, DuoHardwareIcon, useDuoHinge } from './duo-controls';
 import { DuoFlatFrame } from './duo-flat-frame';
@@ -12,24 +20,17 @@ type DuoViewProps = DuoFrameProps & { showFrame?: boolean };
 
 /** Native video is the default; only an explicit 3D selection loads the renderer and body asset. */
 export default function DuoView(props: DuoViewProps) {
-  const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  // The 3D Duo shows its built-in body while its appearance downloads, so it takes over as soon as
+  // its code arrives; the 3D button spins until the appearance is on it.
+  const view = useDeviceView();
   return (
     <div className="rc-duo-view">
-      {props.showFrame !== false && mode === '3d' ?
+      {props.showFrame !== false && view.mode === '3d' ?
         <Suspense fallback={<DuoFlat {...props} />}>
-          <DuoFrame {...props} />
+          <DuoFrame {...props} onReady={view.onReady} />
         </Suspense>
       : <DuoFlat {...props} />}
-      {props.showFrame !== false && (
-        <div className="rc-duo-mode" role="group" aria-label="Device rendering">
-          <button type="button" aria-pressed={mode === '2d'} onClick={() => setMode('2d')}>
-            2D
-          </button>
-          <button type="button" aria-pressed={mode === '3d'} onClick={() => setMode('3d')}>
-            3D
-          </button>
-        </div>
-      )}
+      {props.showFrame !== false && <DeviceModeToggle view={view} label="Device rendering" />}
     </div>
   );
 }
@@ -45,17 +46,13 @@ function DuoFlat(props: DuoViewProps) {
   const [edge, setEdge] = useState<ReturnType<typeof flatHoverEdge>>();
   const [hovered, setHovered] = useState<DuoButton>();
   const [pressed, setPressed] = useState<DuoButton>();
-  const held = useRef<{ pointer: number; screenId: number; x: number; y: number } | undefined>(undefined);
+  const pointer = useRef<number | undefined>(undefined);
+  const touch = useRef<DuoTouchController | null>(null);
+  if (!touch.current) touch.current = new DuoTouchController((...args) => latest.current.touch(...args));
   const hardware = useRef<DuoButtonSender | null>(null);
-  const display = props.state.displays.find(
-    (d) => d.id === (props.state.angleDegrees < 90 ? 'outer' : 'inner'),
-  );
+  const display = getDuoDisplay(props.state);
   const source = display?.id === 'inner' ? props.inner : props.outer;
-  const displayTurns =
-    display?.orientation === 2 ? 2
-    : display?.orientation === 3 ? 1
-    : display?.orientation === 4 ? 3
-    : 0;
+  const displayTurns = duoDisplayTurns(display?.orientation);
   const inner = display?.id === 'inner';
   // The body follows the device even when the app keeps its display portrait-locked.
   const deviceTurns = { portrait: 0, pud: 2, 'landscape-left': 3, 'landscape-right': 1 }[
@@ -127,10 +124,8 @@ function DuoFlat(props: DuoViewProps) {
   );
 
   const releaseTouch = () => {
-    if (!held.current) return;
-    const { screenId, x, y } = held.current;
-    latest.current.touch(1, screenId, x, y);
-    held.current = undefined;
+    touch.current?.release();
+    pointer.current = undefined;
   };
   useEffect(() => {
     hardware.current = new DuoButtonSender(
@@ -149,16 +144,18 @@ function DuoFlat(props: DuoViewProps) {
     };
   }, []);
   useEffect(() => {
-    releaseTouch();
-  }, [display?.screenId, turns]);
+    touch.current?.setDisplay(display, turns);
+    if (!touch.current?.active) pointer.current = undefined;
+  }, [display, turns]);
 
   const releaseButton = () => {
     hardware.current?.release();
     setPressed(undefined);
   };
   const buttonEvents = (button: DuoButton): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
+    disabled: props.watchOnly,
     onPointerDown: (event) => {
-      if (motion || event.button !== 0) return;
+      if (props.watchOnly || motion || event.button !== 0) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       hardware.current?.press(button);
       setPressed(button);
@@ -189,11 +186,7 @@ function DuoFlat(props: DuoViewProps) {
   });
   const point = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return flatDisplayTouch(
-      (event.clientX - rect.left) / rect.width,
-      (event.clientY - rect.top) / rect.height,
-      turns,
-    );
+    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
   };
   return (
     <div className={showFrame ? 'rc-duo' : 'rc-duo rc-duo-frameless'}>
@@ -240,21 +233,27 @@ function DuoFlat(props: DuoViewProps) {
             onKeyDown={motion ? undefined : props.onKeyDown}
             onKeyUp={props.onKeyUp}
             onPointerDown={(event) => {
-              if (motion || held.current || event.button !== 0 || !display) return;
+              if (
+                props.watchOnly ||
+                motion ||
+                pointer.current !== undefined ||
+                event.button !== 0 ||
+                !display
+              )
+                return;
               event.currentTarget.focus({ preventScroll: true });
               event.currentTarget.setPointerCapture(event.pointerId);
               const p = point(event);
-              held.current = { pointer: event.pointerId, screenId: display.screenId, ...p };
-              props.touch(0, display.screenId, p.x, p.y);
+              pointer.current = event.pointerId;
+              touch.current?.touch('begin', p.x, p.y);
             }}
             onPointerMove={(event) => {
-              if (held.current?.pointer !== event.pointerId) return;
+              if (pointer.current !== event.pointerId) return;
               const p = point(event);
-              Object.assign(held.current, p);
-              props.touch(2, held.current.screenId, p.x, p.y);
+              touch.current?.touch('move', p.x, p.y);
             }}
             onPointerUp={(event) => {
-              if (held.current?.pointer === event.pointerId) releaseTouch();
+              if (pointer.current === event.pointerId) releaseTouch();
             }}
             onPointerCancel={releaseTouch}
             onLostPointerCapture={releaseTouch}
@@ -326,6 +325,7 @@ function DuoFlat(props: DuoViewProps) {
       </div>
       {showFrame && (
         <DuoControls
+          watchOnly={props.watchOnly}
           angle={angle}
           changeAngle={changeAngle}
           interacting={interacting}

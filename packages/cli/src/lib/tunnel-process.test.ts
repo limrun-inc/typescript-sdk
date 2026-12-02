@@ -131,6 +131,37 @@ describe('tunnel process state', () => {
     ]);
   });
 
+  test('replays inspection flags to a macOS child, as to iOS and Android', () => {
+    const owner = newTunnelOwner();
+    expect(
+      buildTunnelServeArgs({
+        scriptPath: '/lim/run.js',
+        product: 'macos',
+        instanceId: INSTANCE_ID,
+        owner,
+        selectors: ['localhost:3000'],
+        inspect: false,
+        harBodyLimit: 1024,
+        resetsInactivityTimeout: false,
+      }),
+    ).toEqual([
+      '/lim/run.js',
+      'macos',
+      'tunnel',
+      '--serve',
+      '--no-create',
+      '--id',
+      INSTANCE_ID,
+      `--tunnel-owner=${owner}`,
+      '--no-inspect',
+      '--har-body-limit',
+      '1024',
+      '--no-reset-inactivity-timeout',
+      '--selector',
+      'localhost:3000',
+    ]);
+  });
+
   test('replays --verbose to the child command', () => {
     const owner = newTunnelOwner();
     const args = buildTunnelServeArgs({
@@ -176,6 +207,23 @@ describe('tunnel process state', () => {
       expect(args.join(' ')).not.toContain('token');
     },
   );
+
+  test('replays --no-reset-inactivity-timeout to the detached child only when opted out', () => {
+    const base = {
+      scriptPath: '/lim/run.js',
+      product: 'ios' as const,
+      instanceId: INSTANCE_ID,
+      owner: newTunnelOwner(),
+      selectors: ['localhost:8081'],
+    };
+    expect(buildTunnelServeArgs(base).join(' ')).not.toContain('inactivity');
+    expect(buildTunnelServeArgs({ ...base, resetsInactivityTimeout: true }).join(' ')).not.toContain(
+      'inactivity',
+    );
+    expect(buildTunnelServeArgs({ ...base, resetsInactivityTimeout: false })).toContain(
+      '--no-reset-inactivity-timeout',
+    );
+  });
 
   test('builds an iOS child command with selectors', () => {
     const owner = newTunnelOwner();

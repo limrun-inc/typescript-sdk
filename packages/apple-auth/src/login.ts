@@ -1,5 +1,6 @@
 import { AppleGsaSrpClient, type AppleSRPInitResponse } from './gsa-srp';
 import {
+  AppleRelayError,
   fetchAppleAccountSession,
   openAppleRelayWebSocket,
   type AppleRelayResponse,
@@ -28,10 +29,10 @@ type TwoFactorMethod = { type: 'trustedDevice' } | { type: 'phone'; phoneNumberI
 
 /**
  * Signs into an Apple ID through the relay using SRP, so the password never
- * leaves the browser in a recoverable form. Returns the connected relay plus
+ * leaves the calling process in a recoverable form. Returns the connected relay plus
  * a two-factor continuation when Apple requires one.
  */
-export async function startBrowserOwnedAppleIDLogin({
+export async function startAppleIDLogin({
   registryApiUrl,
   accountName,
   password,
@@ -111,8 +112,9 @@ export async function startBrowserOwnedAppleIDLogin({
             })
           : await relay.request('submitTrustedDevice2FA', { code });
         if (response.status < 200 || response.status >= 300) {
-          throw new Error(
+          throw new AppleRelayError(
             `Apple two-factor code failed: HTTP ${response.status} ${response.rawBody ?? ''}`.trim(),
+            relay.relaySessionId,
           );
         }
         return response;
@@ -122,7 +124,8 @@ export async function startBrowserOwnedAppleIDLogin({
     };
   } catch (error) {
     relay.close();
-    throw error;
+    if (error instanceof AppleRelayError) throw error;
+    throw new AppleRelayError(error instanceof Error ? error.message : String(error), relay.relaySessionId);
   }
 }
 
@@ -154,3 +157,6 @@ function recordValue(value: unknown) {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+/** Compatibility name for the browser login API. */
+export const startBrowserOwnedAppleIDLogin = startAppleIDLogin;

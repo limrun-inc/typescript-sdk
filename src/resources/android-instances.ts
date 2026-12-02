@@ -36,6 +36,16 @@ export class AndroidInstances extends APIResource {
     });
   }
 
+  /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
+  update(id: string, params: AndroidInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+    const { ifMatch, ...body } = params;
+    return this._client.patch(path`/v1/android_instances/${id}`, {
+      ...options,
+      body,
+      headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
+    });
+  }
+
   /**
    * Get Android instance with given ID
    */
@@ -67,9 +77,20 @@ export namespace AndroidInstance {
     labels?: { [key: string]: string };
 
     terminatedAt?: string;
+
+    /**
+     * Billing cutoff for a deletion requested while the region is unavailable.
+     * Absent for normal regional deletions.
+     */
+    terminatingAt?: string;
   }
 
   export interface Spec {
+    /** Current effective permissions. Present on live GETs; historical records may omit it. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    role?: { permissions: string[] };
+
     /**
      * After how many minutes of inactivity should the instance be terminated. The
      * timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -105,7 +126,7 @@ export namespace AndroidInstance {
      */
     token?: string;
 
-    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminated';
+    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
     adbWebSocketUrl?: string;
 
@@ -132,13 +153,15 @@ export namespace AndroidInstance {
     targetHttpPortUrlPrefix?: string;
 
     /**
-     * Machine-readable reason the instance was terminated. Always present once state
-     * is "terminated", never present before that. New values may be added over time,
-     * so treat any unrecognized value as "Unknown". Known values:
+     * Machine-readable reason for instance termination. Present when state is
+     * "terminating" or "terminated". New values may be added over time, so treat any
+     * unrecognized value as "Unknown". Known values:
      *
      * - "UserRequested": terminated by a delete request to the API.
      * - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+     * - "CapacityTimeout": no instance was free when it was created, and none freed
+     *   up before its wait for capacity ended.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
@@ -157,6 +180,21 @@ export namespace AndroidInstance {
       }
     }
   }
+}
+
+export interface AndroidInstanceUpdateParams {
+  /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
+  ifMatch: string;
+  /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
+  metadata?: { labels: { [key: string]: string } };
+  spec?: {
+    /** Replaces saved bindings. Use {} to clear them. */
+    envFromSecret?: Record<string, string>;
+    role?: {
+      /** Replaces the complete list. Use [] to remove delegated permissions. */
+      permissions: string[];
+    };
+  };
 }
 
 export interface AndroidInstanceCreateParams {
@@ -190,6 +228,14 @@ export namespace AndroidInstanceCreateParams {
   }
 
   export interface Spec {
+    /** Inline instance role. Omit for the organization's compatibility default. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    role?: {
+      /** Asset permissions delegated by the creator. An empty array grants nothing. */
+      permissions: Array<string>;
+    };
+
     /**
      * ClientLocation takes precedence over ClientIP regardless of clue order. Without
      * either clue, routing uses Cloudflare visitor coordinates, then its client IP.
@@ -250,11 +296,27 @@ export namespace AndroidInstanceCreateParams {
     sandbox?: Spec.Sandbox;
 
     /**
+     * Names the device cannot resolve, so its apps and browser never reach them.
+     * Each entry is an exact name, or a `*.` wildcard that covers every subdomain
+     * but not the name itself: blocking a whole site takes both `example.com` and
+     * `*.example.com`. The list is in force before the instance becomes ready;
+     * change it later with the instance client's `setBlockedDomains`.
+     */
+    blockedDomains?: Array<string>;
+
+    /**
      * Names a private tunnel, created in the console (Network) or the API, that
      * serves this instance. Creation fails while no connector (`lim tunnel run`)
      * holds it, and the instance becomes ready only after the tunnel attaches.
      */
     tunnel?: string;
+
+    /**
+     * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
+     * request it sends through a tunnel, so a service behind one shared tunnel can tell
+     * instances apart. The network capture shows them, so do not put secrets here.
+     */
+    tunnelHeaders?: { [name: string]: string };
   }
 
   export namespace Spec {
@@ -355,6 +417,7 @@ export declare namespace AndroidInstances {
   export {
     type AndroidInstance as AndroidInstance,
     type AndroidInstancesItems as AndroidInstancesItems,
+    type AndroidInstanceUpdateParams as AndroidInstanceUpdateParams,
     type AndroidInstanceCreateParams as AndroidInstanceCreateParams,
     type AndroidInstanceListParams as AndroidInstanceListParams,
   };

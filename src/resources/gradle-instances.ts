@@ -7,6 +7,13 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followGradleSnapshot,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotConfig,
+  type GradleSnapshotFollowOptions,
+  type GradleSnapshotFollowResult,
+} from '../gradle-snapshot';
 
 export class GradleInstances extends APIResource {
   /**
@@ -37,11 +44,53 @@ export class GradleInstances extends APIResource {
     });
   }
 
+  /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
+  update(id: string, params: GradleInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+    const { ifMatch, ...body } = params;
+    return this._client.patch(path`/v1/gradle_instances/${id}`, {
+      ...options,
+      body,
+      headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
+    });
+  }
+
   /**
    * Get gradle instance with given ID
    */
   get(id: string, options?: RequestOptions): APIPromise<GradleInstance> {
     return this._client.get(path`/v1/gradle_instances/${id}`, options);
+  }
+
+  /** Current disk snapshot configuration and status, including a save still running at termination. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<GradleInstanceSnapshot> {
+    return this._client.get(path`/v1/gradle_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Set the key the instance saves under at termination. Set once: binding the same key again is
+   * accepted, a different one is rejected. Works on an instance created without a snapshot.
+   */
+  bindSnapshotKey(id: string, key: string, options?: RequestOptions): APIPromise<GradleInstanceSnapshot> {
+    return this._client.put(path`/v1/gradle_instances/${id}/snapshot`, { body: { key }, ...options });
+  }
+
+  /** Follow the disk snapshot restore or save until it reaches a terminal phase. */
+  followSnapshot(id: string, options?: GradleSnapshotFollowOptions): Promise<GradleSnapshotFollowResult> {
+    return followGradleSnapshot(
+      {
+        baseURL: this._client.baseURL,
+        instanceId: id,
+        // Resolved per connection, so federated and workload credentials refresh on reconnect.
+        getHeaders: async () => {
+          const { req } = await this._client.buildRequest({
+            method: 'get',
+            path: path`/v1/gradle_instances/${id}/snapshot`,
+          });
+          return req.headers;
+        },
+      },
+      options,
+    );
   }
 }
 
@@ -68,14 +117,28 @@ export namespace GradleInstance {
     labels?: { [key: string]: string };
 
     terminatedAt?: string;
+
+    /**
+     * Billing cutoff for a deletion requested while the region is unavailable.
+     * Absent for normal regional deletions.
+     */
+    terminatingAt?: string;
   }
 
   export interface Spec {
+    /** Current effective permissions. Present on live GETs; historical records may omit it. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: { permissions: string[] };
+
     inactivityTimeout: string;
 
     region: string;
 
     hardTimeout?: string;
+
+    snapshot?: GradleSnapshotConfig;
   }
 
   export interface Status {
@@ -86,26 +149,52 @@ export namespace GradleInstance {
      */
     token?: string;
 
-    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminated';
+    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
     apiUrl?: string;
 
     errorMessage?: string;
 
+    /** What happened to the instance's disk snapshot. getSnapshot() has the full status. */
+    snapshot?: {
+      /** The snapshot key the instance restores from. Absent when it starts cold. */
+      restoreKey?: string;
+      /** The save requested at termination. Absent until the instance is deleted. */
+      save?: { phase: string; reason?: string; message?: string };
+    };
+
     /**
-     * Machine-readable reason the instance was terminated. Always present once state
-     * is "terminated", never present before that. New values may be added over time,
-     * so treat any unrecognized value as "Unknown". Known values:
+     * Machine-readable reason for instance termination. Present when state is
+     * "terminating" or "terminated". New values may be added over time, so treat any
+     * unrecognized value as "Unknown". Known values:
      *
      * - "UserRequested": terminated by a delete request to the API.
      * - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+     * - "CapacityTimeout": no instance was free when it was created, and none freed
+     *   up before its wait for capacity ended.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
      */
     terminationReason?: string;
   }
+}
+
+export interface GradleInstanceUpdateParams {
+  /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
+  ifMatch: string;
+  /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
+  metadata?: { labels: { [key: string]: string } };
+  spec?: {
+    /** Replaces saved bindings. Use {} to clear them. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: {
+      /** Replaces the complete list. Use [] to remove delegated permissions. */
+      permissions: string[];
+    };
+  };
 }
 
 export interface GradleInstanceCreateParams {
@@ -139,6 +228,15 @@ export namespace GradleInstanceCreateParams {
   }
 
   export interface Spec {
+    /** Inline instance role. Omit for the organization's compatibility default. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: {
+      /** Asset permissions delegated by the creator. An empty array grants nothing. */
+      permissions: Array<string>;
+    };
+
     /**
      * ClientLocation takes precedence over ClientIP regardless of clue order. Without
      * either clue, routing uses Cloudflare visitor coordinates, then its client IP.
@@ -166,6 +264,12 @@ export namespace GradleInstanceCreateParams {
      * jurisdiction is ignored.
      */
     jurisdiction?: 'us' | 'eu' | 'as';
+
+    /**
+     * Disk snapshot to restore after assignment and save at termination. Omitted means an
+     * ordinary instance that restores and saves nothing.
+     */
+    snapshot?: GradleSnapshotConfig;
 
     /**
      * Where the instance will be created. If not given, the region is decided based on
@@ -239,6 +343,7 @@ export declare namespace GradleInstances {
   export {
     type GradleInstance as GradleInstance,
     type GradleInstancesItems as GradleInstancesItems,
+    type GradleInstanceUpdateParams as GradleInstanceUpdateParams,
     type GradleInstanceCreateParams as GradleInstanceCreateParams,
     type GradleInstanceListParams as GradleInstanceListParams,
   };

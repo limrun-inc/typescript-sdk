@@ -1,6 +1,6 @@
 {
   "name": "@limrun/api",
-  "version": "0.65.0",
+  "version": "0.81.0",
   "description": "The official TypeScript library for the Limrun API",
   "author": "Limrun <contact@limrun.com>",
   "types": "dist/index.d.ts",
@@ -37,7 +37,8 @@
     "https-proxy-agent": "7.0.6",
     "ignore": "^7.0.5",
     "proxy-from-env": "^2.1.0",
-    "undici": "7.29.1",
+    "tar-stream": "^3.1.7",
+    "undici": "7.30.1",
     "ws": "^8.21.1",
     "yauzl": "^3.4.0"
   },
@@ -49,11 +50,11 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20.17.6",
     "@types/proxy-from-env": "^1.0.4",
+    "@types/tar-stream": "^3.1.3",
     "@types/ws": "^8.18.1",
     "@types/yauzl": "^3.4.0",
     "@typescript-eslint/eslint-plugin": "8.31.1",
     "@typescript-eslint/parser": "8.31.1",
-    "dotenv": "^17.4.2",
     "eslint": "^9.39.1",
     "eslint-plugin-unused-imports": "^4.1.4",
     "iconv-lite": "^0.6.3",
@@ -71,15 +72,15 @@
     "typescript-eslint": "8.31.1"
   },
   "overrides": {
-    "minimatch": "^9.0.5"
+    "minimatch@>=7.0.0 <11.0.1": "11.0.1"
   },
   "pnpm": {
     "overrides": {
-      "minimatch": "^9.0.5"
+      "minimatch@>=7.0.0 <11.0.1": "11.0.1"
     }
   },
   "resolutions": {
-    "minimatch": "^9.0.5"
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1"
   },
   "exports": {
     ".": {
@@ -96,5 +97,8 @@
       "import": "./dist/*.mjs",
       "require": "./dist/*.js"
     }
+  },
+  "engines": {
+    "node": ">=20.9.0"
   }
 }

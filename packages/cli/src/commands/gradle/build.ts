@@ -1,9 +1,13 @@
+import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
+import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
+import { resolvePlayCredentialSecret } from '../../lib/google-auth';
 import { readFile } from 'node:fs/promises';
 import { Args, Flags } from '@oclif/core';
 import { type GradleBuildOptions } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { compileIgnorePatterns } from '../../lib/ignore-patterns';
 import { syncFlags } from '../../lib/sync-flags';
+import { gradleSnapshotFlags } from '../../lib/cache-flags';
 import { parseAdditionalFileFlags } from '../../lib/additional-files';
 import {
   gradleAndroidABIs,
@@ -15,6 +19,7 @@ import {
   resolveApplicationId,
   resolveEscrowedSigning,
   saveProvidedKey,
+  type InlineGradleSigning,
 } from '../../lib/gradle-signing';
 import { formatDurationMs } from '../../lib/duration';
 import { formatBytes } from '../../lib/bytes';
@@ -27,8 +32,11 @@ export default class GradleBuild extends BaseCommand {
     'Use `--upload` to store the artifact, or `--detach` for a headless build that returns as soon as the build starts, optionally with a webhook for the terminal result.';
 
   static examples = [
+    "<%= config.bin %> gradle build --file-from-secret '~/.npmrc=packages/npmrc'",
     '<%= config.bin %> gradle build',
     '<%= config.bin %> gradle build ./my-app --upload myapp.apk',
+    '<%= config.bin %> gradle build --snapshot-key myapp-pr51 --snapshot-restore-keys "myapp-pr51,myapp-main"',
+    '<%= config.bin %> gradle build --snapshot-key myapp-main --snapshot-encryption-key "$(cat snapshot.key)"',
     '<%= config.bin %> gradle build --task bundleRelease',
     '<%= config.bin %> gradle build --id <gradle-instance-ID> --project-path android',
     '<%= config.bin %> gradle build ./my-monorepo --expo-app-dir apps/mobile',
@@ -56,6 +64,10 @@ export default class GradleBuild extends BaseCommand {
       multipleNonGreedy: true,
     }),
     ...BaseCommand.baseFlags,
+    ...secretEnvFlags,
+    ...secretFileFlags,
+    ...gradleSnapshotFlags,
+    ...BaseCommand.permissionFlags,
     'additional-file': syncFlags['additional-file'],
     id: Flags.string({
       description: 'Gradle instance ID to build on. Defaults to the last used or a newly created one.',
@@ -71,6 +83,11 @@ export default class GradleBuild extends BaseCommand {
     'project-path': Flags.string({
       description:
         'Relative path to the Gradle root inside the synced project, for when auto-discovery is ambiguous.',
+    }),
+    'expo-no-clean': Flags.boolean({
+      description:
+        "Pass --no-clean to Expo prebuild to preserve the existing native directory. Omit to use the installed Expo CLI's default. Does not force prebuild to run.",
+      default: false,
     }),
     'expo-app-dir': Flags.string({
       description:
@@ -146,12 +163,16 @@ export default class GradleBuild extends BaseCommand {
     }),
     'upload-to-playstore': Flags.boolean({
       description:
-        'Publish the signed AAB to a Google Play track after a successful build. Requires signing plus either --playstore-service-account or --playstore-access-token; the app listing must already exist in Play Console.',
+        'Publish the signed AAB to a Google Play track after a successful build. Requires signing. Uses the Google sign-in saved by lim android play auth unless --playstore-secret, --playstore-service-account or --playstore-access-token is given; the app listing must already exist in Play Console.',
       default: false,
     }),
     'playstore-service-account': Flags.string({
       description:
         'Path to a service-account JSON key whose email is invited in Play Console, for --upload-to-playstore.',
+    }),
+    'playstore-secret': Flags.string({
+      description:
+        'Name of a Limrun secret holding the Play credential for --upload-to-playstore: a service account saved in the Console, or a Google sign-in saved by lim android play auth. The build reads it; it never reaches this computer.',
     }),
     'playstore-access-token': Flags.string({
       description:
@@ -203,7 +224,9 @@ export default class GradleBuild extends BaseCommand {
     let options: GradleBuildOptions;
     let additionalFiles: ReturnType<typeof parseAdditionalFileFlags>;
     let applicationId: string | undefined;
+    let providedSigning: InlineGradleSigning | undefined;
     const syncPath = args.path ?? process.cwd();
+    this.snapshotProjectPath = syncPath;
     try {
       additionalFiles = parseAdditionalFileFlags(flags['additional-file']);
       options = gradleBuildOptionsFromFlags(flags);
@@ -216,7 +239,7 @@ export default class GradleBuild extends BaseCommand {
         });
       }
       if (flags.keystore) {
-        options.signing = readProvidedSigning({
+        options.signing = providedSigning = readProvidedSigning({
           keystore: flags.keystore,
           keystorePassword: flags['keystore-password'],
           keyAlias: flags['key-alias'],
@@ -234,8 +257,8 @@ export default class GradleBuild extends BaseCommand {
     if (flags['upload-to-playstore']) {
       let credential: Pick<
         NonNullable<GradleBuildOptions['playstore']>,
-        'accessToken' | 'serviceAccountJsonBase64'
-      >;
+        'accessToken' | 'serviceAccountJsonBase64' | 'credentialsSecret'
+      > = {};
       if (flags['playstore-service-account']) {
         try {
           credential = {
@@ -248,8 +271,8 @@ export default class GradleBuild extends BaseCommand {
             }`,
           );
         }
-      } else {
-        credential = { accessToken: flags['playstore-access-token']! };
+      } else if (flags['playstore-access-token']) {
+        credential = { accessToken: flags['playstore-access-token'] };
       }
       options.playstore = {
         ...credential,
@@ -263,19 +286,30 @@ export default class GradleBuild extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      // Escrow round-trips run BEFORE resolveGradleTargetOrCreate for the
-      // same reason flag validation does: a failure here must not leave a
-      // freshly created billed instance behind.
-      if (applicationId && flags['save-key'] && options.signing) {
-        const saved = await saveProvidedKey(this.client, applicationId, options.signing);
+      // Secret lookups run BEFORE resolveGradleTargetOrCreate for the same
+      // reason flag validation does: a failure here must not leave a freshly
+      // created billed instance behind.
+      const credentialPermissions: string[] = [];
+      if (
+        options.playstore &&
+        !options.playstore.accessToken &&
+        !options.playstore.serviceAccountJsonBase64
+      ) {
+        const secret = await resolvePlayCredentialSecret(this.client, flags['playstore-secret']);
+        options.playstore.credentialsSecret = secret.target;
+        credentialPermissions.push(secret.permission);
+      }
+      if (applicationId && flags['save-key'] && providedSigning) {
+        const saved = await saveProvidedKey(this.client, applicationId, providedSigning);
         this.info(
           saved ?
-            `Escrowed the provided keystore as the organization's upload key for ${applicationId}.`
-          : `The provided keystore is already escrowed for ${applicationId}.`,
+            `Saved the provided keystore as the organization's upload key for ${applicationId}.`
+          : `The provided keystore is already saved for ${applicationId}.`,
         );
       } else if (applicationId && flags.sign) {
-        const { signing, created } = await resolveEscrowedSigning(this.client, applicationId);
+        const { signing, permission, created } = await resolveEscrowedSigning(this.client, applicationId);
         options.signing = signing;
+        credentialPermissions.push(permission);
         this.info(
           `Signing with the organization's upload key for ${applicationId} (${
             created ? 'newly generated' : 'existing'
@@ -285,7 +319,15 @@ export default class GradleBuild extends BaseCommand {
 
       const target = await this.resolveGradleTargetOrCreate(flags.id);
       const id = target.id;
+      options.envFromSecret = parseSecretEnv(flags['env-from-secret']);
+      options.fileFromSecret = parseSecretFiles(flags['file-from-secret']);
+      await this.ensureSecretPermissions(id, options.envFromSecret, options.fileFromSecret);
+      if (credentialPermissions.length) await this.ensureInstancePermissions(id, credentialPermissions);
       const gradleClient = await this.resolveGradleClient(target);
+      await this.applyGradleSnapshotToTarget(target, gradleClient, flags);
+      if (options.upload?.target && flags.upload) {
+        await this.ensureUploadPermissions(id, flags.upload);
+      }
 
       this.info(`Syncing ${syncPath} to instance ${id}...`);
       const syncStart = Date.now();
@@ -327,6 +369,11 @@ export default class GradleBuild extends BaseCommand {
         return;
       }
 
+      proc.command.on('data', (line: string) => {
+        if (this.isJsonEnabled()) this.outputEvent({ type: 'command', line });
+        else process.stdout.write(`$ ${line}\n`);
+      });
+
       proc.stdout.on('data', (line: string) => {
         if (this.isJsonEnabled()) this.outputEvent({ type: 'stdout', line });
         else process.stdout.write(line + '\n');
@@ -363,10 +410,15 @@ export default class GradleBuild extends BaseCommand {
             { exit: result.exitCode },
           );
         }
-        this.error(`gradle build failed with exit code ${result.exitCode}`, { exit: result.exitCode });
+        const snapshotTip = await this.buildSnapshotTip(id, 'gradle');
+        this.error(`gradle build failed with exit code ${result.exitCode}${snapshotTip}`, {
+          exit: result.exitCode,
+        });
       }
 
-      this.output(`\nBuild succeeded (exit code ${result.exitCode})`);
+      this.output(
+        `\nBuild succeeded (exit code ${result.exitCode})${await this.buildSnapshotTip(id, 'gradle')}`,
+      );
       // Signing only yields a Play-ready AAB when a bundle task ran (no
       // explicit tasks means the server defaulted to bundleRelease); a BYO
       // keystore with an explicit assemble task still produces an APK.

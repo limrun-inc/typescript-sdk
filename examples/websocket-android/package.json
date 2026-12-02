@@ -14,7 +14,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@limrun/api": "^0.50.0"
+    "@limrun/api": "^0.80.0"
   },
   "devDependencies": {
     "@types/node": "^25.5.2",
@@ -22,6 +22,6 @@
     "typescript": "^5.9.2"
   },
   "resolutions": {
-    "@limrun/api/undici": "7.29.1"
+    "@limrun/api/undici": "7.30.1"
   }
 }

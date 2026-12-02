@@ -1,11 +1,13 @@
 import crypto from 'crypto';
 import net from 'net';
-import { domainToASCII } from 'url';
+// A default import: browsers bundle this module (through the macOS client) and only Node runs it.
+import url from 'url';
 import {
   DestinationTunnelProtocolError,
   readArray,
   readBoolean,
   readInteger,
+  readOptionalBoolean,
   readOptionalNonNegativeInteger,
   readOptionalString,
   readRecord,
@@ -138,6 +140,8 @@ export type DestinationTunnelClientMessage =
       window: number;
       /** Private tunnel this session serves. The instance only echoes it in status. */
       name?: string;
+      /** Whether relayed data resets the instance's inactivity timeout. Absent means true. */
+      resetsInactivityTimeout?: boolean;
     }
   | {
       type: 'openOk';
@@ -464,6 +468,7 @@ export function encodeDestinationTunnelClientMessage(message: DestinationTunnelC
         }),
       );
       const inspection = readInspectionConfig(record);
+      const { resetsInactivityTimeout } = readOptionalBoolean(record, 'resetsInactivityTimeout');
       return JSON.stringify({
         type,
         version,
@@ -471,6 +476,8 @@ export function encodeDestinationTunnelClientMessage(message: DestinationTunnelC
         inspection,
         window: readWindow(record),
         ...readOptionalString(record, 'name'),
+        // Only the opt-out goes on the wire, so default frames match older servers.
+        ...(resetsInactivityTimeout === false ? { resetsInactivityTimeout } : {}),
       });
     }
     case 'openOk':
@@ -631,7 +638,7 @@ function canonicalizeDestinationTunnelDomain(domain: string): string {
   if (base.endsWith('.') || base.startsWith('.')) invalid();
   if (net.isIP(base) !== 0) invalid();
   if (base === 'localhost') invalid();
-  if (domainToASCII(base) !== base) invalid();
+  if (url.domainToASCII(base) !== base) invalid();
   const labels = base.split('.');
   for (const label of labels) {
     if (label.length === 0 || label.length > 63) invalid();

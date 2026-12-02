@@ -17,6 +17,16 @@ test('expo-app-dir alone opts in without architectures', () => {
   });
 });
 
+test('expo-no-clean alone opts into Expo without forcing prebuild', () => {
+  expect(gradleBuildOptionsFromFlags({ 'expo-no-clean': true })).toEqual({
+    reactNative: { expoNoClean: true },
+  });
+});
+
+test('expo-no-clean false leaves native build auto-detection intact', () => {
+  expect(gradleBuildOptionsFromFlags({ 'expo-no-clean': false })).toEqual({});
+});
+
 test('repeated abi values are deduplicated', () => {
   expect(gradleBuildOptionsFromFlags({ abi: ['x86_64', 'x86_64', 'arm64-v8a'] })).toEqual({
     reactNative: { architectures: ['x86_64', 'arm64-v8a'] },
@@ -51,13 +61,13 @@ test('tasks, project path, and upload map through', () => {
   ).toEqual({
     tasks: ['assembleDebug'],
     projectPath: 'android',
-    upload: { assetName: 'app.apk' },
+    upload: { target: 'name/app.apk' },
   });
 });
 
 test('upload-ttl maps onto the upload asset', () => {
   expect(gradleBuildOptionsFromFlags({ upload: 'app.apk', 'upload-ttl': '24h' })).toEqual({
-    upload: { assetName: 'app.apk', ttl: '24h' },
+    upload: { target: 'name/app.apk', ttl: '24h' },
   });
 });
 
@@ -103,10 +113,8 @@ test('upload-to-playstore without signing throws before any instance work', () =
   ).toThrow('requires --sign or the --keystore flags');
 });
 
-test('upload-to-playstore without a Google credential throws', () => {
-  expect(() => gradleBuildOptionsFromFlags({ sign: true, 'upload-to-playstore': true })).toThrow(
-    'requires --playstore-service-account or --playstore-access-token',
-  );
+test('upload-to-playstore without a credential flag leaves the saved sign-in to the command', () => {
+  expect(() => gradleBuildOptionsFromFlags({ sign: true, 'upload-to-playstore': true })).not.toThrow();
 });
 
 test('upload-to-playstore rejects multiple Google credentials', () => {
@@ -117,7 +125,7 @@ test('upload-to-playstore rejects multiple Google credentials', () => {
       'playstore-service-account': 'sa.json',
       'playstore-access-token': 'token',
     }),
-  ).toThrow('not both');
+  ).toThrow('not several');
 });
 
 test('a short-lived access token is a valid Play credential', () => {
@@ -129,7 +137,7 @@ test('a short-lived access token is a valid Play credential', () => {
       'playstore-access-token': 'token',
       'playstore-track': 'internal',
     }),
-  ).toEqual({ upload: { assetName: 'app.aab' } });
+  ).toEqual({ upload: { target: 'name/app.aab' } });
 });
 
 test('production track without an explicit release status throws', () => {
@@ -165,5 +173,5 @@ test('a valid playstore combination passes validation without mapping playstore'
       'playstore-service-account': 'sa.json',
       'playstore-track': 'internal',
     }),
-  ).toEqual({ upload: { assetName: 'app.aab' } });
+  ).toEqual({ upload: { target: 'name/app.aab' } });
 });

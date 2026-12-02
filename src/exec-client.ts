@@ -1,3 +1,4 @@
+import type { AssetUpload } from './lib/asset-permissions';
 /**
  * Client for executing commands on limbuild server with streaming output.
  *
@@ -7,7 +8,7 @@
 
 import { createEventSource, type EventSourceClient, type EventSourceMessage } from 'eventsource-client';
 import { nodeProxyTransport } from './internal/proxy-transport';
-import { sseFetch } from './internal/sse-fetch';
+import { refusesStream, sseFetch } from './internal/sse-fetch';
 import { directInstanceHttpError } from './internal/direct-instance-errors';
 import type { Fetch } from './internal/builtin-types';
 
@@ -43,27 +44,36 @@ export class ExecStreamClosedError extends Error {}
 
 export type ExecRequest = XcodeBuildExecRequest | GradleBuildExecRequest | RunExecRequest;
 
+/** Whether an xcodebuild action runs tests on the attached simulator. */
+export function isTestingAction(action: NonNullable<XcodeBuildExecRequest['xcodebuild']>['action']): boolean {
+  return action === 'build-for-testing' || action === 'test-without-building';
+}
+
 export type XcodeBuildExecRequest = {
   command: 'xcodebuild';
   xcodebuild?: {
     workspace?: string;
     project?: string;
     scheme?: string;
-    sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros';
+    sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros' | 'macosx';
     configuration?: 'Debug' | 'Release';
     artifactName?: string;
+    /** Recompile from a clean build folder for this invocation. */
+    clean?: boolean;
     /**
      * xcodebuild action. 'build' (default) produces one .app; with a
      * simulator attached it is installed there. 'build-for-testing' compiles
      * the scheme's test targets and, with a simulator attached, runs them
      * there, streaming per-case results as 'xctest' events; the exec exits
      * non-zero when tests fail. Requires the iphonesimulator sdk.
+     * 'test-without-building' reruns the products the sandbox last built for
+     * testing, without syncing or building.
      */
-    action?: 'build' | 'build-for-testing';
+    action?: 'build' | 'build-for-testing' | 'test-without-building';
     /**
      * Run only these tests, in xcodebuild's -only-testing format:
      * Target[/Class[/method]]. Mutually exclusive with skipTesting; only
-     * valid with action 'build-for-testing'.
+     * valid with a testing action.
      */
     onlyTesting?: string[];
     /** Skip these tests, in xcodebuild's -skip-testing format. */
@@ -74,6 +84,18 @@ export type XcodeBuildExecRequest = {
      * ignore the field and still run the tests.
      */
     runTests?: boolean;
+    /**
+     * Run the tests through Apple's xcodebuild and keep their result bundle;
+     * the exec reports it as ExecResult.xctest.resultBundle. Needs a testing
+     * action and an attached simulator.
+     */
+    resultBundle?: boolean;
+    /**
+     * Build with code coverage and collect it into the result bundle, so a
+     * run also needs resultBundle; with runTests false the instrumented
+     * products wait for a later run.
+     */
+    coverage?: boolean;
   };
   xcodegen?: {
     spec?: string;
@@ -84,21 +106,23 @@ export type XcodeBuildExecRequest = {
     expoAppDir?: string;
     devServerURL?: string;
     expoForcePrebuild?: boolean;
+    expoNoClean?: boolean;
   };
   signing?: {
     certificateP12Base64?: string;
     certificatePassword?: string;
     /** One profile per embedded bundle. */
     provisioningProfilesBase64?: string[];
+    /** Secret read by the build instead of the inline certificate fields. */
+    certificateSecret?: string;
+    /** Profile secrets the build adds to provisioningProfilesBase64. */
+    provisioningProfileSecrets?: string[];
   };
   cloudSigning?: {
     method: 'app-store-connect' | 'release-testing' | 'debugging';
     teamId: string;
-    apiKeyId: string;
-    apiIssuerId: string;
-    apiPrivateKeyBase64: string;
     entitlements?: Record<string, string>;
-  };
+  } & AppStoreConnectTeamKey;
   /** Wire name retained for compatibility with the limbuild exec API. */
   testflight?: AppStoreUploadConfig;
   buildSettings?: Record<string, string>;
@@ -108,9 +132,18 @@ export type XcodeBuildExecRequest = {
    * Server-managed variables (PATH, HOME, ...) cannot be overridden.
    */
   env?: string[];
+  /** Secret references resolved by the workload; overrides saved bindings for this operation. */
+  envFromSecret?: Record<string, string>;
+  fileFromSecret?: Record<string, string>;
   gitInit?: boolean;
+  /**
+   * Build a Debug simulator or Mac app that later builds with this option can
+   * update in place while it runs. See XcodeBuildOptions.hotReload.
+   */
+  hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
   logProcessor?: 'xcbeautify' | 'none';
+  assetUpload?: AssetUpload;
   signedUploadUrl?: string;
   /**
    * ID of the Limrun asset signedUploadUrl targets, when it was minted from
@@ -169,6 +202,12 @@ export type GradleAndroidABI = 'armeabi-v7a' | 'arm64-v8a' | 'x86' | 'x86_64' | 
  * Expo app.
  */
 export type GradleReactNativeConfig = {
+  /**
+   * Pass `--no-clean` to Expo prebuild to preserve the existing native directory.
+   * Omit or set false to use the installed Expo CLI's default. Does not force
+   * prebuild to run when it would otherwise be skipped.
+   */
+  expoNoClean?: boolean;
   /** Relative path to the Expo app directory in a monorepo. Omit to auto-detect. */
   expoAppDir?: string;
   /**
@@ -187,17 +226,36 @@ export type GradleReactNativeConfig = {
  * passwords live only for the build's duration and never appear in
  * streamed output.
  */
-export type GradleSigningConfig = {
-  /** Base64-encoded PKCS12 or JKS upload keystore. */
-  keystoreBase64: string;
-  keystorePassword: string;
-  keyAlias: string;
-  keyPassword: string;
-};
+export type GradleSigningConfig =
+  | {
+      /** Base64-encoded PKCS12 or JKS upload keystore. */
+      keystoreBase64: string;
+      keystorePassword: string;
+      keyAlias: string;
+      keyPassword: string;
+      keystoreSecret?: never;
+    }
+  | {
+      /**
+       * Secret ID or name/<exact name> holding the upload key, read by the
+       * build itself. The value is the JSON saved for an androidSigningKey:
+       * keystoreBase64, keystorePassword, keyAlias and keyPassword. The
+       * instance role needs `secret:<target>:read`. Requires a server with
+       * credential secret support.
+       */
+      keystoreSecret: string;
+      keystoreBase64?: never;
+      keystorePassword?: never;
+      keyAlias?: never;
+      keyPassword?: never;
+    };
 
 export type GradleBuildExecRequest = {
   command: 'gradlebuild';
   env?: string[];
+  /** Secret references resolved by the workload; overrides saved bindings for this operation. */
+  envFromSecret?: Record<string, string>;
+  fileFromSecret?: Record<string, string>;
   /**
    * Gradle tasks to run. Omit for the server default (assembleDebug, or
    * bundleRelease when signing is set).
@@ -208,6 +266,7 @@ export type GradleBuildExecRequest = {
   reactNative?: GradleReactNativeConfig;
   signing?: GradleSigningConfig;
   playstore?: GradlePlaystoreConfig;
+  assetUpload?: AssetUpload;
   signedUploadUrl?: string;
   webhook?: WebhookConfig;
   additionalMetadata?: {
@@ -217,8 +276,8 @@ export type GradleBuildExecRequest = {
 
 /**
  * Publish the built AAB to a Google Play track after a successful build.
- * Requires signing. Exactly one of accessToken or serviceAccountJsonBase64
- * must be set; the credential is held in memory for the build duration
+ * Requires signing. Exactly one of accessToken, serviceAccountJsonBase64 or
+ * credentialsSecret must be set; the credential is held in memory for the build duration
  * only. Progress and failure causes stream as `playstore` SSE events.
  */
 export type GradlePlaystoreConfig = {
@@ -226,6 +285,15 @@ export type GradlePlaystoreConfig = {
   accessToken?: string;
   /** Base64-encoded service-account JSON key invited in Play Console. */
   serviceAccountJsonBase64?: string;
+  /**
+   * Secret ID or name/<exact name> holding the Play credential, read by the
+   * build itself: serviceAccountJsonBase64 as saved for a
+   * googlePlayServiceAccount, or clientId, clientSecret and refreshToken
+   * from a Google sign-in. The build refreshes a sign-in's access token
+   * itself. The instance role needs `secret:<target>:read`. Requires a
+   * server with credential secret support.
+   */
+  credentialsSecret?: string;
   /**
    * Play track ID, passed to Google verbatim: internal (default), alpha,
    * beta, production, or a custom closed-testing track. Publishing
@@ -263,6 +331,9 @@ export type RunExecRequest = {
    * Server-managed variables (PATH, HOME, ...) cannot be overridden.
    */
   env?: string[];
+  /** Secret references resolved by the workload; overrides saved bindings for this operation. */
+  envFromSecret?: Record<string, string>;
+  fileFromSecret?: Record<string, string>;
   timeoutSeconds?: number;
 };
 
@@ -300,7 +371,7 @@ export type ExecResult = {
    * predate the feature. A missing summary means the run died partway; the
    * cases already streamed still stand.
    */
-  xctest?: { cases: XctestCaseEvent[]; summary?: XctestSummaryEvent };
+  xctest?: { cases: XctestCaseEvent[]; summary?: XctestSummaryEvent; resultBundle?: XctestResultBundle };
   /**
    * True when the client gave up waiting for the build's event stream. The
    * exit code is fabricated in that case; the remote build may still be
@@ -329,6 +400,13 @@ export type XctestCaseEvent = {
   durationMs: number;
   /** First failure message of a failed case. */
   failureMessage?: string;
+  /**
+   * Source file of the first failure, relative to the synced project when it is
+   * inside it. Absent when XCTest recorded no location, for example on a crash.
+   */
+  failureFile?: string;
+  /** Line of the first failure in `failureFile`. */
+  failureLine?: number;
 };
 
 export type XctestSummaryEvent = {
@@ -342,6 +420,16 @@ export type XctestSummaryEvent = {
 };
 
 export type XctestEvent = XctestCaseEvent | XctestSummaryEvent;
+
+/**
+ * The zipped `.xcresult` a run asked for, on the sandbox. Fetch it with
+ * XcodeClient.pullResultBundle, which unpacks it.
+ */
+export type XctestResultBundle = {
+  /** Absolute path on the sandbox. */
+  path: string;
+  sizeBytes: number;
+};
 
 export type AppStoreEvent = {
   /** Verified target App Store Connect app ID, present once the target is resolved. */
@@ -362,6 +450,41 @@ export type PlaystoreEvent = {
   message?: string;
 };
 
+/**
+ * An App Store Connect API key passed inline. Prefer {@link AppStoreConnectKeySecret}
+ * so the private key stays in Limrun secret storage.
+ */
+export type AppStoreConnectInlineKey = {
+  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
+  apiKeyId: string;
+  /** Issuer ID for team API keys. Omit for individual API keys. */
+  apiIssuerId?: string;
+  /** Base64-encoded content of the .p8 private key file. */
+  apiPrivateKeyBase64: string;
+  apiKeySecret?: never;
+};
+
+/**
+ * An App Store Connect API key read from Limrun secret storage by the build
+ * itself. The value is the JSON saved for an appStoreConnectApiKey: keyId,
+ * privateKeyP8Base64 and, for team keys, issuerId. The instance role needs
+ * `secret:<target>:read`. Requires a server with credential secret support.
+ */
+export type AppStoreConnectKeySecret = {
+  /** Secret ID or name/<exact name>, e.g. name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY. */
+  apiKeySecret: string;
+  apiKeyId?: never;
+  apiIssuerId?: never;
+  apiPrivateKeyBase64?: never;
+};
+
+export type AppStoreConnectKey = AppStoreConnectInlineKey | AppStoreConnectKeySecret;
+
+/** Cloud signing needs a team key, which always has an issuer ID. */
+export type AppStoreConnectTeamKey =
+  | (AppStoreConnectInlineKey & { apiIssuerId: string })
+  | AppStoreConnectKeySecret;
+
 export type AppStoreUploadConfig = {
   /**
    * Optional App Store Connect app ID. Its bundle ID must exactly match the
@@ -369,12 +492,6 @@ export type AppStoreUploadConfig = {
    * exact bundle-ID match automatically.
    */
   appId?: string;
-  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
-  apiKeyId: string;
-  /** Issuer ID for team API keys. Omit for individual API keys. */
-  apiIssuerId?: string;
-  /** Base64-encoded content of the .p8 private key file. */
-  apiPrivateKeyBase64: string;
   /**
    * How long the server watches for App Store Connect's processing verdict
    * after the upload. A FAILED verdict within the window fails the build;
@@ -389,7 +506,7 @@ export type AppStoreUploadConfig = {
    * App Store Connect before upload.
    */
   autoIncrementBuildNumber?: boolean;
-};
+} & AppStoreConnectKey;
 
 type DataListener = (chunk: string) => void;
 type CloseListener = () => void;
@@ -514,13 +631,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       const response = await nodeProxyTransport.fetch(input, init);
       if (response.status === 204) {
         fail(new ExecStreamClosedError(`event stream to ${eventsUrl} was closed by the server (HTTP 204)`));
-      } else if (
-        options.failOnClientError &&
-        response.status >= 400 &&
-        response.status < 500 &&
-        response.status !== 408 &&
-        response.status !== 429
-      ) {
+      } else if (options.failOnClientError && refusesStream(response.status)) {
         fail(
           directInstanceHttpError('GET exec logs', response.status, await response.text(), response.headers),
         );
@@ -684,6 +795,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
   private playstoreEvent: PlaystoreEvent | null = null;
   private xctestCases: XctestCaseEvent[] = [];
   private xctestSummary: XctestSummaryEvent | null = null;
+  private xctestResultBundle: XctestResultBundle | null = null;
   private readonly options: ExecOptions;
   private readonly log: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
 
@@ -851,7 +963,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
     if (request.command === 'xcodebuild' && request.testflight) {
       timeoutMs += (Math.max(0, request.testflight.waitTimeoutSeconds ?? 0) + 900) * 1000;
     }
-    if (request.command === 'xcodebuild' && request.xcodebuild?.action === 'build-for-testing') {
+    if (request.command === 'xcodebuild' && isTestingAction(request.xcodebuild?.action)) {
       // The test run happens after the build: products sync plus the suite,
       // which the server caps at an hour per target. Two hours cover the
       // common unit-plus-UI shape; the client cannot know the target count, so
@@ -935,11 +1047,12 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       ...('additionalMetadata' in request ? request.additionalMetadata ?? {} : {}),
       ...(this.appStoreEvent ? { appstore: this.appStoreEvent } : {}),
       ...(this.playstoreEvent ? { playstore: this.playstoreEvent } : {}),
-      ...(this.xctestCases.length > 0 || this.xctestSummary ?
+      ...(this.xctestCases.length > 0 || this.xctestSummary || this.xctestResultBundle ?
         {
           xctest: {
             cases: this.xctestCases,
             ...(this.xctestSummary ? { summary: this.xctestSummary } : {}),
+            ...(this.xctestResultBundle ? { resultBundle: this.xctestResultBundle } : {}),
           },
         }
       : {}),
@@ -992,6 +1105,18 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
             // read as a missing feature.
             this.playstoreEvent = { state: 'unknown' };
             this.log('warn', `SSE playstore event has invalid data: ${data}`);
+          }
+        } else if (eventType === 'resultBundle') {
+          let parsed: Partial<XctestResultBundle> | undefined;
+          try {
+            parsed = JSON.parse(data) as Partial<XctestResultBundle>;
+          } catch {
+            // Reported below with the other malformed shapes.
+          }
+          if (typeof parsed?.path === 'string' && typeof parsed.sizeBytes === 'number') {
+            this.xctestResultBundle = { path: parsed.path, sizeBytes: parsed.sizeBytes };
+          } else {
+            this.log('warn', `SSE resultBundle event has invalid data: ${data}`);
           }
         } else if (eventType === 'xctest') {
           let event: XctestEvent | undefined;

@@ -1,3 +1,7 @@
+import { createdInstanceOutput } from '../../lib/create-output';
+import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
+import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
+import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { formatXcode, resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../lib/xcode-version';
@@ -21,13 +25,16 @@ export default class XcodeCreate extends BaseCommand {
     '<%= config.bin %> xcode create --rm --jurisdiction us',
     '<%= config.bin %> xcode create --label env=dev --display-name ci-builder',
     '<%= config.bin %> xcode create --snapshot-restore-keys "myapp-features,myapp-main"',
-    '<%= config.bin %> xcode create --snapshot-key myapp-pr51 --snapshot-paths "Pods,.build"',
+    '<%= config.bin %> xcode create --snapshot-key myapp-pr51 --snapshot-paths "Pods"',
     '<%= config.bin %> xcode create --xcode-version 27',
     '<%= config.bin %> xcode create --xcode-version 27.1',
   ];
 
   static flags = {
     ...BaseCommand.baseFlags,
+    ...BaseCommand.permissionFlags,
+    ...secretEnvFlags,
+    ...secretFileFlags,
     rm: Flags.boolean({
       description: 'Delete the instance automatically when this CLI process exits',
       default: false,
@@ -53,7 +60,9 @@ export default class XcodeCreate extends BaseCommand {
       multiple: true,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing matching instance instead of creating a new one',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
     ios: Flags.boolean({
@@ -100,10 +109,16 @@ export default class XcodeCreate extends BaseCommand {
       const labels = parseLabels(flags.label);
       const simulator = flags.attach ? await this.client.iosInstances.get(flags['simulator-id']!) : undefined;
 
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: XcodeInstanceCreateParamsWithCache = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
-        spec: { ...(cache ? { cache } : {}) },
+        spec: {
+          ...(cache ? { cache } : {}),
+          envFromSecret: parseSecretEnv(flags['env-from-secret']),
+          fileFromSecret: parseSecretFiles(flags['file-from-secret']),
+          role: { permissions: delegatedPermissions ?? [] },
+        },
       };
 
       if (flags.region) params.spec!.region = flags.region;
@@ -120,9 +135,6 @@ export default class XcodeCreate extends BaseCommand {
       const start = Date.now();
       const instance = await this.client.xcodeInstances.create(params);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
-      const signedStreamUrl = this.signedStreamUrl(
-        instance.status as { signedStreamUrl?: string } | undefined,
-      );
       registerCreatedInstance(instance);
       let attachResult: SimulatorAttachResult | undefined;
       let attachedSimulator = simulator;
@@ -172,7 +184,7 @@ export default class XcodeCreate extends BaseCommand {
           const simParams: IosInstanceCreateParams = {
             wait: true,
             reuseIfExists: flags['reuse-if-exists'] || undefined,
-            spec: {},
+            spec: { role: { permissions: [] } },
           };
           if (flags.region) simParams.spec!.region = flags.region;
           if (flags.jurisdiction) simParams.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
@@ -224,20 +236,14 @@ export default class XcodeCreate extends BaseCommand {
       this.info('Xcode Instance:');
       this.info(`  ID: ${instance.metadata.id}`);
       this.info(`  Console URL: ${consoleUrl}`);
-      if (signedStreamUrl) {
-        this.info(`  Signed Stream URL: ${signedStreamUrl}`);
-      }
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
       if (attachedSimulator) {
         registerCreatedInstance(attachedSimulator);
         if (createdSimulator) {
-          const simStreamUrl = this.signedStreamUrl(attachedSimulator.status);
           this.info('iOS Simulator:');
           this.info(`  ID: ${attachedSimulator.metadata.id}`);
-          if (simStreamUrl) {
-            this.info(`  Signed Stream URL: ${simStreamUrl}`);
-          }
+          this.info(`  Console URL: ${this.consoleStreamUrl(attachedSimulator.metadata.id)}`);
         }
         if (attachResult) {
           this.info(
@@ -247,18 +253,25 @@ export default class XcodeCreate extends BaseCommand {
       }
 
       if (wantsRestore(cache)) {
-        await this.awaitCacheRestore(instance.metadata.id, cleanup);
+        await this.awaitCacheRestore(instance.metadata.id);
       }
 
       if (flags.json) {
         if (attachResult && attachedSimulator) {
           this.outputJson({
-            ...instance,
-            ...(createdSimulator ? { simulator: attachedSimulator } : {}),
+            ...createdInstanceOutput(instance, consoleUrl),
+            ...(createdSimulator ?
+              {
+                simulator: createdInstanceOutput(
+                  attachedSimulator,
+                  this.consoleStreamUrl(attachedSimulator.metadata.id),
+                ),
+              }
+            : {}),
             attach: simulatorAttachJson(attachedSimulator.metadata.id, instance.metadata.id, attachResult),
           });
         } else {
-          this.outputJson(instance);
+          this.outputJson(createdInstanceOutput(instance, consoleUrl));
         }
       } else if (this.isQuietEnabled()) {
         this.output(instance.metadata.id);

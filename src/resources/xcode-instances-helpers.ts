@@ -1,9 +1,15 @@
+import { DeviceDetachUnavailableError } from '../device-detach';
+import { SimulatorDebugSymbolsUnavailableError } from '../simulator-debug-symbols';
+import { pullBuildFile } from '../internal/build-pull-file';
+import { pullResultBundle } from '../internal/result-bundle';
+import { normalizeAssetUpload, type BuildUpload } from '../lib/asset-permissions';
 import {
   XcodeInstances as GeneratedXcodeInstances,
   type XcodeInstance,
   type XcodeInstanceCreateParams,
 } from './xcode-instances';
-import { type IosInstance } from './ios-instances';
+import { type IosInstance, type IosInstanceCreateParams } from './ios-instances';
+import { type MacosInstance } from './macos-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
@@ -25,8 +31,10 @@ import {
 } from '../xcode-snapshot';
 import {
   exec,
+  isTestingAction,
   observeExecLogs,
   type AppStoreUploadConfig,
+  type AppStoreConnectTeamKey,
   type ExecChildProcess,
   type ExecLogOptions,
   type ExecLogResult,
@@ -35,20 +43,28 @@ import {
   type XctestEvent,
 } from '../exec-client';
 
-export type { AppStoreUploadConfig, ExecLogOptions, ExecLogResult, WebhookConfig } from '../exec-client';
+export type {
+  AppStoreConnectInlineKey,
+  AppStoreConnectKey,
+  AppStoreConnectKeySecret,
+  AppStoreConnectTeamKey,
+  AppStoreUploadConfig,
+  ExecLogOptions,
+  ExecLogResult,
+  WebhookConfig,
+} from '../exec-client';
 import {
   syncFolder as syncFolderImpl,
   type AdditionalFileSyncEntry,
   type FolderSyncOptions,
 } from '../folder-sync';
 import { createIgnoreFn } from '../folder-sync-ignore';
+import { projectFolderName } from '../project-identity';
 import {
   createBuildRun,
   type BuildRunOptions,
   createDaemonLogger,
   deriveBasisCache,
-  mintAssetUploadUrls,
-  type AssetUploadOptions,
   type BuildLog,
   type LogLevel,
   type SyncResult,
@@ -100,6 +116,12 @@ export type SyncOptions = {
   additionalFiles?: AdditionalFileSyncEntry[];
   /** Called after every successful sync, including watch-triggered re-syncs. */
   onSyncComplete?: FolderSyncOptions['onSyncComplete'];
+  /**
+   * Folder the project syncs into on the instance. Defaults to a name taken from the Git
+   * repository, so every clone and worktree of a project shares one folder and its build state.
+   * A project outside Git uses the local folder's name.
+   */
+  rootName?: string;
 };
 
 export type XcodeRunOptions = BuildRunOptions;
@@ -107,7 +129,12 @@ export type XcodeProjectConfig = {
   workspace?: string;
   project?: string;
   scheme?: string;
-  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros';
+  /**
+   * The platform to build for. 'macosx' builds a Mac app signed to run locally, which installs
+   * on the attached macOS instance. Omit to let the instance choose: iphonesimulator, or
+   * macosx when a macOS instance is attached and no simulator is.
+   */
+  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros' | 'macosx';
   /**
    * xcodebuild configuration. Omit to use limbuild's project-type default:
    * Debug for native Xcode builds and Release for React Native / Expo builds.
@@ -121,20 +148,25 @@ export type XcodeProjectConfig = {
    * discovery picks the wrong bundle.
    */
   artifactName?: string;
+  /** Recompile from a clean build folder for this invocation. */
+  clean?: boolean;
   /**
    * xcodebuild action. 'build' (default) produces one .app; with a simulator
    * attached it is installed there. 'build-for-testing' compiles the scheme's
    * test targets and, with a simulator attached, runs them there: per-case
    * results stream through XcodeBuildOptions.onXctestEvent and accumulate on
    * ExecResult.xctest, and the exec exits non-zero when tests fail. Requires
-   * the iphonesimulator sdk. Older limbuild servers reject the field.
+   * the iphonesimulator sdk. 'test-without-building' reruns the products the
+   * sandbox last built for testing, without syncing or building; it takes only
+   * the selection, resultBundle and coverage fields. Older limbuild servers
+   * reject the field.
    */
-  action?: 'build' | 'build-for-testing';
+  action?: 'build' | 'build-for-testing' | 'test-without-building';
   /**
    * Run only these tests, in xcodebuild's -only-testing format:
    * Target[/Class[/method]]. A bare target runs that target unfiltered;
    * targets named by no entry are skipped. Mutually exclusive with
-   * skipTesting; only valid with action 'build-for-testing'.
+   * skipTesting; only valid with a testing action.
    */
   onlyTesting?: string[];
   /**
@@ -148,6 +180,19 @@ export type XcodeProjectConfig = {
    * ignore the field and still run the tests.
    */
   runTests?: boolean;
+  /**
+   * Run the tests through Apple's xcodebuild on the attached simulator and
+   * keep their result bundle, reported as ExecResult.xctest.resultBundle;
+   * fetch it with XcodeClient.pullResultBundle. Needs a testing action and a
+   * test run.
+   */
+  resultBundle?: boolean;
+  /**
+   * Build with code coverage and collect it into the result bundle, so a run
+   * also needs resultBundle. With runTests false the instrumented products
+   * wait for a later 'test-without-building' run.
+   */
+  coverage?: boolean;
 };
 
 export type XcodeGenConfig = {
@@ -183,6 +228,20 @@ export type XcodeSigningConfig = {
    * are matched to bundles by the application-identifier inside them.
    */
   provisioningProfilesBase64?: string[];
+  /**
+   * Secret ID or name/<exact name> holding the signing certificate, read by
+   * the build itself instead of certificateP12Base64 and certificatePassword.
+   * The value is the JSON saved for an appleCertificate. The instance role
+   * needs `secret:<target>:read`. Requires a server with credential secret
+   * support.
+   */
+  certificateSecret?: string;
+  /**
+   * Secrets holding provisioning profiles saved for appleProvisioningProfile.
+   * The build adds them to provisioningProfilesBase64. The instance role
+   * needs `secret:<target>:read` for each.
+   */
+  provisioningProfileSecrets?: string[];
 };
 
 export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 'debugging';
@@ -195,9 +254,6 @@ export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 
 export type XcodeCloudSigningConfig = {
   method: XcodeCloudSigningMethod;
   teamId: string;
-  apiKeyId: string;
-  apiIssuerId: string;
-  apiPrivateKeyBase64: string;
   /**
    * Base64-encoded entitlements plists keyed by bundle id, embedded into
    * the archive so cloud signing preserves capability entitlements
@@ -207,7 +263,7 @@ export type XcodeCloudSigningConfig = {
    * limbuild servers silently ignore this field.
    */
   entitlements?: Record<string, string>;
-};
+} & AppStoreConnectTeamKey;
 
 export type ReactNativeBuildConfig = {
   /**
@@ -234,28 +290,16 @@ export type ReactNativeBuildConfig = {
    * limbuild servers silently ignore this option.
    */
   expoForcePrebuild?: boolean;
+  /**
+   * Pass `--no-clean` to Expo prebuild to preserve the existing native directory.
+   * Omit or set false to use the installed Expo CLI's default. Does not force
+   * prebuild to run when it would otherwise be skipped.
+   */
+  expoNoClean?: boolean;
 };
 
 export type XcodeBuildOptions = {
-  upload?:
-    | {
-        assetName: string;
-        /**
-         * Asset TTL as a Go duration (e.g. "24h", "30m"; "1d" is invalid),
-         * forwarded to assets.getOrCreate. Defaults to 336h (14 days): each
-         * build upload without an explicit ttl pushes the asset's expiry to
-         * 14 days from that upload.
-         */
-        ttl?: string;
-        /**
-         * App metadata to record on the asset up front. limbuild extracts
-         * the same metadata from the built bundle after the build and
-         * overwrites whatever it found; values set here survive only for
-         * fields the bundle doesn't declare (e.g. a deep link scheme).
-         */
-        uploadOptions?: AssetUploadOptions;
-      }
-    | { signedUploadUrl: string };
+  upload?: BuildUpload;
   signing?: XcodeSigningConfig;
   cloudSigning?: XcodeCloudSigningConfig;
   /**
@@ -286,11 +330,34 @@ export type XcodeBuildOptions = {
    * silently ignore this option.
    */
   env?: string[];
+  /** Secret references resolved by the workload; overrides saved bindings for this operation. */
+  envFromSecret?: Record<string, string>;
+  fileFromSecret?: Record<string, string>;
   /**
    * Run `git init` in the synced workspace before project generation,
    * dependency resolution, and xcodebuild.
    */
   gitInit?: boolean;
+  /**
+   * Build a Debug app whose Swift code later builds can replace while it runs:
+   * an iOS simulator app on the attached simulator or, with the macosx sdk, a
+   * Mac app on the attached macOS instance. When a later build with this
+   * option changed only Swift code, the running app shows the edit as the
+   * build ends and keeps its state; any other build is installed and launched
+   * as usual. Lines starting with "Hot reload:" in the build output say which
+   * happened.
+   *
+   * Needs the simulator or macOS instance to be attached; without it the
+   * build is a normal Debug build. Only the iphonesimulator and macosx sdks
+   * and the Debug configuration are supported, and the configuration defaults
+   * to Debug. React Native and Expo projects are built normally: Fast Refresh
+   * already shows their JavaScript edits. Code that already ran, such as app
+   * startup, and closures created before a reload keep their old behavior
+   * until the app restarts. Older limbuild servers silently ignore this
+   * option; one that reloads simulator apps only refuses it for the macosx
+   * sdk.
+   */
+  hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
   logProcessor?: 'xcbeautify' | 'none';
   /**
@@ -347,6 +414,16 @@ export type SimulatorStatus = {
   latestBuild?: SimulatorBuildStatus;
 };
 
+export type SimulatorDebugSymbols = {
+  buildId: string;
+  bundleId?: string;
+  /**
+   * Symbol files on the simulator, one per binary of the app that carries debug info. Empty
+   * when the build has none the Xcode instance can read, such as a remote Bazel build.
+   */
+  paths: string[];
+};
+
 export type SimulatorAttachResult = {
   attached: boolean;
   alreadyAttached: boolean;
@@ -354,6 +431,16 @@ export type SimulatorAttachResult = {
   simulator?: SimulatorAttachment;
   latestBuild?: SimulatorBuildStatus;
   installError?: string;
+};
+
+export type MacOSAttachment = {
+  apiUrl: string;
+  macosInstanceId?: string;
+};
+
+export type MacOSStatus = {
+  attached: boolean;
+  macos?: MacOSAttachment;
 };
 
 /**
@@ -456,32 +543,14 @@ export type RbeInstallResult = {
   installDurationMs?: number;
 };
 
-export type RbeUploadOptions =
-  | {
-      /** Upload as a named asset: the SDK mints the presigned upload URL via assets.getOrCreate. */
-      assetName: string;
-      /**
-       * Optional asset TTL as a Go duration (e.g. "24h", "30m"; "1d" is
-       * invalid), forwarded to assets.getOrCreate. Defaults to 336h (14
-       * days): each upload without an explicit ttl pushes the asset's
-       * expiry to 14 days from that upload.
-       */
-      ttl?: string;
-      signedUploadUrl?: never;
-    }
-  | {
-      /** Upload to a caller-minted presigned Limrun asset storage URL. */
-      signedUploadUrl: string;
-      assetName?: never;
-      ttl?: never;
-    };
+export type RbeUploadOptions = BuildUpload;
 
 export type RbeUploadResult = {
   /** The .app bundle name of the uploaded build; it is the root directory of the uploaded tar.gz. */
   appName: string;
   /** CFBundleIdentifier of the uploaded app, when known. */
   bundleId?: string;
-  /** Presigned download URL of the asset; present when uploading by assetName. */
+  /** @deprecated Target uploads do not return a download URL. Request one separately with read permission. */
   signedDownloadUrl?: string;
 };
 
@@ -514,9 +583,14 @@ export type RbeBuildSummary = {
 };
 
 export type XcodeClient = {
+  /** Stream a regular file to disk. Paths may be absolute or relative to the synced project root. */
+  pullFile(remotePath: string, localPath: string): Promise<void>;
   /**
-   * Sync source code to the xcode instance. In watch mode, keeps syncing on changes.
+   * Download a run's result bundle, ExecResult.xctest.resultBundle.path, and
+   * unpack it as an `.xcresult` directory at localPath, which must not exist.
    */
+  pullResultBundle(remotePath: string, localPath: string): Promise<void>;
+  /** Sync source code to the xcode instance. In watch mode, keeps syncing on changes. */
   sync: (localCodePath: string, opts?: SyncOptions) => Promise<SyncResult>;
 
   /**
@@ -553,6 +627,31 @@ export type XcodeClient = {
    * Return the currently attached simulator and latest installable build state.
    */
   getSimulator: () => Promise<SimulatorStatus>;
+
+  /**
+   * Upload the debug symbols of the latest build installed on the attached simulator to it,
+   * so a debugger there resolves source lines and variables: load each returned path with
+   * LLDB's `target symbols add`. Simulator builds keep their debug info on the Xcode instance,
+   * out of the simulator's reach. Throws when no simulator is attached or it has no build
+   * from this instance, and `SimulatorDebugSymbolsUnavailableError` when the instance predates
+   * this feature.
+   */
+  syncSimulatorDebugSymbols: () => Promise<SimulatorDebugSymbols>;
+
+  /** Disconnect the simulator, keeping both instances and installed apps. */
+  detachSimulator: () => Promise<SimulatorStatus>;
+
+  /**
+   * Attach a macOS instance to this xcode instance. Builds for the macosx sdk then install on it
+   * and launch, sending only what changed since the previous install.
+   */
+  attachMacOS: (macos: MacosInstance | { apiUrl: string; token: string }) => Promise<MacOSStatus>;
+
+  /** Return the attached macOS instance, if any. */
+  getMacOS: () => Promise<MacOSStatus>;
+
+  /** Disconnect the macOS instance, keeping both instances and installed apps. */
+  detachMacOS: () => Promise<MacOSStatus>;
 
   /**
    * Return the Xcode this sandbox builds with and the Xcodes installed on its node.
@@ -632,8 +731,12 @@ export type XcodeClient = {
    * Create a new iOS simulator instance and attach it to this xcode instance.
    * Deletes the simulator if attach fails so it is never leaked. Returns the new
    * simulator's instance id (record it for teardown) and the instance itself.
+   * `device` selects the simulator, for example `{ model: 'ipad' }` or an
+   * OSVersion clue. The simulator always gets no delegated permissions.
    */
-  attachNewSimulator: () => Promise<{ iosInstanceId: string; simulator: IosInstance }>;
+  attachNewSimulator: (
+    device?: Pick<IosInstanceCreateParams.Spec, 'model' | 'clues'>,
+  ) => Promise<{ iosInstanceId: string; simulator: IosInstance }>;
 
   /** Best-effort delete of a simulator instance. Never throws; returns success. */
   deleteSimulator: (iosInstanceId: string) => Promise<boolean>;
@@ -860,9 +963,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
   /** Follow disk snapshot restoration or publication until it reaches a terminal phase. */
   followSnapshot(id: string, options?: XcodeSnapshotFollowOptions): Promise<XcodeSnapshotFollowResult> {
-    const apiKey = this._client.apiKey;
-    if (!apiKey) throw new Error('Following disk snapshot status needs an API key on the client');
-    return followXcodeSnapshot({ baseURL: this._client.baseURL, apiKey, instanceId: id }, options);
+    return followXcodeSnapshot(this.snapshotFollowTarget(id), options);
   }
 
   /** @deprecated Use getSnapshot instead. */
@@ -891,11 +992,21 @@ export class XcodeInstances extends GeneratedXcodeInstances {
    * every phase change through `onUpdate`, so a caller can show a restore as it happens.
    */
   followCache(id: string, options?: XcodeCacheFollowOptions): Promise<XcodeCacheFollowResult> {
-    const apiKey = this._client.apiKey;
-    if (!apiKey) {
-      throw new Error('Following cache status needs an API key on the client');
-    }
-    return followXcodeCache({ baseURL: this._client.baseURL, apiKey, instanceId: id }, options);
+    return followXcodeCache(this.snapshotFollowTarget(id), options);
+  }
+
+  private snapshotFollowTarget(id: string) {
+    return {
+      baseURL: this._client.baseURL,
+      instanceId: id,
+      getHeaders: async () => {
+        const { req } = await this._client.buildRequest({
+          method: 'get',
+          path: path`/v1/xcode_instances/${id}/cache`,
+        });
+        return req.headers;
+      },
+    };
   }
 
   async createClient(params: XcodeCreateClientParams): Promise<XcodeClient> {
@@ -953,11 +1064,15 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       }
     };
 
-    const attachNewSimulatorImpl = async (): Promise<{
-      iosInstanceId: string;
-      simulator: IosInstance;
-    }> => {
-      const simulator = await client.iosInstances.create({ wait: true });
+    const attachNewSimulatorImpl: XcodeClient['attachNewSimulator'] = async (device) => {
+      const simulator = await client.iosInstances.create({
+        wait: true,
+        spec: {
+          ...(device?.model && { model: device.model }),
+          ...(device?.clues && { clues: device.clues }),
+          role: { permissions: [] },
+        },
+      });
       // The sim exists from here; if attach fails, delete it so we never leak an
       // orphan the caller can't reap.
       try {
@@ -970,8 +1085,21 @@ export class XcodeInstances extends GeneratedXcodeInstances {
     };
 
     return {
+      async pullFile(remotePath: string, localPath: string): Promise<void> {
+        await pullBuildFile(apiUrl, token, remotePath, localPath);
+      },
+      async pullResultBundle(remotePath: string, localPath: string): Promise<void> {
+        await pullResultBundle(
+          (remote, local) => pullBuildFile(apiUrl, token, remote, local),
+          remotePath,
+          localPath,
+        );
+      },
       async sync(localCodePath: string, opts?: SyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
+        // Build state on the instance is tied to this folder's path. A name taken from the local
+        // folder gives each worktree its own path, so none could reuse another's snapshot.
+        const rootName = opts?.rootName ?? projectFolderName(localCodePath);
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
@@ -994,6 +1122,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           syncSymlinks: true,
           ...(opts?.additionalFiles && { additionalFiles: opts.additionalFiles }),
           ...(opts?.onSyncComplete ? { onSyncComplete: opts.onSyncComplete } : {}),
+          ...(rootName ? { rootName } : {}),
         };
 
         const result = await syncFolderImpl(localCodePath, codeSyncOpts);
@@ -1011,17 +1140,42 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         if (options?.reactNative?.devServerURL && settings?.configuration === 'Release') {
           throw new Error('reactNative.devServerURL is only supported for Debug builds');
         }
+        if (options?.hotReload && settings?.configuration === 'Release') {
+          throw new Error('hotReload is only supported for Debug builds');
+        }
+        if (
+          options?.hotReload &&
+          settings?.sdk !== undefined &&
+          settings.sdk !== 'iphonesimulator' &&
+          settings.sdk !== 'macosx'
+        ) {
+          throw new Error('hotReload requires the iphonesimulator or macosx sdk');
+        }
         if (settings?.onlyTesting?.length && settings?.skipTesting?.length) {
           throw new Error('onlyTesting and skipTesting are mutually exclusive; pass one');
         }
-        if (
-          (settings?.onlyTesting?.length || settings?.skipTesting?.length) &&
-          settings?.action !== 'build-for-testing'
-        ) {
-          throw new Error("onlyTesting/skipTesting require action: 'build-for-testing'");
+        const testing = isTestingAction(settings?.action);
+        if ((settings?.onlyTesting?.length || settings?.skipTesting?.length) && !testing) {
+          throw new Error(
+            "onlyTesting/skipTesting require action: 'build-for-testing' or 'test-without-building'",
+          );
         }
         if (settings?.runTests === false && settings?.action !== 'build-for-testing') {
           throw new Error("runTests: false requires action: 'build-for-testing'");
+        }
+        if ((settings?.resultBundle || settings?.coverage) && !testing) {
+          throw new Error(
+            "resultBundle and coverage require action: 'build-for-testing' or 'test-without-building'",
+          );
+        }
+        if (settings?.resultBundle && settings.runTests === false) {
+          throw new Error('resultBundle needs a test run; it cannot be combined with runTests: false');
+        }
+        // Coverage lands in the result bundle; without a run it builds instrumented products.
+        if (settings?.coverage && settings.runTests !== false && !settings.resultBundle) {
+          throw new Error(
+            'coverage is collected into the result bundle; set resultBundle too, or runTests: false',
+          );
         }
         if (
           settings?.action === 'build-for-testing' &&
@@ -1045,7 +1199,10 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           ...(options?.appstore && { testflight: options.appstore }),
           ...(options?.buildSettings && { buildSettings: options.buildSettings }),
           ...(options?.env?.length && { env: options.env }),
+          ...(options?.envFromSecret && { envFromSecret: options.envFromSecret }),
+          ...(options?.fileFromSecret && { fileFromSecret: options.fileFromSecret }),
           ...(options?.gitInit !== undefined && { gitInit: options.gitInit }),
+          ...(options?.hotReload && { hotReload: true }),
           ...(options?.logProcessor && { logProcessor: options.logProcessor }),
           ...(options?.webhook && { webhook: options.webhook }),
         };
@@ -1060,25 +1217,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           ...(options?.onXctestEvent && { onXctestEvent: options.onXctestEvent }),
         };
 
-        if (options?.upload && 'assetName' in options.upload) {
-          const requestPromise = mintAssetUploadUrls(
-            client.assets,
-            options.upload.assetName,
-            options.upload.ttl,
-            options.upload.uploadOptions,
-          ).then((asset) => {
-            request.signedUploadUrl = asset.signedUploadUrl;
-            // Lets limbuild record the built app's metadata on the asset.
-            request.assetId = asset.id;
-            request.additionalMetadata = { signedDownloadUrl: asset.signedDownloadUrl };
-            return request;
-          });
-          return exec(requestPromise, execOptions);
-        }
-
-        if (options?.upload && 'signedUploadUrl' in options.upload) {
-          request.signedUploadUrl = options.upload.signedUploadUrl;
-        }
+        if (options?.upload) Object.assign(request, normalizeAssetUpload(options.upload));
 
         return exec(request, execOptions);
       },
@@ -1098,9 +1237,72 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         return readJsonResponse<SimulatorStatus>(res, 'GET /simulator');
       },
 
+      async syncSimulatorDebugSymbols(): Promise<SimulatorDebugSymbols> {
+        // The instance links and uploads the symbols before it answers, which takes minutes
+        // for a large app.
+        const res = await nodeProxyTransport.fetchLongRequest(`${apiUrl}/simulator/debug-symbols`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readOrUnsupported<SimulatorDebugSymbols>(
+          res,
+          'POST /simulator/debug-symbols',
+          (op) => new SimulatorDebugSymbolsUnavailableError(op),
+        );
+      },
+
+      async detachSimulator(): Promise<SimulatorStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/simulator`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readOrUnsupported<SimulatorStatus>(
+          res,
+          'DELETE /simulator',
+          (op) => new DeviceDetachUnavailableError(op),
+        );
+      },
+
       attachSimulator: attachSimulatorImpl,
       attachNewSimulator: attachNewSimulatorImpl,
       deleteSimulator: deleteSimulatorImpl,
+
+      async attachMacOS(macos: MacosInstance | { apiUrl: string; token: string }): Promise<MacOSStatus> {
+        let macosApiUrl: string;
+        let macosToken: string;
+        if ('status' in macos) {
+          if (!macos.status.apiUrl) {
+            throw new Error('macOS instance not ready: apiUrl is not available');
+          }
+          macosApiUrl = macos.status.apiUrl;
+          macosToken = instanceToken(macos);
+        } else {
+          macosApiUrl = macos.apiUrl;
+          macosToken = macos.token;
+        }
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ apiUrl: macosApiUrl, token: macosToken }),
+        });
+        return readJsonResponse<MacOSStatus>(res, 'POST /macos');
+      },
+
+      async getMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'GET /macos');
+      },
+
+      async detachMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
+      },
 
       async getXcode(): Promise<XcodeStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/xcode`, {
@@ -1172,18 +1374,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       },
 
       async uploadLatestRbeBuild(opts: RbeUploadOptions): Promise<RbeUploadResult> {
-        let signedUploadUrl: string;
-        let signedDownloadUrl: string | undefined;
-        if (opts.assetName !== undefined) {
-          if (!opts.assetName) {
-            throw new Error('assetName must not be empty');
-          }
-          const asset = await mintAssetUploadUrls(client.assets, opts.assetName, opts.ttl);
-          signedUploadUrl = asset.signedUploadUrl;
-          signedDownloadUrl = asset.signedDownloadUrl;
-        } else {
-          signedUploadUrl = opts.signedUploadUrl;
-        }
+        const body = normalizeAssetUpload(opts);
 
         const post = async (): Promise<{ appName: string; bundleId?: string }> => {
           // The daemon uploads to asset storage before responding, so this
@@ -1194,7 +1385,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ signedUploadUrl }),
+            body: JSON.stringify(body),
           });
           if (res.status === 404) {
             // A vanished instance and a limbuild that predates the endpoint
@@ -1217,7 +1408,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           isTransientError(err) ||
           (isDirectInstanceHttpError(err, 400) && /no successful RBE app build/i.test(err.body));
         const result = await retryTransient(post, { retryOn });
-        return { ...result, ...(signedDownloadUrl && { signedDownloadUrl }) };
+        return result;
       },
 
       async getActiveRbeBuilds(): Promise<RbeActiveBuild[]> {

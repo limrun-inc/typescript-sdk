@@ -1,6 +1,6 @@
 {
   "name": "@limrun/ui",
-  "version": "0.17.1",
+  "version": "0.22.7",
   "publishConfig": {
     "access": "public"
   },
@@ -22,7 +22,12 @@
       "import": "./dist/lite.js",
       "require": "./dist/lite.cjs"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js",
+      "require": "./dist/core.cjs"
+    }
   },
   "scripts": {
     "dev": "vite",
@@ -31,7 +36,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepare": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -50,21 +56,24 @@
     "@vitejs/plugin-react-swc": "^4.0.1",
     "eslint": "^9.39.1",
     "jsdom": "^26.0.0",
-    "path": "^0.12.7",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1",
-    "vite": "^7.1.4",
+    "vite": "^7.3.7",
     "vite-plugin-dts": "^4.5.4",
     "vite-plugin-lib-inject-css": "^2.2.2",
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "clsx": "^2.1.1",
     "three": "0.183.2"
   },
   "resolutions": {
-    "vite": "^7.1.4"
-  }
+    "vite": "^7.3.7",
+    "@vitest/mocker": "4.1.12",
+    "**/@microsoft/api-extractor/minimatch": "11.0.1",
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1",
+    "**/@vue/language-core/minimatch": "11.0.1"
+  },
+  "packageManager": "yarn@1.22.22"
 }

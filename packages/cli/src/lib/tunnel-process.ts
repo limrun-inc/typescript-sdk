@@ -14,7 +14,7 @@ import {
 export const TUNNELS_ROOT = path.join(os.homedir(), '.lim', 'tunnels');
 const OWNER_PATTERN = /^[0-9a-f]{32}$/;
 
-export type TunnelProduct = 'ios' | 'android';
+export type TunnelProduct = 'ios' | 'android' | 'macos';
 
 export interface TunnelProcessState {
   owner: string;
@@ -89,6 +89,7 @@ export function buildTunnelServeArgs(options: {
   harPath?: string;
   harBodyLimit?: number;
   verbose?: boolean;
+  resetsInactivityTimeout?: boolean;
 }): string[] {
   assertOwner(options.owner);
   return [
@@ -106,6 +107,7 @@ export function buildTunnelServeArgs(options: {
     ...(options.ttlSeconds !== undefined ? ['--ttl', String(options.ttlSeconds)] : []),
     ...(options.harPath ? ['--har', options.harPath] : []),
     ...(options.harBodyLimit !== undefined ? ['--har-body-limit', String(options.harBodyLimit)] : []),
+    ...(options.resetsInactivityTimeout === false ? ['--no-reset-inactivity-timeout'] : []),
     ...formatTunnelSelectors(options.selectors).flatMap((selector) => ['--selector', selector]),
   ];
 }
@@ -512,7 +514,7 @@ function validateTunnelProcessState(
     !Number.isInteger(state.pid) ||
     state.pid < 0 ||
     state.instanceId !== instanceId ||
-    (state.product !== 'ios' && state.product !== 'android') ||
+    (state.product !== 'ios' && state.product !== 'android' && state.product !== 'macos') ||
     (state.status !== 'starting' && state.status !== 'ready') ||
     !startedAtValid ||
     age < 0 ||

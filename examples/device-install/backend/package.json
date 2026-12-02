@@ -1,7 +1,7 @@
 {
   "name": "device-install-example-backend",
   "version": "1.0.0",
-  "description": "Stores signing secrets, builds device IPAs, receives webhooks, and mints scoped tokens for the device-install example.",
+  "description": "Stores signing secrets, builds device IPAs, receives webhooks, and mints access tokens for the device-install example.",
   "type": "module",
   "main": "index.ts",
   "scripts": {
@@ -11,7 +11,7 @@
   },
   "license": "ISC",
   "dependencies": {
-    "@limrun/api": "^0.50.0",
+    "@limrun/api": "^0.80.0",
     "cors": "^2.8.5",
     "express": "^5.1.0"
   },
@@ -22,6 +22,6 @@
     "typescript": "^5.9.2"
   },
   "resolutions": {
-    "@limrun/api/undici": "7.29.1"
+    "@limrun/api/undici": "7.30.1"
   }
 }

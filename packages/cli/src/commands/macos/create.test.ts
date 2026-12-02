@@ -1,0 +1,272 @@
+import MacosCreate from './create';
+import { openInBrowser } from '../../lib/browser';
+
+jest.mock('../../lib/browser', () => ({ openInBrowser: jest.fn().mockResolvedValue(true) }));
+
+jest.mock('../../lib/config', () => ({
+  ...jest.requireActual('../../lib/config'),
+  registerCreatedInstance: jest.fn(),
+}));
+
+function setup(flags: Record<string, unknown>) {
+  const instance = {
+    metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+    spec: { region: 'us-west2' },
+    status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
+  };
+  const create = jest.fn().mockResolvedValue(instance);
+  const guest = {
+    disconnect: jest.fn(),
+    restoreSnapshot: jest.fn().mockResolvedValue({ phase: 'restored', key: 'my-mac' }),
+    startRecording: jest.fn().mockResolvedValue('rec-1'),
+    startAppLogCapture: jest.fn().mockResolvedValue(undefined),
+    startEventCapture: jest.fn().mockResolvedValue(undefined),
+    startPerformanceCapture: jest.fn().mockResolvedValue(undefined),
+    installApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.hello' }),
+  };
+  const createClient = jest.fn().mockResolvedValue(guest);
+  const info = jest.fn();
+  const command = Object.assign(Object.create(MacosCreate.prototype), {
+    parse: async () => ({
+      args: {},
+      flags: { record: false, events: false, perf: false, open: false, 'persist-ttl': '72h', ...flags },
+    }),
+    setParsedFlags: jest.fn(),
+    withAuth: async (run: () => Promise<void>) => run(),
+    consoleStreamUrl: () => 'https://console.example/stream/macos_test',
+    info,
+    output: jest.fn(),
+    shouldSuppressInfo: () => false,
+  });
+  const getOrUpload = jest.fn(async ({ name }: { name: string }) => ({
+    name,
+    signedDownloadUrl: `https://storage.example/${name}`,
+  }));
+  const list = jest.fn(async ({ nameFilter }: { nameFilter: string }) => [
+    { name: nameFilter, signedDownloadUrl: 'https://storage.example/pr-12-macos.tar.gz', md5: 'abc' },
+  ]);
+  Object.defineProperty(command, 'client', {
+    value: { macosInstances: { create, createClient }, assets: { getOrUpload, list } },
+  });
+  return { command, create, createClient, guest, info, getOrUpload, list };
+}
+
+test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
+  const { command, create, guest, info } = setup({ 'snapshot-key': 'my-mac' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: {
+          permissions: [
+            'asset:name/my-mac*:read',
+            'asset:name/my-mac:create',
+            'asset:name/my-mac:upload',
+            'asset:name/my-mac:update',
+          ],
+        },
+      },
+    }),
+  );
+  expect(guest.restoreSnapshot).toHaveBeenCalledWith(expect.objectContaining({ key: 'my-mac' }));
+  expect(info).toHaveBeenCalledWith(expect.stringMatching(/^Disk snapshot: restored my-mac in \d+s\.$/));
+});
+
+test('--snapshot-restore-keys restores from those names in order', async () => {
+  const { command, guest } = setup({ 'snapshot-key': 'pr-51', 'snapshot-restore-keys': 'pr-51,main' });
+  await command.run();
+  expect(guest.restoreSnapshot).toHaveBeenCalledWith(
+    expect.objectContaining({ key: 'pr-51', restoreKeys: ['pr-51', 'main'] }),
+  );
+});
+
+test('creates no guest client without a snapshot or captures', async () => {
+  const { command, create, createClient } = setup({});
+  await command.run();
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ spec: { role: { permissions: [] } } }));
+  expect(createClient).not.toHaveBeenCalled();
+});
+
+test('starts the persisted captures with the TTL', async () => {
+  const { command, guest } = setup({
+    record: true,
+    events: true,
+    perf: true,
+    'app-logs': 'com.example.app',
+    'persist-ttl': '24h',
+  });
+  await command.run();
+  const persist = { ttlSeconds: 86400 };
+  expect(guest.startRecording).toHaveBeenCalledWith(expect.objectContaining({ persist }));
+  expect(guest.startAppLogCapture).toHaveBeenCalledWith({ bundleId: 'com.example.app', persist });
+  expect(guest.startEventCapture).toHaveBeenCalledWith({ persist });
+  expect(guest.startPerformanceCapture).toHaveBeenCalledWith({ ttlSeconds: 86400 });
+});
+
+test('a bad --persist-ttl fails before the instance is created', async () => {
+  const { command, create } = setup({ record: true, 'persist-ttl': 'soon' });
+  await expect(command.run()).rejects.toThrow();
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--tunnel names the private tunnel in the instance spec', async () => {
+  const { command, create } = setup({ tunnel: 'staging' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ spec: { role: { permissions: [] }, tunnel: 'staging' } }),
+  );
+});
+
+test('--tunnel-header adds the headers to the instance spec', async () => {
+  const { command, create } = setup({ tunnel: 'staging', 'tunnel-header': ['X-Run-Id: run-4812'] });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: { role: { permissions: [] }, tunnel: 'staging', tunnelHeaders: { 'X-Run-Id': 'run-4812' } },
+    }),
+  );
+});
+
+test('omits tunnelHeaders without --tunnel-header', async () => {
+  const { command, create } = setup({ tunnel: 'staging' });
+  await command.run();
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('tunnelHeaders');
+});
+
+test('a malformed --tunnel-header fails before the instance is created', async () => {
+  const { command, create } = setup({ 'tunnel-header': ['X-Run-Id run-4812'] });
+  await expect(command.run()).rejects.toThrow("--tunnel-header #1 must look like 'Name: value'.");
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--egress-domain and --egress-header add egressHeaders to the instance spec', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com', '*.example.net'],
+    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+  });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: { permissions: [] },
+        egressHeaders: {
+          domains: ['api.example.com', '*.example.net'],
+          headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+        },
+      },
+    }),
+  );
+});
+
+test('omits egressHeaders without --egress-domain and --egress-header', async () => {
+  const { command, create } = setup({});
+  await command.run();
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
+});
+
+test('--egress-domain without --egress-header fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-domain': ['api.example.com'] });
+  await expect(command.run()).rejects.toThrow('--egress-domain needs at least one --egress-header.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--egress-header without --egress-domain fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-header': ['X-Run-Id: run-4812'] });
+  await expect(command.run()).rejects.toThrow('--egress-header needs at least one --egress-domain.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('a malformed --egress-header fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['X-Run-Id run-4812'],
+  });
+  await expect(command.run()).rejects.toThrow("--egress-header #1 must look like 'Name: value'.");
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--reuse-if-exists asks the guest to restore, which keeps a disk that already restored', async () => {
+  const { command, guest, info } = setup({ 'snapshot-key': 'my-mac', 'reuse-if-exists': true });
+  guest.restoreSnapshot.mockImplementation(async ({ onProgress }) => {
+    const earlier = { phase: 'restored', key: 'my-mac' };
+    onProgress?.(earlier);
+    return earlier;
+  });
+  await command.run();
+  expect(guest.restoreSnapshot).toHaveBeenCalledWith(expect.objectContaining({ key: 'my-mac' }));
+  expect(info).toHaveBeenCalledWith(
+    'Disk snapshot: this instance already restored my-mac; its disk is kept as it is.',
+  );
+});
+
+test('installs named, linked and uploaded Mac apps over the guest client once ready, after the restore', async () => {
+  const fs = await import('fs');
+  const os = await import('os');
+  const path = await import('path');
+  const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-app-')), 'Hello.app.zip');
+  fs.writeFileSync(archive, 'zip');
+  const { command, create, guest, getOrUpload, list } = setup({
+    'snapshot-key': 'my-mac',
+    'install-asset': ['preview/my-app/pr-12-macos'],
+    'install-url': ['https://example.com/Helper.app.zip'],
+    install: [archive],
+    'launch-mode': 'ForegroundIfRunning',
+  });
+  const order: string[] = [];
+  guest.restoreSnapshot.mockImplementation(
+    async () => (order.push('restore'), { phase: 'restored', key: 'my-mac' }),
+  );
+  guest.installApp.mockImplementation(
+    async (url: string) => (order.push(url), { bundleId: 'com.example.hello' }),
+  );
+  await command.run();
+  // Each named app is checked before the create and resolved again just before its install.
+  expect(list.mock.calls.map(([q]) => q.nameFilter)).toEqual([
+    'preview/my-app/pr-12-macos',
+    'preview/my-app/pr-12-macos',
+    'Hello.app.zip',
+  ]);
+  expect(getOrUpload).toHaveBeenCalledWith({ path: archive, name: 'Hello.app.zip' });
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('initialAssets');
+  expect(order).toEqual([
+    'restore',
+    'https://storage.example/pr-12-macos.tar.gz',
+    'https://example.com/Helper.app.zip',
+    'https://storage.example/pr-12-macos.tar.gz',
+  ]);
+  expect(guest.installApp).toHaveBeenNthCalledWith(1, 'https://storage.example/pr-12-macos.tar.gz', {
+    md5: 'abc',
+    launchMode: 'ForegroundIfRunning',
+  });
+});
+
+test('a failed install names the running instance', async () => {
+  const { command, guest } = setup({ 'install-url': ['https://example.com/Bad.zip'] });
+  guest.installApp.mockRejectedValue(new Error('the asset holds no macOS app'));
+  Object.assign(command, {
+    error: (message: string) => {
+      throw new Error(message);
+    },
+  });
+  await expect(command.run()).rejects.toThrow(
+    /Installing https:\/\/example.com\/Bad.zip failed: the asset holds no macOS app\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
+  );
+  expect(guest.disconnect).toHaveBeenCalled();
+});
+
+describe('macos create --open', () => {
+  beforeEach(() => jest.mocked(openInBrowser).mockClear());
+
+  it('opens the console URL once the instance is ready', async () => {
+    const { command, info } = setup({ open: true });
+    await command.run();
+    expect(openInBrowser).toHaveBeenCalledWith('https://console.example/stream/macos_test');
+    expect(info).toHaveBeenCalledWith('Opened the console in your browser.');
+  });
+
+  it('does not open the browser with --no-open', async () => {
+    const { command } = setup({ open: false });
+    await command.run();
+    expect(openInBrowser).not.toHaveBeenCalled();
+  });
+});

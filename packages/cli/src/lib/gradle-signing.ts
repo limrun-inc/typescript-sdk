@@ -6,7 +6,14 @@ import type { GradleSigningConfig } from '@limrun/api';
 import { generateAndroidSigningKey } from './android-keystore';
 import type Limrun from '@limrun/api';
 
-import { androidSigningKeySecretType, getSecret, putSecret, whoAmI } from './backend';
+import {
+  ANDROID_SIGNING_KEY_TYPE,
+  androidUploadKeySecretName,
+  LimrunSigningSecretStore,
+} from './limrun-signing-store';
+
+/** A keystore passed with the request, as read from a --keystore file. */
+export type InlineGradleSigning = Extract<GradleSigningConfig, { keystoreBase64: string }>;
 
 const signingFields = ['keystoreBase64', 'keystorePassword', 'keyAlias', 'keyPassword'] as const;
 
@@ -88,7 +95,7 @@ export function readProvidedSigning(flags: {
   keystorePassword?: string;
   keyAlias?: string;
   keyPassword?: string;
-}): GradleSigningConfig {
+}): InlineGradleSigning {
   const { keystorePassword, keyAlias, keyPassword } = flags;
   if (keystorePassword === undefined || keyAlias === undefined || keyPassword === undefined) {
     throw new Error(
@@ -115,71 +122,70 @@ export function readProvidedSigning(flags: {
 }
 
 export type EscrowedSigning = {
+  /** A reference the build resolves itself, so the key never reaches this computer. */
   signing: GradleSigningConfig;
+  /** `secret:<target>:read`, which the instance role needs to sign with the key. */
+  permission: string;
   /** True when this invocation created the key; false when it already existed. */
   created: boolean;
 };
 
 /**
- * Fetches the organization's upload key for the application, generating
- * and escrowing one on first use. The backend's get-or-create makes the
- * concurrent-first-build race safe: whichever caller wins, everyone signs
- * with the same key, because the response data is authoritative.
+ * Finds the organization's upload key for the application in Limrun secret
+ * storage, generating and saving one on first use. Concurrent first builds
+ * agree on one key: only the caller that creates the secret writes a value.
  */
 export async function resolveEscrowedSigning(
   client: Limrun,
   applicationId: string,
+  store = new LimrunSigningSecretStore(client),
 ): Promise<EscrowedSigning> {
-  const organizationId = await whoAmI(client);
-  const existing = await getSecret(client, organizationId, androidSigningKeySecretType, applicationId);
+  const name = androidUploadKeySecretName(applicationId);
+  const target = `name/${name}`;
+  const reference = { signing: { keystoreSecret: target }, permission: `secret:${target}:read` };
+  const existing = await store.ready(name);
   if (existing) {
-    return { signing: asSigningConfig(existing, applicationId), created: false };
+    if (existing.type !== ANDROID_SIGNING_KEY_TYPE) {
+      throw new Error(`The secret ${name} holds a ${existing.type}, not an Android upload key.`);
+    }
+    return { ...reference, created: false };
   }
-  const generated = generateAndroidSigningKey(applicationId);
-  const result = await putSecret(
-    client,
-    organizationId,
-    androidSigningKeySecretType,
-    applicationId,
-    generated,
+  const { created } = await store.create(
+    ANDROID_SIGNING_KEY_TYPE,
+    name,
+    generateAndroidSigningKey(applicationId),
   );
-  return { signing: asSigningConfig(result.data, applicationId), created: result.created };
+  return { ...reference, created };
 }
 
 /**
- * Escrows a user-provided key under the application's name. Refuses to
- * proceed when a DIFFERENT key is already escrowed: silently signing with
+ * Saves a user-provided key as the application's upload key. Refuses to
+ * proceed when a DIFFERENT key is already saved: silently signing with
  * either key would surprise someone, and replacing an upload key is not a
  * side effect a build command should have.
  */
 export async function saveProvidedKey(
   client: Limrun,
   applicationId: string,
-  provided: GradleSigningConfig,
+  provided: InlineGradleSigning,
+  store = new LimrunSigningSecretStore(client),
 ): Promise<boolean> {
-  const organizationId = await whoAmI(client);
-  const result = await putSecret(
-    client,
-    organizationId,
-    androidSigningKeySecretType,
-    applicationId,
-    provided,
+  const data = {
+    keystoreBase64: provided.keystoreBase64,
+    keystorePassword: provided.keystorePassword,
+    keyAlias: provided.keyAlias,
+    keyPassword: provided.keyPassword,
+  };
+  const result = await store.create(
+    ANDROID_SIGNING_KEY_TYPE,
+    androidUploadKeySecretName(applicationId),
+    data,
   );
-  if (!result.created && !signingFields.every((f) => result.data[f] === provided[f])) {
+  if (!result.created && !signingFields.every((f) => result.secret.data[f] === data[f])) {
     throw new Error(
-      `The organization already has a different upload key escrowed for ${applicationId}. ` +
+      `The organization already has a different upload key saved for ${applicationId}. ` +
         'Builds with --sign use that key; drop --save-key to sign with the provided keystore for this build only.',
     );
   }
   return result.created;
-}
-
-function asSigningConfig(data: Record<string, string>, applicationId: string): GradleSigningConfig {
-  if (signingFields.some((f) => !data[f])) {
-    throw new Error(
-      `The escrowed signing key for ${applicationId} is missing required fields; contact support before retrying.`,
-    );
-  }
-  const { keystoreBase64, keystorePassword, keyAlias, keyPassword } = data;
-  return { keystoreBase64, keystorePassword, keyAlias, keyPassword };
 }

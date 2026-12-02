@@ -1,32 +1,24 @@
+import { createdInstanceOutput } from '../../lib/create-output';
+import { secretEnvFlags } from '../../lib/secret-env-flags';
+import { parseSecretEnv } from '../../lib/secret-env';
+import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
-import { snapshotFlags } from '../../lib/cache-flags';
+import { xcodeSnapshotFlags, xcodeSnapshotMessage, xcodeSnapshotOptions } from '../../lib/cache-flags';
 import { parseSnapshotConfig, wantsRestore } from '../../lib/cache';
 import { Args, Flags } from '@oclif/core';
+import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
-import { openInBrowser } from '../../lib/browser';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { formatDurationMs } from '../../lib/duration';
-import { resolveKeychainEncryptionKey } from '../../lib/keychain-encryption-key';
 import { parseDurationSeconds } from '../../lib/duration';
+import { parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { Ios, type SimulatorAttachResult } from '@limrun/api';
 import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instances';
 import { instanceToken } from '@limrun/api/instance-token';
-
-type IosModel = NonNullable<IosInstanceCreateParams.Spec['model']>;
-
-export function iosDeviceSelection(osVersion?: string, model?: IosModel): IosInstanceCreateParams.Spec {
-  const spec: IosInstanceCreateParams.Spec = {};
-  if (osVersion) {
-    spec.clues = [{ kind: 'OSVersion', osVersion }];
-  }
-  if (model) {
-    spec.model = model;
-  }
-  return spec;
-}
+import { IOS_MODELS, IOS_OS_VERSIONS, iosDeviceSelection } from '../../lib/ios-device-selection';
 
 export default class IosCreate extends BaseCommand {
   static summary = 'Create a new iOS instance';
@@ -38,14 +30,18 @@ export default class IosCreate extends BaseCommand {
     '<%= config.bin %> ios create --rm --model ipad',
     '<%= config.bin %> ios create --os-version 27',
     '<%= config.bin %> ios create --jurisdiction us --install-asset my-app.ipa',
-    '<%= config.bin %> ios create --keychain keychain/login.tar.gz --encryption-key-stdin < keychain.key',
-    '<%= config.bin %> ios create --keychain-url https://example.t3.storage.dev/... --encryption-key <key>',
+    '<%= config.bin %> ios create --keychain keychain/login.tar.gz',
+    '<%= config.bin %> ios create --keychain-url https://example.t3.storage.dev/...',
     '<%= config.bin %> ios create --install ./MyApp.ipa',
     '<%= config.bin %> ios create --install-url https://example.t3.storage.dev/MyApp.ipa?...',
     '<%= config.bin %> ios create --attach <xcode-instance-ID>',
     '<%= config.bin %> ios create --force-bundle-id com.example.myapp',
     '<%= config.bin %> ios create --tunnel staging',
+    "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    '<%= config.bin %> ios create --snapshot-key myapp-main',
+    "<%= config.bin %> ios create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> ios create --record --events --app-logs com.example.myapp --persist-ttl 24h',
+    '<%= config.bin %> ios create --perf --persist-ttl 24h',
   ];
 
   static args = {
@@ -56,8 +52,10 @@ export default class IosCreate extends BaseCommand {
   };
 
   static flags = {
-    ...snapshotFlags,
+    ...xcodeSnapshotFlags,
     ...BaseCommand.baseFlags,
+    ...BaseCommand.permissionFlags,
+    ...secretEnvFlags,
     rm: Flags.boolean({
       description: 'Delete the instance automatically when this CLI process exits',
       default: false,
@@ -78,6 +76,12 @@ export default class IosCreate extends BaseCommand {
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is in organization settings.',
     }),
+    'snapshot-key': Flags.string({
+      description:
+        'Simulator snapshot key to restore before the instance becomes ready and to save back to when it terminates. ' +
+        'A snapshot keeps installed apps, their data, the keychain and privacy permissions. Keys are shared by your ' +
+        'organization and the last save wins. Manage them with lim ios snapshot.',
+    }),
     'force-bundle-id': Flags.string({
       description: 'Lock the simulator to this app after it first enters the foreground',
     }),
@@ -86,21 +90,35 @@ export default class IosCreate extends BaseCommand {
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
     }),
+    'tunnel-header': Flags.string({
+      description:
+        "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
+        'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'blocked-domain': Flags.string({
+      description:
+        'Domain the simulator cannot resolve, set before the instance becomes ready: an exact name, or a quoted ' +
+        '"*." wildcard that covers subdomains but not the name itself. Repeat to block more.',
+      multiple: true,
+    }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
     }),
     model: Flags.string({
       description: 'Device model to create',
-      options: ['iphone', 'iphone-duo', 'ipad', 'watch'],
+      options: IOS_MODELS,
     }),
     'os-version': Flags.string({
       description:
-        'iOS major version to create (26 or 27). iPhone runs both, iPhone Duo 27, iPad and Watch 26.',
-      options: ['26', '27'],
+        'iOS major version to create (18, 26 or 27). iPhone runs all three; iPad runs 26 and 27; iPhone SE, iPhone 17e and iPhone Duo 27; Watch 26.',
+      options: IOS_OS_VERSIONS,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing matching instance instead of creating a new one',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
     'install-asset': Flags.string({
@@ -113,20 +131,12 @@ export default class IosCreate extends BaseCommand {
       multiple: true,
     }),
     keychain: Flags.string({
-      description: 'Existing encrypted Keychain asset name to restore after creation.',
+      description: 'Existing Keychain asset name to restore after creation.',
       multiple: true,
     }),
     'keychain-url': Flags.string({
-      description: 'Presigned encrypted Keychain asset URL to restore after creation.',
+      description: 'Presigned Keychain asset URL to restore after creation.',
       multiple: true,
-    }),
-    'encryption-key': Flags.string({
-      description: 'Base64/base64url 32-byte decryption key for --keychain/--keychain-url.',
-    }),
-    'encryption-key-stdin': Flags.boolean({
-      description:
-        'Read the base64/base64url 32-byte decryption key for --keychain/--keychain-url from stdin.',
-      default: false,
     }),
     install: Flags.string({
       description:
@@ -146,8 +156,7 @@ export default class IosCreate extends BaseCommand {
       default: false,
     }),
     open: Flags.boolean({
-      description:
-        'Open the signed stream URL in your browser once the instance is ready. Use --no-open to skip.',
+      description: 'Open the Console URL in your browser once the instance is ready. Use --no-open to skip.',
       default: true,
       allowNo: true,
     }),
@@ -158,16 +167,21 @@ export default class IosCreate extends BaseCommand {
     }),
     'app-logs': Flags.string({
       description:
-        'Start a persisted app log capture for this bundle ID as soon as the instance is ready, and launch the app so its output is captured. List results with `lim ios app-logs`.',
+        'Start a persisted app log capture for this bundle ID as soon as the instance is ready, and launch the app. List results with `lim ios app-logs`.',
     }),
     events: Flags.boolean({
       description:
         'Start a persisted event log capture (taps, scrolls, commands) as soon as the instance is ready. List results with `lim ios events`.',
       default: false,
     }),
+    perf: Flags.boolean({
+      description:
+        'Save the CPU and memory of the apps you install, sampled once a second, from the moment the instance is ready. List results with `lim ios perf-captures`; read live figures any time with `lim ios perf`.',
+      default: false,
+    }),
     'persist-ttl': Flags.string({
       description:
-        'How long captures started by --record, --app-logs, and --events are kept, as a duration like 72h or 90m.',
+        'How long captures started by --record, --app-logs, --events, and --perf are kept, as a duration like 72h or 90m.',
       default: '72h',
     }),
   };
@@ -180,36 +194,34 @@ export default class IosCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
-    if (!flags.xcode && (parseSnapshotConfig(flags) || flags['no-snapshot'])) {
-      this.error('Snapshot options on ios create require --xcode.');
+    const xcodeSnapshot = xcodeSnapshotOptions(flags);
+    let cache: ReturnType<typeof parseSnapshotConfig>;
+    try {
+      if (!flags.xcode && (parseSnapshotConfig(xcodeSnapshot) || xcodeSnapshot['no-snapshot'])) {
+        this.error('--xcode-snapshot-* options configure the Xcode sandbox and require --xcode.');
+      }
+      cache =
+        flags.xcode ? this.cacheConfigFromFlags('xcode', xcodeSnapshot, '--xcode-snapshot-key') : undefined;
+    } catch (error) {
+      if (!(error instanceof Error) || 'oclif' in error) throw error;
+      this.error(xcodeSnapshotMessage(error.message));
     }
-    const cache = flags.xcode ? this.cacheConfigFromFlags() : undefined;
     if (flags.attach && flags.xcode) {
       this.error('Use either --attach or --xcode, not both.');
     }
     if (args.xcodeId && !flags.attach) {
       this.error('Xcode target argument requires --attach.');
     }
-    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events;
-    // Parsed before the instance is created so a bad TTL fails before billing.
+    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events || flags.perf;
+    // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
+    let tunnelHeaders: Record<string, string> | undefined;
+    try {
+      tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
-    if (!hasKeychainInitialAssets && (flags['encryption-key'] || flags['encryption-key-stdin'])) {
-      this.error('Use --encryption-key or --encryption-key-stdin only with --keychain or --keychain-url.');
-    }
-
-    let keychainEncryptionKey: string | undefined;
-    if (hasKeychainInitialAssets) {
-      try {
-        keychainEncryptionKey = await resolveKeychainEncryptionKey({
-          encryptionKey: flags['encryption-key'],
-          encryptionKeyStdin: flags['encryption-key-stdin'],
-        });
-      } catch (error) {
-        this.error((error as Error).message);
-      }
-    }
-
     await this.withAuth(async () => {
       const attachTarget = flags.attach ? await this.resolveXcodeTarget(args.xcodeId) : undefined;
       const attachClient = attachTarget ? await this.resolveXcodeClient(attachTarget) : undefined;
@@ -232,10 +244,14 @@ export default class IosCreate extends BaseCommand {
         this.info(`Successfully uploaded ${flags.install.length} file(s)`);
       }
 
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: IosInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
-        spec: {},
+        spec: {
+          envFromSecret: parseSecretEnv(flags['env-from-secret']),
+          role: { permissions: delegatedPermissions ?? [] },
+        },
       };
 
       const appAssets = [
@@ -254,7 +270,6 @@ export default class IosCreate extends BaseCommand {
         params.spec!.initialAssets = appAssets;
       }
       if (hasKeychainInitialAssets) {
-        const encryptionKey = keychainEncryptionKey!;
         if (!params.spec) params.spec = {};
         params.spec!.initialAssets = [
           ...(params.spec!.initialAssets || []),
@@ -262,27 +277,25 @@ export default class IosCreate extends BaseCommand {
             kind: 'Keychain' as const,
             source: 'AssetName' as const,
             assetName: name,
-            encryptionKey,
           })),
           ...(flags['keychain-url'] || []).map((url) => ({
             kind: 'Keychain' as const,
             source: 'URL' as const,
             url,
-            encryptionKey,
           })),
         ];
       }
 
       if (flags.region) params.spec!.region = flags.region;
       if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
-      Object.assign(
-        params.spec!,
-        iosDeviceSelection(flags['os-version'], flags.model as IosModel | undefined),
-      );
+      Object.assign(params.spec!, iosDeviceSelection(flags['os-version'], flags.model));
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags['force-bundle-id']) params.spec!.forceBundleId = flags['force-bundle-id'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
+      if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
+      if (flags['snapshot-key']) params.spec!.deviceState = { key: flags['snapshot-key'] };
 
       const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
@@ -295,7 +308,6 @@ export default class IosCreate extends BaseCommand {
       const instance = await this.client.iosInstances.create(params);
       const createDurationMs = Date.now() - createStart;
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
-      const signedStreamUrl = this.signedStreamUrl(instance.status);
       registerCreatedInstance(instance);
 
       if (wantsCaptures) {
@@ -314,21 +326,23 @@ export default class IosCreate extends BaseCommand {
             events: flags.events,
             ttlSeconds: captureTtlSeconds,
           });
+          if (flags.perf) {
+            await captureClient.startPerformanceCapture({ ttlSeconds: captureTtlSeconds });
+            started.push('performance capture');
+          }
           for (const capture of started) {
             this.info(`Started persisted ${capture} (kept for ${flags['persist-ttl']}).`);
           }
           if (flags['app-logs']) {
-            // On iOS only apps launched through limulator's own launch path
-            // feed the app log capture, so launch the bundle like the console
-            // app picker does. Apps opened by tapping in the stream produce
-            // no captured lines.
+            // Any launch of an installed app feeds the capture. Launching it
+            // here starts the capture with the app's first lines.
             try {
               await captureClient.launchApp(flags['app-logs'], { mode: 'RelaunchIfRunning' });
               this.info(`Launched ${flags['app-logs']} to feed the app log capture.`);
             } catch (e) {
               this.warn(
                 `Could not launch ${flags['app-logs']}: ${e instanceof Error ? e.message : e}. ` +
-                  'The app log capture stays empty until the app is launched with `lim ios launch-app`.',
+                  'The app log capture records the app once it runs.',
               );
             }
           }
@@ -376,6 +390,8 @@ export default class IosCreate extends BaseCommand {
             reuseIfExists: flags['reuse-if-exists'] || undefined,
             ...(params.metadata ? { metadata: params.metadata } : {}),
             spec: {
+              envFromSecret: parseSecretEnv(flags['env-from-secret']),
+              role: { permissions: delegatedPermissions ?? [] },
               ...(cache ? { cache } : {}),
               ...(flags.region ? { region: flags.region } : {}),
               ...(flags.jurisdiction ? { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' } : {}),
@@ -385,8 +401,7 @@ export default class IosCreate extends BaseCommand {
           });
           registerCreatedInstance(createdXcode);
           if (wantsRestore(cache)) {
-            const xcodeId = createdXcode.metadata.id;
-            await this.awaitCacheRestore(xcodeId, () => this.client.xcodeInstances.delete(xcodeId));
+            await this.awaitCacheRestore(createdXcode.metadata.id);
           }
           const xcodeClient = await this.client.xcodeInstances.createClient({
             instance: createdXcode,
@@ -423,11 +438,21 @@ export default class IosCreate extends BaseCommand {
       this.info('iOS Instance:');
       this.info(`  ID: ${instance.metadata.id}`);
       this.info(`  Console URL: ${consoleUrl}`);
-      if (signedStreamUrl) {
-        this.info(`  Signed Stream URL: ${signedStreamUrl}`);
-      }
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
+      const deviceState = instance.status.deviceState;
+      if (flags['snapshot-key'] && deviceState) {
+        const restore = deviceState.restore;
+        const detail = restore.message ? `: ${restore.message}` : '';
+        this.info(`  Simulator snapshot ${flags['snapshot-key']}: ${restore.phase}${detail}`);
+        if (deviceState.save.phase === 'disabled') {
+          this.warn(
+            'Saving is disabled for this instance, so the previous snapshot stays when it terminates.',
+          );
+        } else {
+          this.info('  The snapshot is saved when the instance terminates.');
+        }
+      }
       if (createdXcode) {
         this.info('Xcode Instance:');
         this.info(`  ID: ${createdXcode.metadata.id}`);
@@ -442,21 +467,23 @@ export default class IosCreate extends BaseCommand {
         this.info(formatSimulatorAttachResult(instance.metadata.id, attachedXcodeId, attachResult));
       }
 
-      if (flags.open && signedStreamUrl && !this.shouldSuppressInfo()) {
-        if (await openInBrowser(signedStreamUrl)) {
-          this.info('Opened the stream in your browser.');
+      if (flags.open && !this.shouldSuppressInfo()) {
+        if (await openInBrowser(consoleUrl)) {
+          this.info('Opened the console in your browser.');
         }
       }
 
       if (flags.json) {
         if (attachResult && attachedXcodeId) {
           this.outputJson({
-            ...instance,
-            ...(createdXcode ? { xcode: createdXcode } : {}),
+            ...createdInstanceOutput(instance, consoleUrl),
+            ...(createdXcode ?
+              { xcode: createdInstanceOutput(createdXcode, this.consoleStreamUrl(createdXcode.metadata.id)) }
+            : {}),
             attach: simulatorAttachJson(instance.metadata.id, attachedXcodeId, attachResult),
           });
         } else {
-          this.outputJson(instance);
+          this.outputJson(createdInstanceOutput(instance, consoleUrl));
         }
       } else if (this.isQuietEnabled()) {
         this.output(instance.metadata.id);

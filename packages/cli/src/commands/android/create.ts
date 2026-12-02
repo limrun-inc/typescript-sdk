@@ -1,11 +1,16 @@
+import { createdInstanceOutput } from '../../lib/create-output';
+import { secretEnvFlags } from '../../lib/secret-env-flags';
+import { parseSecretEnv } from '../../lib/secret-env';
+import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
-import { spawn } from 'child_process';
+import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
+import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
-import { openInBrowser } from '../../lib/browser';
 import { parseDurationSeconds } from '../../lib/duration';
+import { parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { type AndroidInstanceCreateParams } from '@limrun/api/resources/android-instances';
 import { instanceToken } from '@limrun/api/instance-token';
@@ -38,6 +43,8 @@ export default class AndroidCreate extends BaseCommand {
     '<%= config.bin %> android create --os-version 15 --model tablet',
     '<%= config.bin %> android create --jurisdiction us --label env=dev',
     '<%= config.bin %> android create --tunnel staging',
+    "<%= config.bin %> android create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> android create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> android create --no-connect',
     '<%= config.bin %> android create --daemon=false',
     '<%= config.bin %> android create --record --events --app-logs com.example.myapp --persist-ttl 24h',
@@ -45,6 +52,8 @@ export default class AndroidCreate extends BaseCommand {
 
   static flags = {
     ...BaseCommand.baseFlags,
+    ...BaseCommand.permissionFlags,
+    ...secretEnvFlags,
     connect: Flags.boolean({
       description: 'Connect to the new instance immediately by starting an ADB tunnel',
       default: true,
@@ -92,12 +101,26 @@ export default class AndroidCreate extends BaseCommand {
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
     }),
+    'tunnel-header': Flags.string({
+      description:
+        "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
+        'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'blocked-domain': Flags.string({
+      description:
+        'Domain the emulator cannot resolve, set before the instance becomes ready: an exact name, or a quoted ' +
+        '"*." wildcard that covers subdomains but not the name itself. Repeat to block more.',
+      multiple: true,
+    }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing matching instance instead of creating a new one',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
     'install-asset': Flags.string({
@@ -118,8 +141,7 @@ export default class AndroidCreate extends BaseCommand {
         'Asset time-to-live for files uploaded via --install, as a Go duration (e.g. "24h", min 1m). Does not affect --install-asset. Defaults to no expiry.',
     }),
     open: Flags.boolean({
-      description:
-        'Open the signed stream URL in your browser once the instance is ready. Use --no-open to skip.',
+      description: 'Open the Console URL in your browser once the instance is ready. Use --no-open to skip.',
       default: true,
       allowNo: true,
     }),
@@ -153,8 +175,14 @@ export default class AndroidCreate extends BaseCommand {
     }
     this.setParsedFlags(flags);
     const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events;
-    // Parsed before the instance is created so a bad TTL fails before billing.
+    // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
+    let tunnelHeaders: Record<string, string> | undefined;
+    try {
+      tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
 
     await this.withAuth(async () => {
       // Upload local files first. Uploaded files are installed via their
@@ -177,10 +205,14 @@ export default class AndroidCreate extends BaseCommand {
       }
 
       // Build params
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: AndroidInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
-        spec: {},
+        spec: {
+          envFromSecret: parseSecretEnv(flags['env-from-secret']),
+          role: { permissions: delegatedPermissions ?? [] },
+        },
       };
 
       const initialAssets = [
@@ -210,6 +242,8 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
+      if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
 
       const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
@@ -220,7 +254,7 @@ export default class AndroidCreate extends BaseCommand {
 
       const start = Date.now();
       const instance = await this.client.androidInstances.create(params);
-      const signedStreamUrl = this.signedStreamUrl(instance.status);
+      const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
       if (wantsCaptures) {
@@ -250,14 +284,11 @@ export default class AndroidCreate extends BaseCommand {
 
       this.info(`Created a new instance in ${((Date.now() - start) / 1000).toFixed(1)}s`);
       this.info(`Instance ID: ${instance.metadata.id}`);
-      this.info(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);
-      if (signedStreamUrl) {
-        this.info(`Signed Stream URL: ${signedStreamUrl}`);
-      }
+      this.info(`Console URL: ${consoleUrl}`);
 
-      if (flags.open && signedStreamUrl && !this.shouldSuppressInfo()) {
-        if (await openInBrowser(signedStreamUrl)) {
-          this.info('Opened the stream in your browser.');
+      if (flags.open && !this.shouldSuppressInfo()) {
+        if (await openInBrowser(consoleUrl)) {
+          this.info('Opened the console in your browser.');
         }
       }
 
@@ -282,30 +313,41 @@ export default class AndroidCreate extends BaseCommand {
 
       if (flags.connect) {
         if (flags.daemon && !flags.rm) {
-          const childArgs = [process.argv[1], 'android', 'connect', '--id', instance.metadata.id];
-          if (flags['adb-path']) {
-            childArgs.push('--adb-path', flags['adb-path']);
+          // android connect runs the tunnel in the background and waits until it is up, so a
+          // failure surfaces here with its log, and the PID printed is the one holding the tunnel.
+          const id = instance.metadata.id;
+          let tunnel: { pid: number; logPath: string } | undefined;
+          try {
+            tunnel = await startDetached({
+              name: `android-connect-${id}`,
+              args: [
+                'android',
+                'connect',
+                '--id',
+                id,
+                ...(flags['adb-path'] ? ['--adb-path', flags['adb-path']] : []),
+                ...inheritedFlags(flags),
+              ],
+            });
+          } catch (err) {
+            // The instance exists either way; the tunnel can be retried on its own.
+            this.warn(
+              `The instance was created, but its ADB tunnel failed to start: ${(err as Error).message}\n` +
+                `Retry with: lim android connect --id ${id}`,
+            );
           }
-          if (flags['api-key']) {
-            childArgs.push('--api-key', flags['api-key']);
-          }
-
-          const child = spawn(process.execPath, childArgs, {
-            detached: true,
-            stdio: 'ignore',
-          });
-          child.unref();
           if (flags.json) {
-            this.outputJson(instance);
+            this.outputJson(createdInstanceOutput(instance, consoleUrl));
             return;
           }
+          if (!tunnel) return;
           this.output('');
-          this.output(`ADB tunnel starting in background (PID ${child.pid}).`);
+          this.output(`ADB tunnel running in background (PID ${tunnel.pid}, log ${tunnel.logPath}).`);
           this.output('Find the device serial with: adb devices');
           this.output('');
           this.output(`Stop the tunnel by either killing the process or deleting the instance:`);
-          this.output(`- kill ${child.pid}`);
-          this.output(`- lim android delete ${instance.metadata.id}`);
+          this.output(`- kill ${tunnel.pid}`);
+          this.output(`- lim android delete ${id}`);
           return;
         }
 
@@ -318,11 +360,12 @@ export default class AndroidCreate extends BaseCommand {
           apiUrl: instance.status.apiUrl!,
           adbUrl: instance.status.adbWebSocketUrl,
           token: instanceToken(instance),
+          adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 
         const tunnel = await instanceClient.startAdbTunnel();
-        if (flags.json) this.outputJson(instance);
+        if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
         if (!flags.json)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
@@ -341,7 +384,7 @@ export default class AndroidCreate extends BaseCommand {
         instanceClient.disconnect();
       } else {
         if (flags.json) {
-          this.outputJson(instance);
+          this.outputJson(createdInstanceOutput(instance, consoleUrl));
         } else if (this.isQuietEnabled()) {
           this.output(instance.metadata.id);
         } else {

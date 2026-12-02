@@ -84,6 +84,10 @@ describe('plane bazelrc', () => {
     );
     expect(rc).toContain('build:limrun --remote_default_exec_properties=OSFamily=macos');
     expect(rc).toContain('build:limrun --xcode_version=26.4');
+    expect(rc).toContain('build:limrun --remote_cache_compression');
+    // swiftc cannot nest its plugin sandbox inside the worker's.
+    expect(rc).toContain('build:limrun --@@rules_swift+//swift:copt=-disable-sandbox');
+    expect(rc).toContain('build:limrun --@@rules_swift+//swift:exec_copt=-disable-sandbox');
     expect(rc).not.toMatch(/lim_st_|Authorization|remote_header/);
   });
 
@@ -94,6 +98,7 @@ describe('plane bazelrc', () => {
     );
     expect(rc).toContain('bootstrap_impl=script');
     expect(rc).not.toContain('xcode_version');
+    expect(rc).not.toContain('rules_swift');
     expect(rc).not.toContain('remote_default_exec_properties');
   });
 
@@ -210,13 +215,19 @@ describe('director and credentials', () => {
 
   it('answers in the credential helper protocol', async () => {
     fetchMock.mockResolvedValue(
-      mockResponse(200, { token: 'lim_st_abc', expiresAt: '2026-10-06T12:00:00Z', scopes: [] }),
+      mockResponse(200, {
+        id: 'token-id',
+        token: 'lim_st_abc',
+        expiresAt: '2026-10-06T12:00:00Z',
+        permissions: [],
+      }),
     );
     expect(await bazelCredentials(client)).toEqual({
       headers: { Authorization: ['Bearer lim_st_abc'] },
       expires: '2026-10-06T12:00:00Z',
     });
     const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
-    expect(body.scopes).toEqual(['remotecache:*:all', 'remoteexecution:*:all']);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.example.test/v1/access_tokens');
+    expect(body.permissions).toEqual(['remotecache:*:all', 'remoteexecution:*:all']);
   });
 });

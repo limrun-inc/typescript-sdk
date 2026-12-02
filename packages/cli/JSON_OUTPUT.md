@@ -9,8 +9,17 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 - Commands that hold a connection, such as `android connect`, device tunnels, reverse tunnels, and RBE, write their readiness result and stay running. Creation with `--rm` also stays running after its instance response. JSON changes output, not lifecycle.
 - Human messages and SDK diagnostics never go to stdout in JSON mode. Diagnostics may appear on stderr. `--quiet --json` has the same JSON result as `--json`.
 - Check the process exit status. Nonzero means failure. Execution commands can return a structured result with a nonzero `exitCode` or `code`; receiving JSON alone does not mean success. A failed mutation does not emit a success acknowledgement.
-- CLI, validation, and API errors emit `{"error":{"code":"CLI_ERROR","message":"..."}}` on stderr. A specific error code replaces `CLI_ERROR` when available; HTTP errors also include numeric `status`. stderr may also contain diagnostics, so do not parse the whole stream as one JSON document. Explicit process exits after an execution result preserve the exit status without adding another result.
+- CLI, validation, and API errors emit `{"error":{"code":"CLI_ERROR","message":"..."}}` on stderr. A specific error code replaces `CLI_ERROR` when available; HTTP errors also include numeric `status`. iOS device commands use the instance's code, such as `no_focused_element` or `covered_by_keyboard`, and `type`, `set-text` and `press-key` add `written`: `none` when nothing reached the app, `unknown` when input had started. stderr may also contain diagnostics, so do not parse the whole stream as one JSON document. Explicit process exits after an execution result preserve the exit status without adding another result.
 - Pass the CLI's `--json` before `--`. Flags after `--` belong to the invoked tool. Interactive commands that do not advertise JSON, including `login` and the onboarding `run`, reject it.
+
+## Identity
+
+`lim whoami` prints JSON by default, including the API-reported `type`,
+`organization` with `id` and `displayName`, and `permissions`. For user sessions,
+it includes `user` with `id` and `email`, and `memberships` with `organizationId`,
+`role`, and `permissions` for each membership. Only fields reported by the API
+are included. An empty permission array means no grants. Explicit `--json`
+produces the same output.
 
 ## Instance and asset resources
 
@@ -27,7 +36,9 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 
 `assets` aliases use the same contract as `asset`.
 
-Android creation returns the same instance resource with or without `--connect`. The default still starts a background ADB tunnel. `--no-connect` skips it; JSON mode already suppresses browser opening. Foreground connection modes return the resource after starting the tunnel, before waiting for shutdown.
+Compatibility change: instance creation commands omit `status.signedStreamUrl` from JSON output, including nested instances created with `ios create --xcode` and `xcode create --ios`. Other resource fields and attachment results retain their meanings. Creation includes a top-level `consoleUrl` in JSON, also on nested created instances. Device URLs open the authenticated console; Gradle URLs open its builds page. iOS and Android creation open the Console URL by default. `--no-open`, `--quiet`, and `--json` suppress browser opening.
+
+Android creation returns the same instance resource with or without `--connect`. The default still starts a background ADB tunnel. `--no-connect` skips it; JSON mode suppresses browser opening. Foreground connection modes return the resource after starting the tunnel, before waiting for shutdown.
 
 ```sh
 lim android create --hard-timeout=10m --json > instance.json
@@ -42,30 +53,51 @@ lim asset push ./app.apk --json | jq -r .id
 
 Instance responses include access credentials. Store them with the same care as API responses.
 
+`xcode detach-simulator` and `gradle detach-emulator` return the sandbox's attachment status with `attached: false`. The response retains any latest-build fields from the daemon. Repeated detach requests succeed.
+
+## Support tickets
+
+`lim support create --json` prints the created ticket object, including its `id`, `organizationId`, `kind`, `status`, `subject`, and `createdAt`.
+
 ## Device actions and files
 
 Existing JSON-enabled device commands keep their existing response shapes. In particular, element trees, selectors, device info, app lists, microphone operations, proxy operations, and file operations retain their API/SDK fields.
 
-| Commands                          | JSON result                                                                                                                                                                                              |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS/Android `tap`                 | `{ok:true, instanceId, x, y}`; iOS adds `display` when explicitly selected.                                                                                                                              |
-| iOS/Android `type`                | `{ok:true, instanceId, textLength}`; iOS adds `enter` and `requireFocus`, Android adds `target` when selected. `textLength` counts UTF-16 code units; input text is not echoed.                          |
-| iOS/Android `press-key`           | `{ok:true, instanceId, key, modifiers}`. `modifiers` is an array, empty when none were requested.                                                                                                        |
-| iOS/Android `scroll`              | `{ok:true, instanceId, direction, amount}`; iOS adds requested `momentum`, `coordinate: [x,y]`, and `display`. Android adds `target` when selected.                                                      |
-| iOS/Android `open-url`            | `{ok:true, instanceId, url}`.                                                                                                                                                                            |
-| iOS/Android `terminate-app`       | `{ok:true, instanceId, bundleId}` on iOS; `packageName` on Android.                                                                                                                                      |
-| Detached iOS/Android `launch-app` | `{ok:true, instanceId, bundleId, mode}` on iOS; `packageName` on Android. `mode` is the effective launch mode, including defaults. iOS adds `runtime` when requested. Environment values are not echoed. |
-| iOS `swipe`                       | `{ok:true, instanceId, from:[x,y], to:[x,y], durationMs}`; adds `display` when explicitly selected.                                                                                                      |
-| iOS `toggle-keyboard`             | `{ok:true, instanceId}`. The API does not report the resulting keyboard visibility.                                                                                                                      |
-| Android `install-app`             | `{ok:true, instanceId, source}`. `source` is the supplied path or URL; local uploads also include `assetId`. Acknowledges sending the asset to the instance.                                             |
-| `ios install-app`                 | Existing installation result, including the bundle ID when supplied by the SDK.                                                                                                                          |
-| `android set-wifi-bandwidth`      | `{ok:true, instanceId, downKbps:0, upKbps:1000}`. Only requested directions are included; zero clears that limit.                                                                                        |
-| iOS/Android `record start`        | `{ok:true, instanceId, recording:true, quality, persist}`. Explicit retention adds `persistTtlSeconds`. iOS adds `touchIndicators` and, when requested, `display`.                                       |
-| iOS/Android `record stop`         | `{ok:true, instanceId, recording:false, localPath, uploaded}`. `uploaded` is true after a requested presigned upload completes.                                                                          |
-| `ios keychain generate-key`       | `{"key":"base64-encoded-key"}`.                                                                                                                                                                          |
-| `android connect`                 | `{"instanceId":"...","address":{"address":"127.0.0.1","port":12345}}` from the local tunnel. The command stays running.                                                                                  |
+| Commands                                       | JSON result                                                                                                                                                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS/Android `tap`                              | `{ok:true, instanceId, x, y}`; iOS adds `display` when explicitly selected.                                                                                                                                   |
+| iOS/Android `type`                             | `{ok:true, instanceId, textLength}`; iOS adds `enter` and `requireFocus`, Android adds `target` when selected. `textLength` counts UTF-16 code units; input text is not echoed.                               |
+| iOS/Android `press-key`                        | `{ok:true, instanceId, key, modifiers}`. `modifiers` is an array, empty when none were requested.                                                                                                             |
+| iOS/Android `scroll`                           | `{ok:true, instanceId, direction, amount}`; iOS adds requested `momentum`, `coordinate: [x,y]`, and `display`. Android adds `target` when selected.                                                           |
+| iOS/Android `open-url`                         | `{ok:true, instanceId, url}`.                                                                                                                                                                                 |
+| iOS/Android `terminate-app`                    | `{ok:true, instanceId, bundleId}` on iOS; `packageName` on Android.                                                                                                                                           |
+| Detached iOS/Android `launch-app`              | `{ok:true, instanceId, bundleId, mode}` on iOS; `packageName` on Android. `mode` is the effective launch mode, including defaults. iOS adds `runtime` when requested. Environment values are not echoed.      |
+| iOS `swipe`                                    | `{ok:true, instanceId, from:[x,y], to:[x,y], durationMs}`; adds `display` when explicitly selected.                                                                                                           |
+| iOS `toggle-keyboard`                          | `{ok:true, instanceId}`. The API does not report the resulting keyboard visibility.                                                                                                                           |
+| iOS `focused-element`                          | `{instanceId, element, keyboard}`. `element` is the element-tree node that has focus, or `null`. `keyboard` is `{frame}` or `null`. A keyboard with no element means the focused input is under the keyboard. |
+| Android `install`                              | `{ok:true, instanceId, source}`. `source` is the supplied path, URL, or asset name; local uploads also include `assetId`. Returned after the instance reports successful installation.                        |
+| `ios install`                                  | Existing installation result, including the bundle ID when supplied by the SDK.                                                                                                                               |
+| iOS/Android `blocklist add`, `remove`, `clear` | `{ok:true, instanceId, domains}`. `domains` is the blocklist in force afterwards, in canonical form; empty after `clear`.                                                                                     |
+| iOS/Android `blocklist list`                   | `{instanceId, domains}`.                                                                                                                                                                                      |
+| `android set-wifi-bandwidth`                   | `{ok:true, instanceId, downKbps:0, upKbps:1000}`. Only requested directions are included; zero clears that limit.                                                                                             |
+| iOS/Android `record start`                     | `{ok:true, instanceId, recording:true, quality, persist}`. Explicit retention adds `persistTtlSeconds`. iOS adds `touchIndicators`, `audio` and, when requested, `display`.                                   |
+| iOS/Android `record stop`                      | `{ok:true, instanceId, recording:false, localPath, uploaded}`. `uploaded` is true after a requested presigned upload completes.                                                                               |
+| iOS/macOS `speaker start`                      | `{ok:true, instanceId, speakerRecording:true, recordingId}`.                                                                                                                                                  |
+| iOS/macOS `speaker stop`                       | `{ok:true, instanceId, speakerRecording:false, localPath}`. `localPath` is the downloaded WAV file.                                                                                                           |
+| `ios keychain save`                            | The asset record returned by the API after the archive uploads.                                                                                                                                               |
+| `ios keychain restore`                         | `{durationMs:42}` after the keychain restores.                                                                                                                                                                |
+| `ios keychain reset`                           | `{ok:true, instanceId}` after the keychain is wiped.                                                                                                                                                          |
+| `ios permission set`                           | `{ok:true, instanceId, bundleId, service, status}`.                                                                                                                                                           |
+| `ios permission get`                           | `{instanceId, bundleId, service, status}`. `status` is `granted`, `denied`, `limited` or `unset`.                                                                                                             |
+| `ios restart-services`                         | `{ok:true, instanceId, services}` once every service has restarted.                                                                                                                                           |
+| `ios set-orientation`                          | `{ok:true, instanceId, orientation}` with the requested orientation.                                                                                                                                          |
+| `ios forward`                                  | `{"instanceId":"...","localHost":"127.0.0.1","localPort":8100,"remotePort":8100}` after the listener and remote connection are ready. The command stays running until interrupted.                            |
+| `ios argent`                                   | `{"instanceId":"...","deviceId":"ext:limrun-...:<udid>"}` once the simulator is offered to Argent. Argent's own output goes to stderr. The command stays running until interrupted.                           |
+| `android connect`                              | `{"instanceId":"...","address":{"address":"127.0.0.1","port":12345}}` from the local tunnel. The command stays running.                                                                                       |
 
 Camera `play` on both platforms returns `{ok:true, instanceId, action:"play", localPath, loop}`. Camera `clear` returns `{ok:true, instanceId, action:"clear"}`. Existing `ok` and `loop` fields are retained.
+
+`ios install-app` and `android install-app` remain aliases for `ios install` and `android install`, with identical output.
 
 These action results identify the resolved instance, including when the CLI selected a remembered instance. Parameters describe the submitted action after it succeeds, not a separate observation of device state. Optional targeting fields are omitted when no override was supplied. Android `target` uses the SDK shape: `{x,y}` or `{selector:{resourceId, text, ...}}`.
 
@@ -73,22 +105,25 @@ Direct WebSocket connections and background session connections have the same co
 
 ## Builds, execution, sync, and logs
 
-| Commands                                                                       | JSON result                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Foreground `xcode build`, `gradle build`                                       | NDJSON `{type:"stdout",line}` and `{type:"stderr",line}` events, followed by `{type:"result",instanceId,...SDK execution result}`. The result retains `execId`, `status`, `exitCode`, artifact/store fields, `timedOut`, and `incomplete`. |
-| `xcode build --detach`, `gradle build --detach`                                | Existing `instanceId`, `execId`, `consoleUrl`, `logsCommand`, and optional `webhookUrl`. Acceptance does not mean completion.                                                                                                              |
-| Xcode/Gradle `run`, `tools`, `tools install`, mise `use`                       | SDK execution result plus captured `stdout` and `stderr` strings. Mixed `xcode use xcode@... node@...` adds the Xcode selection under `xcode`. Xcode-only selection keeps its existing selection response.                                 |
-| iOS `simctl`, `xcrun`, `xcodebuild`, `defaults`, `notify`; Android `adb-shell` | Existing tool execution response, with stdout, stderr, and the tool's `code` or `exitCode`.                                                                                                                                                |
-| `ios maestro`                                                                  | `{"exitCode":0}`; Maestro output goes to stderr.                                                                                                                                                                                           |
-| iOS/Android/Xcode/Gradle `sync`                                                | SDK sync result, such as `bytesSent`, and optional installed app fields. No watcher function is serialized.                                                                                                                                |
-| `sync --watch`                                                                 | One SDK sync event per line, including `bytesSent`, `durationMs`, and optional installed app fields, for the initial sync and each update.                                                                                                 |
-| Android `app-log` without `--follow`                                           | Shell result containing `stdout`, `stderr`, and `exitCode`.                                                                                                                                                                                |
-| iOS `app-log` without `--follow`                                               | `{"stdout":"..."}`.                                                                                                                                                                                                                        |
-| Android `app-log --follow`                                                     | One API app-log capture record per line.                                                                                                                                                                                                   |
-| iOS `app-log --follow`, Android `logcat`, iOS `syslog`                         | One `{"line":"..."}` record per line.                                                                                                                                                                                                      |
-| Foreground iOS/Android `launch-app`                                            | The detached launch fields with `type:"launched"` instead of `ok`; iOS log events use `{type:"log",line}`. Exit events use `type:"exit"` and the SDK app-exit fields; Android includes its log tail in `logs`.                             |
-| `xcode test`                                                                   | Existing XCTest event records followed by the existing terminal `{exitCode, timedOut?, incomplete?}` record.                                                                                                                               |
-| Xcode/Gradle `logs`                                                            | Existing collected execution-log response.                                                                                                                                                                                                 |
+| Commands                                                                               | JSON result                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foreground `xcode build`, `gradle build`                                               | NDJSON `{type:"stdout",line}` and `{type:"stderr",line}` events, followed by `{type:"result",instanceId,...SDK execution result}`. The result retains `execId`, `status`, `exitCode`, artifact/store fields, `timedOut`, and `incomplete`.                                                                       |
+| `xcode build --detach`, `gradle build --detach`                                        | Existing `instanceId`, `execId`, `consoleUrl`, `logsCommand`, and optional `webhookUrl`. Acceptance does not mean completion.                                                                                                                                                                                    |
+| Xcode/Gradle `run`, `tools`, `tools install`, mise `use`                               | SDK execution result plus captured `stdout` and `stderr` strings. Mixed `xcode use xcode@... node@...` adds the Xcode selection under `xcode`. Xcode-only selection keeps its existing selection response.                                                                                                       |
+| iOS `simctl`, `lldb`, `xcrun`, `xcodebuild`, `defaults`, `notify`; Android `adb-shell` | Existing tool execution response, with stdout, stderr, and the tool's `code` or `exitCode`.                                                                                                                                                                                                                      |
+| `ios maestro`                                                                          | `{"exitCode":0}`; Maestro output goes to stderr.                                                                                                                                                                                                                                                                 |
+| iOS/Android/Xcode/Gradle `sync`                                                        | SDK sync result, such as `bytesSent`, and optional installed app fields. No watcher function is serialized.                                                                                                                                                                                                      |
+| `sync --watch`                                                                         | One SDK sync event per line, including `bytesSent`, `durationMs`, and optional installed app fields, for the initial sync and each update.                                                                                                                                                                       |
+| Android `app-log` without `--follow`                                                   | Shell result containing `stdout`, `stderr`, and `exitCode`.                                                                                                                                                                                                                                                      |
+| iOS `app-log` without `--follow`                                                       | `{"stdout":"..."}`.                                                                                                                                                                                                                                                                                              |
+| Android `app-log --follow`                                                             | One API app-log capture record per line.                                                                                                                                                                                                                                                                         |
+| iOS `app-log --follow`, Android `logcat`, iOS `syslog`                                 | One `{"line":"..."}` record per line.                                                                                                                                                                                                                                                                            |
+| iOS `perf`                                                                             | Array of the newest SDK `PerformanceSample` per app. With `--since`, per-app summaries with `cpuPercent.average`/`max`, `footprintBytes`, `maxFootprintBytes` (highest in the window), `threadCount`, and the samples in `series`. With `--follow`, one `PerformanceSample` per line.                            |
+| Foreground iOS/Android `launch-app`                                                    | The detached launch fields with `type:"launched"` instead of `ok`; iOS log events use `{type:"log",line}`, and each iOS main-thread hang sample and hang end uses `type:"hang"` and the SDK app-hang fields. Exit events use `type:"exit"` and the SDK app-exit fields; Android includes its log tail in `logs`. |
+| `xcode test`                                                                           | Existing XCTest event records followed by the terminal `{exitCode, resultBundle?, timedOut?, incomplete?}` record. `resultBundle` is the absolute local path of the downloaded `.xcresult` when `--result-bundle` was given; it is present for failed tests too.                                                 |
+| Xcode/Gradle `logs`                                                                    | Existing collected execution-log response.                                                                                                                                                                                                                                                                       |
+
+Foreground builds also emit `{type:"command",line}` for each executed command received from the SDK. The `line` contains the command without the `$ ` prefix used in human output.
 
 Foreground build output events preserve the order received from the SDK and identify the original stream. Lines are not buffered until the build ends. Empty lines remain empty strings, and embedded newlines are escaped. Once execution returns, exactly one `result` event ends the stream, including for failed and timed-out executions. A CLI/API failure before an execution result is available emits an error on stderr instead. `--detach` retains its single acknowledgement object.
 
@@ -116,8 +151,35 @@ lim xcode sync . --watch --json | jq --unbuffered .bytesSent
 | `xcode rbe --stop`                                                        | `{"stopped":false}` if none is running; otherwise `{stopped:true, forced, instanceId, pid}`.                                                      |
 | `xcode rbe upload`, version selection, set-instance, and `skills install` | Existing structured results are unchanged.                                                                                                        |
 
+## Saved secret bindings
+
+`lim <product> set env-from-secret --json` returns `{instanceId, envFromSecret}`. For Xcode and Gradle, `set file-from-secret --json` returns `{instanceId, fileFromSecret}`. Both maps contain the resulting complete saved bindings, with secret names normalized to `name/<name>` or retained as TIDs. `--unset` and `--clear` return the remaining map, including `{}` when empty. Values and file contents are never included.
+
 ## Maintaining the contract
 
 Changes must keep JSON stdout free of human text on success, failure, empty results, daemon and direct connections, and foreground and detached paths. Use `outputJson` for finite results, `outputEvent` for streams, and `outputResult` for data with a human-readable alternative. Do not use plain logging or inherited child stdout for JSON results. Configure SDK clients so their informational logging cannot reach stdout.
 
 The CLI tests exercise response shapes, stream framing, both device transports, default Android creation, foreground and detached behavior, failures, and the executable's error handling. Add a contract test when adding a new JSON branch or changing a response.
+
+## Access tokens
+
+| Command               | JSON result                                                                |
+| --------------------- | -------------------------------------------------------------------------- |
+| `access-token create` | The API response, including `id`, `token`, `permissions`, and `expiresAt`. |
+| `access-token revoke` | `{"ok":true,"id":"..."}` after successful revocation.                      |
+
+`access-token create --quiet` prints only the token. `access-token revoke` accepts either the ID or the
+token value, extracting its `jti`. Its JSON result always contains the resolved ID, never the token.
+
+## Secret store
+
+`secret create`, `secret get NAME`, and `secret update` return metadata with
+`id`, `name`, `type`, `organizationId`, `metadata`, `state`, `storageLocation`, and
+`createdAt`. They never include a value. `secret get` without a target, also available
+as `secret list`, returns `{secrets: [...]}` for the requested page.
+
+`secret write` and `secret delete` return `{ok: true, target}`. `secret read --json`
+returns `{encoding: "base64", data: "..."}`, preserving binary values. With
+`--output PATH`, it returns `{ok: true, target, path}` after creating the file instead
+of including the value. `secret read` without `--json` writes raw bytes with no
+added newline.

@@ -43,14 +43,17 @@ export function credentialHelperOnPath(): boolean {
 /** How long a minted token lives; Bazel asks again before it expires. */
 const TOKEN_TTL_SECONDS = 3600;
 /** What a build needs: read and write the cache, and run actions. */
-const BUILD_SCOPES = ['remotecache:*:all', 'remoteexecution:*:all'];
+const BUILD_PERMISSIONS = ['remotecache:*:all', 'remoteexecution:*:all'];
 
 /** The credential helper's answer: headers for the plane, and when they expire. */
 export type BazelCredentials = { headers: { Authorization: string[] }; expires: string };
 
-/** Mints a short-lived scoped token for the plane from the caller's own credential. */
+/** Mints a short-lived access token for the plane from the caller's own credential. */
 export async function bazelCredentials(client: Limrun): Promise<BazelCredentials> {
-  const token = await client.scopedTokens.create({ scopes: BUILD_SCOPES, ttlSeconds: TOKEN_TTL_SECONDS });
+  const token = await client.accessTokens.create({
+    permissions: BUILD_PERMISSIONS,
+    ttlSeconds: TOKEN_TTL_SECONDS,
+  });
   return { headers: { Authorization: [`Bearer ${token.token}`] }, expires: token.expiresAt };
 }
 
@@ -220,6 +223,9 @@ export function renderPlaneBazelrc(
     'build:limrun --strategy=Genrule=remote',
     'build:limrun --modify_execution_info=.*=-no-remote,.*=-no-remote-exec',
     'build:limrun --remote_download_outputs=toplevel',
+    // Blobs cross the client's link zstd-compressed. Dependency files and
+    // debug info shrink 4 to 100 times, and a full link delays every cache check.
+    'build:limrun --remote_cache_compression',
   ];
   if (kinds.apple) {
     const xcode = pinnedXcode(setup);
@@ -228,6 +234,12 @@ export function renderPlaneBazelrc(
       'build:limrun --xcode_version_config=//.limrun:remote_xcode_config',
       `build:limrun --xcode_version=${shortXcode(xcode)}`,
       'build:limrun --ios_multi_cpus=sim_arm64',
+      // Workers already run each action in a sandbox, and swiftc cannot start
+      // its own nested one for macro plugins. Xcode builds on Limrun pass the
+      // same flag. rules_swift reads Swift flags from these settings, named
+      // canonically because the plane requires Bazel 8 or later with Bzlmod.
+      'build:limrun --@@rules_swift+//swift:copt=-disable-sandbox',
+      'build:limrun --@@rules_swift+//swift:exec_copt=-disable-sandbox',
       'build:limrun --action_env=PATH=/usr/bin:/bin:/usr/sbin:/sbin',
     );
   }

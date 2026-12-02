@@ -52,6 +52,7 @@ Methods:
 - <code title="get /v1/ios_instances/{id}/session_artifacts?kind=recording">client.iosInstances.<a href="./src/resources/ios-instances-helpers.ts">listRecordings</a>(id) -> SessionArtifact[]</code>
 - <code title="get /v1/ios_instances/{id}/session_artifacts?kind=appLog">client.iosInstances.<a href="./src/resources/ios-instances-helpers.ts">listAppLogs</a>(id) -> SessionArtifact[]</code>
 - <code title="get /v1/ios_instances/{id}/session_artifacts?kind=eventLog">client.iosInstances.<a href="./src/resources/ios-instances-helpers.ts">listEvents</a>(id) -> SessionArtifact[]</code>
+- <code title="get /v1/ios_instances/{id}/session_artifacts?kind=performance">client.iosInstances.<a href="./src/resources/ios-instances-helpers.ts">listPerformanceCaptures</a>(id) -> SessionArtifact[]</code>
 
 # XcodeInstances
 
@@ -82,6 +83,20 @@ Methods:
 - <code title="get /v1/gradle_instances/{id}">client.gradleInstances.<a href="./src/resources/gradle-instances.ts">get</a>(id) -> GradleInstance</code>
 - <code title="get /v1/gradle_instances/{id}/build_logs">client.gradleInstances.<a href="./src/resources/gradle-instances-helpers.ts">listBuildLogs</a>(id) -> GradleBuildLog[]</code>
 
+# MacosInstances
+
+Types:
+
+- <code><a href="./src/resources/macos-instances.ts">MacosInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/macos_instances">client.macosInstances.<a href="./src/resources/macos-instances.ts">create</a>({ ...params }) -> MacosInstance</code>
+- <code title="get /v1/macos_instances">client.macosInstances.<a href="./src/resources/macos-instances.ts">list</a>({ ...params }) -> MacosInstancesItems</code>
+- <code title="delete /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">get</a>(id) -> MacosInstance</code>
+
 # Analytics
 
 Types:
@@ -94,6 +109,22 @@ Methods:
 - <code title="get /v1/analytics">client.analytics.<a href="./src/resources/analytics.ts">get</a>({ ...params }) -> AnalyticsResponse</code>
 - <code title="get /v1/analytics/instances">client.analytics.<a href="./src/resources/analytics.ts">getInstances</a>({ ...params }) -> AnalyticsInstancesResponse</code>
 
+# AccessTokens
+
+Types:
+
+```ts
+import { AccessToken, AccessTokenCreateParams } from '@limrun/api/resources/access-tokens';
+```
+
+Methods:
+
+- `client.accessTokens.create({ permissions, ttlSeconds }) -> AccessToken` — `POST /v1/access_tokens`
+- `client.accessTokens.revoke(id) -> AccessTokenRevokeResponse` — `DELETE /v1/access_tokens/{id}`
+
+`scopedTokens` remains available for compatibility and continues to call the legacy URL.
+API keys (`apiKey`, `LIM_API_KEY`) remain valid. Both are sent using Bearer authentication.
+
 # ScopedTokens
 
 Types:
@@ -103,3 +134,8 @@ Types:
 Methods:
 
 - <code title="post /v1/scoped_tokens">client.scopedTokens.<a href="./src/resources/scoped-tokens.ts">create</a>({ ...params }) -> ScopedToken</code>
+
+# SupportTickets
+
+- <code title="post /v1/organizations/{organizationId}/support_tickets">client.supportTickets.<a href="./src/resources/support-tickets.ts">create</a>(organizationId, { kind, subject, message, ccEmails? }, { idempotencyKey }) -> SupportTicket</code>
+- <code title="patch /v1/organizations/{organizationId}/support_tickets/{ticketId}">client.supportTickets.<a href="./src/resources/support-tickets.ts">setCC</a>(organizationId, ticketId, ccEmails) -> void</code>

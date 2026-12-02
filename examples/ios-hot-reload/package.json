@@ -19,9 +19,9 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
-    "@limrun/api": "^0.50.0"
+    "@limrun/api": "^0.80.0"
   },
   "resolutions": {
-    "@limrun/api/undici": "7.29.1"
+    "@limrun/api/undici": "7.30.1"
   }
 }

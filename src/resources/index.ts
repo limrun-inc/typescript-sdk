@@ -1,6 +1,18 @@
 // File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
 
 export {
+  XcodeSnapshots,
+  IOSSnapshots,
+  GradleSnapshots,
+  type XcodeSnapshot,
+  type GradleSnapshot,
+  type IOSSnapshot,
+  type SnapshotList,
+  type SnapshotListParams,
+} from './snapshots';
+
+export { SupportTickets, type SupportTicket, type SupportTicketCreateParams } from './support-tickets';
+export {
   Analytics,
   type AnalyticsInstancesResponse,
   type AnalyticsResponse,
@@ -10,6 +22,7 @@ export {
 } from './analytics';
 export {
   type AndroidInstance,
+  type AndroidInstanceUpdateParams,
   type AndroidInstanceCreateParams,
   type AndroidInstanceListParams,
   type AndroidInstancesItems,
@@ -27,12 +40,22 @@ export {
 export {
   GradleInstances,
   type GradleInstance,
+  type GradleInstanceUpdateParams,
   type GradleInstanceCreateParams,
   type GradleInstanceListParams,
   type GradleInstancesItems,
 } from './gradle-instances';
 export {
+  MacosInstances,
+  type MacosInstance,
+  type MacosInstanceUpdateParams,
+  type MacosInstanceCreateParams,
+  type MacosInstanceListParams,
+  type MacosInstancesItems,
+} from './macos-instances';
+export {
   type IosInstance,
+  type IosInstanceUpdateParams,
   type IosInstanceCreateParams,
   type IosInstanceListParams,
   type IosInstancesItems,
@@ -40,6 +63,7 @@ export {
 export { ScopedTokens, type ScopedToken, type ScopedTokenCreateParams } from './scoped-tokens';
 export {
   type XcodeInstance,
+  type XcodeInstanceUpdateParams,
   type XcodeInstanceCreateParams,
   type XcodeInstanceListParams,
   type XcodeInstancesItems,
@@ -53,6 +77,8 @@ export {
   type SessionLogLine,
   type SessionEvent,
   type SessionEventType,
+  type PerformanceSample,
+  type PerformanceThread,
 } from './session-artifacts';
 export {
   XcodeInstances,
@@ -74,11 +100,14 @@ export {
   type XcodeCloudSigningMethod,
   type ReactNativeBuildConfig,
   type SimulatorAttachResult,
+  type SimulatorDebugSymbols,
   type SimulatorStatus,
   type SimulatorBuildStatus,
   type SimulatorAttachment,
   type SimulatorDeviceInfo,
   type SimulatorInstallState,
+  type MacOSAttachment,
+  type MacOSStatus,
   type RbeInstallResult,
   type XcodeBuildLog,
   type BazelBuildLog,
@@ -97,3 +126,27 @@ export {
   type GradleBuildOptions,
   type GradleBuildLog,
 } from './gradle-instances-helpers';
+// Side-effect import, as for Gradle: grafts createClient onto MacosInstances.
+import './macos-instances-helpers';
+export {
+  type MacosCreateClientParams,
+  type MacosClient,
+  type MacosPoint,
+  type MacosModifier,
+  type MacosSshAccess,
+  type MacosSnapshotRestoreOptions,
+  type MacosSnapshotProgress,
+  type MacosSyncOptions,
+  type MacosSyncResult,
+  type MacosFileEntry,
+  type PullResult,
+} from './macos-instances-helpers';
+
+export {
+  AccessTokens,
+  type AccessToken,
+  type AccessTokenCreateParams,
+  type AccessTokenRevokeResponse,
+} from './access-tokens';
+
+export * from './secrets';

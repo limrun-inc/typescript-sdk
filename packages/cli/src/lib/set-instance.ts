@@ -3,25 +3,31 @@ import {
   type LastAndroidInstance,
   type LastGradleInstance,
   type LastIosInstance,
+  type LastMacosInstance,
   type LastXcodeInstance,
 } from './config';
 import { type InstanceType } from './instance-client-factory';
+import { signedTokenClaims } from './signed-token';
 
 export type ManualInstanceRecord =
   | LastAndroidInstance
   | LastIosInstance
   | LastXcodeInstance
-  | LastGradleInstance;
+  | LastGradleInstance
+  | LastMacosInstance;
 
-const SIGNED_TOKEN_PREFIX = 'lim_st_';
+// The instance types set-instance can pin. macOS instances take no daemon
+// session, so they sit outside InstanceType's client dispatch.
+export type ManualInstanceType = InstanceType | 'macos';
 
 // TID prefixes an instance of each type can carry. Xcode instances appear
 // both standalone (xcode_) and as sandboxes nested in iOS instances (sandbox_).
-const ID_PREFIXES: Record<InstanceType, string[]> = {
+const ID_PREFIXES: Record<ManualInstanceType, string[]> = {
   ios: ['ios'],
   android: ['android'],
   xcode: ['xcode', 'sandbox'],
   gradle: ['gradle'],
+  macos: ['macos'],
 };
 
 /**
@@ -31,18 +37,10 @@ const ID_PREFIXES: Record<InstanceType, string[]> = {
  * verification: the id is local bookkeeping, the router does the real check.
  * Legacy opaque tokens and wildcard scopes yield undefined.
  */
-export function instanceIdFromToken(token: string, type: InstanceType): string | undefined {
-  if (!token.startsWith(SIGNED_TOKEN_PREFIX)) return undefined;
-  const parts = token.slice(SIGNED_TOKEN_PREFIX.length).split('.');
-  if (parts.length !== 3) return undefined;
-  let payload: unknown;
-  try {
-    payload = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf-8'));
-  } catch {
-    return undefined;
-  }
-  if (typeof payload !== 'object' || payload === null) return undefined;
-  const scopes = (payload as { scopes?: unknown }).scopes;
+export function instanceIdFromToken(token: string, type: ManualInstanceType): string | undefined {
+  const payload = signedTokenClaims(token);
+  if (!payload) return undefined;
+  const scopes = payload['scopes'];
   if (!Array.isArray(scopes)) return undefined;
   for (const raw of scopes) {
     if (typeof raw !== 'string') continue;
@@ -61,13 +59,13 @@ export function instanceIdFromToken(token: string, type: InstanceType): string |
  * the same instance maps to the same record and daemon session. The type
  * prefix keeps prefix-based dispatch (detectInstanceType) working.
  */
-export function syntheticInstanceId(type: InstanceType, apiUrl: string): string {
+export function syntheticInstanceId(type: ManualInstanceType, apiUrl: string): string {
   const hash = crypto.createHash('sha1').update(apiUrl).digest('hex').slice(0, 12);
   return `${type}_local_${hash}`;
 }
 
 export interface ManualInstanceInput {
-  type: InstanceType;
+  type: ManualInstanceType;
   apiUrl: string;
   token: string;
   adbWebSocketUrl?: string;
@@ -94,10 +92,12 @@ export function buildManualInstanceRecord(input: ManualInstanceInput): ManualIns
       return { id, type: 'xcode', apiUrl: input.apiUrl, token: input.token };
     case 'gradle':
       return { id, type: 'gradle', apiUrl: input.apiUrl, token: input.token };
+    case 'macos':
+      return { id, type: 'macos', apiUrl: input.apiUrl, token: input.token };
   }
 }
 
-function envVarName(type: InstanceType, suffix: 'URL' | 'TOKEN' | 'ADB_URL'): string {
+function envVarName(type: ManualInstanceType, suffix: 'URL' | 'TOKEN' | 'ADB_URL'): string {
   return `LIM_${type.toUpperCase()}_INSTANCE_${suffix}`;
 }
 
@@ -111,8 +111,9 @@ export function envInstanceTarget(type: 'ios'): LastIosInstance | null;
 export function envInstanceTarget(type: 'android'): LastAndroidInstance | null;
 export function envInstanceTarget(type: 'xcode'): LastXcodeInstance | null;
 export function envInstanceTarget(type: 'gradle'): LastGradleInstance | null;
-export function envInstanceTarget(type: InstanceType): ManualInstanceRecord | null;
-export function envInstanceTarget(type: InstanceType): ManualInstanceRecord | null {
+export function envInstanceTarget(type: 'macos'): LastMacosInstance | null;
+export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null;
+export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null {
   const apiUrl = process.env[envVarName(type, 'URL')]?.trim();
   const token = process.env[envVarName(type, 'TOKEN')]?.trim();
   if (!apiUrl || !token) return null;

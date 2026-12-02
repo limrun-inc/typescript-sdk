@@ -1,12 +1,92 @@
-import Limrun from '@limrun/api';
+import Limrun, { SimulatorDebugSymbolsUnavailableError } from '@limrun/api';
 import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 import type { RequestInfo } from '../src/internal/builtin-types';
 
 const originalFetch = nodeProxyTransport.fetch;
+const originalFetchLongRequest = nodeProxyTransport.fetchLongRequest;
 
 describe('xcode client simulator helpers', () => {
   afterEach(() => {
     nodeProxyTransport.fetch = originalFetch;
+    nodeProxyTransport.fetchLongRequest = originalFetchLongRequest;
+  });
+
+  test('detaches through the sandbox using only its token', async () => {
+    nodeProxyTransport.fetch = jest.fn(async () => jsonResponse({ attached: false }));
+    const xcode = await new Limrun({ apiKey: 'management-key' }).xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    expect(await xcode.detachSimulator()).toEqual({ attached: false });
+    expect(nodeProxyTransport.fetch).toHaveBeenCalledWith('https://xcode.example.test/simulator', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer xcode-token' },
+    });
+  });
+
+  test('detach does not hide an unsupported endpoint', async () => {
+    nodeProxyTransport.fetch = jest.fn(async () => new Response('not found', { status: 404 }));
+    const xcode = await new Limrun({ apiKey: 'key' }).xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    const failure = xcode.detachSimulator();
+    await expect(failure).rejects.toThrow('this sandbox may predate detach support');
+    await expect(failure).rejects.not.toBeInstanceOf(Limrun.NotFoundError);
+  });
+
+  test('asks the sandbox to upload the debug symbols of its latest build', async () => {
+    const symbols = { buildId: 'build-1', bundleId: 'com.example.app', paths: ['/sim/app.dwarf'] };
+    nodeProxyTransport.fetchLongRequest = jest.fn(async () => jsonResponse(symbols));
+    const xcode = await new Limrun({ apiKey: 'management-key' }).xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    expect(await xcode.syncSimulatorDebugSymbols()).toEqual(symbols);
+    expect(nodeProxyTransport.fetchLongRequest).toHaveBeenCalledWith(
+      'https://xcode.example.test/simulator/debug-symbols',
+      { method: 'POST', headers: { Authorization: 'Bearer xcode-token' } },
+    );
+  });
+
+  test('a sandbox without debug symbol support is not mistaken for a missing one', async () => {
+    nodeProxyTransport.fetchLongRequest = jest.fn(async () => new Response('not found', { status: 404 }));
+    const xcode = await new Limrun({ apiKey: 'key' }).xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    const failure = xcode.syncSimulatorDebugSymbols();
+    await expect(failure).rejects.toBeInstanceOf(SimulatorDebugSymbolsUnavailableError);
+    await expect(failure).rejects.not.toBeInstanceOf(Limrun.NotFoundError);
+  });
+
+  test('new auxiliary simulators have no ambient asset grants', async () => {
+    const client = new Limrun({ apiKey: 'key' });
+    const stop = new Error('stop before attachment');
+    const create = jest.spyOn(client.iosInstances, 'create').mockRejectedValue(stop);
+    const xcode = await client.xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    await expect(xcode.attachNewSimulator()).rejects.toThrow(stop);
+    expect(create).toHaveBeenCalledWith({ wait: true, spec: { role: { permissions: [] } } });
+  });
+
+  test('new auxiliary simulators take the requested model and iOS version', async () => {
+    const client = new Limrun({ apiKey: 'key' });
+    const stop = new Error('stop before attachment');
+    const create = jest.spyOn(client.iosInstances, 'create').mockRejectedValue(stop);
+    const xcode = await client.xcodeInstances.createClient({
+      apiUrl: 'https://xcode.example.test',
+      token: 'xcode-token',
+    });
+    await expect(
+      xcode.attachNewSimulator({ model: 'ipad', clues: [{ kind: 'OSVersion', osVersion: '27' }] }),
+    ).rejects.toThrow(stop);
+    expect(create).toHaveBeenCalledWith({
+      wait: true,
+      spec: { role: { permissions: [] }, model: 'ipad', clues: [{ kind: 'OSVersion', osVersion: '27' }] },
+    });
   });
 
   test('gets simulator status from limbuild', async () => {

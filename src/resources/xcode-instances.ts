@@ -36,6 +36,16 @@ export class XcodeInstances extends APIResource {
     });
   }
 
+  /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
+  update(id: string, params: XcodeInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+    const { ifMatch, ...body } = params;
+    return this._client.patch(path`/v1/xcode_instances/${id}`, {
+      ...options,
+      body,
+      headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
+    });
+  }
+
   /**
    * Get Xcode instance with given ID
    */
@@ -67,9 +77,21 @@ export namespace XcodeInstance {
     labels?: { [key: string]: string };
 
     terminatedAt?: string;
+
+    /**
+     * Billing cutoff for a deletion requested while the region is unavailable.
+     * Absent for normal regional deletions.
+     */
+    terminatingAt?: string;
   }
 
   export interface Spec {
+    /** Current effective permissions. Present on live GETs; historical records may omit it. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: { permissions: string[] };
+
     inactivityTimeout: string;
 
     region: string;
@@ -85,26 +107,44 @@ export namespace XcodeInstance {
      */
     token?: string;
 
-    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminated';
+    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
     apiUrl?: string;
 
     errorMessage?: string;
 
     /**
-     * Machine-readable reason the instance was terminated. Always present once state
-     * is "terminated", never present before that. New values may be added over time,
-     * so treat any unrecognized value as "Unknown". Known values:
+     * Machine-readable reason for instance termination. Present when state is
+     * "terminating" or "terminated". New values may be added over time, so treat any
+     * unrecognized value as "Unknown". Known values:
      *
      * - "UserRequested": terminated by a delete request to the API.
      * - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+     * - "CapacityTimeout": no instance was free when it was created, and none freed
+     *   up before its wait for capacity ended.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
      */
     terminationReason?: string;
   }
+}
+
+export interface XcodeInstanceUpdateParams {
+  /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
+  ifMatch: string;
+  /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
+  metadata?: { labels: { [key: string]: string } };
+  spec?: {
+    /** Replaces saved bindings. Use {} to clear them. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: {
+      /** Replaces the complete list. Use [] to remove delegated permissions. */
+      permissions: string[];
+    };
+  };
 }
 
 export interface XcodeInstanceCreateParams {
@@ -138,6 +178,15 @@ export namespace XcodeInstanceCreateParams {
   }
 
   export interface Spec {
+    /** Inline instance role. Omit for the organization's compatibility default. */
+    /** Environment variable names mapped to secret TIDs or name/<exact-name> targets. */
+    envFromSecret?: Record<string, string>;
+    fileFromSecret?: Record<string, string>;
+    role?: {
+      /** Asset permissions delegated by the creator. An empty array grants nothing. */
+      permissions: Array<string>;
+    };
+
     /**
      * ClientLocation takes precedence over ClientIP regardless of clue order. Without
      * either clue, routing uses Cloudflare visitor coordinates, then its client IP.
@@ -239,6 +288,7 @@ export declare namespace XcodeInstances {
   export {
     type XcodeInstance as XcodeInstance,
     type XcodeInstancesItems as XcodeInstancesItems,
+    type XcodeInstanceUpdateParams as XcodeInstanceUpdateParams,
     type XcodeInstanceCreateParams as XcodeInstanceCreateParams,
     type XcodeInstanceListParams as XcodeInstanceListParams,
   };

@@ -1,3 +1,5 @@
+import { assetSourceFields, type AssetSource } from './internal/asset-source';
+export type { AssetSource } from './internal/asset-source';
 import { WebSocket, Data } from 'ws';
 import { execFile } from 'node:child_process';
 import fs from 'fs';
@@ -23,10 +25,11 @@ import {
   type DestinationTunnelStatus,
 } from './internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from './internal/destination-tunnel-url';
+import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/blocked-domains';
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
-import { persistFields, type PersistOption } from './internal/persist-option';
+import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
-import type { SessionLogLine, SessionEvent } from './resources/session-artifacts';
+import type { PerformanceSample, SessionLogLine, SessionEvent } from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
 
 export { type PersistOption } from './internal/persist-option';
@@ -348,14 +351,26 @@ export type InstanceClient = {
   /** Stop the active event capture. */
   stopEventCapture: () => Promise<void>;
   /**
+   * Start saving the running apps' {@link PerformanceSample}s. The instance
+   * samples whether or not anything listens, so this capture always persists:
+   * it is uploaded to Limrun's bucket when it stops or the instance
+   * terminates, kept for `ttlSeconds` (server default 72h); list it with
+   * `androidInstances.listPerformanceCaptures`. One performance capture runs
+   * at a time; the server rejects a second start.
+   */
+  startPerformanceCapture: (options?: { ttlSeconds?: number }) => Promise<void>;
+  /** Stop the active performance capture and upload it. */
+  stopPerformanceCapture: () => Promise<void>;
+  /**
    * Tail the live app log stream fed by {@link startAppLogCapture}. On
    * connect the instance replays its recent buffer (up to 1000 lines), then
    * delivers lines as they are captured; a dropped connection reconnects
    * and resumes exactly where it left off, so every line is delivered once.
    * The stream is independent of this client's websocket and survives
-   * {@link disconnect}; `onError` fires at most once, after the stream has
-   * kept failing for several minutes (e.g. the instance was deleted), and
-   * the stream is closed. Returns a function that closes the stream.
+   * {@link disconnect}; `onError` fires at most once and the stream is
+   * closed: at once with a `SessionStreamRejectedError` when the
+   * instance refuses it (404 once the instance is gone), or after it has
+   * kept failing for several minutes. Returns a function that closes it.
    */
   streamAppLogCapture: (handlers: {
     onLine: (line: SessionLogLine) => void;
@@ -369,6 +384,14 @@ export type InstanceClient = {
     onEvent: (event: SessionEvent) => void;
     onError?: (error: Error) => void;
   }) => () => void;
+  /**
+   * Tail the running apps' {@link PerformanceSample}s; no capture is needed.
+   * On connect the instance replays its recent samples, so a late subscriber
+   * still sees history. Same reconnect and lifecycle semantics as
+   * {@link streamAppLogCapture}, except that a gap longer than the replay
+   * window loses the samples in between.
+   */
+  streamPerformance: (handlers: PerformanceStreamHandlers) => () => void;
   /** Send an application-level keepAlive message on the control websocket. */
   keepAlive: () => void;
   /**
@@ -404,12 +427,29 @@ export type InstanceClient = {
    * their next connection. It lasts for the life of the instance.
    */
   addCaCertificate: (pem: string) => Promise<TrustedCaCertificate>;
+
   /**
-   * Send an asset URL to the instance. The instance will download the asset
+   * Replace the names the emulator cannot resolve, so its apps and browser never
+   * reach them, and return the list in force. Each entry is an exact name, or a
+   * `*.` wildcard that covers every subdomain but not the name itself: blocking a
+   * whole site takes both `example.com` and `*.example.com`. An empty list
+   * unblocks everything. Connections an app already holds stay open until it
+   * reconnects, so relaunch the app after blocking a site it has open.
+   */
+  setBlockedDomains: (domains: string[]) => Promise<string[]>;
+
+  /** The names the emulator cannot resolve. */
+  getBlockedDomains: () => Promise<string[]>;
+  /**
+   * Send a URL or { assetName } to the instance. Names require delegated asset read permission.
+   * The instance will download the asset
    * and process it (currently APK install is supported). Resolves on success,
    * rejects with an Error on failure.
    */
-  sendAsset: (url: string, timeoutMs?: number) => Promise<void>;
+  sendAsset: (source: AssetSource, timeoutMs?: number) => Promise<void>;
+
+  /** Install an APK by exact asset name using the instance role. */
+  installAppByName: (assetName: string, timeoutMs?: number) => Promise<void>;
 
   /**
    * Delta-sync a local APK to the instance and install it.
@@ -419,7 +459,8 @@ export type InstanceClient = {
     opts?: {
       install?: boolean;
       watch?: boolean;
-      launchMode?: 'ForegroundIfRunning' | 'RelaunchIfRunning';
+      /** Defaults to `ForegroundIfRunning`. Use `None` to install without launching. */
+      launchMode?: FolderSyncOptions['launchMode'];
       basisCacheDir?: string;
       /**
        * Called while missing basis-seed ranges are downloaded from the instance. Fires
@@ -448,6 +489,44 @@ export type InstanceClient = {
  * Controls the verbosity of logging in the client
  */
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
+
+export type PerformanceStreamOptions = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+  onSample: (sample: PerformanceSample) => void;
+  /**
+   * Called after each connection's replay of recent samples. Android instances
+   * do not send the signal yet, so it is never called for them today.
+   */
+  onReplayed?: (() => void) | undefined;
+  /**
+   * Called at most once, when the stream closes for good: at once with a
+   * SessionStreamRejectedError (status 404 when the instance is gone or its runtime
+   * predates performance), or after the give-up window when it stays unreachable.
+   */
+  onError?: ((error: Error) => void) | undefined;
+};
+
+/** What a performance stream reports to, without the instance's address. */
+export type PerformanceStreamHandlers = Omit<PerformanceStreamOptions, 'apiUrl' | 'token'>;
+
+/**
+ * Tails the running apps' {@link PerformanceSample}s of an Android instance with only its apiUrl
+ * and token, without the WebSocket an {@link InstanceClient} opens. The instance samples every app
+ * you installed once a second; on connect it replays its recent samples, then sends new ones.
+ * Call the returned function to stop.
+ */
+export function streamPerformance(options: PerformanceStreamOptions): () => void {
+  return streamSessionEntries<PerformanceSample>({
+    url: `${options.apiUrl}/session/performance/events`,
+    token: options.token,
+    onEntry: options.onSample,
+    onReplayed: options.onReplayed,
+    onError: options.onError,
+  });
+}
 
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 export enum RecordingQuality {
@@ -718,6 +797,8 @@ function quoteShellArgs(tokens: string[]): string {
  * Options for {@link InstanceClient.adbShell}.
  */
 export type AdbShellOptions = {
+  /** Secret references resolved by Android before running the shell command. */
+  envFromSecret?: Record<string, string>;
   /**
    * Maximum time to wait for the command to finish, in milliseconds.
    * @default 30000
@@ -752,15 +833,14 @@ type ScreenshotErrorResponse = {
   id: string;
 };
 
-type AssetRequest = {
-  type: 'asset';
-  url: string;
-};
+type AssetRequest = { type: 'asset'; id: string } & ({ url: string } | { assetName: string });
 
 type AssetResultResponse = {
   type: 'assetResult';
   result: 'success' | 'failure' | string;
-  url: string;
+  url?: string;
+  assetName?: string;
+  id?: string;
   message?: string;
 };
 
@@ -970,6 +1050,20 @@ type StopEventCaptureResultMessage = {
   error?: CommandError;
 };
 
+type StartPerformanceCaptureResultMessage = {
+  type: 'startPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
+type StopPerformanceCaptureResultMessage = {
+  type: 'stopPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
 type KnownCommandResultMessage =
   | ScreenshotResultMessage
   | GetElementTreeResultMessage
@@ -996,7 +1090,9 @@ type KnownCommandResultMessage =
   | StartAppLogCaptureResultMessage
   | StopAppLogCaptureResultMessage
   | StartEventCaptureResultMessage
-  | StopEventCaptureResultMessage;
+  | StopEventCaptureResultMessage
+  | StartPerformanceCaptureResultMessage
+  | StopPerformanceCaptureResultMessage;
 
 type ServerMessage =
   | ScreenshotResponse
@@ -1022,7 +1118,7 @@ type CommandRequestMap = {
   listApps: {};
   playOnMicrophone: { path: string; once?: boolean };
   cameraControl: { action: 'setSource'; source: 'video'; arg: string; loop?: boolean } | { action: 'reset' };
-  adbShell: { command: string; timeoutMs?: number };
+  adbShell: { command: string; timeoutMs?: number; envFromSecret?: Record<string, string> };
   setWifiBandwidth: WifiBandwidthOptions;
   startRecording: { quality?: RecordingQuality; persist?: boolean; ttlSeconds?: number };
   stopRecording: { upload?: { presignedUrl: string } };
@@ -1037,6 +1133,8 @@ type CommandRequestMap = {
   stopAppLogCapture: {};
   startEventCapture: { persist?: boolean; ttlSeconds?: number };
   stopEventCapture: {};
+  startPerformanceCapture: { ttlSeconds?: number };
+  stopPerformanceCapture: {};
 };
 
 type CommandResultMap = {
@@ -1066,6 +1164,8 @@ type CommandResultMap = {
   stopAppLogCapture: EmptyCommandResult;
   startEventCapture: EmptyCommandResult;
   stopEventCapture: EmptyCommandResult;
+  startPerformanceCapture: EmptyCommandResult;
+  stopPerformanceCapture: EmptyCommandResult;
 };
 
 type PendingRequest<T> = {
@@ -1095,7 +1195,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
   let intentionalDisconnect = false;
   let lastError: string | undefined;
   const pendingRequests: Map<string, PendingRequest<unknown>> = new Map();
-  const pendingAssetRequestsByUrl: Map<string, Array<PendingRequest<void>>> = new Map();
+  const pendingAssetRequests: Map<string, PendingRequest<void> & { url?: string }> = new Map();
   // App exit callbacks are keyed by execId. They intentionally survive transient
   // WebSocket reconnects and are one-shot once a matching appExit is processed.
   const appExitCallbacks: Map<string, LaunchAppExitCallback> = new Map();
@@ -1138,13 +1238,11 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       request.reject(new Error(reason));
     });
     pendingRequests.clear();
-    pendingAssetRequestsByUrl.forEach((requests) => {
-      requests.forEach((request) => {
-        clearTimeout(request.timeout);
-        request.reject(new Error(reason));
-      });
+    pendingAssetRequests.forEach((request) => {
+      clearTimeout(request.timeout);
+      request.reject(new Error(reason));
     });
-    pendingAssetRequestsByUrl.clear();
+    pendingAssetRequests.clear();
   };
 
   const cleanup = (): void => {
@@ -1254,6 +1352,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'stopAppLogCaptureResult':
         case 'startEventCaptureResult':
         case 'stopEventCaptureResult':
+        case 'startPerformanceCaptureResult':
+        case 'stopPerformanceCaptureResult':
           return 'id' in message && typeof message.id === 'string';
         default:
           return false;
@@ -1416,18 +1516,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           }
           case 'assetResult': {
             logger.debug('Received assetResult:', message);
-            const url = message.url as string;
-            const queue = pendingAssetRequestsByUrl.get(url);
-            if (!queue || queue.length === 0) {
-              logger.warn(`Received assetResult for unknown or already handled url: ${message.url}`);
+            let id = message.id;
+            // Old servers omit id. Only those replies may fall back to the oldest matching URL.
+            if (id === undefined && typeof message.url === 'string') {
+              id = [...pendingAssetRequests].find(([, request]) => request.url === message.url)?.[0];
+            }
+            const request = typeof id === 'string' ? pendingAssetRequests.get(id) : undefined;
+            if (!request || typeof id !== 'string') {
+              logger.warn('Received assetResult for an unknown or completed request');
               break;
             }
-            const request = queue.shift()!;
-            if (queue.length === 0) {
-              pendingAssetRequestsByUrl.delete(url);
-            } else {
-              pendingAssetRequestsByUrl.set(url, queue);
-            }
+            pendingAssetRequests.delete(id);
             clearTimeout(request.timeout);
             if (message.result === 'success') {
               logger.debug('Asset result is success');
@@ -1538,8 +1637,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             stopAppLogCapture,
             startEventCapture,
             stopEventCapture,
+            startPerformanceCapture,
+            stopPerformanceCapture,
             streamAppLogCapture,
             streamEventCapture,
+            streamPerformance: (handlers: PerformanceStreamHandlers) =>
+              streamPerformance({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
             keepAlive,
             disconnect,
             startAdbTunnel,
@@ -1547,7 +1650,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             getTunnelStatus,
             stopTunnel,
             addCaCertificate,
+            setBlockedDomains,
+            getBlockedDomains,
             sendAsset,
+            installAppByName: (assetName, timeoutMs) => sendAsset({ assetName }, timeoutMs),
             syncApp,
             getConnectionState,
             onConnectionStateChange,
@@ -1772,10 +1878,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const timeoutMs = adbOptions?.timeoutMs;
       // Wait a little longer than the device-side timeout so the server's own
       // error surfaces instead of a generic client timeout.
-      const requestTimeoutMs = (timeoutMs ?? 30000) + 15000;
+      const requestTimeoutMs = (timeoutMs ?? 30000) + 75000;
       const result = await sendRequest(
         'adbShell',
-        { command: commandLine, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
+        {
+          command: commandLine,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          ...(adbOptions?.envFromSecret && { envFromSecret: adbOptions.envFromSecret }),
+        },
         requestTimeoutMs,
       );
       const encoding = adbOptions?.encoding ?? 'utf8';
@@ -1898,6 +2008,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       await sendRequest('stopEventCapture', {});
     };
 
+    const startPerformanceCapture = async (captureOptions?: { ttlSeconds?: number }): Promise<void> => {
+      await sendRequest('startPerformanceCapture', ttlFields(captureOptions?.ttlSeconds));
+    };
+
+    // The stop answers once the capture is uploaded, which grows with its length, as on iOS.
+    const stopPerformanceCapture = async (): Promise<void> => {
+      await sendRequest('stopPerformanceCapture', {}, 300_000);
+    };
+
     const streamAppLogCapture = (handlers: {
       onLine: (line: SessionLogLine) => void;
       onError?: (error: Error) => void;
@@ -2010,53 +2129,35 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const addCaCertificate = (pem: string): Promise<TrustedCaCertificate> =>
       addTrustedCaCertificate(requireAdbUrl('add a CA certificate'), options.token, pem);
 
-    const sendAsset = async (url: string, timeoutMs?: number): Promise<void> => {
+    const setBlockedDomains = (domains: string[]): Promise<string[]> =>
+      requestBlockedDomains(androidBlockedDomainsUrl(requireAdbUrl('block domains')), options.token, domains);
+
+    const getBlockedDomains = (): Promise<string[]> =>
+      requestBlockedDomains(androidBlockedDomainsUrl(requireAdbUrl('read blocked domains')), options.token);
+
+    const sendAsset = async (source: AssetSource, timeoutMs?: number): Promise<void> => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         return Promise.reject(new Error('WebSocket is not connected or connection is not open.'));
       }
-      const assetRequest: AssetRequest = {
-        type: 'asset',
-        url,
-      };
+      const fields = assetSourceFields(source);
+      const id = crypto.randomUUID();
+      const assetRequest: AssetRequest = { type: 'asset', ...fields, id };
       return new Promise<void>((resolve, reject) => {
-        let request: PendingRequest<void>;
         const timeout = setTimeout(() => {
-          const queue = pendingAssetRequestsByUrl.get(url);
-          if (!queue) {
-            return;
-          }
-          const idx = queue.indexOf(request);
-          if (idx >= 0) {
-            queue.splice(idx, 1);
-            reject(new Error(`Request asset timed out for url: ${url}`));
-          }
-          if (queue.length === 0) {
-            pendingAssetRequestsByUrl.delete(url);
-          } else {
-            pendingAssetRequestsByUrl.set(url, queue);
+          if (pendingAssetRequests.delete(id)) {
+            reject(new Error(`Request asset timed out for id: ${id}`));
           }
         }, timeoutMs ?? 120_000);
-        request = {
+        pendingAssetRequests.set(id, {
           resolve,
-          reject: (reason: Error) => reject(reason),
+          reject,
           timeout,
-        };
-        const queue = pendingAssetRequestsByUrl.get(url) ?? [];
-        queue.push(request);
-        pendingAssetRequestsByUrl.set(url, queue);
+          ...('url' in fields && { url: fields.url }),
+        });
         ws!.send(JSON.stringify(assetRequest), (err?: Error) => {
           if (err) {
             clearTimeout(timeout);
-            const queued = pendingAssetRequestsByUrl.get(url) ?? [];
-            const idx = queued.indexOf(request);
-            if (idx >= 0) {
-              queued.splice(idx, 1);
-            }
-            if (queued.length === 0) {
-              pendingAssetRequestsByUrl.delete(url);
-            } else {
-              pendingAssetRequestsByUrl.set(url, queued);
-            }
+            pendingAssetRequests.delete(id);
             logger.error('Failed to send asset request:', err);
             reject(err);
           }

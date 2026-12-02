@@ -14,7 +14,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@limrun/api": "^0.50.0",
+    "@limrun/api": "^0.80.0",
     "webdriverio": "^9.21.0"
   },
   "devDependencies": {
@@ -24,6 +24,6 @@
   "resolutions": {
     "@puppeteer/browsers": "3.0.2",
     "deepmerge-ts": "^8.0.2",
-    "@limrun/api/undici": "7.29.1"
+    "@limrun/api/undici": "7.30.1"
   }
 }

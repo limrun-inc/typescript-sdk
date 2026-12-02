@@ -1,4 +1,7 @@
-import Limrun, { APIError, AuthenticationError, NotFoundError } from '@limrun/api';
+import Limrun, { APIError, NotFoundError } from '@limrun/api';
+
+import { isLoginRequiredError } from './auth';
+import { accessTokenJWT, signedTokenClaims } from './signed-token';
 
 /**
  * Backend API endpoints the generated resources do not cover (Stainless
@@ -7,19 +10,12 @@ import Limrun, { APIError, AuthenticationError, NotFoundError } from '@limrun/ap
  * withAuth's re-login relies on all come for free.
  */
 
-export type SecretData = Record<string, string>;
-
-export type PutSecretResult = {
-  data: SecretData;
-  /** True when this call created the secret, false on a get-or-create hit. */
-  created: boolean;
-};
-
-export const androidSigningKeySecretType = 'androidSigningKey';
-
-/** Wraps transport errors with call context; auth errors pass through untouched. */
+/**
+ * Wraps transport errors with call context. Auth errors pass through untouched, including a 403
+ * that asks for a login, so withAuth can re-login or show its workload identity guidance.
+ */
 function rethrow(err: unknown, context: string): never {
-  if (err instanceof AuthenticationError || !(err instanceof APIError)) {
+  if (isLoginRequiredError(err) || !(err instanceof APIError)) {
     throw err;
   }
   throw new Error(`${context}: ${err.message}`);
@@ -40,16 +36,24 @@ export async function whoAmI(client: Limrun): Promise<string> {
   return organizationId;
 }
 
-interface WhoAmIBody {
-  organization?: { id?: string };
-  user?: { defaultOrganization?: { id?: string } };
+export interface WhoAmIBody {
+  type: string;
+  organization?: { id?: string; displayName?: string };
+  user?: { id?: string; email?: string; defaultOrganization?: { id?: string; displayName?: string } };
+  permissions?: string[];
+  scopes?: string[];
+  memberships?: { organizationId: string; role: string; permissions?: string[]; scopes?: string[] }[];
 }
 
-async function fetchWhoAmI(client: Limrun): Promise<WhoAmIBody> {
+/** `context` names the operation in error messages; organization lookups keep the default. */
+export async function fetchWhoAmI(
+  client: Limrun,
+  context = 'Failed to resolve the organization',
+): Promise<WhoAmIBody> {
   try {
     return await client.get('/v1/whoami');
   } catch (err) {
-    rethrow(err, 'Failed to resolve the organization');
+    rethrow(err, context);
   }
 }
 
@@ -78,7 +82,7 @@ export interface TunnelToken {
  * accepts no signed token.
  */
 export async function tunnelOrganization(client: Limrun): Promise<string> {
-  if ((client.apiKey ?? '').startsWith(SIGNED_TOKEN_PREFIX)) {
+  if (accessTokenJWT(client.apiKey ?? '') !== undefined) {
     throw new Error(
       'The API key is a signed token. Pass a tunnel token to lim tunnel run with --token or ' +
         'LIM_TUNNEL_TOKEN; managing tunnels needs an organization API key or login.',
@@ -100,28 +104,17 @@ function onlyTunnelOf(scopes: unknown): string | undefined {
   return match?.[1];
 }
 
-const SIGNED_TOKEN_PREFIX = 'lim_st_';
-
 /**
  * Reads the organization and tunnel a tunnel token names, without verifying
  * it; undefined when the token is no tunnel token. Its only scope is
  * tunnel:<id>:connect.
  */
 export function tunnelTokenClaims(token: string): { organizationId: string; tunnelId: string } | undefined {
-  const payload = token.slice(SIGNED_TOKEN_PREFIX.length).split('.')[1];
-  if (!token.startsWith(SIGNED_TOKEN_PREFIX) || !payload) {
+  const claims = signedTokenClaims(token);
+  if (!claims) {
     return undefined;
   }
-  let claims: unknown;
-  try {
-    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-  } catch {
-    return undefined;
-  }
-  if (typeof claims !== 'object' || claims === null) {
-    return undefined;
-  }
-  const { sub, scopes } = claims as { sub?: unknown; scopes?: unknown };
+  const { sub, scopes } = claims;
   const tunnelId = onlyTunnelOf(scopes);
   if (!tunnelId || typeof sub !== 'string' || sub === '') {
     return undefined;
@@ -245,63 +238,4 @@ export async function deleteTunnel(client: Limrun, organizationId: string, tunne
     }
     rethrow(err, `Failed to delete tunnel ${tunnelId}`);
   }
-}
-
-function secretPath(organizationId: string, secretType: string, secretName: string): string {
-  return `/v1/organizations/${encodeURIComponent(organizationId)}/secrets/${encodeURIComponent(
-    secretType,
-  )}/${encodeURIComponent(secretName)}`;
-}
-
-/** Fetches a secret's data, or undefined when it does not exist. */
-export async function getSecret(
-  client: Limrun,
-  organizationId: string,
-  secretType: string,
-  secretName: string,
-): Promise<SecretData | undefined> {
-  let body: { data?: SecretData };
-  try {
-    body = await client.get(secretPath(organizationId, secretType, secretName));
-  } catch (err) {
-    if (err instanceof NotFoundError) {
-      return undefined;
-    }
-    rethrow(err, `Failed to fetch the ${secretType} secret ${secretName}`);
-  }
-  if (!body.data) {
-    throw new Error(`The Limrun API returned a ${secretType} secret without data.`);
-  }
-  return body.data;
-}
-
-/**
- * Get-or-create put. The response data is authoritative: on a hit the
- * submitted data was NOT stored and the caller must adopt the returned
- * material instead. Creation is signaled by the response body's
- * `created` today and by HTTP 201 after the status-split hardening;
- * accept both so either server version works.
- */
-export async function putSecret(
-  client: Limrun,
-  organizationId: string,
-  secretType: string,
-  secretName: string,
-  data: SecretData,
-): Promise<PutSecretResult> {
-  let body: { data?: SecretData; created?: boolean };
-  let response: Response;
-  try {
-    ({ data: body, response } = await client
-      .put<{ data?: SecretData; created?: boolean }>(secretPath(organizationId, secretType, secretName), {
-        body: { data },
-      })
-      .withResponse());
-  } catch (err) {
-    rethrow(err, `Failed to store the ${secretType} secret ${secretName}`);
-  }
-  if (!body.data) {
-    throw new Error(`The Limrun API returned a ${secretType} secret without data.`);
-  }
-  return { data: body.data, created: body.created ?? response.status === 201 };
 }
