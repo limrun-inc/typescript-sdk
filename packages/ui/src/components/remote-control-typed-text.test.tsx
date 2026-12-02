@@ -109,6 +109,22 @@ it('releases AltGr on the device before the character it types', async () => {
   }
 });
 
+it('releases Alt before a character typed with a Linux AltGr, which reports only AltGraph', async () => {
+  const { key, cleanup } = await renderIOS();
+  try {
+    await key('keydown', { key: 'AltGraph', code: 'AltRight', modifierAltGraph: true });
+    await key('keydown', { key: '@', code: 'KeyQ', modifierAltGraph: true });
+    expect(sent()).toEqual([
+      `down:${ANDROID_KEYS.KEYCODE_ALT_RIGHT}`,
+      `up:${ANDROID_KEYS.KEYCODE_ALT_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_ALT_RIGHT}`,
+      'text:@',
+    ]);
+  } finally {
+    await cleanup();
+  }
+});
+
 it('releases Shift before a shifted character it types, and shifts the next key again', async () => {
   const { key, cleanup } = await renderIOS();
   try {

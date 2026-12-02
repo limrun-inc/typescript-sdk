@@ -1895,10 +1895,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           // Shift, AltGr and Option reached the device as key presses of their own. Release them,
           // or a held Shift turns ' into " and a held Ctrl or Alt turns the character into a
           // shortcut. Later keys still arrive shifted, because each carries its own modifiers.
+          // On Linux AltGr reports only AltGraph, though its AltRight press went out as Alt.
+          const altHeld = event.altKey || event.getModifierState('AltGraph');
           const heldModifiers = [
             ...(event.shiftKey ? [ANDROID_KEYS.KEYCODE_SHIFT_LEFT, ANDROID_KEYS.KEYCODE_SHIFT_RIGHT] : []),
             ...(event.ctrlKey ? [ANDROID_KEYS.KEYCODE_CTRL_LEFT, ANDROID_KEYS.KEYCODE_CTRL_RIGHT] : []),
-            ...(event.altKey ? [ANDROID_KEYS.KEYCODE_ALT_LEFT, ANDROID_KEYS.KEYCODE_ALT_RIGHT] : []),
+            ...(altHeld ? [ANDROID_KEYS.KEYCODE_ALT_LEFT, ANDROID_KEYS.KEYCODE_ALT_RIGHT] : []),
           ];
           for (const keycode of heldModifiers) {
             sendBinaryControlMessage(
