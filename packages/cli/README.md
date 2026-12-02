@@ -1012,12 +1012,17 @@ lim macos ca add ./proxy-ca.pem
 Without a tunnel, the instance can add headers to its own requests to the domains you name, next to
 `Limrun-Instance-Id`. A domain is an exact name or a `*.` wildcard, which covers its subdomains but not the
 name itself. The guest's network decrypts their HTTPS with a certificate authority the guest trusts, so an app
-that pins certificates cannot reach them, and a tunnel's domain takes precedence. Pass both flags, up to 64
-domains and 16 headers:
+that pins certificates cannot reach them, and a tunnel's domain takes precedence. Up to 64 domains:
 
 ```bash
 lim macos create --egress-domain api.example.com --egress-domain "*.example.net" --egress-header "X-Run-Id: run-4812"
+lim macos create --egress-domain api.example.com --egress-header-from-secret "Authorization=name/api-key"
 ```
+
+No header value is stored with the instance. `--egress-header` values are sent to the instance once it is ready
+and stay in its memory. `--egress-header-from-secret` names an organization secret, which the instance reads
+itself; the CLI grants its role read on the secret. `--tunnel-header-from-secret` does the same for tunnel
+headers on iOS, Android and macOS.
 
 Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
 alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
@@ -1059,21 +1064,22 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 **Flags for `macos create`:**
 
-| Flag                            | Description                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`        | Create only in this jurisdiction: `us`, `eu` or `as`                                |
-| `--inactivity-timeout <value>`  | Delete after this long without input or API calls (e.g. `30m`)                      |
-| `--hard-timeout <value>`        | Delete after this long regardless of activity (e.g. `3h`)                           |
-| `--display-name <value>`        | Name shown in listings and the console                                              |
-| `--label <key=value>`           | Metadata label, repeatable                                                          |
-| `--reuse-if-exists`             | Return a running instance whose labels exactly match `--label` instead of a new one |
-| `--record`                      | Start a persisted screen recording once the instance is ready                       |
-| `--app-logs <bundle-id>`        | Start a persisted capture of this app's log                                         |
-| `--events`                      | Start a persisted capture of the clicks, scrolls and keys it receives               |
-| `--perf`                        | Save the running apps' CPU and memory, sampled once a second                        |
-| `--persist-ttl <value>`         | How long those captures are kept (default `72h`)                                    |
-| `--egress-domain <domain>`      | Domain whose requests get the `--egress-header` headers, repeatable                 |
-| `--egress-header <Name: value>` | Header added to requests to the `--egress-domain` domains, repeatable               |
+| Flag                                             | Description                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us`, `eu` or `as`                                |
+| `--inactivity-timeout <value>`                   | Delete after this long without input or API calls (e.g. `30m`)                      |
+| `--hard-timeout <value>`                         | Delete after this long regardless of activity (e.g. `3h`)                           |
+| `--display-name <value>`                         | Name shown in listings and the console                                              |
+| `--label <key=value>`                            | Metadata label, repeatable                                                          |
+| `--reuse-if-exists`                              | Return a running instance whose labels exactly match `--label` instead of a new one |
+| `--record`                                       | Start a persisted screen recording once the instance is ready                       |
+| `--app-logs <bundle-id>`                         | Start a persisted capture of this app's log                                         |
+| `--events`                                       | Start a persisted capture of the clicks, scrolls and keys it receives               |
+| `--perf`                                         | Save the running apps' CPU and memory, sampled once a second                        |
+| `--persist-ttl <value>`                          | How long those captures are kept (default `72h`)                                    |
+| `--egress-domain <domain>`                       | Domain whose requests from the instance carry the egress headers, repeatable        |
+| `--egress-header <Name: value>`                  | Header sent to the ready instance for the `--egress-domain` domains, repeatable     |
+| `--egress-header-from-secret <Name=name/secret>` | Header for the `--egress-domain` domains read from a secret, repeatable             |
 
 ---
 
