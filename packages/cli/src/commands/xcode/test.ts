@@ -84,7 +84,7 @@ export default class XcodeTest extends BaseCommand {
     }),
     'result-bundle': Flags.string({
       description:
-        "Run the tests through Apple's xcodebuild and write their result bundle (.xcresult) to this local path, which must not exist yet. Written even when tests fail.",
+        "Write the test run's result bundle (.xcresult) to this local path, which must not exist yet. Written even when tests fail.",
     }),
     coverage: Flags.boolean({
       description:
