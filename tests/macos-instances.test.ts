@@ -93,6 +93,10 @@ describe('macOS client', () => {
         });
       case 'enableSsh':
         return send({ type: 'enableSshResult', id, user: 'limrun', port: 22 });
+      case 'setEgressHeaders':
+        return 'Authorization' in msg['headers'] ?
+            send({ type: 'setEgressHeadersResult', id, error: 'Authorization is read from a secret' })
+          : send({ type: 'setEgressHeadersResult', id, headers: Object.keys(msg['headers']) });
       case 'restoreSnapshot':
         send({ type: 'restoreSnapshotProgress', id, progress: { phase: 'resolving' } });
         send({
@@ -387,6 +391,26 @@ describe('macOS client', () => {
         },
         { type: 'appInstallation', assetName: 'preview/pr-1-macos' },
         { type: 'appInstallation', url: 'https://storage.example/ios.tar.gz' },
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('sets egress headers over signaling and returns their names', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(await mac.setEgressHeaders({ 'X-Run-Id': 'run-4812' })).toEqual(['X-Run-Id']);
+      expect(await mac.setEgressHeaders({})).toEqual([]);
+      await expect(mac.setEgressHeaders({ Authorization: 'Bearer x' })).rejects.toThrow(
+        'Authorization is read from a secret',
+      );
+      expect(sent()).toEqual([
+        { type: 'setEgressHeaders', headers: { 'X-Run-Id': 'run-4812' } },
+        { type: 'setEgressHeaders', headers: {} },
+        { type: 'setEgressHeaders', headers: { Authorization: 'Bearer x' } },
       ]);
     } finally {
       mac.disconnect();
