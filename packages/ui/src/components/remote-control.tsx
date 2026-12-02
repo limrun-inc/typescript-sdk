@@ -1892,19 +1892,18 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const text = typedTextFor(event.nativeEvent);
         if (text !== null) {
           textKeysRef.current.add(event.code);
-          // AltGr and Option reached the device as key presses of their own. Release them, or
-          // they turn the typed character into a shortcut.
-          if (event.ctrlKey || event.altKey) {
-            for (const keycode of [
-              ANDROID_KEYS.KEYCODE_CTRL_LEFT,
-              ANDROID_KEYS.KEYCODE_CTRL_RIGHT,
-              ANDROID_KEYS.KEYCODE_ALT_LEFT,
-              ANDROID_KEYS.KEYCODE_ALT_RIGHT,
-            ]) {
-              sendBinaryControlMessage(
-                createInjectKeycodeMessage(ANDROID_KEYS.ACTION_UP, keycode, 0, ANDROID_KEYS.META_NONE),
-              );
-            }
+          // Shift, AltGr and Option reached the device as key presses of their own. Release them,
+          // or a held Shift turns ' into " and a held Ctrl or Alt turns the character into a
+          // shortcut. Later keys still arrive shifted, because each carries its own modifiers.
+          const heldModifiers = [
+            ...(event.shiftKey ? [ANDROID_KEYS.KEYCODE_SHIFT_LEFT, ANDROID_KEYS.KEYCODE_SHIFT_RIGHT] : []),
+            ...(event.ctrlKey ? [ANDROID_KEYS.KEYCODE_CTRL_LEFT, ANDROID_KEYS.KEYCODE_CTRL_RIGHT] : []),
+            ...(event.altKey ? [ANDROID_KEYS.KEYCODE_ALT_LEFT, ANDROID_KEYS.KEYCODE_ALT_RIGHT] : []),
+          ];
+          for (const keycode of heldModifiers) {
+            sendBinaryControlMessage(
+              createInjectKeycodeMessage(ANDROID_KEYS.ACTION_UP, keycode, 0, ANDROID_KEYS.META_NONE),
+            );
           }
           sendBinaryControlMessage(createInjectTextMessage(text));
           return;

@@ -109,6 +109,28 @@ it('releases AltGr on the device before the character it types', async () => {
   }
 });
 
+it('releases Shift before a shifted character it types, and shifts the next key again', async () => {
+  const { key, cleanup } = await renderIOS();
+  try {
+    // Turkish Q: Shift+2 types ', which the device types on an unshifted key.
+    await key('keydown', { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+    await key('keydown', { key: "'", code: 'Digit2', shiftKey: true });
+    await key('keyup', { key: "'", code: 'Digit2', shiftKey: true });
+    await key('keydown', { key: 'A', code: 'KeyA', shiftKey: true });
+    const messages = sent();
+    expect(messages.slice(1, 4)).toEqual([
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_LEFT}`,
+      `up:${ANDROID_KEYS.KEYCODE_SHIFT_RIGHT}`,
+      "text:'",
+    ]);
+    expect(messages.slice(4)).toEqual([`down:${ANDROID_KEYS.KEYCODE_A}`]);
+    const [lastKey] = sendControl.mock.calls.at(-1)!;
+    expect(new DataView(lastKey as ArrayBuffer).getInt32(10, true) & ANDROID_KEYS.META_SHIFT_ON).toBeTruthy();
+  } finally {
+    await cleanup();
+  }
+});
+
 it('keeps a Ctrl shortcut on its key position', async () => {
   const { key, cleanup } = await renderIOS();
   try {
