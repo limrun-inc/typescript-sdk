@@ -1,3 +1,7 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
 const API_ENDPOINT = 'https://api.example.test';
 const CONSOLE_ENDPOINT = 'https://console.example.test';
 
@@ -31,6 +35,10 @@ function sessionResponse(overrides: Partial<Record<string, unknown>> = {}): Resp
     },
     { status: 201 },
   );
+}
+
+function temporaryPendingLoginFile(): string {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lim-login-')), 'pending-login.json');
 }
 
 describe('lim login rendezvous session', () => {
@@ -73,6 +81,7 @@ describe('lim login rendezvous session', () => {
         openedUrls.push(url);
       },
       log: () => {},
+      pendingLoginFile: temporaryPendingLoginFile(),
       timeoutMs: 1_000,
     });
 
@@ -117,6 +126,7 @@ describe('lim login rendezvous session', () => {
         openedUrls.push(url);
       },
       log: () => {},
+      pendingLoginFile: temporaryPendingLoginFile(),
       timeoutMs: 1_000,
     });
 
@@ -129,7 +139,8 @@ describe('lim login rendezvous session', () => {
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
       if (url.pathname === '/authn/cli/sessions') {
-        return sessionResponse();
+        // The session expires before anyone approves it.
+        return sessionResponse({ expiresAt: new Date(Date.now() + 50).toISOString() });
       }
       return jsonResponse({ status: 'pending' }, { status: 202 });
     };
@@ -143,7 +154,7 @@ describe('lim login rendezvous session', () => {
         configWriter: () => {},
         opener: () => undefined,
         log: () => {},
-        timeoutMs: 10,
+        pendingLoginFile: temporaryPendingLoginFile(),
       }),
     ).rejects.toThrow('Login timed out waiting for browser authorization');
   });
@@ -170,6 +181,7 @@ describe('lim login rendezvous session', () => {
         },
         opener: () => undefined,
         log: () => {},
+        pendingLoginFile: temporaryPendingLoginFile(),
         timeoutMs: 1_000,
       }),
     ).rejects.toThrow('disk full');
@@ -231,6 +243,7 @@ describe('lim login rendezvous session', () => {
       },
       opener: () => openerFinished,
       log: () => {},
+      pendingLoginFile: temporaryPendingLoginFile(),
       timeoutMs: 1_000,
     });
 
@@ -260,6 +273,7 @@ describe('lim login rendezvous session', () => {
         configWriter: () => {},
         opener: () => undefined,
         log: () => {},
+        pendingLoginFile: temporaryPendingLoginFile(),
         timeoutMs: 10,
       }),
     ).rejects.toThrow('Login timed out waiting for browser authorization');
@@ -295,6 +309,7 @@ describe('lim login rendezvous session', () => {
       },
       opener: () => undefined,
       log: () => {},
+      pendingLoginFile: temporaryPendingLoginFile(),
       timeoutMs: 3_000,
     });
 
