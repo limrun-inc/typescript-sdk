@@ -1,12 +1,16 @@
 /**
- * Maps repeatable curl-style --tunnel-header 'Name: value' entries onto the
- * create spec's tunnelHeaders. It checks only the shape and duplicate names;
- * the API enforces the rest, such as limits and reserved names.
+ * Maps repeatable curl-style 'Name: value' entries, from --tunnel-header or
+ * the flag named by `flag`, onto a create spec's header map. It checks only the
+ * shape and duplicate names; the API enforces the rest, such as limits and
+ * reserved names.
  *
  * Duplicate names are rejected case-insensitively, because header names are
  * case-insensitive on the wire and one would silently replace the other.
  */
-export function parseTunnelHeaders(values: string[] | undefined): Record<string, string> | undefined {
+export function parseTunnelHeaders(
+  values: string[] | undefined,
+  flag = '--tunnel-header',
+): Record<string, string> | undefined {
   if (!values?.length) return undefined;
   const headers: Array<[string, string]> = [];
   const seen = new Set<string>();
@@ -15,11 +19,11 @@ export function parseTunnelHeaders(values: string[] | undefined): Record<string,
     const name = separator > 0 ? entry.slice(0, separator).trim() : '';
     if (!name) {
       // Reported by position, never echoed: the entry may carry a sensitive value.
-      throw new Error(`--tunnel-header #${index + 1} must look like 'Name: value'.`);
+      throw new Error(`${flag} #${index + 1} must look like 'Name: value'.`);
     }
     const key = name.toLowerCase();
     if (seen.has(key)) {
-      throw new Error(`Duplicate --tunnel-header name ${JSON.stringify(name)}.`);
+      throw new Error(`Duplicate ${flag} name ${JSON.stringify(name)}.`);
     }
     seen.add(key);
     headers.push([name, entry.slice(separator + 1).trim()]);

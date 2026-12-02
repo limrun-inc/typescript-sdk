@@ -44,4 +44,13 @@ describe('parseTunnelHeaders', () => {
     const headers = parseTunnelHeaders(['Host: example.com', '__proto__: x']);
     expect(Object.keys(headers ?? {})).toEqual(['Host', '__proto__']);
   });
+
+  test('names the given flag in its errors', () => {
+    expect(() => parseTunnelHeaders(['X-Run-Id'], '--egress-header')).toThrow(
+      "--egress-header #1 must look like 'Name: value'.",
+    );
+    expect(() => parseTunnelHeaders(['A: 1', 'a: 2'], '--egress-header')).toThrow(
+      'Duplicate --egress-header name "a".',
+    );
+  });
 });
