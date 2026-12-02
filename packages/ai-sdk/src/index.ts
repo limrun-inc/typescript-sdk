@@ -237,6 +237,11 @@ async function androidScreenshot(client: InstanceClient): Promise<Screenshot> {
   return { mediaType: match[1]!, base64: match[2]! };
 }
 
+/** An asset without a platform is available on every platform. */
+function runsOn(asset: { platform?: string }, platform: 'ios' | 'android'): boolean {
+  return !asset.platform || asset.platform === platform;
+}
+
 function platformOf(instanceId: string): 'ios' | 'android' {
   const prefix = instanceId.split('_')[0];
   if (prefix === 'ios' || prefix === 'android') return prefix;
@@ -358,8 +363,9 @@ export function limrunTools(options: ClientOptions = {}) {
         'List apps available to be installed in iOS/Android simulators. Returns the asset names accepted by the apps field of create-ios-simulator and create-android-emulator, and by install-app.',
       inputSchema: z.object({ platform: z.enum(['ios', 'android']) }),
       execute: async ({ platform }) => {
-        const assets = await limrun.assets.list({ kindFilter: 'App' });
-        return { apps: assets.filter((a) => (a.platform ?? a.os) === platform).map((a) => a.name) };
+        // The list is not paginated and defaults to 50, so ask for enough to cover both platforms.
+        const assets = await limrun.assets.list({ kindFilter: 'App', limit: 500 });
+        return { apps: assets.filter((a) => runsOn(a, platform)).map((a) => a.name) };
       },
     }),
 
@@ -377,7 +383,7 @@ export function limrunTools(options: ClientOptions = {}) {
           kindFilter: 'App',
           includeDownloadUrl: true,
         });
-        const asset = assets.find((a) => a.name === app && (a.platform ?? a.os) === platform);
+        const asset = assets.find((a) => a.name === app && runsOn(a, platform));
         if (!asset?.signedDownloadUrl)
           throw new Error(`No ${platform} app asset named "${app}". Call list-apps.`);
         const url = asset.signedDownloadUrl;

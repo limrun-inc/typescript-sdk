@@ -10,13 +10,15 @@ const api = vi.hoisted(() => {
   };
   const iosInstances = { get: vi.fn(async () => ready), create: vi.fn(), delete: vi.fn() };
   const androidInstances = { get: vi.fn(async () => ready), create: vi.fn(), delete: vi.fn() };
-  return { iosClient, iosInstances, androidInstances };
+  const assets = { list: vi.fn() };
+  return { iosClient, iosInstances, androidInstances, assets };
 });
 
 vi.mock('@limrun/api', () => ({
   default: class {
     iosInstances = api.iosInstances;
     androidInstances = api.androidInstances;
+    assets = api.assets;
   },
   createInstanceClient: vi.fn(),
   Ios: { createInstanceClient: vi.fn(async () => api.iosClient) },
@@ -103,6 +105,19 @@ describe('limrunTools', () => {
       },
     });
     expect(result).toEqual({ instanceId: 'ios_1', state: 'ready', createdAt: 'now' });
+  });
+
+  it('lists apps for the platform and apps without a platform', async () => {
+    api.assets.list.mockResolvedValue([
+      { name: 'ios-app', platform: 'ios' },
+      { name: 'android-app', platform: 'android' },
+      { name: 'any-app' },
+    ]);
+    const tools = limrunTools();
+    const result = await tools['list-apps'].execute!({ platform: 'ios' }, call);
+
+    expect(api.assets.list).toHaveBeenCalledWith({ kindFilter: 'App', limit: 500 });
+    expect(result).toEqual({ apps: ['ios-app', 'any-app'] });
   });
 
   it('routes delete-instance by ID prefix and rejects unknown IDs', async () => {
