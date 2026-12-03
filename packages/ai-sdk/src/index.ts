@@ -1,5 +1,18 @@
-import type { Ios, InstanceClient } from '@limrun/api';
-import { tool } from 'ai';
+import type {
+  AndroidSelector,
+  FindElementResult,
+  InstanceClient,
+  Ios,
+  LaunchAppMode,
+  LaunchAppResult,
+  OpenUrlResult,
+  PressKeyResult,
+  ScrollDirection,
+  ScrollResult,
+  SetTextResult,
+  TapResult,
+} from '@limrun/api';
+import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 
 // Each factory binds its tools to one device client that the caller created and
@@ -7,6 +20,39 @@ import { z } from 'zod';
 // that device. Tool names and inputs follow the @limrun/api client methods.
 
 type Screenshot = { base64: string; mediaType: string };
+type NoInput = Record<string, never>;
+type AppSummary = { bundleId: string; name: string; installType: string };
+type ElementTarget = { selector?: AndroidSelector; x?: number; y?: number };
+
+// The return types are spelled out so the published declarations name the AI SDK's
+// Tool type instead of inlining its expanded shape, which projects that enable
+// exactOptionalPropertyTypes cannot assign to a ToolSet.
+
+/** Tools from {@link iosTools}. */
+export type IosTools = {
+  screenshot: Tool<NoInput, { screenshot: Screenshot; width: number; height: number; elementTree: string }>;
+  performActions: Tool<{ actions: Ios.PerformAction[] }, Ios.PerformActionsResult>;
+  openUrl: Tool<{ url: string }, { opened: string }>;
+  listApps: Tool<NoInput, { apps: AppSummary[] }>;
+  launchApp: Tool<{ bundleId: string; mode?: LaunchAppMode }, { launched: string }>;
+  terminateApp: Tool<{ bundleId: string }, { terminated: string }>;
+  appLogTail: Tool<{ bundleId: string; lines: number }, { logs: string }>;
+};
+
+/** Tools from {@link androidTools}. */
+export type AndroidTools = {
+  screenshot: Tool<NoInput, { screenshot: Screenshot; elementTree: string }>;
+  tap: Tool<ElementTarget, TapResult>;
+  setText: Tool<ElementTarget & { text: string }, SetTextResult>;
+  pressKey: Tool<{ key: string; modifiers?: string[] }, PressKeyResult>;
+  scrollScreen: Tool<{ direction: ScrollDirection; amount?: number }, ScrollResult>;
+  scrollElement: Tool<ElementTarget & { direction: ScrollDirection; amount?: number }, ScrollResult>;
+  findElement: Tool<{ selector: AndroidSelector; limit?: number }, FindElementResult>;
+  openUrl: Tool<{ url: string }, OpenUrlResult>;
+  listApps: Tool<NoInput, { apps: AppSummary[] }>;
+  launchApp: Tool<{ packageName: string; mode?: LaunchAppMode }, LaunchAppResult>;
+  terminateApp: Tool<{ packageName: string }, { terminated: string }>;
+};
 
 /** Sends the screenshot to the model as an image and the rest of the output as JSON text. */
 function screenshotToModel({ screenshot, ...rest }: { screenshot: Screenshot }) {
@@ -24,7 +70,7 @@ function screenshotToModel({ screenshot, ...rest }: { screenshot: Screenshot }) 
 }
 
 /** Drops app icons, which are base64 images the model has no use for. */
-function appSummaries(apps: { bundleId: string; name: string; installType: string }[]) {
+function appSummaries(apps: AppSummary[]): { apps: AppSummary[] } {
   return { apps: apps.map(({ bundleId, name, installType }) => ({ bundleId, name, installType })) };
 }
 
@@ -122,7 +168,7 @@ const iosAction: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
  *
  * @param client An iOS instance client from `Ios.createInstanceClient`. The caller connects and disconnects it.
  */
-export function iosTools(client: Ios.InstanceClient) {
+export function iosTools(client: Ios.InstanceClient): IosTools {
   return {
     screenshot: tool({
       description:
@@ -220,7 +266,7 @@ async function androidScreenshot(client: InstanceClient): Promise<Screenshot> {
  *
  * @param client An Android instance client from `createInstanceClient`. The caller connects and disconnects it.
  */
-export function androidTools(client: InstanceClient) {
+export function androidTools(client: InstanceClient): AndroidTools {
   return {
     screenshot: tool({
       description:
