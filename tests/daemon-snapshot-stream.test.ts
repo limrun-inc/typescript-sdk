@@ -1,6 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
-import Limrun from '../src';
+import Limrun, { GradleSnapshotRequestUnavailableError } from '../src';
 
 type Call = {
   method: string | undefined;
@@ -86,4 +86,70 @@ test('a Gradle restore follows the stream, with download progress, and polls not
       expect(JSON.parse(calls[0]!.body)).toEqual({ key: 'app', encryptionKey });
     },
   );
+});
+
+test('a stream that breaks is opened again, and a missing status is not an older image', async () => {
+  const save = { phase: 'idle' };
+  let gets = 0;
+  const server = http.createServer(async (req, res) => {
+    for await (const _ of req);
+    res.setHeader('Content-Type', req.method === 'POST' ? 'application/json' : 'text/event-stream');
+    if (req.method === 'POST') {
+      res.end(JSON.stringify({ restore: { phase: 'downloading' }, save }));
+      return;
+    }
+    gets++;
+    if (gets === 1) {
+      // The connection drops mid-stream, as a proxy that times out would drop it.
+      res.write(
+        `event: snapshot\ndata: ${JSON.stringify({
+          restore: { phase: 'downloading', doneBytes: 5 },
+          save,
+        })}\n\n`,
+      );
+      setTimeout(() => res.socket?.destroy(), 20);
+      return;
+    }
+    res.end(
+      `event: snapshot\ndata: ${JSON.stringify({ restore: { phase: 'restored', key: 'app' }, save })}\n\n`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const lim = new Limrun({ apiKey: 'management-key' });
+    const client = await lim.gradleInstances.createClient({ apiUrl, token: 'gradle-token' });
+    const result = await client.restoreSnapshot({ key: 'app' });
+    expect(result.restore.phase).toBe('restored');
+    expect(gets).toBe(2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  // POST /snapshot took the request, so a 404 on the status that follows is the instance's error.
+  const gone = http.createServer(async (req, res) => {
+    for await (const _ of req);
+    if (req.method === 'POST') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ restore: { phase: 'downloading' }, save }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise<void>((resolve) => gone.listen(0, '127.0.0.1', resolve));
+  try {
+    const lim = new Limrun({ apiKey: 'management-key' });
+    const client = await lim.gradleInstances.createClient({
+      apiUrl: `http://127.0.0.1:${(gone.address() as AddressInfo).port}`,
+      token: 'gradle-token',
+    });
+    const error = await client.restoreSnapshot({ key: 'app' }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(GradleSnapshotRequestUnavailableError);
+  } finally {
+    gone.closeAllConnections();
+    await new Promise<void>((resolve) => gone.close(() => resolve()));
+  }
 });

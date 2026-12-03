@@ -140,6 +140,7 @@ export {
   type MacosSyncResult,
   type MacosFileEntry,
   type PullResult,
+  MacosSnapshotEncryptionUnsupportedError,
 } from './macos-instances-helpers';
 
 export {

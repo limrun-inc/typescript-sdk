@@ -15,7 +15,11 @@ export type DaemonSnapshotOptions<T> = {
   timeoutMs: number;
   /** Takes one status as the daemon reports it, and returns true once it is the last one needed. */
   onStatus: (status: T) => boolean;
-  /** The error for a 404, which an image without snapshot requests answers. */
+  /**
+   * The error for a 404 on POST /snapshot, which an image without snapshot requests answers. A 404
+   * on the status that follows is the daemon's error instead, since the request was taken and a
+   * caller must not send it again another way.
+   */
   unavailableError: () => Error;
   timeoutError: (last: T | undefined) => Error;
 };
@@ -37,8 +41,8 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
     last = status;
     return options.onStatus(status);
   };
-  const failed = async (response: Response): Promise<Error> => {
-    if (response.status === 404) {
+  const failed = async (response: Response, request: boolean): Promise<Error> => {
+    if (request && response.status === 404) {
       await response.text().catch(() => undefined);
       return options.unavailableError();
     }
@@ -56,7 +60,7 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
     headers: { Authorization: `Bearer ${options.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(options.request),
   });
-  if (!answer.ok) throw await failed(answer);
+  if (!answer.ok) throw await failed(answer, true);
   if (take((await answer.json()) as T)) return last as T;
 
   for (;;) {
@@ -65,11 +69,13 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), remaining);
     try {
-      const response = await nodeProxyTransport.fetch(url, {
+      // A restore runs for up to fifteen minutes, longer than fetch's default five-minute bound on a
+      // body; the deadline bounds the stream instead.
+      const response = await nodeProxyTransport.fetchLongRequest(url, {
         headers: { Authorization: `Bearer ${options.token}`, Accept: 'text/event-stream' },
         signal: abort.signal,
       });
-      if (!response.ok) throw await failed(response);
+      if (!response.ok) throw await failed(response, false);
       if (!(response.headers.get('content-type') ?? '').includes('text/event-stream')) {
         if (take((await response.json()) as T)) return last as T;
       } else if (await readEvents(response, (data) => take(JSON.parse(data) as T))) {
@@ -90,7 +96,8 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
 
 /**
  * Reads `snapshot` events from a stream and hands each one's data to `onData` until it returns
- * true, which this returns too. It returns false when the stream ends first.
+ * true, which this returns too. It returns false when the stream ends or breaks first, so the
+ * caller opens it again; an error from `onData` is the daemon's answer and is thrown.
  */
 async function readEvents(response: Response, onData: (data: string) => boolean): Promise<boolean> {
   if (!response.body) return false;
@@ -101,7 +108,13 @@ async function readEvents(response: Response, onData: (data: string) => boolean)
   let data: string[] = [];
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        chunk = await reader.read();
+      } catch {
+        return false;
+      }
+      const { done, value } = chunk;
       if (done) return false;
       buffered += decoder.decode(value, { stream: true });
       const lines = buffered.split(/\r\n|\r|\n/);

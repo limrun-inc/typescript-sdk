@@ -1,4 +1,4 @@
-import Limrun from '@limrun/api';
+import Limrun, { MacosSnapshotEncryptionUnsupportedError } from '@limrun/api';
 
 const instance = {
   metadata: { id: 'macos_eu_01h', organizationId: 'org', createdAt: '2026-11-23T00:00:00Z' },
@@ -186,6 +186,7 @@ describe('macOS client', () => {
             res.end(JSON.stringify({ restore: { phase: 'resolving' }, save }));
           } else {
             const events = [
+              { restore: { phase: 'downloading', key: 'my-mac', doneBytes: 2 }, save },
               { restore: { phase: 'downloading', key: 'my-mac', bytes: 10, doneBytes: 4 }, save },
               {
                 restore: {
@@ -301,6 +302,12 @@ describe('macOS client', () => {
         { type: 'drag', fromX: 1, fromY: 2, toX: 3, toY: 4, durationMs: 100 },
         { type: 'restoreSnapshot', key: 'my-mac', restoreKeys: ['my-mac', 'base-'] },
       ]);
+
+      // This instance would ignore an encryption key, so the restore sends nothing at all.
+      await expect(
+        mac.restoreSnapshot({ key: 'my-mac', encryptionKey: Buffer.alloc(32, 7).toString('base64') }),
+      ).rejects.toBeInstanceOf(MacosSnapshotEncryptionUnsupportedError);
+      expect(sent()).toHaveLength(8);
     } finally {
       mac.disconnect();
     }
@@ -328,7 +335,8 @@ describe('macOS client', () => {
         totalBytes: 10,
         doneBytes: 10,
       });
-      expect(progress).toEqual(['resolving 0', 'downloading 4', 'restored 10']);
+      // A download that has not learned its total yet still reports its progress.
+      expect(progress).toEqual(['resolving 0', 'downloading 2', 'downloading 4', 'restored 10']);
       expect(requests.map((r) => [r.method, r.path, r.auth, r.body])).toEqual([
         ['POST', '/snapshot', 'Bearer control', { key: 'my-mac', encryptionKey }],
         ['GET', '/snapshot', 'Bearer control', undefined],

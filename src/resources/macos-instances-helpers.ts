@@ -52,6 +52,7 @@ import {
   pushFile as pushLocalFile,
   type PullResult,
 } from '../internal/file-transfer';
+import { LimrunError } from '../core/error';
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import nodePath from 'path';
@@ -319,9 +320,10 @@ export interface MacosClient {
    *
    * Each restore key is tried in order: its exact name first, then the newest asset whose name
    * starts with it, skipping snapshots saved on another macOS build. Without `restoreKeys`,
-   * `key` is restored. Without either, nothing is restored. Call it once the instance is ready
-   * and before using the guest; asking again joins the restore already running. Resolves with the
-   * final progress event; `onProgress` sees every event, with byte counts while downloading.
+   * `key` is restored. Without either, nothing is restored and it resolves with the save's state.
+   * Call it once the instance is ready and before using the guest; asking again joins the restore
+   * already running. Resolves with the final progress event; `onProgress` sees every event, with
+   * byte counts while downloading.
    */
   restoreSnapshot(options: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress>;
 
@@ -464,7 +466,8 @@ export interface MacosSnapshotRestoreOptions {
   /**
    * A base64 AES-256 key, 32 random bytes, that encrypts the save and decrypts the restore. Limrun
    * stores no copy, so a lost key makes the snapshot unreadable. Generate one with
-   * `openssl rand -base64 32`.
+   * `openssl rand -base64 32`. An instance from before encrypted snapshots rejects it with
+   * `MacosSnapshotEncryptionUnsupportedError` and restores nothing.
    */
   encryptionKey?: string;
   /** Called once per distinct state, and again as the download progresses. */
@@ -475,6 +478,11 @@ export interface MacosSnapshotRestoreOptions {
 
 /** A restore's progress, as the instance reports it. */
 export interface MacosSnapshotProgress {
+  /**
+   * The restore's phase. A request with neither `key` nor `restoreKeys` restores nothing and
+   * reports the save the instance runs when it terminates instead: the phase is then the save's,
+   * such as `idle`.
+   */
   phase: 'resolving' | 'downloading' | 'extracting' | 'restored' | 'skipped' | 'failed' | string;
   /** The asset name the restore matched. */
   key?: string;
@@ -969,6 +977,9 @@ class MacosInstancesHelpers extends MacosInstances {
           // An instance from before POST /snapshot takes the request over signaling only.
           if (!(error instanceof MacosSnapshotRequestUnavailableError)) throw error;
         }
+        // Every instance that encrypts snapshots takes POST /snapshot. An older one would ignore
+        // the key and save the guest unencrypted, so it gets no request at all.
+        if (encryptionKey !== undefined) throw new MacosSnapshotEncryptionUnsupportedError();
         return restoreOverSignaling(request, onProgress);
       },
 
@@ -1033,6 +1044,19 @@ const MACOS_RESTORE_TERMINAL = new Set(['disabled', 'restored', 'skipped', 'fail
 /** POST /snapshot answered 404, so the instance predates it or keeps no snapshots. */
 class MacosSnapshotRequestUnavailableError extends Error {}
 
+/**
+ * `restoreSnapshot` was given an `encryptionKey` and the instance predates encrypted snapshots.
+ * Nothing was restored, and the instance saves nothing. A new instance takes the key.
+ */
+export class MacosSnapshotEncryptionUnsupportedError extends LimrunError {
+  constructor() {
+    super(
+      'This instance predates encrypted disk snapshots, so it cannot take an encryption key; create a new instance.',
+    );
+    this.name = 'MacosSnapshotEncryptionUnsupportedError';
+  }
+}
+
 /** The status limacvm answers POST and GET /snapshot with. */
 type MacosSnapshotReport = {
   restore: {
@@ -1067,6 +1091,8 @@ function macosSnapshotProgress(
     ...(restore.matchKind && { matchKind: restore.matchKind }),
     ...(restore.source && { source: restore.source }),
     ...(restore.bytes && { totalBytes: restore.bytes, doneBytes: restore.doneBytes ?? 0 }),
+    // A download that has not learned its total yet still reports its progress.
+    ...(!restore.bytes && restore.doneBytes && { doneBytes: restore.doneBytes }),
     ...(restore.reason && { reason: restore.reason }),
     ...(restore.message && { message: restore.message }),
   };
