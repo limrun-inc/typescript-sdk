@@ -391,10 +391,11 @@ export function limrunTools(options: ClientOptions = {}) {
           await withAndroid(instanceId, (c) => c.sendAsset(url));
           return { installed: app };
         }
-        const result = await withIos(instanceId, (c) =>
+        const { bundleId } = await withIos(instanceId, (c) =>
           c.installApp(url, { ...(asset.md5 && { md5: asset.md5 }), launchMode: 'ForegroundIfRunning' }),
         );
-        return { installed: app, ...result };
+        // The install result echoes the signed download URL, which the model must not see.
+        return { installed: app, bundleId };
       },
     }),
 
