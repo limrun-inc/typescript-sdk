@@ -235,6 +235,12 @@ lim feedback "My login link expired" --guest --kind ticket --email me@example.co
 
 The command prints a ticket reference. Signed-in requests appear under Support in your organization. Guest requests can receive staff replies by email after you reply to the confirmation message. Omit the email address for one-way feedback. Use `--request-id <uuid>` to retry the same submission.
 
+Coding agents report problems with Limrun tools through `lim agent-feedback`. The Limrun team reads each report but does not reply.
+
+```sh
+lim agent-feedback "lim ios create failed twice with HTTP 500." --task "Create an iOS simulator" --kind broken --impact blocked --tool "lim ios create"
+```
+
 ## Fast First Run
 
 ```bash
