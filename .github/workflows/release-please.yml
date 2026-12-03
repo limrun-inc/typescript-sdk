@@ -1,4 +1,4 @@
-# Runs release-please in-repo, replacing the hosted Stainless release service.
+# Runs release-please in-repo to version and release the SDK.
 # It opens a versioned release PR for releasable commits on main; merging that
 # PR creates the tag and GitHub release, and publish-npm.yml publishes from the
 # release event. The app token (not GITHUB_TOKEN) is required so the PRs and

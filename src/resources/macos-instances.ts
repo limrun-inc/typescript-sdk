@@ -1,6 +1,3 @@
-// Hand-written following the Stainless resource pattern; a future generation
-// from the OpenAPI spec reconciles with this file.
-
 import { APIResource } from '../core/resource';
 import { APIPromise } from '../core/api-promise';
 import { Items, type ItemsParams, PagePromise } from '../core/pagination';
