@@ -106,6 +106,44 @@ test('--perf starts a performance capture kept for --persist-ttl once the instan
   expect(command.info).toHaveBeenCalledWith('Started persisted performance capture (kept for 24h).');
 });
 
+// Lets delegatedPermissionsFromFlags see the flags, as BaseCommand.setParsedFlags does.
+function keepParsedFlags(command: object) {
+  Object.assign(command, {
+    setParsedFlags(this: { _parsedFlags?: unknown }, flags: Record<string, unknown>) {
+      this._parsedFlags = flags;
+    },
+  });
+}
+
+test('--tunnel-header-from-secret adds secret references and grants the instance read on them', async () => {
+  const { command, create } = setup({
+    tunnel: 'staging',
+    'tunnel-header-from-secret': ['Authorization=proxy-key', 'X-Team=name/team-id'],
+  });
+  keepParsedFlags(command);
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: { permissions: ['secret:name/proxy-key:read', 'secret:name/team-id:read'] },
+        tunnel: 'staging',
+        tunnelHeadersFromSecret: { Authorization: 'name/proxy-key', 'X-Team': 'name/team-id' },
+      },
+    }),
+  );
+});
+
+test('a header in both --tunnel-header and --tunnel-header-from-secret fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'tunnel-header': ['authorization: Bearer x'],
+    'tunnel-header-from-secret': ['Authorization=proxy-key'],
+  });
+  await expect(command.run()).rejects.toThrow(
+    'Header "Authorization" is in both --tunnel-header and --tunnel-header-from-secret.',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
 describe('--connect in the background', () => {
   beforeEach(() => jest.mocked(startDetached).mockReset());
 

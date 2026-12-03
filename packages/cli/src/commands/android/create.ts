@@ -10,7 +10,7 @@ import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseDurationSeconds } from '../../lib/duration';
-import { parseTunnelHeaders } from '../../lib/tunnel-headers';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { type AndroidInstanceCreateParams } from '@limrun/api/resources/android-instances';
 import { instanceToken } from '@limrun/api/instance-token';
@@ -44,6 +44,7 @@ export default class AndroidCreate extends BaseCommand {
     '<%= config.bin %> android create --jurisdiction us --label env=dev',
     '<%= config.bin %> android create --tunnel staging',
     "<%= config.bin %> android create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> android create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> android create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> android create --no-connect',
     '<%= config.bin %> android create --daemon=false',
@@ -105,6 +106,13 @@ export default class AndroidCreate extends BaseCommand {
       description:
         "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
         'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
       multiple: true,
     }),
     'blocked-domain': Flags.string({
@@ -183,8 +191,19 @@ export default class AndroidCreate extends BaseCommand {
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
@@ -248,6 +267,7 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
+      if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
 
       const labels = parseLabels(flags.label);

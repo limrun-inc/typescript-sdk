@@ -13,7 +13,7 @@ import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { formatDurationMs } from '../../lib/duration';
 import { parseDurationSeconds } from '../../lib/duration';
-import { parseTunnelHeaders } from '../../lib/tunnel-headers';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { Ios, type SimulatorAttachResult } from '@limrun/api';
 import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instances';
@@ -38,6 +38,7 @@ export default class IosCreate extends BaseCommand {
     '<%= config.bin %> ios create --force-bundle-id com.example.myapp',
     '<%= config.bin %> ios create --tunnel staging',
     "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> ios create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     '<%= config.bin %> ios create --snapshot-key myapp-main',
     "<%= config.bin %> ios create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> ios create --record --events --app-logs com.example.myapp --persist-ttl 24h',
@@ -94,6 +95,13 @@ export default class IosCreate extends BaseCommand {
       description:
         "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
         'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
       multiple: true,
     }),
     'blocked-domain': Flags.string({
@@ -216,8 +224,19 @@ export default class IosCreate extends BaseCommand {
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
@@ -294,6 +313,7 @@ export default class IosCreate extends BaseCommand {
       if (flags['force-bundle-id']) params.spec!.forceBundleId = flags['force-bundle-id'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
+      if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
       if (flags['snapshot-key']) params.spec!.deviceState = { key: flags['snapshot-key'] };
 
