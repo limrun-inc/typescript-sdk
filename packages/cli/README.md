@@ -1022,7 +1022,7 @@ lim macos create --egress-domain api.example.com --egress-header-from-secret "Au
 ```
 
 No header value is stored with the instance. `--egress-header` values are sent to the instance once it is ready
-and stay in its memory. `--egress-header-from-secret` names an organization secret, which the instance reads
+and stay in its memory; if the instance refuses them, the CLI deletes it, unless `--reuse-if-exists` returned it. `--egress-header-from-secret` names an organization secret, which the instance reads
 itself; the CLI grants its role read on the secret. `--tunnel-header-from-secret` does the same for tunnel
 headers on iOS, Android and macOS.
 

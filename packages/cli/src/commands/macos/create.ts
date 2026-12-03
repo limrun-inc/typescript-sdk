@@ -13,6 +13,7 @@ import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
+import { setEgressHeadersWithRetry } from '../../lib/macos-egress-headers';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -106,7 +107,8 @@ export default class MacosCreate extends BaseCommand {
     'egress-header': Flags.string({
       description:
         "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains. " +
-        'Sent to the instance once it is ready and kept only in its memory, never stored. Repeat to add more.',
+        'Sent to the instance once it is ready and kept only in its memory, never stored. If the instance ' +
+        'refuses them, it is deleted, unless --reuse-if-exists returned it. Repeat to add more.',
       multiple: true,
     }),
     'egress-header-from-secret': Flags.string({
@@ -267,13 +269,31 @@ export default class MacosCreate extends BaseCommand {
         const guest = await this.client.macosInstances.createClient({ instance, logLevel: 'none' });
         try {
           // First, so the restore, the installs and every app they open already send the headers.
-          if (egressHeaderValues) {
+          if (egressHeaders && egressHeaderValues) {
             try {
-              await guest.setEgressHeaders(egressHeaderValues);
+              // Each set replaces the whole one, so it repeats the domains and secret references
+              // the instance was created with.
+              await setEgressHeadersWithRetry(
+                guest,
+                { ...egressHeaders, headers: egressHeaderValues },
+                (line) => this.info(line),
+              );
             } catch (err) {
+              const reason = `Setting the egress headers failed: ${
+                err instanceof Error ? err.message : String(err)
+              }`;
+              // Without its headers the instance is not the one asked for. --reuse-if-exists may have
+              // returned one that was already running, which is left as it is.
+              if (!flags['reuse-if-exists']) {
+                const deleted = await this.client.macosInstances.delete(instance.metadata.id).then(
+                  () => true,
+                  () => false,
+                );
+                if (deleted) this.error(`${reason}\nDeleted macOS instance ${instance.metadata.id}.`);
+              }
               // The instance runs and bills; say which one, so the caller can use or delete it.
               this.error(
-                `Setting the egress headers failed: ${err instanceof Error ? err.message : String(err)}\n` +
+                `${reason}\n` +
                   `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
                   `Delete it with: lim macos delete ${instance.metadata.id}`,
               );

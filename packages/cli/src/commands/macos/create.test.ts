@@ -1,5 +1,6 @@
 import MacosCreate from './create';
 import { openInBrowser } from '../../lib/browser';
+import { egressHeaderRetry } from '../../lib/macos-egress-headers';
 
 jest.mock('../../lib/browser', () => ({ openInBrowser: jest.fn().mockResolvedValue(true) }));
 
@@ -15,6 +16,7 @@ function setup(flags: Record<string, unknown>) {
     status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
   };
   const create = jest.fn().mockResolvedValue(instance);
+  const del = jest.fn().mockResolvedValue(undefined);
   const guest = {
     disconnect: jest.fn(),
     restoreSnapshot: jest.fn().mockResolvedValue({ phase: 'restored', key: 'my-mac' }),
@@ -23,7 +25,11 @@ function setup(flags: Record<string, unknown>) {
     startEventCapture: jest.fn().mockResolvedValue(undefined),
     startPerformanceCapture: jest.fn().mockResolvedValue(undefined),
     installApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.hello' }),
-    setEgressHeaders: jest.fn().mockResolvedValue(['X-Run-Id']),
+    setEgressHeaders: jest.fn(async (set: Record<string, unknown>) => ({
+      headers: {},
+      headersFromSecret: {},
+      ...set,
+    })),
   };
   const createClient = jest.fn().mockResolvedValue(guest);
   const info = jest.fn();
@@ -47,9 +53,9 @@ function setup(flags: Record<string, unknown>) {
     { name: nameFilter, signedDownloadUrl: 'https://storage.example/pr-12-macos.tar.gz', md5: 'abc' },
   ]);
   Object.defineProperty(command, 'client', {
-    value: { macosInstances: { create, createClient }, assets: { getOrUpload, list } },
+    value: { macosInstances: { create, createClient, delete: del }, assets: { getOrUpload, list } },
   });
-  return { command, create, createClient, guest, info, getOrUpload, list };
+  return { command, create, createClient, del, guest, info, getOrUpload, list };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
@@ -177,7 +183,10 @@ test('--egress-header is sent to the ready instance, never put in the spec', asy
     role: { permissions: [] },
     egressHeaders: { domains: ['api.example.com', '*.example.net'] },
   });
-  expect(guest.setEgressHeaders).toHaveBeenCalledWith({ 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' });
+  expect(guest.setEgressHeaders).toHaveBeenCalledWith({
+    domains: ['api.example.com', '*.example.net'],
+    headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+  });
   expect(guest.disconnect).toHaveBeenCalled();
 });
 
@@ -189,7 +198,9 @@ test('sets the egress headers before restoring a snapshot or installing apps', a
     'egress-header': ['X-Run-Id: run-4812'],
   });
   const order: string[] = [];
-  guest.setEgressHeaders.mockImplementation(async () => (order.push('headers'), ['X-Run-Id']));
+  guest.setEgressHeaders.mockImplementation(
+    async () => (order.push('headers'), { domains: [], headers: {}, headersFromSecret: {} }),
+  );
   guest.restoreSnapshot.mockImplementation(
     async () => (order.push('restore'), { phase: 'restored', key: 'my-mac' }),
   );
@@ -267,21 +278,103 @@ test('a malformed --egress-header fails before the instance is created', async (
   expect(create).not.toHaveBeenCalled();
 });
 
-test('failing to set the egress headers names the running instance', async () => {
+test('the egress header set repeats the domains and secret references the instance was created with', async () => {
   const { command, guest } = setup({
     'egress-domain': ['api.example.com'],
+    'egress-header-from-secret': ['Authorization=api-key'],
     'egress-header': ['X-Run-Id: run-4812'],
   });
-  guest.setEgressHeaders.mockRejectedValue(new Error('egress headers are not available on this instance'));
-  Object.assign(command, {
-    error: (message: string) => {
-      throw new Error(message);
-    },
+  await command.run();
+  expect(guest.setEgressHeaders).toHaveBeenCalledWith({
+    domains: ['api.example.com'],
+    headersFromSecret: { Authorization: 'name/api-key' },
+    headers: { 'X-Run-Id': 'run-4812' },
   });
-  await expect(command.run()).rejects.toThrow(
-    /Setting the egress headers failed: egress headers are not available on this instance\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
-  );
-  expect(guest.disconnect).toHaveBeenCalled();
+});
+
+describe('when setting the egress headers fails', () => {
+  const delays = egressHeaderRetry.delaysMs;
+  beforeEach(() => (egressHeaderRetry.delaysMs = [0, 0, 0]));
+  afterEach(() => (egressHeaderRetry.delaysMs = delays));
+
+  const failure = (status: number | undefined, message: string) =>
+    Object.assign(new Error(message), status === undefined ? {} : { status });
+
+  function failing(flags: Record<string, unknown> = {}) {
+    const result = setup({
+      'egress-domain': ['api.example.com'],
+      'egress-header': ['X-Run-Id: run-4812'],
+      ...flags,
+    });
+    Object.assign(result.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return result;
+  }
+
+  it('retries a 502, another 5xx and a network error, then goes on', async () => {
+    const { command, guest, del, info } = failing();
+    guest.setEgressHeaders
+      .mockRejectedValueOnce(failure(502, 'Setting the egress headers failed: 502 secret read timed out'))
+      .mockRejectedValueOnce(failure(500, 'Setting the egress headers failed: 500 boom'))
+      .mockRejectedValueOnce(failure(undefined, 'fetch failed'));
+    await command.run();
+    expect(guest.setEgressHeaders).toHaveBeenCalledTimes(4);
+    expect(info).toHaveBeenCalledWith(
+      'Setting the egress headers failed (Setting the egress headers failed: 502 secret read timed out); retrying in 0s.',
+    );
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('deletes the instance on a refused set, without retrying', async () => {
+    const { command, guest, del } = failing();
+    guest.setEgressHeaders.mockRejectedValue(
+      failure(400, 'Setting the egress headers failed: 400 X-Run-Id is both a value and a secret'),
+    );
+    await expect(command.run()).rejects.toThrow(
+      'Setting the egress headers failed: Setting the egress headers failed: 400 X-Run-Id is both a value and a secret\n' +
+        'Deleted macOS instance macos_test.',
+    );
+    expect(guest.setEgressHeaders).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledWith('macos_test');
+    expect(guest.disconnect).toHaveBeenCalled();
+  });
+
+  it('deletes the instance on a 503, a secret that can never be read, without retrying', async () => {
+    const { command, guest, del } = failing();
+    guest.setEgressHeaders.mockRejectedValue(
+      failure(503, 'Setting the egress headers failed: 503 no secret'),
+    );
+    await expect(command.run()).rejects.toThrow('Deleted macOS instance macos_test.');
+    expect(guest.setEgressHeaders).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledWith('macos_test');
+  });
+
+  it('deletes the instance once the retries run out', async () => {
+    const { command, guest, del } = failing();
+    guest.setEgressHeaders.mockRejectedValue(failure(502, 'Setting the egress headers failed: 502 timeout'));
+    await expect(command.run()).rejects.toThrow('Deleted macOS instance macos_test.');
+    expect(guest.setEgressHeaders).toHaveBeenCalledTimes(4);
+    expect(del).toHaveBeenCalledWith('macos_test');
+  });
+
+  it('keeps an instance --reuse-if-exists may have returned, and names it', async () => {
+    const { command, guest, del } = failing({ 'reuse-if-exists': true, label: ['env=dev'] });
+    guest.setEgressHeaders.mockRejectedValue(failure(400, 'Setting the egress headers failed: 400 refused'));
+    await expect(command.run()).rejects.toThrow(
+      /Setting the egress headers failed: .*400 refused\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test/,
+    );
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('names the running instance when deleting it fails too', async () => {
+    const { command, guest, del } = failing();
+    guest.setEgressHeaders.mockRejectedValue(failure(400, 'Setting the egress headers failed: 400 refused'));
+    del.mockRejectedValue(new Error('network down'));
+    await expect(command.run()).rejects.toThrow(/macOS instance macos_test is running/);
+  });
 });
 
 test('--reuse-if-exists asks the guest to restore, which keeps a disk that already restored', async () => {
