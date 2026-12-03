@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import process from 'process';
 import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
-import { writeConfig, CONFIG_KEYS, PENDING_LOGIN_FILE } from './config';
+import { writeConfig, readStoredApiKey, CONFIG_KEYS, PENDING_LOGIN_FILE } from './config';
 import {
   captureTelemetry,
   getTelemetryInstallationId,
@@ -20,6 +20,7 @@ interface LoginOptions {
   version: string;
   log?: (message: string) => void;
   configWriter?: typeof writeConfig;
+  storedApiKey?: typeof readStoredApiKey;
   opener?: (url: string) => Promise<unknown> | unknown;
   fetcher?: typeof fetch;
   hostname?: string;
@@ -68,6 +69,7 @@ type LoginRuntimeOptions = Omit<LoginOptions, 'apiEndpoint' | 'consoleEndpoint' 
 
 class RetryableLoginError extends Error {}
 class LoginTimeoutError extends Error {}
+class SessionGoneError extends Error {}
 
 export function isLoginRequiredError(err: unknown): boolean {
   if (err instanceof AuthenticationError) {
@@ -157,18 +159,27 @@ async function beginLogin(options: LoginOptions): Promise<{ pending: PendingLogi
 }
 
 /** Waits until the user approves or the session expires. Either outcome consumes the stored session. */
-async function collectLogin(pending: PendingLogin, options: LoginOptions): Promise<CollectedToken> {
-  const { configWriter = writeConfig, fetcher = fetch, pendingLoginFile = PENDING_LOGIN_FILE } = options;
+async function collectLogin(pending: PendingLogin, options: LoginOptions): Promise<void> {
+  const {
+    configWriter = writeConfig,
+    storedApiKey = readStoredApiKey,
+    fetcher = fetch,
+    pendingLoginFile = PENDING_LOGIN_FILE,
+  } = options;
   let token: CollectedToken;
   try {
     token = await pollUntilApproved(fetcher, pending.apiEndpoint, pending, Date.parse(pending.expiresAt));
   } catch (err) {
+    // The backend answers 410 for a session another `lim login` already collected.
+    // That login removed the stored session and saved the key, so this one is done too.
+    if (err instanceof SessionGoneError && !fs.existsSync(pendingLoginFile) && storedApiKey()) {
+      return;
+    }
     fs.rmSync(pendingLoginFile, { force: true });
     throw err;
   }
   configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
   fs.rmSync(pendingLoginFile, { force: true });
-  return token;
 }
 
 export function readPendingLogin(pendingLoginFile = PENDING_LOGIN_FILE): PendingLogin | null {
@@ -295,7 +306,7 @@ async function pollForToken(
     return null;
   }
   if (response.status === 410) {
-    throw new Error('CLI login session expired. Run `lim login` again to retry.');
+    throw new SessionGoneError('CLI login session expired. Run `lim login` again to retry.');
   }
   if (!response.ok) {
     const message = `Failed while waiting for CLI login approval: ${await responseMessage(response)}`;

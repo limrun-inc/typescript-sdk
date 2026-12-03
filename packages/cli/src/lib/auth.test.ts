@@ -227,6 +227,26 @@ describe('resumable login', () => {
     expect(String(fetcher.mock.calls[0][0])).toBe('https://api.example.test/authn/cli/sessions');
   });
 
+  it('finishes when another lim login collects the same session first', async () => {
+    fs.writeFileSync(pendingLoginFile, JSON.stringify(stored(inOneMinute())));
+    // The other process saves the key and removes the stored session; the backend then answers 410.
+    const fetcher = jest.fn(async () => {
+      fs.rmSync(pendingLoginFile);
+      return jsonResponse(410, { message: 'session expired or not found' });
+    });
+
+    await expect(
+      loginWithOptions({
+        ...endpoints,
+        fetcher,
+        configWriter: jest.fn(),
+        storedApiKey: () => 'lim_saved_by_other_login',
+        opener: jest.fn(),
+        pendingLoginFile,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it('drops the stored session when the backend expires it', async () => {
     const fetcher = jest
       .fn()

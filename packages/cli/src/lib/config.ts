@@ -56,6 +56,11 @@ function writeRawConfig(config: Record<string, string>): void {
   fs.writeFileSync(CONFIG_FILE, yaml.dump(config), { mode: 0o600 });
 }
 
+/** The key `lim login` or `set-api-key` saved, ignoring `LIM_API_KEY`. */
+export function readStoredApiKey(): string {
+  return readRawConfig()[CONFIG_KEYS.apiKey] ?? '';
+}
+
 export function readConfig(): LimConfig {
   const raw = readRawConfig();
   return {
