@@ -1,7 +1,7 @@
 {
   "name": "@limrun/ai-sdk",
-  "version": "0.1.0",
-  "description": "Limrun iOS simulator and Android emulator tools for the Vercel AI SDK.",
+  "version": "0.2.0",
+  "description": "Vercel AI SDK tools that drive one Limrun iOS simulator or Android emulator.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,14 +31,13 @@
     "directory": "packages/ai-sdk"
   },
   "license": "MIT",
-  "dependencies": {
-    "@limrun/api": "^0.82.0"
-  },
   "peerDependencies": {
+    "@limrun/api": ">=0.82.0 <1",
     "ai": "^7.0.0",
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
+    "@limrun/api": "^0.82.0",
     "@types/node": "^22",
     "ai": "^7.0.0",
     "eslint": "^9.39.1",

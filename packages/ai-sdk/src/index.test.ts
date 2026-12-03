@@ -1,78 +1,47 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const api = vi.hoisted(() => {
-  const ready = { status: { state: 'ready', apiUrl: 'https://device', token: 'tok' } };
-  const iosClient = {
-    performActions: vi.fn(async () => ({ results: [] })),
-    screenshot: vi.fn(async () => ({ base64: 'aW1n', width: 390, height: 844 })),
-    elementTreeRaw: vi.fn(async () => '[{"AXLabel":"Search"}]'),
-    installApp: vi.fn(async (url: string) => ({ url, bundleId: 'com.example.app' })),
-    disconnect: vi.fn(),
-  };
-  const iosInstances = { get: vi.fn(async () => ready), create: vi.fn(), delete: vi.fn() };
-  const androidInstances = { get: vi.fn(async () => ready), create: vi.fn(), delete: vi.fn() };
-  const assets = { list: vi.fn() };
-  return { iosClient, iosInstances, androidInstances, assets };
-});
-
-vi.mock('@limrun/api', () => ({
-  default: class {
-    iosInstances = api.iosInstances;
-    androidInstances = api.androidInstances;
-    assets = api.assets;
-  },
-  createInstanceClient: vi.fn(),
-  Ios: { createInstanceClient: vi.fn(async () => api.iosClient) },
-}));
-
-const { limrunTools } = await import('./index');
+import type { Ios, InstanceClient } from '@limrun/api';
+import { describe, expect, it, vi } from 'vitest';
+import { androidTools, iosTools } from './index';
 
 const call = { toolCallId: 'call-1', messages: [] };
 
-beforeEach(() => vi.clearAllMocks());
+function iosClient() {
+  return {
+    performActions: vi.fn(async () => ({ results: [] })),
+    screenshot: vi.fn(async () => ({ base64: 'aW1n', width: 390, height: 844 })),
+    elementTreeRaw: vi.fn(async () => '[{"AXLabel":"Search"}]'),
+    listApps: vi.fn(async () => [
+      { bundleId: 'com.example', name: 'Example', installType: 'user', icon: 'iVBORw0KGgo' },
+    ]),
+  } as unknown as Ios.InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+}
 
-describe('limrunTools', () => {
-  it('converts MCP-shaped ios-use actions to one performActions batch', async () => {
-    const tools = limrunTools();
-    await tools['ios-use'].execute!(
-      {
-        instanceId: 'ios_1',
-        actions: [
-          { kind: 'tap', selector: { AXLabel: 'Search' } },
-          { kind: 'tap', x: 10, y: 20 },
-          { kind: 'type', text: 'weather', pressEnter: true },
-          { kind: 'scroll', scrollDirection: 'down', scrollAmount: 300 },
-          { kind: 'wait', duration: 500 },
-        ],
-      },
-      call,
-    );
+function androidClient(dataUri = 'data:image/png;base64,cG5n') {
+  return {
+    screenshot: vi.fn(async () => ({ dataUri })),
+    getElementTree: vi.fn(async () => ({ xml: '<hierarchy/>', nodes: [] })),
+    setText: vi.fn(async () => ({ textLength: 5 })),
+  } as unknown as InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+}
 
-    expect(api.iosClient.performActions).toHaveBeenCalledWith([
+describe('iosTools', () => {
+  it('passes SDK-shaped actions to performActions unchanged', async () => {
+    const client = iosClient();
+    const actions: Ios.PerformAction[] = [
       { type: 'tapElement', selector: { AXLabel: 'Search' } },
-      { type: 'tap', x: 10, y: 20 },
-      { type: 'typeText', text: 'weather', pressEnter: true },
-      { type: 'scroll', direction: 'down', pixels: 300, coordinate: undefined, momentum: undefined },
-      { type: 'wait', durationMs: 500 },
-    ]);
-    expect(api.iosClient.disconnect).toHaveBeenCalled();
+      { type: 'typeText', text: 'limrun', pressEnter: true },
+      { type: 'scroll', direction: 'down', pixels: 300 },
+    ];
+    await iosTools(client).performActions.execute!({ actions }, call);
+
+    expect(client.performActions).toHaveBeenCalledWith(actions);
   });
 
-  it('rejects a tap without a selector or coordinates and still disconnects', async () => {
-    const tools = limrunTools();
-    await expect(
-      tools['ios-use'].execute!({ instanceId: 'ios_1', actions: [{ kind: 'tap', x: 10 }] }, call),
-    ).rejects.toThrow('tap needs a selector, or both x and y.');
-    expect(api.iosClient.performActions).not.toHaveBeenCalled();
-    expect(api.iosClient.disconnect).toHaveBeenCalled();
-  });
+  it('sends the screenshot to the model as an image and the tree as text', async () => {
+    const { screenshot } = iosTools(iosClient());
+    const output = await screenshot.execute!({}, call);
+    const modelOutput = await screenshot.toModelOutput!({ toolCallId: 'call-1', input: {}, output });
 
-  it('sends the screenshot to the model as an image', async () => {
-    const tools = limrunTools();
-    const tool = tools['ios-screenshot-and-element-tree'];
-    const output = await tool.execute!({ instanceId: 'ios_1' }, call);
-
-    expect(tool.toModelOutput!({ toolCallId: 'call-1', input: { instanceId: 'ios_1' }, output })).toEqual({
+    expect(modelOutput).toEqual({
       type: 'content',
       value: [
         {
@@ -84,69 +53,24 @@ describe('limrunTools', () => {
     });
   });
 
-  it('maps create apps to URL and asset-name initial assets', async () => {
-    api.iosInstances.create.mockResolvedValue({
-      metadata: { id: 'ios_1', createdAt: 'now' },
-      status: { state: 'ready' },
-    });
-    const tools = limrunTools();
-    const result = await tools['create-ios-simulator'].execute!(
-      { apps: ['my-app', 'https://example.com/app.zip'] },
-      call,
-    );
+  it('lists apps without their icons', async () => {
+    const result = await iosTools(iosClient()).listApps.execute!({}, call);
 
-    expect(api.iosInstances.create).toHaveBeenCalledWith({
-      wait: true,
-      metadata: { labels: { 'created-by': 'ai-sdk' } },
-      spec: {
-        initialAssets: [
-          { kind: 'App', source: 'AssetName', assetName: 'my-app' },
-          { kind: 'App', source: 'URL', url: 'https://example.com/app.zip' },
-        ],
-      },
-    });
-    expect(result).toEqual({ instanceId: 'ios_1', state: 'ready', createdAt: 'now' });
+    expect(result).toEqual({ apps: [{ bundleId: 'com.example', name: 'Example', installType: 'user' }] });
+  });
+});
+
+describe('androidTools', () => {
+  it('types into the focused field when setText has no target', async () => {
+    const client = androidClient();
+    await androidTools(client).setText.execute!({ text: 'hello' }, call);
+
+    expect(client.setText).toHaveBeenCalledWith(undefined, 'hello');
   });
 
-  it('lists apps for the platform and apps without a platform', async () => {
-    api.assets.list.mockResolvedValue([
-      { name: 'ios-app', platform: 'ios' },
-      { name: 'android-app', platform: 'android' },
-      { name: 'any-app' },
-    ]);
-    const tools = limrunTools();
-    const result = await tools['list-apps'].execute!({ platform: 'ios' }, call);
+  it('rejects a screenshot that is not a base64 data URI', async () => {
+    const { screenshot } = androidTools(androidClient('https://example.com/shot.png'));
 
-    expect(api.assets.list).toHaveBeenCalledWith({ kindFilter: 'App', limit: 500 });
-    expect(result).toEqual({ apps: ['ios-app', 'any-app'] });
-  });
-
-  it('installs an iOS app without returning its signed download URL', async () => {
-    const signed = 'https://storage/app.zip?X-Amz-Signature=secret';
-    api.assets.list.mockResolvedValue([{ name: 'app.zip', platform: 'ios', signedDownloadUrl: signed }]);
-    const tools = limrunTools();
-    const result = await tools['install-app'].execute!({ instanceId: 'ios_x', app: 'app.zip' }, call);
-
-    expect(api.iosClient.installApp).toHaveBeenCalledWith(signed, { launchMode: 'ForegroundIfRunning' });
-    expect(result).toEqual({ installed: 'app.zip', bundleId: 'com.example.app' });
-  });
-
-  it('routes delete-instance by ID prefix and rejects unknown IDs', async () => {
-    const tools = limrunTools();
-    await tools['delete-instance'].execute!({ instanceId: 'android_1' }, call);
-
-    expect(api.androidInstances.delete).toHaveBeenCalledWith('android_1');
-    expect(api.iosInstances.delete).not.toHaveBeenCalled();
-    await expect(tools['delete-instance'].execute!({ instanceId: 'xcode_1' }, call)).rejects.toThrow(
-      'Expected an ID that starts with "ios_" or "android_".',
-    );
-  });
-
-  it('fails device tools when the instance is not ready', async () => {
-    api.iosInstances.get.mockResolvedValueOnce({ status: { state: 'creating' } } as never);
-    const tools = limrunTools();
-    await expect(
-      tools['ios-open-url'].execute!({ instanceId: 'ios_1', url: 'https://x' }, call),
-    ).rejects.toThrow('Instance ios_1 is creating, not ready.');
+    await expect(screenshot.execute!({}, call)).rejects.toThrow('not a base64 data URI');
   });
 });

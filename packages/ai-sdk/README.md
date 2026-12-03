@@ -1,52 +1,66 @@
 # @limrun/ai-sdk
 
-Limrun tools for the [Vercel AI SDK](https://ai-sdk.dev). They let a model create cloud iOS simulators and Android emulators, look at the screen, drive the UI, and delete the devices when it is done.
-
-The tool names and input schemas match the [Limrun remote MCP server](https://docs.limrun.com/docs/agents/remote-mcp), so prompts written for one work with the other.
+[Vercel AI SDK](https://ai-sdk.dev) tools that drive one Limrun iOS simulator or Android emulator. Your code creates the device, hands the model tools bound to it, and deletes it when the run ends. The model never sees an instance ID or your API key, so it can act only on that device.
 
 ## Install
 
 ```sh
-npm install @limrun/ai-sdk ai zod
+npm install @limrun/ai-sdk @limrun/api ai zod
 ```
 
-Set `LIM_API_KEY` to an API key from the Limrun console (**Settings**, **API Keys**), or pass `apiKey` to `limrunTools()`.
+Set `LIM_API_KEY` to an API key from the Limrun console (**Settings**, **API Keys**). Only your code uses it, to create and delete the device.
 
 ## Example
 
 ```ts
 import { generateText, stepCountIs } from 'ai';
-import { limrunTools } from '@limrun/ai-sdk';
+import Limrun, { Ios } from '@limrun/api';
+import { iosTools } from '@limrun/ai-sdk';
 
-const { text } = await generateText({
-  model: 'anthropic/claude-sonnet-5.5',
-  tools: limrunTools(),
-  stopWhen: stepCountIs(20),
-  prompt:
-    'Create an iOS simulator, open https://lim.run in Safari, ' +
-    'tell me what the page heading says, then delete the simulator.',
+const lim = new Limrun();
+const instance = await lim.iosInstances.create({ wait: true });
+const client = await Ios.createInstanceClient({
+  apiUrl: instance.status.apiUrl!,
+  token: instance.status.token!,
 });
 
-console.log(text);
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools: iosTools(client),
+    stopWhen: stepCountIs(20),
+    prompt: 'Open https://lim.run in Safari and tell me what the page heading says.',
+  });
+  console.log(text);
+} finally {
+  client.disconnect();
+  await lim.iosInstances.delete(instance.metadata.id);
+}
 ```
+
+For Android, create the instance with `lim.androidInstances.create`, connect with `createInstanceClient` from `@limrun/api`, and pass the client to `androidTools`.
 
 ## Tools
 
-| Tool                                              | What it does                                                                                                                 |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `create-ios-simulator`, `create-android-emulator` | Create a device and wait until it is ready. Optional `apps` (asset names or public URLs), `inactivityTimeout`, and `tunnel`. |
-| `list-instances`                                  | List the ready iOS simulators and Android emulators of the organization.                                                     |
-| `get-instance-status`                             | Get the state and error message of one instance.                                                                             |
-| `delete-instance`                                 | Delete an instance. This is the only destructive tool.                                                                       |
-| `list-apps`                                       | List the app asset names for a platform.                                                                                     |
-| `install-app`                                     | Install an app asset on a running instance. iOS installs also launch the app.                                                |
-| `ios-screenshot-and-element-tree`                 | Screenshot (sent to the model as an image) and accessibility tree.                                                           |
-| `ios-use`                                         | Batched taps, typing, scrolling, keys, buttons, and raw touches.                                                             |
-| `ios-open-url`, `ios-app`, `ios-logs`             | Open a URL or deeplink, list/launch/terminate apps, read app logs.                                                           |
-| `android-screenshot-and-element-tree`             | Screenshot (sent to the model as an image) and UIAutomator XML.                                                              |
-| `android-use`                                     | Taps, text, keys, scrolling, and element search. Returns a screenshot.                                                       |
-| `android-open-url`                                | Open a URL or deeplink.                                                                                                      |
+The tool names and inputs follow the methods of the `@limrun/api` instance clients.
 
-Each device tool takes the `instanceId` that a create tool returned, and opens a new connection to the device for each call. Instances created by these tools have the label `created-by: ai-sdk`.
+| `iosTools(client)`                      | What it does                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                                                                                          |
+| `performActions`                        | Runs a batch of actions in order, in the shape of `client.performActions`: taps, element actions, typing, keys, scrolling, waits, buttons, and raw touches. |
+| `openUrl`                               | Opens a URL in Safari or a deeplink in its app.                                                                                                             |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps by bundle ID.                                                                                                                |
+| `appLogTail`                            | Reads an app's last log lines.                                                                                                                              |
 
-The remote MCP server has some tools that this package does not include: `stream-device` and the other MCP UI tools, `get-agent-skill`, and the recording and StoreKit actions of `ios-use` and `android-use`. To build apps or upload local files, use the [`lim` CLI](https://docs.limrun.com/docs/agents/cli).
+| `androidTools(client)`                  | What it does                                                       |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| `screenshot`                            | Screenshot (sent to the model as an image) and UIAutomator XML.    |
+| `tap`, `setText`, `pressKey`            | Taps or types at an element selector or a point, or presses a key. |
+| `scrollScreen`, `scrollElement`         | Scrolls the screen or a container.                                 |
+| `findElement`                           | Finds the elements that match a selector.                          |
+| `openUrl`                               | Opens a URL or deeplink.                                           |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps by package name.                    |
+
+Each factory returns a plain object, so you can pass a subset of the tools. The tools use the client you pass and do not disconnect it.
+
+To let a model create and delete devices itself, or to drive macOS virtual machines, connect the AI SDK MCP client to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp) instead.
