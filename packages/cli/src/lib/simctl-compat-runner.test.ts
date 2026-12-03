@@ -245,10 +245,24 @@ describe('SimctlCompat', () => {
   });
 });
 
+describe('device details', () => {
+  it('asks a simulator again until it reports its OS version', async () => {
+    const { compat, deps } = setup([instance(READY_ID, 'ready')], {
+      [READY_ID]: { model: 'iPhone 16 Pro' },
+    });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(deps.connect).toHaveBeenCalledTimes(1);
+    expect(deps.loadDetails()[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+  });
+});
+
 describe('helpers', () => {
   it('finds the device argument after options', () => {
     expect(deviceArgIndex(['--console', '-w', 'booted', 'x'])).toBe(2);
     expect(deviceArgIndex(['-v'])).toBe(-1);
+    expect(deviceArgIndex(['--disabled-jobs', 'com.apple.x', 'booted'], new Set(['--disabled-jobs']))).toBe(
+      2,
+    );
   });
 
   it('wraps a DER certificate as PEM and keeps PEM as is', () => {

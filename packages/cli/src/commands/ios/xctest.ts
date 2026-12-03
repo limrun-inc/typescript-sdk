@@ -76,8 +76,6 @@ export default class IosXctest extends BaseCommand {
       const json = this.isJsonEnabled();
       const abort = new AbortController();
       const stop = () => abort.abort();
-      process.once('SIGINT', stop);
-      process.once('SIGTERM', stop);
       let summary: XctestSummaryEvent | undefined;
       try {
         this.info(`Syncing ${productsDir} to instance ${target.id}...`);
@@ -86,6 +84,9 @@ export default class IosXctest extends BaseCommand {
         this.info(
           `Sync completed in ${formatDurationMs(Date.now() - syncStart)} (${formatBytes(bytesSent)} sent).`,
         );
+        // Only the run stops cleanly on a signal; until it starts, a signal ends the process.
+        process.once('SIGINT', stop);
+        process.once('SIGTERM', stop);
         this.info(`Running ${xctestrun.name}...`);
         if (!json) this.output('');
         const events = client.runXctest(

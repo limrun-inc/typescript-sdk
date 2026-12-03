@@ -149,9 +149,20 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   );
 }
 
-/** The first argument that is not an option: where simctl subcommands take the device. */
-export function deviceArgIndex(args: string[]): number {
-  return args.findIndex((arg) => !arg.startsWith('-'));
+/** simctl boot options that may take their value as the next argument. */
+const BOOT_VALUE_OPTIONS = new Set(['--arch', '--disabled-jobs', '--enabled-jobs']);
+
+/**
+ * The first argument that is not an option or an option's value: where simctl subcommands take
+ * the device.
+ */
+export function deviceArgIndex(args: string[], valueOptions: ReadonlySet<string> = new Set()): number {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (!arg.startsWith('-')) return i;
+    if (valueOptions.has(arg)) i++;
+  }
+  return -1;
 }
 
 /** A DER certificate as PEM; PEM text is returned as is. */
@@ -250,13 +261,16 @@ export class SimctlCompat {
 
   /**
    * Every instance as a device, with what its simulator reports about itself. Simulators not seen
-   * before are asked once, and the answer is kept, since it never changes for an instance.
+   * before are asked until they report both model and OS version, which never change for an
+   * instance.
    */
   private async devices(): Promise<SimDevice[]> {
     const instances = await this.instances();
     const details = this.deps.loadDetails();
     const unknown = instances.filter(
-      (instance) => instance.status.state === 'ready' && !details[instance.metadata.id]?.model,
+      (instance) =>
+        instance.status.state === 'ready' &&
+        !(details[instance.metadata.id]?.model && details[instance.metadata.id]?.osVersion),
     );
     let changed = false;
     await mapLimit(unknown, DETAILS_CONCURRENCY, async (instance) => {
@@ -426,7 +440,7 @@ export class SimctlCompat {
   }
 
   private async boot(args: string[]): Promise<number> {
-    await this.waitForReady(await this.resolve(args[deviceArgIndex(args)]));
+    await this.waitForReady(await this.resolve(args[deviceArgIndex(args, BOOT_VALUE_OPTIONS)]));
     return 0;
   }
 
