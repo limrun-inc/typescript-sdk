@@ -7,6 +7,7 @@ import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
+import { CLI_USER_AGENT } from '../../lib/user-agent';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseDurationSeconds } from '../../lib/duration';
@@ -271,6 +272,7 @@ export default class AndroidCreate extends BaseCommand {
           apiUrl: instance.status.apiUrl,
           token: instanceToken(instance),
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
+          userAgent: CLI_USER_AGENT,
         });
         try {
           const started = await startPersistedCaptures(captureClient, {
@@ -370,6 +372,7 @@ export default class AndroidCreate extends BaseCommand {
           adbUrl: instance.status.adbWebSocketUrl,
           token: instanceToken(instance),
           adbPath: flags['adb-path'],
+          userAgent: CLI_USER_AGENT,
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 
