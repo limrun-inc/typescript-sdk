@@ -701,6 +701,11 @@ describe('headless device stream', () => {
     const request = socket.sent.at(-1)!;
     socket.message({ type: 'screenshotResult', id: request.id, base64: 'cG5n' });
     await expect(result).resolves.toEqual({ dataUri: 'data:image/png;base64,cG5n' });
+    const fullSize = client.screenshot(undefined, { format: 'png', size: 'full' });
+    const fullSizeRequest = socket.sent.at(-1)!;
+    expect(fullSizeRequest).toMatchObject({ type: 'screenshot', format: 'png', size: 'full' });
+    socket.message({ type: 'screenshotResult', id: fullSizeRequest.id, base64: 'cG5n' });
+    await expect(fullSize).resolves.toEqual({ dataUri: 'data:image/png;base64,cG5n' });
     detach();
     expect(video.srcObject).toBeNull();
     client.dispose();
