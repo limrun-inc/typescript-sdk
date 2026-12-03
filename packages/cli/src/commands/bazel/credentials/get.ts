@@ -22,7 +22,9 @@ export default class BazelCredentialsGet extends Command {
     await readStdin();
     const config = readConfig();
     if (!config.apiKey) {
-      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.');
+      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.', {
+        code: 'not_authenticated',
+      });
     }
     const client = new Limrun({
       apiKey: config.apiKey,

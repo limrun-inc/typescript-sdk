@@ -1,4 +1,4 @@
-import { commandTelemetryProperties } from './command-telemetry';
+import { commandTelemetryProperties, sampledIn } from './command-telemetry';
 
 describe('commandTelemetryProperties', () => {
   it('records flag names without values, and drops undeclared tokens', () => {
@@ -15,7 +15,7 @@ describe('commandTelemetryProperties', () => {
       argv: ['--id=ios_secret_value', '--json', '--no-daemon', '-qnjfoo', '--constructor', '--', '--id'],
       error: undefined,
       durationMs: 812.4,
-      env: { CLAUDECODE: '1' },
+      env: { CLAUDECODE: '1', LIM_NESTED: '1', SHELL: '/bin/zsh', TERM_PROGRAM: 'iTerm.app' },
       stdoutIsTTY: false,
     });
 
@@ -28,6 +28,10 @@ describe('commandTelemetryProperties', () => {
       agent: 'claude-code',
       is_ci: false,
       is_tty: false,
+      is_nested: true,
+      shell: 'zsh',
+      terminal: 'iTerm.app',
+      sample_rate: 0.1,
     });
     expect(JSON.stringify(properties)).not.toContain('secret');
   });
@@ -90,5 +94,52 @@ describe('commandTelemetryProperties', () => {
         env: {},
       }),
     ).toMatchObject({ outcome: 'succeeded', exit_code: 0, error_category: undefined });
+  });
+
+  it('reports error codes and class names, never text that could carry a value', () => {
+    const category = (error: Error) =>
+      commandTelemetryProperties({
+        id: 'ios:tap',
+        commandFlags: {},
+        argv: [],
+        error,
+        durationMs: 1,
+        env: {},
+      })['error_category'];
+    const notAuthenticated = Object.assign(new Error('Not authenticated.'), {
+      code: 'not_authenticated',
+      oclif: { exit: 2 },
+    });
+    class RemoteSkillsError extends Error {
+      override name = 'RemoteSkillsError';
+    }
+
+    expect(category(notAuthenticated)).toBe('not_authenticated');
+    expect(category(Object.assign(new Error('x'), { code: 'Failed for /Users/alice' }))).toBe('unknown');
+    expect(category(new RemoteSkillsError('https://private.example.test'))).toBe('RemoteSkillsError');
+    expect(category(new Error('plain'))).toBe('unknown');
+  });
+
+  it('sends every failure and a sample of successes', () => {
+    const failed = commandTelemetryProperties({
+      id: 'ios:tap',
+      commandFlags: {},
+      argv: [],
+      error: new Error('boom'),
+      durationMs: 1,
+      env: {},
+    });
+    const succeeded = commandTelemetryProperties({
+      id: 'ios:tap',
+      commandFlags: {},
+      argv: [],
+      error: undefined,
+      durationMs: 1,
+      env: {},
+    });
+
+    expect(sampledIn(failed, 0.99)).toBe(true);
+    expect(sampledIn(succeeded, 0.05)).toBe(true);
+    expect(sampledIn(succeeded, 0.5)).toBe(false);
   });
 });

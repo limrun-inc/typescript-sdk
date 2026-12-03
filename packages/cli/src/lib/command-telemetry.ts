@@ -1,4 +1,5 @@
 // Builds the cli_command_completed event that the oclif finally hook sends once per invocation.
+import path from 'node:path';
 import { detectAgent } from './agent';
 import { envFlagSet, telemetryErrorCategory, type TelemetryProperties } from './telemetry';
 
@@ -46,13 +47,32 @@ function commandExitCode(error: Error | undefined): number {
   return typeof exit === 'number' ? exit : 1;
 }
 
+// Agents run status and read commands in tight loops, so an event for every success would flood
+// analytics. Successes are sampled and carry sample_rate, so counts scale back up; failures always
+// send.
+const SUCCESS_SAMPLE_RATE = 0.1;
+
+// Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
+// to send. Anything that does not look like one may carry a value and is reported as `unknown`.
+const ERROR_CODE = /^[a-z][a-z0-9_]{1,47}$/;
+const ERROR_CLASS = /^[A-Z][A-Za-z]{1,47}Error$/;
+
 function commandErrorCategory(error: Error): string {
   // oclif's flag and argument parse failures carry the parse result.
   if ('parse' in error) return 'usage';
+  // Our own codes, such as `not_authenticated`, and the instance's, such as `no_focused_element`.
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && ERROR_CODE.test(code)) return code;
   const category = telemetryErrorCategory(error);
+  if (category !== 'unknown') return category;
   // this.error() raises an oclif CLIError: the command itself refused, as with a missing instance.
-  if (category === 'unknown' && 'oclif' in error) return 'command';
-  return category;
+  if ('oclif' in error) return 'command';
+  return ERROR_CLASS.test(error.name) && error.name !== 'Error' ? error.name : 'unknown';
+}
+
+/** A short identifier such as `zsh` or `iTerm.app`, or undefined when the value could be anything. */
+function plainToken(value: string | undefined): string | undefined {
+  return value && /^[A-Za-z0-9._-]{1,32}$/.test(value) ? value : undefined;
 }
 
 function operationName(run: CompletedCommand): string {
@@ -77,5 +97,16 @@ export function commandTelemetryProperties(run: CompletedCommand): TelemetryProp
     agent: detectAgent(env) ?? 'none',
     is_ci: envFlagSet(env['CI']),
     is_tty: run.stdoutIsTTY ?? Boolean(process.stdout.isTTY),
+    // bin/run.js sets LIM_NESTED when another lim process started this one.
+    is_nested: envFlagSet(env['LIM_NESTED']),
+    arch: process.arch,
+    shell: plainToken(env['SHELL'] && path.basename(env['SHELL'])),
+    terminal: plainToken(env['TERM_PROGRAM']),
+    sample_rate: exitCode === 0 ? SUCCESS_SAMPLE_RATE : 1,
   };
+}
+
+/** Whether this run's event is sent; `random` is in [0, 1). */
+export function sampledIn(properties: TelemetryProperties, random: number = Math.random()): boolean {
+  return random < (typeof properties['sample_rate'] === 'number' ? properties['sample_rate'] : 1);
 }

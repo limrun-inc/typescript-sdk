@@ -1489,15 +1489,16 @@ The CLI reads configuration from multiple sources (in order of precedence):
 ## Telemetry
 
 The CLI sends privacy-safe product events for authentication, skill installation,
-and the `lim run` lifecycle. After every
-command it also sends one `cli_command_completed` event: the command name, the
-names of the flags you passed, whether it succeeded, its exit code, a coarse
-error category, how long it took, whether CI or a terminal ran it, and the name
-of the AI coding agent that ran it, if any. A background process sends every
-event, so the command never waits for it. A command stopped by a signal such as
-Ctrl-C sends no completion event. The CLI never sends flag values, command arguments, file or
-repository paths, hostnames, email addresses, API keys, tokens, or raw error
-messages.
+and the `lim run` lifecycle. After a command it also sends a `cli_command_completed`
+event with the command name, the names of the flags you passed, the outcome and
+exit code, an error code or error class, and how long it took. The event also
+records your CPU architecture, shell and terminal app, whether CI ran the
+command, and whether another `lim` started it. It names the AI coding agent that
+ran it, if any. Every failed command sends this event; one in ten successful
+commands does. A background process sends every event, so the command never
+waits for it. A command stopped by a signal such as Ctrl-C sends no completion
+event. The CLI never sends flag values, command arguments, file or repository
+paths, hostnames, email addresses, API keys, tokens, or error messages.
 
 API requests carry the CLI version in their `User-Agent`, followed by
 `Agent/<name>` when an AI coding agent runs the CLI. Set `AI_AGENT` to name your

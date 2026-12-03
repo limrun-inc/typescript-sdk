@@ -359,7 +359,9 @@ export abstract class BaseCommand extends Command {
         // Without any stored or passed credential the user never logged in;
         // "session expired" would be wrong and auto-login a surprise.
         if (!this.parsedFlags?.['api-key'] && !config.apiKey) {
-          this.error('Not authenticated. Run `lim login` first, or provide --api-key.');
+          this.error('Not authenticated. Run `lim login` first, or provide --api-key.', {
+            code: 'not_authenticated',
+          });
         }
         // An explicit key (--api-key, LIM_API_KEY) stays in use after a login,
         // so logging in cannot fix its rejection.

@@ -63,4 +63,8 @@ async function handleError(error) {
   process.exitCode = error.oclif?.exit ?? 1;
 }
 
+// Telemetry reports a lim started by another lim, such as one run from a shell `lim` opened.
+process.env.LIM_NESTED = process.env.LIM_CLI ? '1' : '';
+process.env.LIM_CLI = '1';
+
 run(process.argv.slice(2), __dirname).catch(handleError).finally(flush);
