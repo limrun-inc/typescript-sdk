@@ -173,19 +173,21 @@ test('--tunnel-header-from-secret adds secret references and grants the instance
   );
 });
 
-test('--egress-header is sent to the ready instance, never put in the spec', async () => {
+test('the egress set is sent to the ready instance in one call, never put in the create request', async () => {
   const { command, create, guest } = setup({
     'egress-domain': ['api.example.com', '*.example.net'],
     'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+    'egress-header-from-secret': ['Authorization=api-key'],
   });
+  keepParsedFlags(command);
   await command.run();
-  expect(create.mock.calls[0][0].spec).toEqual({
-    role: { permissions: [] },
-    egressHeaders: { domains: ['api.example.com', '*.example.net'] },
-  });
+  expect(create.mock.calls[0][0].spec).toEqual({ role: { permissions: ['secret:name/api-key:read'] } });
+  expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('run-4812');
+  expect(guest.setEgressHeaders).toHaveBeenCalledTimes(1);
   expect(guest.setEgressHeaders).toHaveBeenCalledWith({
     domains: ['api.example.com', '*.example.net'],
     headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+    headersFromSecret: { Authorization: 'name/api-key' },
   });
   expect(guest.disconnect).toHaveBeenCalled();
 });
@@ -209,38 +211,76 @@ test('sets the egress headers before restoring a snapshot or installing apps', a
   expect(order).toEqual(['headers', 'restore', 'install']);
 });
 
-test('--egress-header-from-secret puts secret references in the spec and grants read on them', async () => {
-  const { command, create, createClient } = setup({
-    'egress-domain': ['api.example.com'],
-    'egress-header-from-secret': ['Authorization=name/api-key'],
-  });
-  keepParsedFlags(command);
+test('--egress-domain alone is sent to the ready instance', async () => {
+  const { command, create, guest } = setup({ 'egress-domain': ['api.example.com'] });
   await command.run();
-  expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({
-      spec: {
-        role: { permissions: ['secret:name/api-key:read'] },
-        egressHeaders: { domains: ['api.example.com'], headersFromSecret: { Authorization: 'name/api-key' } },
-      },
-    }),
-  );
+  expect(create.mock.calls[0][0].spec).toEqual({ role: { permissions: [] } });
+  expect(guest.setEgressHeaders).toHaveBeenCalledWith({ domains: ['api.example.com'] });
+});
+
+test('without --egress-domain, sends no egress set and adds no label', async () => {
+  const { command, create, createClient } = setup({ label: ['env=dev'] });
+  await command.run();
+  expect(create.mock.calls[0][0].metadata).toEqual({ labels: { env: 'dev' } });
   expect(createClient).not.toHaveBeenCalled();
 });
 
-test('--egress-domain alone puts only the domains in the spec', async () => {
-  const { command, create, createClient } = setup({ 'egress-domain': ['api.example.com'] });
-  await command.run();
-  expect(create.mock.calls[0][0].spec).toEqual({
-    role: { permissions: [] },
-    egressHeaders: { domains: ['api.example.com'] },
-  });
-  expect(createClient).not.toHaveBeenCalled();
-});
+describe('the egress-headers label', () => {
+  async function labelFor(flags: Record<string, unknown>) {
+    const { command, create } = setup({ label: ['env=dev'], 'egress-domain': ['api.example.com'], ...flags });
+    await command.run();
+    return create.mock.calls[0][0].metadata.labels as Record<string, string>;
+  }
 
-test('omits egressHeaders without --egress-domain', async () => {
-  const { command, create } = setup({});
-  await command.run();
-  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
+  it('joins --label, so --reuse-if-exists only returns an instance with the same egress settings', async () => {
+    const { command, create, guest } = setup({
+      'reuse-if-exists': true,
+      label: ['env=dev'],
+      'egress-domain': ['api.example.com'],
+      'egress-header': ['X-Run-Id: run-4812'],
+    });
+    await command.run();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reuseIfExists: true,
+        metadata: { labels: { env: 'dev', 'egress-headers': expect.stringMatching(/^[0-9a-f]{16}$/) } },
+      }),
+    );
+    // A reused instance is sent the set again; it replaces the whole set, so this changes nothing.
+    expect(guest.setEgressHeaders).toHaveBeenCalledWith({
+      domains: ['api.example.com'],
+      headers: { 'X-Run-Id': 'run-4812' },
+    });
+  });
+
+  it('changes with the domains, the header names and the secret references', async () => {
+    const base = (await labelFor({ 'egress-header': ['X-Run-Id: 1'] }))['egress-headers'];
+    for (const flags of [
+      { 'egress-domain': ['api.example.org'], 'egress-header': ['X-Run-Id: 1'] },
+      { 'egress-header': ['X-Other: 1'] },
+      { 'egress-header': ['X-Run-Id: 1'], 'egress-header-from-secret': ['Authorization=api-key'] },
+    ]) {
+      expect((await labelFor(flags))['egress-headers']).not.toBe(base);
+    }
+    const secret = (await labelFor({ 'egress-header-from-secret': ['Authorization=api-key'] }))[
+      'egress-headers'
+    ];
+    expect(
+      (await labelFor({ 'egress-header-from-secret': ['Authorization=other-key'] }))['egress-headers'],
+    ).not.toBe(secret);
+  });
+
+  it('leaves out header values, and the order and case of names', async () => {
+    const base = (await labelFor({ 'egress-header': ['X-Run-Id: 1', 'X-Team: a'] }))['egress-headers'];
+    expect(
+      (
+        await labelFor({
+          'egress-domain': ['API.example.com'],
+          'egress-header': ['x-team: b', 'X-Run-Id: 2'],
+        })
+      )['egress-headers'],
+    ).toBe(base);
+  });
 });
 
 test('--egress-header without --egress-domain fails before the instance is created', async () => {
@@ -276,20 +316,6 @@ test('a malformed --egress-header fails before the instance is created', async (
   });
   await expect(command.run()).rejects.toThrow("--egress-header #1 must look like 'Name: value'.");
   expect(create).not.toHaveBeenCalled();
-});
-
-test('the egress header set repeats the domains and secret references the instance was created with', async () => {
-  const { command, guest } = setup({
-    'egress-domain': ['api.example.com'],
-    'egress-header-from-secret': ['Authorization=api-key'],
-    'egress-header': ['X-Run-Id: run-4812'],
-  });
-  await command.run();
-  expect(guest.setEgressHeaders).toHaveBeenCalledWith({
-    domains: ['api.example.com'],
-    headersFromSecret: { Authorization: 'name/api-key' },
-    headers: { 'X-Run-Id': 'run-4812' },
-  });
 });
 
 describe('when setting the egress headers fails', () => {

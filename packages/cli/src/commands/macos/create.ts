@@ -1,5 +1,6 @@
 import { Flags } from '@oclif/core';
 import { type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
+import type { MacosEgressHeaders } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
@@ -13,7 +14,11 @@ import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
-import { setEgressHeadersWithRetry } from '../../lib/macos-egress-headers';
+import {
+  EGRESS_HEADERS_LABEL,
+  egressHeadersLabelValue,
+  setEgressHeadersWithRetry,
+} from '../../lib/macos-egress-headers';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -101,14 +106,15 @@ export default class MacosCreate extends BaseCommand {
         'Domain whose requests from the instance carry Limrun-Instance-Id and the --egress-header and ' +
         "--egress-header-from-secret headers, with no tunnel: an exact name, or a '*.' wildcard that covers its " +
         "subdomains but not the name itself. Apps that pin certificates cannot reach it, and a tunnel's domain " +
-        'takes precedence. Repeat to add more.',
+        'takes precedence. The domains and headers are sent to the instance once it is ready; if it refuses them, ' +
+        'it is deleted, unless --reuse-if-exists returned it. The instance is labeled egress-headers=<digest>, so ' +
+        '--reuse-if-exists returns only one with the same domains and header names. Repeat to add more.',
       multiple: true,
     }),
     'egress-header': Flags.string({
       description:
         "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains. " +
-        'Sent to the instance once it is ready and kept only in its memory, never stored. If the instance ' +
-        'refuses them, it is deleted, unless --reuse-if-exists returned it. Repeat to add more.',
+        'Kept only in its memory, never stored. Repeat to add more.',
       multiple: true,
     }),
     'egress-header-from-secret': Flags.string({
@@ -175,9 +181,8 @@ export default class MacosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    let egressHeaders: MacosInstanceCreateParams.Spec.EgressHeaders | undefined;
-    // Plain egress values never go into the spec: they are sent to the instance once it is ready.
-    let egressHeaderValues: Record<string, string> | undefined;
+    // Sent to the instance once it is ready; the create spec has no egress headers.
+    let egressHeaders: MacosEgressHeaders | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
@@ -191,7 +196,7 @@ export default class MacosCreate extends BaseCommand {
         '--tunnel-header-from-secret',
       );
       const egressDomains = flags['egress-domain'] ?? [];
-      egressHeaderValues = parseTunnelHeaders(flags['egress-header'], '--egress-header');
+      const egressHeaderValues = parseTunnelHeaders(flags['egress-header'], '--egress-header');
       const egressHeadersFromSecret = parseHeaderSecrets(
         flags['egress-header-from-secret'],
         '--egress-header-from-secret',
@@ -212,6 +217,7 @@ export default class MacosCreate extends BaseCommand {
       if (egressDomains.length > 0) {
         egressHeaders = {
           domains: egressDomains,
+          ...(egressHeaderValues && { headers: egressHeaderValues }),
           ...(egressHeadersFromSecret && { headersFromSecret: egressHeadersFromSecret }),
         };
       }
@@ -220,7 +226,12 @@ export default class MacosCreate extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label);
+      // Folding the egress set into the labels keeps --reuse-if-exists from returning an instance
+      // set up for other domains or headers.
+      const labels =
+        egressHeaders ?
+          { ...parseLabels(flags.label), [EGRESS_HEADERS_LABEL]: egressHeadersLabelValue(egressHeaders) }
+        : parseLabels(flags.label);
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
@@ -257,7 +268,6 @@ export default class MacosCreate extends BaseCommand {
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
-          ...(egressHeaders && { egressHeaders }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
@@ -265,19 +275,14 @@ export default class MacosCreate extends BaseCommand {
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
-      if (snapshot || wantsCaptures || apps.length > 0 || egressHeaderValues) {
+      if (snapshot || wantsCaptures || apps.length > 0 || egressHeaders) {
         const guest = await this.client.macosInstances.createClient({ instance, logLevel: 'none' });
         try {
           // First, so the restore, the installs and every app they open already send the headers.
-          if (egressHeaders && egressHeaderValues) {
+          if (egressHeaders) {
             try {
-              // Each set replaces the whole one, so it repeats the domains and secret references
-              // the instance was created with.
-              await setEgressHeadersWithRetry(
-                guest,
-                { ...egressHeaders, headers: egressHeaderValues },
-                (line) => this.info(line),
-              );
+              // The set replaces the whole one, so sending it to a reused instance changes nothing.
+              await setEgressHeadersWithRetry(guest, egressHeaders, (line) => this.info(line));
             } catch (err) {
               const reason = `Setting the egress headers failed: ${
                 err instanceof Error ? err.message : String(err)

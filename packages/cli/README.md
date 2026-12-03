@@ -1021,10 +1021,13 @@ lim macos create --egress-domain api.example.com --egress-domain "*.example.net"
 lim macos create --egress-domain api.example.com --egress-header-from-secret "Authorization=name/api-key"
 ```
 
-No header value is stored with the instance. `--egress-header` values are sent to the instance once it is ready
-and stay in its memory; if the instance refuses them, the CLI deletes it, unless `--reuse-if-exists` returned it. `--egress-header-from-secret` names an organization secret, which the instance reads
-itself; the CLI grants its role read on the secret. `--tunnel-header-from-secret` does the same for tunnel
-headers on iOS, Android and macOS.
+The CLI sends the domains and headers to the instance once it is ready, before it returns, and nothing about
+them goes into the create request. Header values stay in the instance's memory. `--egress-header-from-secret`
+names an organization secret, which the instance reads itself; the CLI grants its role read on the secret. If
+the instance refuses the set, the CLI deletes it, unless `--reuse-if-exists` returned it. The instance is
+labeled `egress-headers=<digest>` of the domains, header names and secrets, so `--reuse-if-exists` returns
+only one with the same egress settings, and sends it the headers again. `--tunnel-header-from-secret` reads
+tunnel headers from secrets the same way on iOS, Android and macOS.
 
 Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
 alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
