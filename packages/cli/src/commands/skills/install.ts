@@ -15,7 +15,7 @@ import {
 } from '../../lib/skills';
 import { scanSkillHints } from '../../lib/project-detection';
 import { loadRemoteSkills, type LoadedRemoteSkills, type RemoteSkill } from '../../lib/remote-skills';
-import { captureTelemetry, telemetryErrorCategory } from '../../lib/telemetry';
+import { captureTelemetryInBackground, telemetryErrorCategory } from '../../lib/telemetry';
 
 type SkillName = string;
 const SKIPPED_REASON_KEPT = 'existing skill directory differs; kept because --keep-existing was passed';
@@ -136,7 +136,7 @@ export default class SkillsInstall extends Command {
     let skills: SkillName[] = [];
     let source: LoadedRemoteSkills | undefined;
 
-    await captureTelemetry('skills_install_started', {
+    captureTelemetryInBackground('skills_install_started', {
       entrypoint: 'skills_command',
       scope,
       explicit_skill_selection: Boolean(flags.skills?.length),
@@ -261,7 +261,7 @@ export default class SkillsInstall extends Command {
       }
 
       this.emitOutput(results, flags, skills, source);
-      await captureTelemetry('skills_install_succeeded', {
+      captureTelemetryInBackground('skills_install_succeeded', {
         entrypoint: 'skills_command',
         scope,
         skill_count: skills.length,
@@ -272,7 +272,7 @@ export default class SkillsInstall extends Command {
         skipped_count: results.filter((result) => result.status === 'skipped').length,
       });
     } catch (err) {
-      await captureTelemetry('skills_install_failed', {
+      captureTelemetryInBackground('skills_install_failed', {
         entrypoint: 'skills_command',
         scope,
         skill_count: skills.length,

@@ -3,10 +3,10 @@ import { detectAgent } from './agent';
 import { envFlagSet, telemetryErrorCategory, type TelemetryProperties } from './telemetry';
 
 export interface CompletedCommand {
-  /** oclif command ID such as `ios:tap`; undefined for help screens and unknown commands. */
-  commandId: string | undefined;
-  /** The command's declared flags, used to keep flag names and drop anything else typed. */
-  commandFlags: Record<string, { char?: string }> | undefined;
+  /** What oclif resolved the first argument to: a command ID such as `ios:tap`, a topic, or `--version`. */
+  id: string | undefined;
+  /** The matched command's declared flags; undefined when no command matched. */
+  commandFlags: Record<string, { char?: string; type?: string }> | undefined;
   argv: string[];
   error: Error | undefined;
   durationMs: number;
@@ -19,17 +19,21 @@ export interface CompletedCommand {
 // flag is dropped, since it may be a value that starts with a dash.
 function usedFlagNames(argv: string[], flags: CompletedCommand['commandFlags']): string[] {
   if (!flags) return [];
+  const declared = (name: string) => Object.prototype.hasOwnProperty.call(flags, name);
   const names = new Set<string>();
   for (const token of argv) {
     if (token === '--') break;
     if (token.startsWith('--')) {
-      const name = token.slice(2).split('=')[0]!;
-      const declared: string = name.startsWith('no-') && !(name in flags) ? name.slice(3) : name;
-      if (declared in flags) names.add(declared);
+      const [name = ''] = token.slice(2).split('=');
+      const flag = name.startsWith('no-') && !declared(name) ? name.slice(3) : name;
+      if (declared(flag)) names.add(flag);
     } else if (/^-[a-zA-Z]+$/.test(token)) {
       for (const char of token.slice(1)) {
         const name = Object.keys(flags).find((key) => flags[key]?.char === char);
-        if (name) names.add(name);
+        if (!name) break;
+        names.add(name);
+        // oclif reads the rest of `-nfoo` as the value of a flag that takes one.
+        if (flags[name]?.type !== 'boolean') break;
       }
     }
   }
@@ -52,9 +56,11 @@ function commandErrorCategory(error: Error): string {
 }
 
 function operationName(run: CompletedCommand): string {
-  if (run.commandId) return run.commandId.replace(/:/g, ' ');
-  // Without a matched command, oclif either printed help or rejected an unknown command.
-  return run.error ? 'unknown' : 'help';
+  if (run.commandFlags && run.id) return run.id.replace(/:/g, ' ');
+  // Without a matched command, oclif answered a flag such as --version, printed a topic's help, or
+  // rejected an unknown command.
+  if (run.error) return 'unknown';
+  return run.id?.startsWith('--') ? run.id.slice(2) : 'help';
 }
 
 /** Properties of the cli_command_completed event. */

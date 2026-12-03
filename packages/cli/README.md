@@ -1492,9 +1492,10 @@ The CLI sends privacy-safe product events for authentication, skill installation
 the `lim run` lifecycle, instance creation intent, and build intent. After every
 command it also sends one `cli_command_completed` event: the command name, the
 names of the flags you passed, whether it succeeded, its exit code, a coarse
-error category, how long it took, and whether an AI coding agent, CI or a
-terminal ran it. A background process sends this event, so the command never
-waits for it. The CLI never sends flag values, command arguments, file or
+error category, how long it took, whether CI or a terminal ran it, and the name
+of the AI coding agent that ran it, if any. A background process sends every
+event, so the command never waits for it. A command stopped by a signal such as
+Ctrl-C sends no completion event. The CLI never sends flag values, command arguments, file or
 repository paths, hostnames, email addresses, API keys, tokens, or raw error
 messages.
 

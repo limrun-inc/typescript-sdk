@@ -2,11 +2,11 @@ import { cliUserAgent, detectAgent } from './agent';
 
 describe('detectAgent', () => {
   it('keeps one name per agent across releases that put their version in AI_AGENT', () => {
-    expect(detectAgent({ AI_AGENT: 'claude-code_2-1-334_agent', CLAUDECODE: '1' })).toBe('claude-code');
+    expect(detectAgent({ AI_AGENT: 'claude-code_2-1-334_agent' })).toBe('claude-code');
   });
 
-  it('falls back to a valid AI_AGENT and ignores one that is not a plain token', () => {
-    expect(detectAgent({ AI_AGENT: 'MyAgent' })).toBe('myagent');
+  it('prefers AI_AGENT and ignores one that is not a plain token', () => {
+    expect(detectAgent({ AI_AGENT: 'MyAgent', CURSOR_TRACE_ID: 't' })).toBe('myagent');
     expect(detectAgent({ AI_AGENT: 'evil/1.0 (x)' })).toBeUndefined();
   });
 
