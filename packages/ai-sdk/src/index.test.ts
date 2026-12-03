@@ -6,6 +6,7 @@ const api = vi.hoisted(() => {
     performActions: vi.fn(async () => ({ results: [] })),
     screenshot: vi.fn(async () => ({ base64: 'aW1n', width: 390, height: 844 })),
     elementTreeRaw: vi.fn(async () => '[{"AXLabel":"Search"}]'),
+    installApp: vi.fn(async (url: string) => ({ url, bundleId: 'com.example.app' })),
     disconnect: vi.fn(),
   };
   const iosInstances = { get: vi.fn(async () => ready), create: vi.fn(), delete: vi.fn() };
@@ -118,6 +119,16 @@ describe('limrunTools', () => {
 
     expect(api.assets.list).toHaveBeenCalledWith({ kindFilter: 'App', limit: 500 });
     expect(result).toEqual({ apps: ['ios-app', 'any-app'] });
+  });
+
+  it('installs an iOS app without returning its signed download URL', async () => {
+    const signed = 'https://storage/app.zip?X-Amz-Signature=secret';
+    api.assets.list.mockResolvedValue([{ name: 'app.zip', platform: 'ios', signedDownloadUrl: signed }]);
+    const tools = limrunTools();
+    const result = await tools['install-app'].execute!({ instanceId: 'ios_x', app: 'app.zip' }, call);
+
+    expect(api.iosClient.installApp).toHaveBeenCalledWith(signed, { launchMode: 'ForegroundIfRunning' });
+    expect(result).toEqual({ installed: 'app.zip', bundleId: 'com.example.app' });
   });
 
   it('routes delete-instance by ID prefix and rejects unknown IDs', async () => {
