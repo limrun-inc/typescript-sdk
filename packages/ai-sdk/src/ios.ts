@@ -1,0 +1,280 @@
+import type { Ios, LaunchAppMode } from '@limrun/api';
+import { tool, type Tool } from 'ai';
+import { z } from 'zod';
+import {
+  appInput,
+  appSource,
+  appSummaries,
+  direction,
+  launchMode,
+  recordingQuality,
+  screenshotToModel,
+  startRecordingDescription,
+  stopRecordingDescription,
+  tail,
+  timeoutSeconds,
+  type AppSummary,
+  type CommandOutput,
+  type NoInput,
+  type ResolveApp,
+  type Screenshot,
+} from './shared.js';
+
+// The return types are spelled out so the published declarations name the AI SDK's
+// Tool type instead of inlining its expanded shape, which projects that enable
+// exactOptionalPropertyTypes cannot assign to a ToolSet.
+
+/** Tools from {@link iosTools}. */
+export type IosTools = {
+  screenshot: Tool<NoInput, { screenshot: Screenshot; width: number; height: number; elementTree: string }>;
+  performActions: Tool<{ actions: Ios.PerformAction[] }, Ios.PerformActionsResult>;
+  openUrl: Tool<{ url: string }, { opened: string }>;
+  installApp: Tool<{ app: string; launchMode?: LaunchAppMode }, { installed: string }>;
+  listApps: Tool<NoInput, { apps: AppSummary[] }>;
+  launchApp: Tool<{ bundleId: string; mode?: LaunchAppMode }, { launched: string }>;
+  terminateApp: Tool<{ bundleId: string }, { terminated: string }>;
+  softReset: Tool<{ bundleId: string; strategy?: Ios.SoftResetStrategy }, Ios.SoftResetResult>;
+  setPermission: Tool<
+    { bundleId: string; service: Ios.PrivacyService; status: Ios.PermissionStatus },
+    { set: string }
+  >;
+  appLogTail: Tool<{ bundleId: string; lines: number }, { logs: string }>;
+  simctl: Tool<{ args: string[]; timeoutSeconds: number }, CommandOutput>;
+  startRecording: Tool<{ quality?: 5 | 6 | 7 | 8 | 9 | 10 }, { recording: true }>;
+  stopRecording: Tool<NoInput, { saved: true }>;
+};
+
+const selector = z
+  .object({
+    AXUniqueId: z.string().optional().describe('Exact accessibilityIdentifier.'),
+    AXLabel: z.string().optional().describe('Exact accessibility label.'),
+    AXLabelContains: z.string().optional().describe('Case-insensitive substring of the accessibility label.'),
+    type: z.string().optional().describe('Element type, such as Button or TextField.'),
+    title: z.string().optional().describe('Exact title.'),
+    titleContains: z.string().optional().describe('Case-insensitive substring of the title.'),
+    AXValue: z.string().optional().describe('Exact accessibility value.'),
+  })
+  .describe('Matches accessibility elements from the element tree. Every field given must match.');
+
+const touch = {
+  x: z.number(),
+  y: z.number(),
+  x2: z.number().optional().describe('Second finger x, for two-finger gestures.'),
+  y2: z.number().optional().describe('Second finger y, for two-finger gestures.'),
+  screenWidth: z.number().optional(),
+  screenHeight: z.number().optional(),
+};
+
+const button = z.string().describe('home, lock, side, applePay, softwareKeyboard, volumeUp, or volumeDown.');
+const usagePage = z
+  .number()
+  .describe('HID usage page. Page 7 is the keyboard, page 12 (0x0C) consumer controls.');
+
+// Annotated with the SDK type so a change to Ios.PerformAction fails the build here.
+const action: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('tap'),
+    x: z.number(),
+    y: z.number(),
+    screenWidth: z.number().optional(),
+    screenHeight: z.number().optional(),
+  }),
+  z.object({ type: z.literal('tapElement'), selector }),
+  z.object({ type: z.literal('incrementElement'), selector }),
+  z.object({ type: z.literal('decrementElement'), selector }),
+  z.object({ type: z.literal('setElementValue'), text: z.string(), selector }),
+  z.object({ type: z.literal('typeText'), text: z.string(), pressEnter: z.boolean().optional() }),
+  z.object({ type: z.literal('pressKey'), key: z.string(), modifiers: z.array(z.string()).optional() }),
+  z.object({
+    type: z.literal('scroll'),
+    direction,
+    pixels: z.number(),
+    coordinate: z
+      .tuple([z.number(), z.number()])
+      .optional()
+      .describe('Start [x, y]. Defaults to the center.'),
+    momentum: z.number().optional().describe('0 to 1, how far the scroll coasts.'),
+  }),
+  z.object({ type: z.literal('toggleKeyboard') }),
+  z.object({ type: z.literal('openUrl'), url: z.string() }),
+  z.object({
+    type: z.literal('setOrientation'),
+    orientation: z.enum(['Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight']),
+  }),
+  z.object({ type: z.literal('wait'), durationMs: z.number() }),
+  z.object({ type: z.literal('touchDown'), ...touch }),
+  z.object({ type: z.literal('touchMove'), ...touch }),
+  z.object({ type: z.literal('touchUp'), ...touch }),
+  z.object({ type: z.literal('keyDown'), keyCode: z.number() }),
+  z.object({ type: z.literal('keyUp'), keyCode: z.number() }),
+  z.object({ type: z.literal('buttonDown'), button }),
+  z.object({ type: z.literal('buttonUp'), button }),
+  z.object({ type: z.literal('usageDown'), usagePage, usage: z.number() }),
+  z.object({ type: z.literal('usageUp'), usagePage, usage: z.number() }),
+]);
+
+const privacyService = z.enum([
+  'calendar',
+  'camera',
+  'contacts',
+  'faceid',
+  'health',
+  'homekit',
+  'medialibrary',
+  'microphone',
+  'motion',
+  'notifications',
+  'photos',
+  'reminders',
+  'siri',
+  'speech',
+  'usertracking',
+]) satisfies z.ZodType<Ios.PrivacyService>;
+
+/**
+ * Returns Vercel AI SDK tools that drive one iOS simulator.
+ *
+ * @param client An iOS instance client from `Ios.createInstanceClient`. The caller connects and disconnects it.
+ */
+export function iosTools(client: Ios.InstanceClient): IosTools {
+  return createIosTools(client, appSource);
+}
+
+export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveApp): IosTools {
+  return {
+    screenshot: tool({
+      description:
+        'Take a screenshot of the iOS simulator and read its accessibility element tree. Call it before acting so actions target what is on screen, and after acting to check the result. The tree may not list every visible element.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const { base64, width, height } = await client.screenshot();
+        const elementTree = await client.elementTreeRaw();
+        return { screenshot: { base64, mediaType: 'image/jpeg' }, width, height, elementTree };
+      },
+      toModelOutput: ({ output }) => screenshotToModel(output),
+    }),
+
+    performActions: tool({
+      description:
+        'Run a list of actions on the iOS simulator in order. The list stops at the first action that fails. Prefer tapElement with a selector from the element tree over tap with coordinates. Add a wait before the next screenshot when the screen needs time to change.',
+      inputSchema: z.object({ actions: z.array(action).min(1) }),
+      execute: ({ actions }) => client.performActions(actions),
+    }),
+
+    openUrl: tool({
+      description: 'Open a web URL in Safari, or a deeplink in the app that handles it.',
+      inputSchema: z.object({ url: z.string() }),
+      execute: async ({ url }) => {
+        await client.openUrl(url);
+        return { opened: url };
+      },
+    }),
+
+    installApp: tool({
+      description:
+        'Install an app on the iOS simulator. The archive is a zip or tar.gz of a simulator .app folder. Returns its bundle ID.',
+      inputSchema: z.object({
+        app: appInput,
+        launchMode: launchMode.describe(
+          'Launch the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
+        ),
+      }),
+      execute: async ({ app, launchMode }) => {
+        const { bundleId } = await client.installApp(await resolveApp(app), launchMode && { launchMode });
+        return { installed: bundleId };
+      },
+    }),
+
+    listApps: tool({
+      description: 'List the apps installed on the iOS simulator.',
+      inputSchema: z.object({}),
+      execute: async () => appSummaries(await client.listApps()),
+    }),
+
+    launchApp: tool({
+      description: 'Launch an installed app by bundle ID.',
+      inputSchema: z.object({ bundleId: z.string(), mode: launchMode }),
+      execute: async ({ bundleId, mode }) => {
+        await client.launchApp(bundleId, mode);
+        return { launched: bundleId };
+      },
+    }),
+
+    terminateApp: tool({
+      description: 'Stop a running app by bundle ID.',
+      inputSchema: z.object({ bundleId: z.string() }),
+      execute: async ({ bundleId }) => {
+        await client.terminateApp(bundleId);
+        return { terminated: bundleId };
+      },
+    }),
+
+    softReset: tool({
+      description:
+        "Reset an installed app to a fresh state and relaunch it. strategy data (default) wipes the app's data; full also reinstalls it and clears its keychain items and privacy permissions.",
+      inputSchema: z.object({ bundleId: z.string(), strategy: z.enum(['data', 'full']).optional() }),
+      execute: ({ bundleId, strategy }) => client.softReset(bundleId, strategy && { strategy }),
+    }),
+
+    setPermission: tool({
+      description:
+        "Grant or deny an app's privacy permission so it does not prompt. limited applies only to photos and critical only to notifications; unset makes the app ask again. Setting notifications restarts SpringBoard, which stops every running app.",
+      inputSchema: z.object({
+        bundleId: z.string(),
+        service: privacyService,
+        status: z.enum(['granted', 'denied', 'limited', 'critical', 'unset']),
+      }),
+      execute: async ({ bundleId, service, status }) => {
+        await client.setPermission(bundleId, service, status);
+        return { set: `${service} ${status} for ${bundleId}` };
+      },
+    }),
+
+    appLogTail: tool({
+      description: "Read the last lines of an app's combined stdout and stderr.",
+      inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
+      execute: async ({ bundleId, lines }) => ({ logs: await client.appLogTail(bundleId, lines) }),
+    }),
+
+    simctl: tool({
+      description:
+        'Run xcrun simctl with these arguments and return its exit code and output. Name the simulator booted, for example ["ui", "booted", "appearance", "dark"], ["location", "booted", "set", "37.33,-122.03"], or ["status_bar", "booted", "override", "--time", "9:41"]. Limrun allows a subset of simctl, such as ui, location, status_bar, push, privacy, addmedia, uninstall, pbcopy, and pbpaste, and refuses the rest.',
+      inputSchema: z.object({ args: z.array(z.string()).min(1), timeoutSeconds }),
+      execute: async ({ args, timeoutSeconds }) => {
+        // simctl has commands that stream until stopped, such as log stream.
+        const execution = client.simctl(args);
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            execution.stop();
+            reject(new Error(`simctl was stopped after ${timeoutSeconds} seconds.`));
+          }, timeoutSeconds * 1000);
+        });
+        try {
+          const { code, stdout, stderr } = await Promise.race([execution.wait(), timeout]);
+          return { exitCode: code, stdout: tail(stdout), stderr: tail(stderr) };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    }),
+
+    startRecording: tool({
+      description: startRecordingDescription,
+      inputSchema: z.object({ quality: recordingQuality }),
+      execute: async ({ quality }) => {
+        await client.startRecording({ ...(quality && { quality }), persist: true });
+        return { recording: true as const };
+      },
+    }),
+
+    stopRecording: tool({
+      description: stopRecordingDescription,
+      inputSchema: z.object({}),
+      execute: async () => {
+        await client.stopRecording({});
+        return { saved: true as const };
+      },
+    }),
+  };
+}

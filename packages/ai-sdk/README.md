@@ -1,9 +1,9 @@
 # @limrun/ai-sdk
 
-[Vercel AI SDK](https://ai-sdk.dev) tools that drive Limrun iOS simulators and Android emulators. Pick one of two ways to use them:
+[Vercel AI SDK](https://ai-sdk.dev) tools that drive Limrun iOS simulators, Android emulators, and macOS virtual machines. Pick one of two ways to use them:
 
-- **Your code owns the device**: `iosTools(client)` and `androidTools(client)` bind every tool to one device your code created. The model never sees an instance ID or your API key, so it can act only on that device. Use it for test runners and backend jobs.
-- **The agent owns the devices**: `limrunTools()` lets the model create, list, drive and delete devices across your organization. Use it for agents that decide which devices they need, such as software factories.
+- **Your code owns the device**: `iosTools(client)`, `androidTools(client)`, and `macosTools(client)` bind every tool to one device your code created. The model never sees an instance ID or your API key, so it can act only on that device. Use it for test runners and backend jobs.
+- **The agent owns the devices**: `limrunTools()` lets the model create, list, drive, and delete devices across your organization. Use it for agents that decide which devices they need, such as software factories.
 
 ## Install
 
@@ -41,19 +41,26 @@ try {
 }
 ```
 
-For Android, create the instance with `lim.androidInstances.create`, connect with `createInstanceClient` from `@limrun/api`, and pass the client to `androidTools`.
+For Android, create the instance with `lim.androidInstances.create`, connect with `createInstanceClient` from `@limrun/api`, and pass the client to `androidTools`. For macOS, create it with `lim.macosInstances.create`, connect with `lim.macosInstances.createClient`, and pass the client to `macosTools`.
 
 ## Tools
 
-The tool names and inputs follow the methods of the `@limrun/api` instance clients.
+The tool names and inputs follow the methods of the `@limrun/api` instance clients. Each factory returns a plain object, so you can pass a subset of the tools. The tools use the client you pass and do not disconnect it.
 
-| `iosTools(client)`                      | What it does                                                                                                                                                |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                                                                                          |
-| `performActions`                        | Runs a batch of actions in order, in the shape of `client.performActions`: taps, element actions, typing, keys, scrolling, waits, buttons, and raw touches. |
-| `openUrl`                               | Opens a URL in Safari or a deeplink in its app.                                                                                                             |
-| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps by bundle ID.                                                                                                                |
-| `appLogTail`                            | Reads an app's last log lines.                                                                                                                              |
+The `installApp` tools take an https URL of the app archive, or the name of an app uploaded to Limrun. A name works here only when the instance's role allows reading that app; `limrunTools` signs names with your API key instead.
+
+| `iosTools(client)`                      | What it does                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                                                                   |
+| `performActions`                        | Runs a batch of actions in the shape of `client.performActions`: taps, element actions, typing, keys, scrolling, waits, and buttons. |
+| `openUrl`                               | Opens a URL in Safari or a deeplink in its app.                                                                                      |
+| `installApp`                            | Installs an app from an https URL or an uploaded app name.                                                                           |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps by bundle ID.                                                                                         |
+| `softReset`                             | Resets an app's data, or reinstalls it, and relaunches it.                                                                           |
+| `setPermission`                         | Grants or denies a privacy permission, such as camera or photos.                                                                     |
+| `appLogTail`                            | Reads an app's last log lines.                                                                                                       |
+| `simctl`                                | Runs `xcrun simctl`, for appearance, location, the status bar, and more.                                                             |
+| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                                                                                    |
 
 | `androidTools(client)`                  | What it does                                                       |
 | --------------------------------------- | ------------------------------------------------------------------ |
@@ -62,9 +69,24 @@ The tool names and inputs follow the methods of the `@limrun/api` instance clien
 | `scrollScreen`, `scrollElement`         | Scrolls the screen or a container.                                 |
 | `findElement`                           | Finds the elements that match a selector.                          |
 | `openUrl`                               | Opens a URL or deeplink.                                           |
+| `installApp`                            | Installs an APK from an https URL or an uploaded app name.         |
 | `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps by package name.                    |
+| `logcat`                                | Reads the last device log lines, for every app or a running one.   |
+| `adbShell`                              | Runs an `adb shell` command line.                                  |
+| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                  |
 
-Each factory returns a plain object, so you can pass a subset of the tools. The tools use the client you pass and do not disconnect it.
+| `macosTools(client)`                    | What it does                                                     |
+| --------------------------------------- | ---------------------------------------------------------------- |
+| `screenshot`                            | Screenshot, sent to the model as an image.                       |
+| `performActions`                        | Runs a batch of clicks, typing, keys, scrolls, drags, and waits. |
+| `openUrl`                               | Opens a URL in the default browser, or a deeplink in its app.    |
+| `run`                                   | Runs a shell command line as the guest's user.                   |
+| `installApp`                            | Installs an app from an https URL or an uploaded app name.       |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps.                                  |
+| `appLogTail`                            | Reads an app's last log lines.                                   |
+| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                |
+
+Recordings are listed by `lim.iosInstances.listRecordings(instanceId)`, and its Android and macOS equivalents, with download URLs.
 
 ## Let the agent manage devices
 
@@ -79,21 +101,24 @@ try {
     tools: limrun.tools,
     stopWhen: stepCountIs(40),
     prompt:
-      'Open https://lim.run on an iOS simulator and an Android emulator, compare the headings, then delete both.',
+      'Install my-app.tar.gz on an iOS simulator and my-app.apk on an Android emulator, sign up on each, and tell me where they differ.',
   });
   console.log(text);
 } finally {
-  limrun.close();
+  await limrun.close();
 }
 ```
 
-`limrunTools()` reads `LIM_API_KEY`, or takes a `Limrun` client. The model acts with that key on every instance it can reach. `close()` disconnects the device clients; it does not delete instances. A device the model does not delete stops after its inactivity timeout.
+`limrunTools()` reads `LIM_API_KEY`, or takes a `Limrun` client. The model acts with that key on every instance it can reach. `close()` disconnects from the devices and deletes the ones the model created and did not delete.
 
-| `limrunTools().tools`                         | What it does                                                         |
-| --------------------------------------------- | -------------------------------------------------------------------- |
-| `createIosSimulator`, `createAndroidEmulator` | Creates a device, waits until it is ready, and returns its ID.       |
-| `listInstances`                               | Lists the simulators and emulators that are starting or ready.       |
-| `deleteInstance`                              | Deletes a simulator or emulator.                                     |
-| `ios*`, `android*`                            | The tools above with an `instanceId` input, such as `iosScreenshot`. |
+| `limrunTools().tools`                                                | What it does                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `createIosSimulator`, `createAndroidEmulator`, `createMacosInstance` | Creates a device, installs any apps given, waits until it is ready, and returns its ID. |
+| `listInstances`                                                      | Lists the devices that are starting or ready.                                           |
+| `deleteInstance`                                                     | Deletes a device.                                                                       |
+| `listUploadedApps`                                                   | Lists the apps uploaded to Limrun that can be installed by name.                        |
+| `ios*`, `android*`, `macos*`                                         | The tools above with an `instanceId` input, such as `iosScreenshot`.                    |
 
-To drive macOS virtual machines, or to use Limrun from an agent that already speaks MCP, connect the AI SDK MCP client to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp).
+macOS is enabled per organization; elsewhere `createMacosInstance` fails with a message.
+
+Agents that already use MCP tools can connect to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp) instead.

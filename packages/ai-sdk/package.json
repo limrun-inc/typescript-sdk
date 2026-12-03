@@ -1,7 +1,7 @@
 {
   "name": "@limrun/ai-sdk",
   "version": "0.3.0",
-  "description": "Vercel AI SDK tools that let agents create and drive Limrun iOS simulators and Android emulators.",
+  "description": "Vercel AI SDK tools that let agents create and drive Limrun iOS simulators, Android emulators, and macOS virtual machines.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,10 +20,10 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "prepublishOnly": "yarn build",
-    "test": "vitest run"
+    "test": "tsc --noEmit && vitest run"
   },
   "repository": {
     "type": "git",
