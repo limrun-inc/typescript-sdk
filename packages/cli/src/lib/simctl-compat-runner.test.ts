@@ -1,0 +1,261 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { EventEmitter } from 'events';
+import type { IosInstance } from '@limrun/api/resources/ios-instances';
+import type { DeviceDetails } from './simctl-compat';
+import { SimctlCompat, certificatePem, deviceArgIndex, type SimctlCompatDeps } from './simctl-compat-runner';
+
+const READY_ID = 'ios_euna_01h455vb4pex5vsknk084sn02q';
+const READY_UDID = '01890A5D-AC96-774B-BCCE-B302099A8057';
+const OTHER_ID = 'ios_euna_01m02anjqredzr42pcn8s8jx90';
+
+function instance(id: string, state: IosInstance.Status['state'], displayName?: string): IosInstance {
+  return {
+    metadata: {
+      id,
+      createdAt: '2026-12-01T10:00:00Z',
+      organizationId: 'org',
+      ...(displayName ? { displayName } : {}),
+    },
+    spec: { region: 'eu-north1', inactivityTimeout: '3m' },
+    status: { state, apiUrl: `https://${id}.example.test`, token: 'token' },
+  };
+}
+
+function execution(code: number, stdout = '', stderr = '') {
+  const emitter = new EventEmitter();
+  process.nextTick(() => {
+    if (stdout) emitter.emit('stdout', Buffer.from(stdout));
+    if (stderr) emitter.emit('stderr', Buffer.from(stderr));
+    emitter.emit('exit', code);
+  });
+  return emitter;
+}
+
+function setup(instances: IosInstance[], details: Record<string, DeviceDetails> = {}) {
+  const client = {
+    deviceInfo: { udid: 'sim', model: 'iPhone 16 Pro', osVersion: '26.4', screenWidth: 1, screenHeight: 1 },
+    simctl: jest.fn(() => execution(0, 'remote out\n')),
+    syncApp: jest.fn(async () => ({})),
+    screenshot: jest.fn(async () => ({ base64: Buffer.from('png-bytes').toString('base64') })),
+    addCaCertificate: jest.fn(async () => ({ sha256: 'abc' })),
+    pushFile: jest.fn(async (_local: string, name: string) => `/files/${name}`),
+    deleteFile: jest.fn(async () => {}),
+  };
+  const lim = {
+    iosInstances: {
+      list: jest.fn(() => ({
+        async *[Symbol.asyncIterator]() {
+          yield* instances;
+        },
+      })),
+      get: jest.fn(async (id: string) => ({
+        ...instances.find((i) => i.metadata.id === id)!,
+        status: { state: 'ready' },
+      })),
+      create: jest.fn(async () => instance(OTHER_ID, 'ready', 'New')),
+      delete: jest.fn(async () => {}),
+    },
+  };
+  let saved = { ...details };
+  const deps: SimctlCompatDeps = {
+    connect: jest.fn(async () => ({ client: client as any, disconnect: jest.fn() })),
+    loadDetails: () => ({ ...saved }),
+    saveDetails: (next) => {
+      saved = next;
+    },
+    registerCreated: jest.fn(),
+    forgetDeleted: jest.fn(),
+    sleep: jest.fn(async () => {}),
+  };
+  const out = { stdout: '', stderr: '', stdin: Buffer.from('') };
+  const compat = new SimctlCompat(
+    lim as any,
+    {
+      stdout: (chunk) => {
+        out.stdout += chunk.toString();
+      },
+      stderr: (chunk) => {
+        out.stderr += chunk.toString();
+      },
+      readStdin: async () => out.stdin,
+    },
+    deps,
+  );
+  return { compat, client, lim, deps, out, saved: () => saved };
+}
+
+describe('SimctlCompat', () => {
+  it('lists devices as JSON, asking each new simulator once for its model and version', async () => {
+    const { compat, out, deps, saved } = setup([instance(READY_ID, 'ready', 'CI iPhone')]);
+    expect(await compat.run(['list', 'devices', '--json'])).toBe(0);
+    const json = JSON.parse(out.stdout);
+    expect(json.devices['com.apple.CoreSimulator.SimRuntime.iOS-26-4']).toEqual([
+      expect.objectContaining({ udid: READY_UDID, name: 'CI iPhone', state: 'Booted' }),
+    ]);
+    expect(saved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(deps.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses remembered details and forgets instances that are gone', async () => {
+    const { compat, deps, saved } = setup([instance(READY_ID, 'ready')], {
+      [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
+      [OTHER_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
+    });
+    expect(await compat.run(['list'])).toBe(0);
+    expect(deps.connect).not.toHaveBeenCalled();
+    expect(Object.keys(saved())).toEqual([READY_ID]);
+  });
+
+  it('creates an instance named after the device and prints only its UDID', async () => {
+    const { compat, lim, out, deps, saved } = setup([]);
+    expect(
+      await compat.run([
+        'create',
+        'My Phone',
+        'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro',
+        'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+      ]),
+    ).toBe(0);
+    expect(lim.iosInstances.create).toHaveBeenCalledWith({
+      wait: true,
+      metadata: { displayName: 'My Phone' },
+      spec: { model: 'iphone', clues: [{ kind: 'OSVersion', osVersion: '27' }] },
+    });
+    expect(deps.registerCreated).toHaveBeenCalled();
+    expect(out.stdout).toMatch(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\n$/);
+    expect(saved()[OTHER_ID]).toMatchObject({
+      requestedModel: 'iphone',
+      requestedMajor: '27',
+      model: 'iPhone 16 Pro',
+    });
+  });
+
+  it('refuses an unknown device type in simctl style without creating anything', async () => {
+    const { compat, lim, out } = setup([]);
+    expect(await compat.run(['create', 'x', 'iPhone 3G'])).toBe(148);
+    expect(out.stderr).toBe('Invalid device type: iPhone 3G\n');
+    expect(lim.iosInstances.create).not.toHaveBeenCalled();
+  });
+
+  it('forwards a command to the device with its UDID replaced by booted', async () => {
+    const { compat, client, out } = setup([instance(READY_ID, 'ready')]);
+    expect(await compat.run(['launch', '--console-pty', READY_UDID.toLowerCase(), 'com.example.app'])).toBe(
+      0,
+    );
+    expect(client.simctl).toHaveBeenCalledWith(['launch', '--console-pty', 'booted', 'com.example.app'], {});
+    expect(out.stdout).toBe('remote out\n');
+  });
+
+  it('returns the remote exit status', async () => {
+    const { compat, client, out } = setup([instance(READY_ID, 'ready')]);
+    client.simctl.mockImplementation(() => execution(4, '', 'remote failure\n'));
+    expect(await compat.run(['terminate', 'booted', 'com.example.app'])).toBe(4);
+    expect(out.stderr).toBe('remote failure\n');
+  });
+
+  it('resolves booted only when exactly one device is booted', async () => {
+    expect(await setup([]).compat.run(['listapps', 'booted'])).toBe(149);
+    const two = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'ready')]);
+    expect(await two.compat.run(['listapps', 'booted'])).toBe(149);
+    expect(two.out.stderr).toContain('2 devices are booted');
+    const unknown = setup([instance(READY_ID, 'ready')]);
+    expect(await unknown.compat.run(['listapps', '00000000-0000-0000-0000-000000000000'])).toBe(148);
+    expect(unknown.out.stderr).toBe('Invalid device: 00000000-0000-0000-0000-000000000000\n');
+  });
+
+  it('uploads a push payload and removes the copy afterwards', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-test-'));
+    try {
+      const payload = path.join(dir, 'payload.json');
+      fs.writeFileSync(payload, '{"aps":{}}');
+      const { compat, client } = setup([instance(READY_ID, 'ready')]);
+      expect(await compat.run(['push', READY_UDID, 'com.example.app', payload])).toBe(0);
+      const remote = (client.simctl.mock.calls[0] as unknown as [string[]])[0];
+      expect(remote.slice(0, 3)).toEqual(['push', 'booted', 'com.example.app']);
+      expect(remote[3]).toMatch(/^\/files\/limrun-simctl-push-.*payload\.json$/);
+      expect(client.deleteFile).toHaveBeenCalledWith(remote[3]!.slice('/files/'.length));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('sends pbcopy its standard input', async () => {
+    const { compat, client, out } = setup([instance(READY_ID, 'ready')]);
+    out.stdin = Buffer.from('hello');
+    expect(await compat.run(['pbcopy', 'booted'])).toBe(0);
+    expect(client.simctl).toHaveBeenCalledWith(['pbcopy', 'booted'], { stdin: Buffer.from('hello') });
+  });
+
+  it('installs through the folder sync without launching', async () => {
+    const { compat, client } = setup([instance(READY_ID, 'ready')]);
+    expect(await compat.run(['install', 'booted', __filename])).toBe(0);
+    expect(client.syncApp).toHaveBeenCalledWith(__filename, {
+      install: true,
+      launchMode: 'None',
+      watch: false,
+    });
+  });
+
+  it('writes a full-size screenshot in the requested type', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-test-'));
+    try {
+      const file = path.join(dir, 'shot.jpg');
+      const { compat, client } = setup([instance(READY_ID, 'ready')]);
+      expect(await compat.run(['io', 'booted', 'screenshot', file])).toBe(0);
+      expect(client.screenshot).toHaveBeenCalledWith({ format: 'jpeg', size: 'full' });
+      expect(fs.readFileSync(file, 'utf8')).toBe('png-bytes');
+      expect(await compat.run(['io', 'booted', 'screenshot', '--type=png', '--mask', 'black', file])).toBe(0);
+      expect(client.screenshot).toHaveBeenLastCalledWith({ format: 'png', size: 'full' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deletes instances and drops their local state', async () => {
+    const { compat, lim, deps } = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'creating')]);
+    expect(await compat.run(['delete', 'all'])).toBe(0);
+    expect(lim.iosInstances.delete).toHaveBeenCalledTimes(2);
+    expect(deps.forgetDeleted).toHaveBeenCalledWith(OTHER_ID);
+  });
+
+  it('waits for a starting device to boot', async () => {
+    const { compat, lim } = setup([instance(READY_ID, 'creating')]);
+    expect(await compat.run(['boot', READY_UDID])).toBe(0);
+    expect(lim.iosInstances.get).toHaveBeenCalledWith(READY_ID);
+    expect(await compat.run(['shutdown', 'all'])).toBe(0);
+  });
+
+  it.each([
+    ['erase', 'booted'],
+    ['spawn', 'booted', 'ls'],
+    ['io', 'booted', 'recordVideo', 'a.mp4'],
+    ['clone'],
+  ])('refuses unsupported %s with status 2', async (...args) => {
+    const { compat, out } = setup([instance(READY_ID, 'ready')]);
+    expect(await compat.run(args)).toBe(2);
+    expect(out.stderr).toMatch(/^simctl: .+ is not supported on Limrun simulators\n$/);
+  });
+
+  it('prints usage without arguments', async () => {
+    const { compat, out } = setup([]);
+    expect(await compat.run([])).toBe(0);
+    expect(out.stdout).toContain('usage: simctl');
+  });
+});
+
+describe('helpers', () => {
+  it('finds the device argument after options', () => {
+    expect(deviceArgIndex(['--console', '-w', 'booted', 'x'])).toBe(2);
+    expect(deviceArgIndex(['-v'])).toBe(-1);
+  });
+
+  it('wraps a DER certificate as PEM and keeps PEM as is', () => {
+    const pem = '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n';
+    expect(certificatePem(Buffer.from(pem))).toBe(pem);
+    expect(certificatePem(Buffer.from([1, 2, 3]))).toBe(
+      '-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n',
+    );
+  });
+});
