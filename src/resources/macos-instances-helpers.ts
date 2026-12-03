@@ -268,12 +268,14 @@ export interface MacosClient {
   enableSsh(publicKey: string): Promise<MacosSshAccess>;
 
   /**
-   * Replace the whole set of egress headers: the domains whose requests from the instance
-   * carry headers, the secret references and the values you hold. Send the domains and
-   * `headersFromSecret` the instance was created with in `spec.egressHeaders`, plus
-   * `headers`. The values stay in the instance's memory, never stored with it, and a name
-   * may not be both a value and a secret. Needs a full-control token. The first call can
-   * take over a minute while the guest trusts the inspection CA.
+   * Set the domains whose requests from the instance carry headers, next to
+   * `Limrun-Instance-Id`, with no tunnel, and those headers: values, and secret references
+   * the instance reads with its role. Each call replaces the whole set. Values stay in the
+   * instance's memory, never stored with it, and a name may not be both a value and a
+   * secret. The guest's network answers those domains itself and decrypts their HTTPS with
+   * a certificate authority the guest trusts, so an app that pins certificates cannot reach
+   * them; a tunnel's domain takes precedence. Needs a full-control token. The first call
+   * can take over a minute while the guest trusts the inspection CA.
    *
    * A refused set fails with status 400, a secret that can never be read with 503, and a
    * secret read that may pass on retry with 502.
