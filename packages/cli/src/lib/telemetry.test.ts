@@ -75,8 +75,12 @@ describe('CLI telemetry', () => {
   });
 
   it('bounds delivery even when the network call never settles', async () => {
+    // Like fetch, the request settles only when its signal aborts it.
     const fetcher = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(
-      () => new Promise<Response>(() => {}),
+      (_url, init) =>
+        new Promise<Response>(
+          (_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        ),
     );
 
     await expect(sendTelemetryRequest(request, { fetcher, timeoutMs: 5 })).resolves.toBe(false);

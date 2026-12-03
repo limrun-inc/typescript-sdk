@@ -64,7 +64,6 @@ async function handleError(error) {
 }
 
 // Telemetry reports a lim started by another lim, such as one run from a shell `lim` opened.
-process.env.LIM_NESTED = process.env.LIM_CLI ? '1' : '';
-process.env.LIM_CLI = '1';
+process.env.LIM_DEPTH = String((Number(process.env.LIM_DEPTH) || 0) + 1);
 
 run(process.argv.slice(2), __dirname).catch(handleError).finally(flush);

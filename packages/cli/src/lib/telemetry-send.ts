@@ -15,30 +15,15 @@ export async function sendTelemetryRequest(
   request: TelemetryRequest,
   options: { fetcher?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<boolean> {
-  const controller = new AbortController();
-  const timeoutMs = options.timeoutMs ?? SEND_TIMEOUT_MS;
-  let timeout: NodeJS.Timeout | undefined;
   try {
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        controller.abort();
-        reject(new Error('telemetry send timed out'));
-      }, timeoutMs);
-      timeout.unref?.();
+    const response = await (options.fetcher ?? fetch)(request.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: request.body,
+      signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS),
     });
-    const response = await Promise.race([
-      (options.fetcher ?? fetch)(request.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: request.body,
-        signal: controller.signal,
-      }),
-      timeoutPromise,
-    ]);
     return response.ok;
   } catch {
     return false;
-  } finally {
-    if (timeout) clearTimeout(timeout);
   }
 }

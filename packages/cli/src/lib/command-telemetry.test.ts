@@ -1,4 +1,4 @@
-import { commandTelemetryProperties, sampledIn } from './command-telemetry';
+import { commandTelemetryProperties } from './command-telemetry';
 
 describe('commandTelemetryProperties', () => {
   it('records flag names without values, and drops undeclared tokens', () => {
@@ -15,7 +15,7 @@ describe('commandTelemetryProperties', () => {
       argv: ['--id=ios_secret_value', '--json', '--no-daemon', '-qnjfoo', '--constructor', '--', '--id'],
       error: undefined,
       durationMs: 812.4,
-      env: { CLAUDECODE: '1', LIM_NESTED: '1', SHELL: '/bin/zsh', TERM_PROGRAM: 'iTerm.app' },
+      env: { CLAUDECODE: '1', LIM_DEPTH: '2', SHELL: '/bin/zsh', TERM_PROGRAM: 'iTerm.app' },
       stdoutIsTTY: false,
     });
 
@@ -138,8 +138,7 @@ describe('commandTelemetryProperties', () => {
       env: {},
     });
 
-    expect(sampledIn(failed, 0.99)).toBe(true);
-    expect(sampledIn(succeeded, 0.05)).toBe(true);
-    expect(sampledIn(succeeded, 0.5)).toBe(false);
+    expect(failed.sample_rate).toBe(1);
+    expect(succeeded.sample_rate).toBe(0.1);
   });
 });

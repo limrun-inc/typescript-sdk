@@ -83,8 +83,10 @@ function operationName(run: CompletedCommand): string {
   return run.id?.startsWith('--') ? run.id.slice(2) : 'help';
 }
 
-/** Properties of the cli_command_completed event. */
-export function commandTelemetryProperties(run: CompletedCommand): TelemetryProperties {
+/** Properties of the cli_command_completed event; send it when `Math.random() < sample_rate`. */
+export function commandTelemetryProperties(
+  run: CompletedCommand,
+): TelemetryProperties & { sample_rate: number } {
   const env = run.env ?? process.env;
   const exitCode = commandExitCode(run.error);
   return {
@@ -97,16 +99,11 @@ export function commandTelemetryProperties(run: CompletedCommand): TelemetryProp
     agent: detectAgent(env) ?? 'none',
     is_ci: envFlagSet(env['CI']),
     is_tty: run.stdoutIsTTY ?? Boolean(process.stdout.isTTY),
-    // bin/run.js sets LIM_NESTED when another lim process started this one.
-    is_nested: envFlagSet(env['LIM_NESTED']),
+    // bin/run.js counts lim processes in LIM_DEPTH, so above 1 means another lim started this one.
+    is_nested: Number(env['LIM_DEPTH']) > 1,
     arch: process.arch,
     shell: plainToken(env['SHELL'] && path.basename(env['SHELL'])),
     terminal: plainToken(env['TERM_PROGRAM']),
     sample_rate: exitCode === 0 ? SUCCESS_SAMPLE_RATE : 1,
   };
-}
-
-/** Whether this run's event is sent; `random` is in [0, 1). */
-export function sampledIn(properties: TelemetryProperties, random: number = Math.random()): boolean {
-  return random < (typeof properties['sample_rate'] === 'number' ? properties['sample_rate'] : 1);
 }
