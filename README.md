@@ -256,19 +256,18 @@ await guest.typeText('hello');
 ```
 
 An instance created with `spec.egressHeaders` adds headers to its own requests to those domains, with no
-tunnel. Headers read from secrets go in the spec; send other values once the instance is ready. They stay
-in the instance's memory, and each call replaces the values sent before:
+tunnel. Headers read from secrets go in the spec; send other values once the instance is ready. Each
+call replaces the whole set, so it repeats the spec's domains and secret references. The values stay in
+the instance's memory:
 
 ```ts
+const egressHeaders = { domains: ['api.example.com'], headersFromSecret: { Authorization: 'name/api-key' } };
 const mac = await client.macosInstances.create({
   wait: true,
-  spec: {
-    role: { permissions: ['secret:name/api-key:read'] },
-    egressHeaders: { domains: ['api.example.com'], headersFromSecret: { Authorization: 'name/api-key' } },
-  },
+  spec: { role: { permissions: ['secret:name/api-key:read'] }, egressHeaders },
 });
 const guest = await client.macosInstances.createClient({ instance: mac });
-await guest.setEgressHeaders({ 'X-Run-Id': 'run-4812' });
+await guest.setEgressHeaders({ ...egressHeaders, headers: { 'X-Run-Id': 'run-4812' } });
 ```
 
 A disk snapshot keeps the guest's changes between instances. It is an asset of kind

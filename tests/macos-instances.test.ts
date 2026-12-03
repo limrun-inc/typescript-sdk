@@ -93,10 +93,6 @@ describe('macOS client', () => {
         });
       case 'enableSsh':
         return send({ type: 'enableSshResult', id, user: 'limrun', port: 22 });
-      case 'setEgressHeaders':
-        return 'Authorization' in msg['headers'] ?
-            send({ type: 'setEgressHeadersResult', id, error: 'Authorization is read from a secret' })
-          : send({ type: 'setEgressHeadersResult', id, headers: Object.keys(msg['headers']) });
       case 'restoreSnapshot':
         send({ type: 'restoreSnapshotProgress', id, progress: { phase: 'resolving' } });
         send({
@@ -200,6 +196,22 @@ describe('macOS client', () => {
         } else if (req.url!.startsWith('/files?')) {
           res.setHeader('Content-Type', 'video/mp4');
           res.end(Buffer.from('mp4'));
+        } else if (req.url === '/egress-headers' && req.method === 'PUT') {
+          // As limacvm answers: the set it applied, or a refusal in Vapor's error shape.
+          const set = body as Record<string, any>;
+          res.setHeader('Content-Type', 'application/json');
+          if (set['headers']?.['Authorization'] !== undefined) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: true, reason: 'Authorization is both a value and a secret' }));
+          } else {
+            res.end(
+              JSON.stringify({
+                domains: set['domains'],
+                headers: set['headers'] ?? {},
+                headersFromSecret: set['headersFromSecret'] ?? {},
+              }),
+            );
+          }
         } else if (req.url === '/trusted-cas') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ sha256: 'ab'.repeat(32) }));
@@ -397,20 +409,41 @@ describe('macOS client', () => {
     }
   });
 
-  test('sets egress headers over signaling and returns their names', async () => {
+  test('replaces the egress headers with PUT /egress-headers and returns the applied set', async () => {
     const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
     const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
-    signals.length = 0;
+    requests.length = 0;
     try {
-      expect(await mac.setEgressHeaders({ 'X-Run-Id': 'run-4812' })).toEqual(['X-Run-Id']);
-      expect(await mac.setEgressHeaders({})).toEqual([]);
-      await expect(mac.setEgressHeaders({ Authorization: 'Bearer x' })).rejects.toThrow(
-        'Authorization is read from a secret',
+      const set = {
+        domains: ['api.example.com'],
+        headersFromSecret: { Authorization: 'name/api-key' },
+        headers: { 'X-Run-Id': 'run-4812' },
+      };
+      expect(await mac.setEgressHeaders(set)).toEqual(set);
+      expect(await mac.setEgressHeaders({ domains: ['api.example.com'] })).toEqual({
+        domains: ['api.example.com'],
+        headers: {},
+        headersFromSecret: {},
+      });
+      const refused = mac.setEgressHeaders({ domains: ['api.example.com'], headers: { Authorization: 'x' } });
+      await expect(refused).rejects.toThrow(
+        'Setting the egress headers failed: 400 Authorization is both a value and a secret',
       );
-      expect(sent()).toEqual([
-        { type: 'setEgressHeaders', headers: { 'X-Run-Id': 'run-4812' } },
-        { type: 'setEgressHeaders', headers: {} },
-        { type: 'setEgressHeaders', headers: { Authorization: 'Bearer x' } },
+      await expect(refused).rejects.toMatchObject({ status: 400 });
+      expect(requests).toEqual([
+        { method: 'PUT', path: '/egress-headers', auth: 'Bearer control', body: set },
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          body: { domains: ['api.example.com'] },
+        },
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          body: { domains: ['api.example.com'], headers: { Authorization: 'x' } },
+        },
       ]);
     } finally {
       mac.disconnect();

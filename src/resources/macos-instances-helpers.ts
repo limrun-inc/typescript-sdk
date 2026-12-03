@@ -53,6 +53,7 @@ import {
   type PullResult,
 } from '../internal/file-transfer';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { directInstanceErrorReason, directInstanceHttpError } from '../internal/direct-instance-errors';
 import nodePath from 'path';
 import { createHash } from 'crypto';
 
@@ -205,6 +206,23 @@ export interface MacosFileEntry {
   size?: number;
 }
 
+/** A macOS instance's egress headers, as {@link MacosClient.setEgressHeaders} sends them. */
+export interface MacosEgressHeaders {
+  /** Exact names such as `api.example.com`, or `*.` wildcards that cover subdomains only. */
+  domains: string[];
+  /** Header values, by name. */
+  headers?: { [name: string]: string };
+  /** Header names mapped to secret TIDs or `name/<exact-name>`, which the instance reads. */
+  headersFromSecret?: { [name: string]: string };
+}
+
+/** The egress headers the instance applied; never a secret's value. */
+export interface MacosEgressHeadersResult {
+  domains: string[];
+  headers: { [name: string]: string };
+  headersFromSecret: { [name: string]: string };
+}
+
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
 export interface MacosSshAccess {
   /** The guest account the key logs in as. */
@@ -250,13 +268,17 @@ export interface MacosClient {
   enableSsh(publicKey: string): Promise<MacosSshAccess>;
 
   /**
-   * Set the headers the instance adds to its own requests to the domains in its
-   * `spec.egressHeaders`, by name. The values stay in the instance's memory, and each
-   * call replaces the values sent before; an empty object clears them. A name may not
-   * also be in `spec.egressHeaders.headersFromSecret`. Needs a full-control token and
-   * an instance created with `spec.egressHeaders`. Resolves with the header names.
+   * Replace the whole set of egress headers: the domains whose requests from the instance
+   * carry headers, the secret references and the values you hold. Send the domains and
+   * `headersFromSecret` the instance was created with in `spec.egressHeaders`, plus
+   * `headers`. The values stay in the instance's memory, never stored with it, and a name
+   * may not be both a value and a secret. Needs a full-control token. The first call can
+   * take over a minute while the guest trusts the inspection CA.
+   *
+   * A refused set fails with status 400, a secret that can never be read with 503, and a
+   * secret read that may pass on retry with 502.
    */
-  setEgressHeaders(headers: { [name: string]: string }): Promise<string[]>;
+  setEgressHeaders(set: MacosEgressHeaders): Promise<MacosEgressHeadersResult>;
 
   /**
    * Accept TCP connections on `localPort` (on 127.0.0.1 unless `hostname` is
@@ -681,8 +703,26 @@ class MacosInstancesHelpers extends MacosInstances {
         return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
       },
 
-      setEgressHeaders(headers) {
-        return send('setEgressHeaders', { headers }, (msg) => (msg['headers'] as string[] | undefined) ?? []);
+      async setEgressHeaders(set) {
+        const response = (await nodeProxyTransport.fetch(`${apiUrl}/egress-headers`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(set),
+        })) as unknown as Response;
+        if (!response.ok) {
+          throw directInstanceHttpError(
+            'Setting the egress headers',
+            response.status,
+            directInstanceErrorReason(await response.text()),
+            response.headers,
+          );
+        }
+        const applied = (await response.json()) as Partial<MacosEgressHeadersResult>;
+        return {
+          domains: applied.domains ?? [],
+          headers: applied.headers ?? {},
+          headersFromSecret: applied.headersFromSecret ?? {},
+        };
       },
 
       startPortForward(localPort, remotePort, options) {
