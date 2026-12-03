@@ -1,6 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../base-command';
-import { CONFIG_KEYS, writeConfig } from '../lib/config';
+import { CONFIG_KEYS, clearPendingLogin, writeConfig } from '../lib/config';
 
 const setApiKeyFlags = {
   quiet: BaseCommand.baseFlags.quiet,
@@ -26,6 +26,7 @@ export default class SetApiKey extends BaseCommand {
       this.error('API key cannot be empty.');
     }
     writeConfig({ [CONFIG_KEYS.apiKey]: apiKey });
+    clearPendingLogin();
     this.info('API key saved.');
   }
 }

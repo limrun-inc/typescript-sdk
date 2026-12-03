@@ -207,6 +207,7 @@ describe('lim login rendezvous session', () => {
       configWriter: () => {},
       opener: () => undefined,
       log: (message) => logs.push(message),
+      pendingLoginFile: temporaryPendingLoginFile(),
       timeoutMs: 1_000,
     });
 

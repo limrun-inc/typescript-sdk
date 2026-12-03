@@ -79,7 +79,14 @@ export function clearApiKey(): void {
   const raw = readRawConfig();
   delete raw[CONFIG_KEYS.apiKey];
   writeRawConfig(raw);
-  // An approved but uncollected login would otherwise sign the user back in on the next `lim login`.
+  clearPendingLogin();
+}
+
+/**
+ * Drops a started `lim login`. Call it whenever the stored key changes outside a
+ * login, or an approved but uncollected login would replace that key on the next `lim login`.
+ */
+export function clearPendingLogin(): void {
   fs.rmSync(PENDING_LOGIN_FILE, { force: true });
 }
 
