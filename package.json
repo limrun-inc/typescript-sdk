@@ -7,7 +7,7 @@
   "main": "dist/index.js",
   "type": "commonjs",
   "repository": "github:limrun-inc/typescript-sdk",
-  "homepage": "https://lim.run",
+  "homepage": "https://limrun.com",
   "bugs": {
     "url": "https://github.com/limrun-inc/typescript-sdk/issues"
   },

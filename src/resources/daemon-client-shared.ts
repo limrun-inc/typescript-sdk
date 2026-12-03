@@ -13,10 +13,8 @@ export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 // gradle responses share this exact shape (their OpenAPI schemas are
 // structurally identical), so it is defined once here and aliased per
 // resource; a platform gaining a field of its own is the signal to split the
-// aliases back into real interfaces. Hand-written against
-// api/public/director/openapiv3.yaml; if a Stainless regeneration ever picks
-// those paths up, reconcile with the generated surface instead of
-// duplicating it.
+// aliases back into real interfaces. Written against
+// api/public/director/openapiv3.yaml.
 export interface BuildLog {
   /** Exec ID assigned by the build daemon, e.g. build-1776140344112378000. */
   id: string;
