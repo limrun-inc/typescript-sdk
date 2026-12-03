@@ -186,6 +186,7 @@ export {
   type MacosSshAccess,
   type MacosEgressHeaders,
   type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
   type MacosTunnelOptions,

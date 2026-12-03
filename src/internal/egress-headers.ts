@@ -1,0 +1,89 @@
+import { createHash } from 'crypto';
+import type { MacosEgressHeaders, MacosEgressHeadersResult } from '../resources/macos-instances-helpers';
+import { directInstanceErrorReason, directInstanceHttpError } from './direct-instance-errors';
+import { nodeProxyTransport } from './proxy-transport';
+
+/** Replaces a running macOS instance's whole egress header set with `PUT /egress-headers`. */
+export async function putEgressHeaders(
+  apiUrl: string,
+  token: string,
+  set: MacosEgressHeaders,
+): Promise<MacosEgressHeadersResult> {
+  const response = (await nodeProxyTransport.fetch(`${apiUrl.replace(/\/+$/, '')}/egress-headers`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(set),
+  })) as unknown as Response;
+  if (!response.ok) {
+    throw directInstanceHttpError(
+      'Setting the egress headers',
+      response.status,
+      directInstanceErrorReason(await response.text()),
+      response.headers,
+    );
+  }
+  const applied = (await response.json()) as Partial<MacosEgressHeadersResult>;
+  return {
+    domains: applied.domains ?? [],
+    headers: applied.headers ?? {},
+    headersFromSecret: applied.headersFromSecret ?? {},
+  };
+}
+
+/** Waits between attempts; tests shorten them. The first set can take over a minute on its own. */
+export const egressHeaderRetry = { delaysMs: [2_000, 4_000, 8_000, 16_000, 30_000] };
+
+/**
+ * Whether a failed set may pass when sent again: a network error, or a 5xx other than 503,
+ * which means a secret can never be read. A 4xx is a refused set.
+ */
+export function isRetryableEgressHeadersError(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number') return true;
+  return status >= 500 && status !== 503;
+}
+
+/** {@link putEgressHeaders}, retried with backoff while the failure may pass. */
+export async function putEgressHeadersWithRetry(
+  apiUrl: string,
+  token: string,
+  set: MacosEgressHeaders,
+  onRetry: (message: string) => void,
+): Promise<MacosEgressHeadersResult> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await putEgressHeaders(apiUrl, token, set);
+    } catch (err) {
+      const delay = egressHeaderRetry.delaysMs[attempt];
+      if (delay === undefined || !isRetryableEgressHeadersError(err)) throw err;
+      onRetry(
+        `${err instanceof Error ? err.message : String(err)}; retrying in ${Math.round(delay / 1000)}s.`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
+/** The label that tells instances with different egress settings apart for reuseIfExists. */
+export const EGRESS_HEADERS_LABEL = 'egress-headers';
+
+/**
+ * A digest of the set's domains, header names and secret references, for the reuse label.
+ * Header values are left out: a reused instance is sent them again, and a digest of a short
+ * value in a label the whole organization reads could be guessed back.
+ */
+export function egressHeadersLabelValue(set: MacosEgressHeaders): string {
+  const lower = (names: string[]) => [...new Set(names.map((name) => name.toLowerCase()))].sort();
+  const canonical = JSON.stringify({
+    domains: lower(set.domains),
+    headers: lower(Object.keys(set.headers ?? {})),
+    headersFromSecret: Object.entries(set.headersFromSecret ?? {})
+      .map(([name, target]) => [name.toLowerCase(), target])
+      .sort(([a], [b]) =>
+        a! < b! ? -1
+        : a! > b! ? 1
+        : 0,
+      ),
+  });
+  return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+}

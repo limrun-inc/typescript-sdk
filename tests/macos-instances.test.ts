@@ -1,4 +1,5 @@
-import Limrun from '@limrun/api';
+import Limrun, { MacosEgressHeadersError } from '@limrun/api';
+import { egressHeaderRetry, egressHeadersLabelValue } from '@limrun/api/internal/egress-headers';
 
 const instance = {
   metadata: { id: 'macos_eu_01h', organizationId: 'org', createdAt: '2026-11-23T00:00:00Z' },
@@ -583,4 +584,190 @@ test('macOS snapshots are assets listed by kind, with the build they restore ont
   expect(calls[0]!.pathname).toBe('/v1/assets');
   expect(calls[0]!.searchParams.get('kindFilter')).toBe('MacOSSnapshot');
   expect(calls[0]!.searchParams.get('namePrefixFilter')).toBe('my-');
+});
+
+describe('create with spec.egressHeaders', () => {
+  let server: import('http').Server;
+  let apiUrl: string;
+  // The instance's answers to PUT /egress-headers, in order; then 200 with the set.
+  let answers: Array<{ status: number; reason: string }> = [];
+  const puts: Array<{ auth?: string; body: unknown }> = [];
+  const delays = egressHeaderRetry.delaysMs;
+
+  beforeAll(async () => {
+    const http = await import('http');
+    server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        const body = JSON.parse(raw);
+        puts.push({ ...(req.headers.authorization && { auth: req.headers.authorization }), body });
+        res.setHeader('Content-Type', 'application/json');
+        const answer = answers.shift();
+        if (answer) {
+          res.statusCode = answer.status;
+          res.end(JSON.stringify({ error: true, reason: answer.reason }));
+        } else {
+          res.end(JSON.stringify({ headers: {}, headersFromSecret: {}, ...body }));
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    apiUrl = `http://127.0.0.1:${(server.address() as import('net').AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  beforeEach(() => {
+    answers = [];
+    puts.length = 0;
+    egressHeaderRetry.delaysMs = [0, 0, 0];
+  });
+  afterEach(() => (egressHeaderRetry.delaysMs = delays));
+
+  function client() {
+    const calls: Array<{ method: string; url: URL; body: any }> = [];
+    const limrun = new Limrun({
+      apiKey: 'key',
+      baseURL: 'https://api.example.test',
+      logLevel: 'off',
+      fetch: async (input, init) => {
+        const method = init?.method ?? 'GET';
+        calls.push({
+          method,
+          url: new URL(input.toString()),
+          body: init?.body ? JSON.parse(init.body as string) : undefined,
+        });
+        if (method === 'DELETE') return new Response(null, { status: 204 });
+        return Response.json({ ...instance, status: { ...instance.status, apiUrl, token: 'control' } });
+      },
+    });
+    return { limrun, calls };
+  }
+
+  const egressHeaders = {
+    domains: ['api.example.com'],
+    headers: { 'X-Run-Id': 'run-4812' },
+    headersFromSecret: { Authorization: 'name/api-key' },
+  };
+
+  test('leaves the set out of the create request, waits, labels, and sends it to the ready instance', async () => {
+    const { limrun, calls } = client();
+    const created = await limrun.macosInstances.create({
+      wait: false,
+      metadata: { labels: { env: 'ci' } },
+      spec: { inactivityTimeout: '5m', egressHeaders },
+    });
+    expect(created.metadata.id).toBe('macos_eu_01h');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('true');
+    expect(calls[0]!.body).toEqual({
+      metadata: { labels: { env: 'ci', 'egress-headers': egressHeadersLabelValue(egressHeaders) } },
+      spec: { inactivityTimeout: '5m' },
+    });
+    expect(JSON.stringify(calls[0]!.body)).not.toContain('run-4812');
+    expect(puts).toEqual([{ auth: 'Bearer control', body: egressHeaders }]);
+  });
+
+  test('leaves a create without the set alone', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ wait: false, spec: { inactivityTimeout: '5m' } });
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('false');
+    expect(calls[0]!.body).toEqual({ spec: { inactivityTimeout: '5m' } });
+    expect(puts).toEqual([]);
+  });
+
+  test('retries a 502 and another 5xx, then resolves', async () => {
+    answers = [
+      { status: 502, reason: 'reading name/api-key timed out' },
+      { status: 500, reason: 'boom' },
+    ];
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ spec: { egressHeaders } });
+    expect(puts).toHaveLength(3);
+    expect(calls.map((call) => call.method)).toEqual(['POST']);
+  });
+
+  test.each([
+    [400, 'X-Run-Id is both a value and a secret'],
+    [503, 'name/api-key cannot be read'],
+  ])(
+    'deletes the instance on a %i, without retrying, and rejects with its reason',
+    async (status, reason) => {
+      answers = [{ status, reason }];
+      const { limrun, calls } = client();
+      const created = limrun.macosInstances.create({ spec: { egressHeaders } });
+      await expect(created).rejects.toBeInstanceOf(MacosEgressHeadersError);
+      await expect(created).rejects.toMatchObject({
+        status,
+        deleted: true,
+        message: `Setting the egress headers failed: ${status} ${reason}\nDeleted macOS instance macos_eu_01h.`,
+      });
+      expect(puts).toHaveLength(1);
+      expect(calls.map((call) => `${call.method} ${call.url.pathname}`)).toEqual([
+        'POST /v1/macos_instances',
+        'DELETE /v1/macos_instances/macos_eu_01h',
+      ]);
+    },
+  );
+
+  test('deletes the instance once the retries run out', async () => {
+    answers = Array.from({ length: 4 }, () => ({ status: 502, reason: 'timed out' }));
+    const { limrun, calls } = client();
+    await expect(limrun.macosInstances.create({ spec: { egressHeaders } })).rejects.toMatchObject({
+      status: 502,
+      deleted: true,
+    });
+    expect(puts).toHaveLength(4);
+    expect(calls.at(-1)!.method).toBe('DELETE');
+  });
+
+  test('with reuseIfExists, labels the request, sends the set again, and keeps a refused instance', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({
+      reuseIfExists: true,
+      metadata: { labels: { env: 'ci' } },
+      spec: { egressHeaders },
+    });
+    expect(calls[0]!.url.searchParams.get('reuseIfExists')).toBe('true');
+    expect(calls[0]!.body.metadata.labels['egress-headers']).toBe(egressHeadersLabelValue(egressHeaders));
+    expect(puts).toHaveLength(1);
+
+    answers = [{ status: 400, reason: 'refused' }];
+    await expect(
+      limrun.macosInstances.create({
+        reuseIfExists: true,
+        metadata: { labels: { env: 'ci' } },
+        spec: { egressHeaders },
+      }),
+    ).rejects.toMatchObject({
+      deleted: false,
+      message:
+        'Setting the egress headers failed: 400 refused\nmacOS instance macos_eu_01h is still running.',
+    });
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'POST']);
+  });
+});
+
+describe('the egress-headers reuse label', () => {
+  const label = (set: Parameters<typeof egressHeadersLabelValue>[0]) => egressHeadersLabelValue(set);
+
+  test('changes with the domains, the header names and the secret references', () => {
+    const base = label({ domains: ['api.example.com'], headers: { 'X-Run-Id': '1' } });
+    expect(base).toMatch(/^[0-9a-f]{16}$/);
+    for (const set of [
+      { domains: ['api.example.org'], headers: { 'X-Run-Id': '1' } },
+      { domains: ['api.example.com'], headers: { 'X-Other': '1' } },
+      { domains: ['api.example.com'], headers: { 'X-Run-Id': '1' }, headersFromSecret: { A: 'name/a' } },
+    ]) {
+      expect(label(set)).not.toBe(base);
+    }
+    expect(label({ domains: ['a.example'], headersFromSecret: { A: 'name/a' } })).not.toBe(
+      label({ domains: ['a.example'], headersFromSecret: { A: 'name/b' } }),
+    );
+  });
+
+  test('leaves out header values, and the order and case of names', () => {
+    expect(label({ domains: ['api.example.com'], headers: { 'X-Run-Id': '1', 'X-Team': 'a' } })).toBe(
+      label({ domains: ['API.example.com'], headers: { 'x-team': 'b', 'X-Run-Id': '2' } }),
+    );
+  });
 });

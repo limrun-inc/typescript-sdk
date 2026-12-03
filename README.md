@@ -255,19 +255,37 @@ await guest.tap({ x: 640, y: 360 });
 await guest.typeText('hello');
 ```
 
-A running instance can add headers to its own requests to the domains you name, with no tunnel. Each
-call replaces the whole set. Header values stay in the instance's memory; a secret is read with the
-instance's role:
+A macOS instance can add headers to its own requests to the domains you name, next to
+`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egressHeaders`: the API takes no such field, so the
+SDK leaves it out of the create request, waits for the instance to be ready even with `wait: false`, sends
+the set to the instance, and resolves only once it is applied. Header values stay in the instance's memory;
+a secret is read with the instance's role:
 
 ```ts
 const mac = await client.macosInstances.create({
-  wait: true,
-  spec: { role: { permissions: ['secret:name/api-key:read'] } },
+  spec: {
+    role: { permissions: ['secret:name/api-key:read'] },
+    egressHeaders: {
+      domains: ['api.example.com', '*.example.net'],
+      headers: { 'X-Run-Id': 'run-4812' },
+      headersFromSecret: { Authorization: 'name/api-key' },
+    },
+  },
 });
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the set, cannot read a secret, or
+the retries run out, the SDK deletes the instance, unless `reuseIfExists` was set, and `create` rejects with
+a `MacosEgressHeadersError`. The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `reuseIfExists` returns only an instance with the same egress settings.
+
+To change the set on a running instance, send the whole set again. Each call replaces it:
+
+```ts
 const guest = await client.macosInstances.createClient({ instance: mac });
 await guest.setEgressHeaders({
   domains: ['api.example.com'],
-  headers: { 'X-Run-Id': 'run-4812' },
+  headers: { 'X-Run-Id': 'run-4813' },
   headersFromSecret: { Authorization: 'name/api-key' },
 });
 ```
