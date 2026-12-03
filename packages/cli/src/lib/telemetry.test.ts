@@ -4,7 +4,10 @@ import path from 'node:path';
 
 import {
   captureTelemetry,
+  captureTelemetryInBackground,
+  commandTelemetryProperties,
   getOrCreateInstallationId,
+  telemetryDisabled,
   sanitizeTelemetryProperties,
   telemetryIntentForCommand,
 } from './telemetry';
@@ -209,5 +212,91 @@ describe('CLI telemetry', () => {
         explicit_target: true,
       },
     });
+  });
+
+  it('honors DO_NOT_TRACK except when it says tracking is allowed', () => {
+    expect(telemetryDisabled({ DO_NOT_TRACK: '1' })).toBe(true);
+    expect(telemetryDisabled({ DO_NOT_TRACK: 'true' })).toBe(true);
+    expect(telemetryDisabled({ DO_NOT_TRACK: '0' })).toBe(false);
+    expect(telemetryDisabled({ DO_NOT_TRACK: 'false' })).toBe(false);
+    expect(telemetryDisabled({})).toBe(false);
+  });
+
+  it('records flag names without values, and drops undeclared tokens', () => {
+    const properties = commandTelemetryProperties({
+      commandId: 'ios:tap',
+      commandFlags: { id: {}, json: {}, daemon: {}, quiet: { char: 'q' } },
+      argv: ['--id=ios_secret_value', '--json', '--no-daemon', '-q', '--made-up', '--', '--id'],
+      error: undefined,
+      durationMs: 812.4,
+      env: { CLAUDECODE: '1' },
+      stdoutIsTTY: false,
+    });
+
+    expect(properties).toMatchObject({
+      operation: 'ios tap',
+      flags: 'daemon,id,json,quiet',
+      outcome: 'succeeded',
+      exit_code: 0,
+      duration_ms: 812,
+      agent: 'claude-code',
+      is_ci: false,
+      is_tty: false,
+    });
+    expect(JSON.stringify(properties)).not.toContain('secret');
+  });
+
+  it('classifies failures, including parse errors and unknown commands', () => {
+    const parseError = Object.assign(new Error('Unexpected argument'), { parse: {}, oclif: { exit: 2 } });
+    expect(
+      commandTelemetryProperties({
+        commandId: undefined,
+        commandFlags: undefined,
+        argv: ['typo'],
+        error: parseError,
+        durationMs: 5,
+        env: {},
+      }),
+    ).toMatchObject({ operation: 'unknown', outcome: 'failed', exit_code: 2, error_category: 'usage' });
+
+    const exitZero = Object.assign(new Error('EEXIT: 0'), { oclif: { exit: 0 } });
+    expect(
+      commandTelemetryProperties({
+        commandId: 'version',
+        commandFlags: {},
+        argv: [],
+        error: exitZero,
+        durationMs: 5,
+        env: {},
+      }),
+    ).toMatchObject({ outcome: 'succeeded', exit_code: 0, error_category: undefined });
+  });
+
+  it('sends in a detached process that carries the prepared request', () => {
+    const previousKey = process.env['LIM_POSTHOG_PROJECT_KEY'];
+    process.env['LIM_POSTHOG_PROJECT_KEY'] = 'phc_public';
+    const child = { on: jest.fn(), unref: jest.fn() };
+    const spawner = jest.fn(() => child);
+    try {
+      captureTelemetryInBackground('cli_command_completed', { operation: 'ios tap' }, spawner as never);
+      expect(spawner).toHaveBeenCalledTimes(1);
+      const [, args, options] = spawner.mock.calls[0] as unknown as [string, string[], any];
+      expect(args[0]).toMatch(/telemetry-sender\.js$/);
+      expect(options).toMatchObject({ detached: true, stdio: 'ignore' });
+      const request = JSON.parse(options.env.LIM_TELEMETRY_REQUEST);
+      expect(JSON.parse(request.body)).toMatchObject({
+        event: 'cli_command_completed',
+        properties: { operation: 'ios tap' },
+      });
+      expect(child.unref).toHaveBeenCalled();
+
+      spawner.mockClear();
+      process.env['LIM_DISABLE_TELEMETRY'] = '1';
+      captureTelemetryInBackground('cli_command_completed', {}, spawner as never);
+      expect(spawner).not.toHaveBeenCalled();
+    } finally {
+      if (previousKey === undefined) delete process.env['LIM_POSTHOG_PROJECT_KEY'];
+      else process.env['LIM_POSTHOG_PROJECT_KEY'] = previousKey;
+    }
   });
 });

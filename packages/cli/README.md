@@ -1489,13 +1489,23 @@ The CLI reads configuration from multiple sources (in order of precedence):
 ## Telemetry
 
 The CLI sends privacy-safe product events for authentication, skill installation,
-the `lim run` lifecycle, instance creation intent, and build intent. It never
-sends command arguments, file or repository paths, hostnames, email addresses,
-API keys, tokens, or raw error messages.
+the `lim run` lifecycle, instance creation intent, and build intent. After every
+command it also sends one `cli_command_completed` event: the command name, the
+names of the flags you passed, whether it succeeded, its exit code, a coarse
+error category, how long it took, and whether an AI coding agent, CI or a
+terminal ran it. A background process sends this event, so the command never
+waits for it. The CLI never sends flag values, command arguments, file or
+repository paths, hostnames, email addresses, API keys, tokens, or raw error
+messages.
+
+API requests carry the CLI version in their `User-Agent`, followed by
+`Agent/<name>` when an AI coding agent runs the CLI. Set `AI_AGENT` to name your
+agent explicitly.
 
 Before login, events use a random installation ID stored in
 `~/.lim/telemetry.json`. Login links that ID to the authenticated account so the
-journey remains continuous. Set `LIM_DISABLE_TELEMETRY=1` to disable collection.
+journey remains continuous. Set `LIM_DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` to
+disable collection.
 
 ---
 

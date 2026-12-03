@@ -1,5 +1,6 @@
 import { Command } from '@oclif/core';
 import Limrun, { APIError } from '@limrun/api';
+import { cliUserAgent } from '../../../lib/agent';
 import { bazelCredentials } from '../../../lib/bazel-setup';
 import { readConfig } from '../../../lib/config';
 import { readStdin } from '../../../lib/stdin';
@@ -26,7 +27,7 @@ export default class BazelCredentialsGet extends Command {
     const client = new Limrun({
       apiKey: config.apiKey,
       baseURL: config.apiEndpoint,
-      userAgent: `lim/${VERSION}`,
+      userAgent: cliUserAgent(VERSION),
     });
     try {
       process.stdout.write(JSON.stringify(await bazelCredentials(client)));

@@ -60,6 +60,7 @@ import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResul
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
+import { cliUserAgent } from './lib/agent';
 import { captureTelemetry, telemetryIntentForCommand } from './lib/telemetry';
 import { projectSnapshotConfig } from './lib/snapshot-project';
 
@@ -174,7 +175,7 @@ export abstract class BaseCommand extends Command {
         apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
         baseURL,
         stsBaseURL: stsBaseURL(),
-        userAgent: `lim/${VERSION}`,
+        userAgent: cliUserAgent(VERSION),
         ...(this.shouldSuppressInfo() ? { logLevel: 'warn' as const } : {}),
       });
     }
