@@ -19,17 +19,11 @@ export type TelemetryEvent =
   | 'cli_run_started'
   | 'cli_run_completed'
   | 'cli_run_failed'
-  | 'instance_create_requested'
-  | 'build_requested'
   | 'cli_command_completed';
 
 export type TelemetryProperty = string | number | boolean;
 export type TelemetryProperties = Record<string, TelemetryProperty | undefined>;
 export type TelemetryCapture = (event: TelemetryEvent, properties?: TelemetryProperties) => void;
-export interface TelemetryIntent {
-  event: Extract<TelemetryEvent, 'instance_create_requested' | 'build_requested'>;
-  properties: TelemetryProperties;
-}
 
 interface InstallationIdOptions {
   filePath?: string;
@@ -155,37 +149,6 @@ export function telemetryErrorCategory(error: unknown): string {
   if (typeof value.status === 'number' && value.status >= 400 && value.status < 500) return 'validation';
   if (typeof value.status === 'number' && value.status >= 500) return 'server';
   return 'unknown';
-}
-
-export function telemetryIntentForCommand(
-  commandId: string,
-  flags: Record<string, unknown>,
-): TelemetryIntent | undefined {
-  const [noun, verb] = commandId.split(/[: ]+/).filter(Boolean);
-  if (noun && verb === 'create' && ['ios', 'android', 'xcode', 'gradle', 'macos'].includes(noun)) {
-    const createKind =
-      (noun === 'xcode' && flags['ios']) || (noun === 'ios' && flags['xcode']) ? 'ios_with_xcode' : noun;
-    return {
-      event: 'instance_create_requested',
-      properties: {
-        platform: noun,
-        create_kind: createKind,
-        region_selected: typeof flags['region'] === 'string',
-        reuse_requested: Boolean(flags['reuse-if-exists']),
-      },
-    };
-  }
-  if (verb === 'build' && (noun === 'xcode' || noun === 'gradle')) {
-    return {
-      event: 'build_requested',
-      properties: {
-        build_system: noun,
-        detached: Boolean(flags['detach']),
-        explicit_target: typeof flags['id'] === 'string',
-      },
-    };
-  }
-  return undefined;
 }
 
 function captureUrl(endpoint: string): URL | undefined {

@@ -1489,7 +1489,7 @@ The CLI reads configuration from multiple sources (in order of precedence):
 ## Telemetry
 
 The CLI sends privacy-safe product events for authentication, skill installation,
-the `lim run` lifecycle, instance creation intent, and build intent. After every
+and the `lim run` lifecycle. After every
 command it also sends one `cli_command_completed` event: the command name, the
 names of the flags you passed, whether it succeeded, its exit code, a coarse
 error category, how long it took, whether CI or a terminal ran it, and the name

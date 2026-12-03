@@ -8,7 +8,6 @@ import {
   getOrCreateInstallationId,
   telemetryDisabled,
   sanitizeTelemetryProperties,
-  telemetryIntentForCommand,
 } from './telemetry';
 import { sendTelemetryRequest } from './telemetry-send';
 
@@ -97,7 +96,7 @@ describe('CLI telemetry', () => {
     expect(properties).toEqual({ entrypoint: 'onboarding', skill_count: 2 });
 
     const built = buildTelemetryRequest(
-      'instance_create_requested',
+      'cli_command_completed',
       { ...properties, organization_tid: 'org_123' },
       { endpoint: 'https://us.i.posthog.com', projectKey: 'phc_public', installationId: UUID },
     );
@@ -108,7 +107,7 @@ describe('CLI telemetry', () => {
       properties: Record<string, unknown>;
     };
     expect(body.api_key).toBe('phc_public');
-    expect(body.event).toBe('instance_create_requested');
+    expect(body.event).toBe('cli_command_completed');
     expect(body.properties).toMatchObject({
       distinct_id: UUID,
       schema_version: 1,
@@ -141,39 +140,6 @@ describe('CLI telemetry', () => {
       duration_ms: 1234,
       failure_stage: 'build',
       error_category: 'validation',
-    });
-  });
-
-  it('reduces create and build command hooks to high-level intent', () => {
-    expect(
-      telemetryIntentForCommand('ios:create', {
-        region: 'private-region-value',
-        xcode: true,
-        'reuse-if-exists': true,
-        install: ['/Users/alice/private.ipa'],
-      }),
-    ).toEqual({
-      event: 'instance_create_requested',
-      properties: {
-        platform: 'ios',
-        create_kind: 'ios_with_xcode',
-        region_selected: true,
-        reuse_requested: true,
-      },
-    });
-    expect(
-      telemetryIntentForCommand('xcode:build', {
-        id: 'sandbox_secret',
-        path: '/Users/alice/private-project',
-        detach: true,
-      }),
-    ).toEqual({
-      event: 'build_requested',
-      properties: {
-        build_system: 'xcode',
-        detached: true,
-        explicit_target: true,
-      },
     });
   });
 
