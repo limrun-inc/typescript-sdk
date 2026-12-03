@@ -21,6 +21,9 @@ export function detachedDirectory(): string {
   return path.join(os.homedir(), '.lim', 'detached');
 }
 
+/** Marks the background process startDetached starts, so it does not count as a second command. */
+export const DETACHED_CHILD_ENV = 'LIM_DETACHED_CHILD';
+
 /**
  * startDetached runs `lim <args> --no-detach --json` in a background process that outlives this
  * one, and returns once it prints its ready JSON. Long-running commands such as forwards and
@@ -48,6 +51,7 @@ export async function startDetached(opts: {
     // Without it Windows opens a console window for every background command.
     windowsHide: true,
     stdio: ['ignore', readyFd, logFd],
+    env: { ...process.env, [DETACHED_CHILD_ENV]: '1' },
   });
   fs.closeSync(logFd);
   fs.closeSync(readyFd);

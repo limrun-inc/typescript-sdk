@@ -18,12 +18,12 @@ const AGENT_ENV: ReadonlyArray<[agent: string, matches: (env: NodeJS.ProcessEnv)
 
 /** The agent's name, or undefined when a person or a script runs the CLI. */
 export function detectAgent(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  // An agent can name itself; the value lands in a User-Agent header, so it must stay a plain token.
+  const known = AGENT_ENV.find(([, matches]) => matches(env))?.[0];
+  if (known) return known;
+  // AI_AGENT comes second, unlike in @vercel/detect-agent: Claude Code puts its version in it, which
+  // would split one agent into a name per release. It lands in a User-Agent, so it stays a plain token.
   const declared = env['AI_AGENT']?.trim();
-  if (declared && /^[a-zA-Z0-9_-]{1,64}$/.test(declared)) {
-    return declared.toLowerCase();
-  }
-  return AGENT_ENV.find(([, matches]) => matches(env))?.[0];
+  return declared && /^[a-zA-Z0-9_-]{1,64}$/.test(declared) ? declared.toLowerCase() : undefined;
 }
 
 /** The User-Agent for API calls. The agent token lets the API count CLI usage by agent. */

@@ -61,7 +61,7 @@ import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
 import { cliUserAgent } from './lib/agent';
-import { captureTelemetry, telemetryIntentForCommand } from './lib/telemetry';
+import { captureTelemetryInBackground, telemetryIntentForCommand } from './lib/telemetry';
 import { projectSnapshotConfig } from './lib/snapshot-project';
 
 const VERSION = require('../package.json').version;
@@ -258,7 +258,7 @@ export abstract class BaseCommand extends Command {
     const intent = telemetryIntentForCommand(this.id ?? '', flags);
     if (!intent) return;
     this._intentCaptured = true;
-    void captureTelemetry(intent.event, intent.properties).catch(() => {});
+    captureTelemetryInBackground(intent.event, intent.properties);
   }
 
   protected isJsonEnabled(): boolean {
