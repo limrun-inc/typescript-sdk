@@ -1,6 +1,9 @@
 # @limrun/ai-sdk
 
-[Vercel AI SDK](https://ai-sdk.dev) tools that drive one Limrun iOS simulator or Android emulator. Your code creates the device, hands the model tools bound to it, and deletes it when the run ends. The model never sees an instance ID or your API key, so it can act only on that device.
+[Vercel AI SDK](https://ai-sdk.dev) tools that drive Limrun iOS simulators and Android emulators. Pick one of two ways to use them:
+
+- **Your code owns the device**: `iosTools(client)` and `androidTools(client)` bind every tool to one device your code created. The model never sees an instance ID or your API key, so it can act only on that device. Use it for test runners and backend jobs.
+- **The agent owns the devices**: `limrunTools()` lets the model create, list, drive and delete devices across your organization. Use it for agents that decide which devices they need, such as software factories.
 
 ## Install
 
@@ -8,9 +11,9 @@
 npm install @limrun/ai-sdk @limrun/api ai zod
 ```
 
-Set `LIM_API_KEY` to an API key from the Limrun console (**Settings**, **API Keys**). Only your code uses it, to create and delete the device.
+Set `LIM_API_KEY` to an API key from the Limrun console (**Settings**, **API Keys**).
 
-## Example
+## Drive a device your code creates
 
 ```ts
 import { generateText, stepCountIs } from 'ai';
@@ -63,4 +66,34 @@ The tool names and inputs follow the methods of the `@limrun/api` instance clien
 
 Each factory returns a plain object, so you can pass a subset of the tools. The tools use the client you pass and do not disconnect it.
 
-To let a model create and delete devices itself, or to drive macOS virtual machines, connect the AI SDK MCP client to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp) instead.
+## Let the agent manage devices
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { limrunTools } from '@limrun/ai-sdk';
+
+const limrun = limrunTools();
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools: limrun.tools,
+    stopWhen: stepCountIs(40),
+    prompt:
+      'Open https://lim.run on an iOS simulator and an Android emulator, compare the headings, then delete both.',
+  });
+  console.log(text);
+} finally {
+  limrun.close();
+}
+```
+
+`limrunTools()` reads `LIM_API_KEY`, or takes a `Limrun` client. The model acts with that key on every instance it can reach. `close()` disconnects the device clients; it does not delete instances. A device the model does not delete stops after its inactivity timeout.
+
+| `limrunTools().tools`                         | What it does                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------- |
+| `createIosSimulator`, `createAndroidEmulator` | Creates a device, waits until it is ready, and returns its ID.       |
+| `listInstances`                               | Lists the simulators and emulators that are starting or ready.       |
+| `deleteInstance`                              | Deletes a simulator or emulator.                                     |
+| `ios*`, `android*`                            | The tools above with an `instanceId` input, such as `iosScreenshot`. |
+
+To drive macOS virtual machines, or to use Limrun from an agent that already speaks MCP, connect the AI SDK MCP client to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp).

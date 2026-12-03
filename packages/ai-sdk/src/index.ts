@@ -1,8 +1,8 @@
+import Limrun, { createInstanceClient, Ios } from '@limrun/api';
 import type {
   AndroidSelector,
   FindElementResult,
   InstanceClient,
-  Ios,
   LaunchAppMode,
   LaunchAppResult,
   OpenUrlResult,
@@ -15,9 +15,10 @@ import type {
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 
-// Each factory binds its tools to one device client that the caller created and
-// owns. The model never sees an instance ID or an API key, so it can drive only
-// that device. Tool names and inputs follow the @limrun/api client methods.
+// iosTools and androidTools bind their tools to one device client that the caller
+// created and owns, so the model can drive only that device. limrunTools instead
+// lets the model create, drive and delete any instance in the organization. Tool
+// names and inputs follow the @limrun/api client methods.
 
 type Screenshot = { base64: string; mediaType: string };
 type NoInput = Record<string, never>;
@@ -344,5 +345,205 @@ export function androidTools(client: InstanceClient): AndroidTools {
         return { terminated: packageName };
       },
     }),
+  };
+}
+
+type WithInstanceId<T, Prefix extends string> = {
+  [K in keyof T as `${Prefix}${Capitalize<K & string>}`]: T[K] extends Tool<infer I, infer O> ?
+    Tool<I & { instanceId: string }, O>
+  : never;
+};
+
+type InstanceSummary = { instanceId: string; platform: 'ios' | 'android'; state: string; region: string };
+
+/** Tools in {@link LimrunTools.tools}. */
+export type LimrunToolSet = WithInstanceId<IosTools, 'ios'> &
+  WithInstanceId<AndroidTools, 'android'> & {
+    createIosSimulator: Tool<NoInput, InstanceSummary>;
+    createAndroidEmulator: Tool<NoInput, InstanceSummary>;
+    listInstances: Tool<NoInput, { instances: InstanceSummary[] }>;
+    deleteInstance: Tool<{ instanceId: string }, { deleted: string }>;
+  };
+
+/** Returned by {@link limrunTools}. */
+export type LimrunTools = {
+  tools: LimrunToolSet;
+  /** Disconnects every device client the tools opened. It does not delete instances. */
+  close(): void;
+};
+
+type Instance = {
+  metadata: { id: string };
+  spec: { region: string };
+  status: { state: string; apiUrl?: string; token?: string };
+};
+
+function summary(platform: 'ios' | 'android', instance: Instance): InstanceSummary {
+  return {
+    instanceId: instance.metadata.id,
+    platform,
+    state: instance.status.state,
+    region: instance.spec.region,
+  };
+}
+
+function connection(instance: Instance) {
+  const { apiUrl, token } = instance.status;
+  if (!apiUrl || !token) {
+    throw new Error(
+      `Instance ${instance.metadata.id} is ${instance.status.state} and has no device connection.`,
+    );
+  }
+  return { apiUrl, token };
+}
+
+/**
+ * Wraps each per-device tool so it takes an instanceId and runs on that instance's
+ * tool set. The schemas and model output stay those of the per-device tools.
+ */
+function withInstanceId(
+  prefix: string,
+  template: Record<string, Tool>,
+  toolsFor: (instanceId: string) => Promise<Record<string, Tool>>,
+): Record<string, Tool> {
+  const instanceId = z
+    .string()
+    .describe('The instance to act on, from createIosSimulator, createAndroidEmulator or listInstances.');
+  return Object.fromEntries(
+    Object.entries(template).map(([name, base]) => [
+      prefix + name[0]!.toUpperCase() + name.slice(1),
+      tool({
+        description: base.description,
+        inputSchema: (base.inputSchema as z.ZodObject).extend({ instanceId }),
+        execute: async ({ instanceId, ...input }: { instanceId: string }, options) =>
+          (await toolsFor(instanceId))[name]!.execute!(input, options),
+        ...(base.toModelOutput && { toModelOutput: base.toModelOutput }),
+      } as Tool),
+    ]),
+  );
+}
+
+/**
+ * Returns Vercel AI SDK tools that let the model create, list, drive and delete iOS
+ * simulators and Android emulators in your organization.
+ *
+ * The model acts with the API key of `lim` on every instance the key can reach.
+ * Instances the model does not delete stop after their inactivity timeout.
+ *
+ * @param lim A Limrun client. Defaults to one that reads `LIM_API_KEY`.
+ */
+export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
+  // One connection per instance, opened on first use and shared by every call.
+  const ios = new Map<string, Promise<Ios.InstanceClient>>();
+  const android = new Map<string, Promise<InstanceClient>>();
+
+  function connect<C>(clients: Map<string, Promise<C>>, instanceId: string, open: () => Promise<C>) {
+    let client = clients.get(instanceId);
+    if (!client) {
+      client = open();
+      // A failed connection is forgotten so the next call can retry it.
+      client.catch(() => clients.delete(instanceId));
+      clients.set(instanceId, client);
+    }
+    return client;
+  }
+
+  const iosClient = (instanceId: string, instance?: Instance) =>
+    connect(ios, instanceId, async () =>
+      Ios.createInstanceClient(connection(instance ?? (await lim.iosInstances.get(instanceId)))),
+    );
+
+  const androidClient = (instanceId: string, instance?: Instance) =>
+    connect(android, instanceId, async () =>
+      createInstanceClient(connection(instance ?? (await lim.androidInstances.get(instanceId)))),
+    );
+
+  function disconnect(clients: Map<string, Promise<{ disconnect(): void }>>, instanceId: string) {
+    clients.get(instanceId)?.then(
+      (client) => client.disconnect(),
+      () => {},
+    );
+    clients.delete(instanceId);
+  }
+
+  // Templates only supply schemas and descriptions; their clients are never called.
+  const iosTemplate = iosTools({} as Ios.InstanceClient) as unknown as Record<string, Tool>;
+  const androidTemplate = androidTools({} as InstanceClient) as unknown as Record<string, Tool>;
+
+  const tools = {
+    createIosSimulator: tool({
+      description: 'Create an iOS simulator and wait until it is ready. Returns its instanceId.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const instance = await lim.iosInstances.create({ wait: true });
+        await iosClient(instance.metadata.id, instance);
+        return summary('ios', instance);
+      },
+    }),
+
+    createAndroidEmulator: tool({
+      description: 'Create an Android emulator and wait until it is ready. Returns its instanceId.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const instance = await lim.androidInstances.create({ wait: true });
+        await androidClient(instance.metadata.id, instance);
+        return summary('android', instance);
+      },
+    }),
+
+    listInstances: tool({
+      description:
+        'List the iOS simulators and Android emulators in the organization that are starting or ready.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const state = 'creating,assigned,ready';
+        const [iosPage, androidPage] = await Promise.all([
+          lim.iosInstances.list({ state }),
+          lim.androidInstances.list({ state }),
+        ]);
+        return {
+          instances: [
+            ...iosPage.getPaginatedItems().map((instance) => summary('ios', instance)),
+            ...androidPage.getPaginatedItems().map((instance) => summary('android', instance)),
+          ],
+        };
+      },
+    }),
+
+    deleteInstance: tool({
+      description: 'Delete an iOS simulator or Android emulator by instanceId.',
+      inputSchema: z.object({ instanceId: z.string() }),
+      execute: async ({ instanceId }) => {
+        if (instanceId.startsWith('ios_')) {
+          disconnect(ios, instanceId);
+          await lim.iosInstances.delete(instanceId);
+        } else if (instanceId.startsWith('android_')) {
+          disconnect(android, instanceId);
+          await lim.androidInstances.delete(instanceId);
+        } else {
+          throw new Error(`${instanceId} is not an iOS simulator or Android emulator instance ID.`);
+        }
+        return { deleted: instanceId };
+      },
+    }),
+
+    ...withInstanceId(
+      'ios',
+      iosTemplate,
+      async (instanceId) => iosTools(await iosClient(instanceId)) as unknown as Record<string, Tool>,
+    ),
+    ...withInstanceId(
+      'android',
+      androidTemplate,
+      async (instanceId) => androidTools(await androidClient(instanceId)) as unknown as Record<string, Tool>,
+    ),
+  } as LimrunToolSet;
+
+  return {
+    tools,
+    close() {
+      for (const instanceId of [...ios.keys()]) disconnect(ios, instanceId);
+      for (const instanceId of [...android.keys()]) disconnect(android, instanceId);
+    },
   };
 }
