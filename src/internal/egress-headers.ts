@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import type { MacosEgressHeaders, MacosEgressHeadersResult } from '../resources/macos-instances-helpers';
 import { directInstanceErrorReason, directInstanceHttpError } from './direct-instance-errors';
 import { nodeProxyTransport } from './proxy-transport';
+import type { Fetch } from './builtin-types';
 
 /**
  * Replaces a running macOS instance's whole egress header set with `PUT /egress-headers`, whose
@@ -11,8 +12,11 @@ export async function putEgressHeaders(
   apiUrl: string,
   token: string,
   set: MacosEgressHeaders,
+  fetchImpl?: Fetch,
 ): Promise<MacosEgressHeadersResult> {
-  const response = (await nodeProxyTransport.fetch(`${apiUrl.replace(/\/+$/, '')}/egress-headers`, {
+  const send: Fetch =
+    fetchImpl ?? ((url, init) => nodeProxyTransport.fetch(url as string, init as never) as never);
+  const response = (await send(`${apiUrl.replace(/\/+$/, '')}/egress-headers`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -60,10 +64,11 @@ export async function putEgressHeadersWithRetry(
   token: string,
   set: MacosEgressHeaders,
   onRetry: (message: string) => void,
+  fetchImpl?: Fetch,
 ): Promise<MacosEgressHeadersResult> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await putEgressHeaders(apiUrl, token, set);
+      return await putEgressHeaders(apiUrl, token, set, fetchImpl);
     } catch (err) {
       const delay = egressHeaderRetry.delaysMs[attempt];
       if (delay === undefined || !isRetryableEgressHeadersError(err)) throw err;

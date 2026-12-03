@@ -635,12 +635,18 @@ describe('create with spec.egress.headers', () => {
 
   function client() {
     const calls: Array<{ method: string; url: URL; body: any }> = [];
+    const instanceCalls: string[] = [];
     const limrun = new Limrun({
       apiKey: 'key',
       baseURL: 'https://api.example.test',
       logLevel: 'off',
       fetch: async (input, init) => {
         const method = init?.method ?? 'GET';
+        // The PUT goes through this fetch too; hand it on to the instance's test server.
+        if (input.toString().startsWith(apiUrl)) {
+          instanceCalls.push(`${method} ${new URL(input.toString()).pathname}`);
+          return fetch(input, init);
+        }
         calls.push({
           method,
           url: new URL(input.toString()),
@@ -650,7 +656,7 @@ describe('create with spec.egress.headers', () => {
         return Response.json({ ...instance, status: { ...instance.status, apiUrl, token: 'control' } });
       },
     });
-    return { limrun, calls };
+    return { limrun, calls, instanceCalls };
   }
 
   const egressHeaders = {
@@ -681,6 +687,13 @@ describe('create with spec.egress.headers', () => {
     });
     expect(JSON.stringify(calls[0]!.body)).not.toContain('run-4812');
     expect(puts).toEqual([{ auth: 'Bearer control', body: wire }]);
+  });
+
+  test("sends the set through the client's fetch", async () => {
+    const { limrun, instanceCalls } = client();
+    await limrun.macosInstances.create({ spec: { egress } });
+    expect(instanceCalls).toEqual(['PUT /egress-headers']);
+    expect(puts).toHaveLength(1);
   });
 
   test('leaves a create without the set alone', async () => {

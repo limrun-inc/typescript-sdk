@@ -60,6 +60,8 @@ import {
   putEgressHeadersWithRetry,
 } from '../internal/egress-headers';
 import { LimrunError } from '../core/error';
+import type { ClientOptions, Limrun } from '../client';
+import type { Fetch } from '../internal/builtin-types';
 import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
 import { createHash } from 'crypto';
@@ -1060,6 +1062,7 @@ MacosInstances.prototype.create = function (
     },
   };
   const client = this._client;
+  const fetchImpl = callerFetch(client, options);
   return createInstance.call(this, request, options)._thenUnwrap(async (instance: MacosInstance) => {
     try {
       if (!instance.status.apiUrl) throw new Error('Instance not ready: apiUrl is not available');
@@ -1068,6 +1071,7 @@ MacosInstances.prototype.create = function (
         instanceToken(instance),
         egressHeaders,
         (line) => loggerFor(client).warn(line),
+        fetchImpl,
       );
       return instance;
     } catch (err) {
@@ -1082,6 +1086,23 @@ MacosInstances.prototype.create = function (
     }
   }) as unknown as APIPromise<MacosInstance>;
 };
+
+/**
+ * The fetch the caller configured for the API calls, with its fetchOptions, so the requests
+ * create sends to the instance itself go through the same transport. Without either, the
+ * instance is reached as every instance request is, through the proxy-aware transport.
+ */
+function callerFetch(client: Limrun, options?: RequestOptions): Fetch | undefined {
+  const configured = (client as unknown as { _options: ClientOptions })._options;
+  if (!configured.fetch && !client.fetchOptions && !options?.fetchOptions) return undefined;
+  const fetch = configured.fetch ?? globalThis.fetch;
+  return (url, init) =>
+    fetch(url, {
+      ...(client.fetchOptions as RequestInit),
+      ...(options?.fetchOptions as RequestInit),
+      ...init,
+    });
+}
 
 MacosInstances.prototype.listSessionArtifacts = function (
   this: MacosInstances,
