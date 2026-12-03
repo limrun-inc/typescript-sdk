@@ -1,6 +1,6 @@
 import { Flags } from '@oclif/core';
-import { type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
-import type { MacosEgressHeaders } from '@limrun/api';
+import { type MacosInstance, type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
+import { MacosEgressHeadersError, type MacosEgressHeaders } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
@@ -14,11 +14,6 @@ import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
-import {
-  EGRESS_HEADERS_LABEL,
-  egressHeadersLabelValue,
-  setEgressHeadersWithRetry,
-} from '../../lib/macos-egress-headers';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -181,7 +176,6 @@ export default class MacosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    // Sent to the instance once it is ready; the create spec has no egress headers.
     let egressHeaders: MacosEgressHeaders | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
@@ -226,12 +220,7 @@ export default class MacosCreate extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      // Folding the egress set into the labels keeps --reuse-if-exists from returning an instance
-      // set up for other domains or headers.
-      const labels =
-        egressHeaders ?
-          { ...parseLabels(flags.label), [EGRESS_HEADERS_LABEL]: egressHeadersLabelValue(egressHeaders) }
-        : parseLabels(flags.label);
+      const labels = parseLabels(flags.label);
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
@@ -268,42 +257,31 @@ export default class MacosCreate extends BaseCommand {
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
+          // The SDK sends these to the ready instance, before create returns, and labels the
+          // instance so --reuse-if-exists returns only one with the same egress settings.
+          ...(egressHeaders && { egressHeaders }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
-      const instance = await this.client.macosInstances.create(params);
+      let instance: MacosInstance;
+      try {
+        instance = await this.client.macosInstances.create(params);
+      } catch (err) {
+        if (!(err instanceof MacosEgressHeadersError) || err.deleted) throw err;
+        // The instance runs and bills; say which one, so the caller can use or delete it.
+        const id = err.instance.metadata.id;
+        this.error(
+          `${err.cause instanceof Error ? err.cause.message : String(err.cause)}\n` +
+            `macOS instance ${id} is running: ${this.consoleStreamUrl(id)}\n` +
+            `Delete it with: lim macos delete ${id}`,
+        );
+      }
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
-      if (snapshot || wantsCaptures || apps.length > 0 || egressHeaders) {
+      if (snapshot || wantsCaptures || apps.length > 0) {
         const guest = await this.client.macosInstances.createClient({ instance, logLevel: 'none' });
         try {
-          // First, so the restore, the installs and every app they open already send the headers.
-          if (egressHeaders) {
-            try {
-              // The set replaces the whole one, so sending it to a reused instance changes nothing.
-              await setEgressHeadersWithRetry(guest, egressHeaders, (line) => this.info(line));
-            } catch (err) {
-              const reason = `Setting the egress headers failed: ${
-                err instanceof Error ? err.message : String(err)
-              }`;
-              // Without its headers the instance is not the one asked for. --reuse-if-exists may have
-              // returned one that was already running, which is left as it is.
-              if (!flags['reuse-if-exists']) {
-                const deleted = await this.client.macosInstances.delete(instance.metadata.id).then(
-                  () => true,
-                  () => false,
-                );
-                if (deleted) this.error(`${reason}\nDeleted macOS instance ${instance.metadata.id}.`);
-              }
-              // The instance runs and bills; say which one, so the caller can use or delete it.
-              this.error(
-                `${reason}\n` +
-                  `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
-                  `Delete it with: lim macos delete ${instance.metadata.id}`,
-              );
-            }
-          }
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
           if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));
