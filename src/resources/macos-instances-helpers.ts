@@ -60,7 +60,7 @@ import {
   putEgressHeadersWithRetry,
 } from '../internal/egress-headers';
 import { LimrunError } from '../core/error';
-import type { ClientOptions, Limrun } from '../client';
+import type { Limrun } from '../client';
 import type { Fetch } from '../internal/builtin-types';
 import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
@@ -1062,7 +1062,7 @@ MacosInstances.prototype.create = function (
     },
   };
   const client = this._client;
-  const fetchImpl = callerFetch(client, options);
+  const fetchImpl = clientFetch(client, options);
   return createInstance.call(this, request, options)._thenUnwrap(async (instance: MacosInstance) => {
     try {
       if (!instance.status.apiUrl) throw new Error('Instance not ready: apiUrl is not available');
@@ -1088,16 +1088,15 @@ MacosInstances.prototype.create = function (
 };
 
 /**
- * The fetch the caller configured for the API calls, with its fetchOptions, so the requests
- * create sends to the instance itself go through the same transport. Without either, the
- * instance is reached as every instance request is, through the proxy-aware transport.
+ * The fetch the client resolved for its own requests, with the caller's fetchOptions, so the
+ * requests create sends to the instance itself go through the same transport as create did:
+ * the caller's fetch, or the proxy-aware default.
  */
-function callerFetch(client: Limrun, options?: RequestOptions): Fetch | undefined {
-  const configured = (client as unknown as { _options: ClientOptions })._options;
-  if (!configured.fetch && !client.fetchOptions && !options?.fetchOptions) return undefined;
-  const fetch = configured.fetch ?? globalThis.fetch;
+function clientFetch(client: Limrun, options?: RequestOptions): Fetch {
+  const fetch = (client as unknown as { fetch: Fetch }).fetch;
   return (url, init) =>
-    fetch(url, {
+    // An undefined this, as the client calls it: some fetch implementations reject another one.
+    fetch.call(undefined, url, {
       ...(client.fetchOptions as RequestInit),
       ...(options?.fetchOptions as RequestInit),
       ...init,

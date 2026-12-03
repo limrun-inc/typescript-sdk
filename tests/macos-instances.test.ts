@@ -1,5 +1,6 @@
 import Limrun, { MacosEgressHeadersError } from '@limrun/api';
 import { egressHeaderRetry, egressHeadersLabelValue } from '@limrun/api/internal/egress-headers';
+import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 
 const instance = {
   metadata: { id: 'macos_eu_01h', organizationId: 'org', createdAt: '2026-11-23T00:00:00Z' },
@@ -694,6 +695,32 @@ describe('create with spec.egress.headers', () => {
     await limrun.macosInstances.create({ spec: { egress } });
     expect(instanceCalls).toEqual(['PUT /egress-headers']);
     expect(puts).toHaveLength(1);
+  });
+
+  test('with only fetchOptions, sends the set through the proxy-aware transport with them', async () => {
+    const seen: Array<{ call: string; referrerPolicy?: string }> = [];
+    const transport = jest.spyOn(nodeProxyTransport, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(input.toString());
+      seen.push({ call: `${init?.method} ${url.pathname}`, referrerPolicy: init?.referrerPolicy as string });
+      if (input.toString().startsWith(apiUrl)) return fetch(input, init);
+      return Response.json({ ...instance, status: { ...instance.status, apiUrl, token: 'control' } });
+    });
+    try {
+      const limrun = new Limrun({
+        apiKey: 'key',
+        baseURL: 'https://api.example.test',
+        logLevel: 'off',
+        fetchOptions: { referrerPolicy: 'no-referrer' },
+      });
+      await limrun.macosInstances.create({ spec: { egress } });
+    } finally {
+      transport.mockRestore();
+    }
+    expect(seen).toEqual([
+      { call: 'POST /v1/macos_instances', referrerPolicy: 'no-referrer' },
+      { call: 'PUT /egress-headers', referrerPolicy: 'no-referrer' },
+    ]);
+    expect(puts).toEqual([{ auth: 'Bearer control', body: wire }]);
   });
 
   test('leaves a create without the set alone', async () => {
