@@ -47,10 +47,12 @@ export default class AgentFeedback extends BaseCommand {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AgentFeedback);
     this.setParsedFlags(flags);
+    // Cap each request at 15 seconds with no retries, so a slow or hung endpoint cannot hold up the agent.
+    const client = this.client.withOptions({ timeout: 15_000, maxRetries: 0 });
     let id: string;
     try {
-      const org = await whoAmI(this.client);
-      ({ id } = await this.client.post<{ id: string }>(
+      const org = await whoAmI(client);
+      ({ id } = await client.post<{ id: string }>(
         `/v1/organizations/${encodeURIComponent(org)}/agent_feedback`,
         {
           body: {
