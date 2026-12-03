@@ -101,6 +101,20 @@ const iosAction: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
     type: z.literal('buttonUp'),
     button: z.string().describe('home, lock, side, applePay, softwareKeyboard, volumeUp, or volumeDown.'),
   }),
+  z.object({
+    type: z.literal('usageDown'),
+    usagePage: z
+      .number()
+      .describe('HID usage page. Page 7 is the keyboard, page 12 (0x0C) consumer controls.'),
+    usage: z.number(),
+  }),
+  z.object({
+    type: z.literal('usageUp'),
+    usagePage: z
+      .number()
+      .describe('HID usage page. Page 7 is the keyboard, page 12 (0x0C) consumer controls.'),
+    usage: z.number(),
+  }),
 ]);
 
 /**
