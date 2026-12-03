@@ -3,7 +3,10 @@ import type { MacosEgressHeaders, MacosEgressHeadersResult } from '../resources/
 import { directInstanceErrorReason, directInstanceHttpError } from './direct-instance-errors';
 import { nodeProxyTransport } from './proxy-transport';
 
-/** Replaces a running macOS instance's whole egress header set with `PUT /egress-headers`. */
+/**
+ * Replaces a running macOS instance's whole egress header set with `PUT /egress-headers`, whose
+ * body names the values `headers` and the secret references `headersFromSecret`.
+ */
 export async function putEgressHeaders(
   apiUrl: string,
   token: string,
@@ -12,7 +15,11 @@ export async function putEgressHeaders(
   const response = (await nodeProxyTransport.fetch(`${apiUrl.replace(/\/+$/, '')}/egress-headers`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(set),
+    body: JSON.stringify({
+      domains: set.domains,
+      ...(set.values && { headers: set.values }),
+      ...(set.fromSecret && { headersFromSecret: set.fromSecret }),
+    }),
   })) as unknown as Response;
   if (!response.ok) {
     throw directInstanceHttpError(
@@ -22,11 +29,15 @@ export async function putEgressHeaders(
       response.headers,
     );
   }
-  const applied = (await response.json()) as Partial<MacosEgressHeadersResult>;
+  const applied = (await response.json()) as {
+    domains?: string[];
+    headers?: { [name: string]: string };
+    headersFromSecret?: { [name: string]: string };
+  };
   return {
     domains: applied.domains ?? [],
-    headers: applied.headers ?? {},
-    headersFromSecret: applied.headersFromSecret ?? {},
+    values: applied.headers ?? {},
+    fromSecret: applied.headersFromSecret ?? {},
   };
 }
 
@@ -74,10 +85,11 @@ export const EGRESS_HEADERS_LABEL = 'egress-headers';
  */
 export function egressHeadersLabelValue(set: MacosEgressHeaders): string {
   const lower = (names: string[]) => [...new Set(names.map((name) => name.toLowerCase()))].sort();
+  // These keys are fixed: the Go SDK computes the same digest from them.
   const canonical = JSON.stringify({
     domains: lower(set.domains),
-    headers: lower(Object.keys(set.headers ?? {})),
-    headersFromSecret: Object.entries(set.headersFromSecret ?? {})
+    headers: lower(Object.keys(set.values ?? {})),
+    headersFromSecret: Object.entries(set.fromSecret ?? {})
       .map(([name, target]) => [name.toLowerCase(), target])
       .sort(([a], [b]) =>
         a! < b! ? -1

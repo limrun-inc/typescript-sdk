@@ -211,8 +211,8 @@ export default class MacosCreate extends BaseCommand {
       if (egressDomains.length > 0) {
         egressHeaders = {
           domains: egressDomains,
-          ...(egressHeaderValues && { headers: egressHeaderValues }),
-          ...(egressHeadersFromSecret && { headersFromSecret: egressHeadersFromSecret }),
+          ...(egressHeaderValues && { values: egressHeaderValues }),
+          ...(egressHeadersFromSecret && { fromSecret: egressHeadersFromSecret }),
         };
       }
     } catch (error) {
@@ -259,7 +259,7 @@ export default class MacosCreate extends BaseCommand {
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           // The SDK sends these to the ready instance, before create returns, and labels the
           // instance so --reuse-if-exists returns only one with the same egress settings.
-          ...(egressHeaders && { egressHeaders }),
+          ...(egressHeaders && { egress: { headers: egressHeaders } }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };

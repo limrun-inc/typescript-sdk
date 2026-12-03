@@ -256,7 +256,7 @@ await guest.typeText('hello');
 ```
 
 A macOS instance can add headers to its own requests to the domains you name, next to
-`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egressHeaders`: the API takes no such field, so the
+`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egress.headers`: the API takes no such field, so the
 SDK leaves it out of the create request, waits for the instance to be ready even with `wait: false`, sends
 the set to the instance, and resolves only once it is applied. Header values stay in the instance's memory;
 a secret is read with the instance's role:
@@ -265,10 +265,12 @@ a secret is read with the instance's role:
 const mac = await client.macosInstances.create({
   spec: {
     role: { permissions: ['secret:name/api-key:read'] },
-    egressHeaders: {
-      domains: ['api.example.com', '*.example.net'],
-      headers: { 'X-Run-Id': 'run-4812' },
-      headersFromSecret: { Authorization: 'name/api-key' },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
     },
   },
 });
@@ -285,8 +287,8 @@ To change the set on a running instance, send the whole set again. Each call rep
 const guest = await client.macosInstances.createClient({ instance: mac });
 await guest.setEgressHeaders({
   domains: ['api.example.com'],
-  headers: { 'X-Run-Id': 'run-4813' },
-  headersFromSecret: { Authorization: 'name/api-key' },
+  values: { 'X-Run-Id': 'run-4813' },
+  fromSecret: { Authorization: 'name/api-key' },
 });
 ```
 

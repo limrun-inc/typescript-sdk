@@ -213,21 +213,34 @@ export interface MacosFileEntry {
   size?: number;
 }
 
-/** A macOS instance's egress headers, as {@link MacosClient.setEgressHeaders} sends them. */
+/** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
+export interface MacosEgress {
+  /** Headers the instance adds to its own requests to the named domains, with no tunnel. */
+  headers?: MacosEgressHeaders;
+}
+
+/**
+ * Domains whose requests from a macOS instance carry headers, next to `Limrun-Instance-Id`,
+ * with no tunnel, and those headers. Given in `spec.egress.headers` at create, or to
+ * {@link MacosClient.setEgressHeaders} on a running instance.
+ */
 export interface MacosEgressHeaders {
   /** Exact names such as `api.example.com`, or `*.` wildcards that cover subdomains only. */
   domains: string[];
-  /** Header values, by name. */
-  headers?: { [name: string]: string };
-  /** Header names mapped to secret TIDs or `name/<exact-name>`, which the instance reads. */
-  headersFromSecret?: { [name: string]: string };
+  /** Header values, by name. They stay in the instance's memory, never stored with it. */
+  values?: { [name: string]: string };
+  /**
+   * Header names mapped to secret TIDs or `name/<exact-name>`, which the instance reads with
+   * its role, so grant it `secret:<target>:read`.
+   */
+  fromSecret?: { [name: string]: string };
 }
 
 /** The egress headers the instance applied; never a secret's value. */
 export interface MacosEgressHeadersResult {
   domains: string[];
-  headers: { [name: string]: string };
-  headersFromSecret: { [name: string]: string };
+  values: { [name: string]: string };
+  fromSecret: { [name: string]: string };
 }
 
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
@@ -521,10 +534,11 @@ declare module './macos-instances' {
   namespace MacosInstanceCreateParams {
     interface Spec {
       /**
-       * Domains whose requests from the instance carry headers, next to `Limrun-Instance-Id`,
-       * with no tunnel, and those headers. The API takes no such field: the SDK leaves it out of
-       * the create request, waits for the instance to be ready even when `wait` is false, and
-       * sends the set with {@link MacosClient.setEgressHeaders}'s `PUT /egress-headers`,
+       * The instance's own outbound traffic settings. `egress.headers` are the domains whose
+       * requests from the instance carry headers, next to `Limrun-Instance-Id`, with no tunnel,
+       * and those headers. The API takes no such field: the SDK leaves it out of the create
+       * request, waits for the instance to be ready even when `wait` is false, and sends the
+       * headers with {@link MacosClient.setEgressHeaders}'s `PUT /egress-headers`,
        * retrying a 502, another 5xx or a network error with backoff. `create` resolves only
        * once the instance applied the set. If it refuses the set (400), cannot read a secret
        * (503) or the retries run out, the instance is deleted, unless `reuseIfExists` was set,
@@ -535,7 +549,7 @@ declare module './macos-instances' {
        * settings, which is sent the set again. A secret is read with the instance's role, so
        * grant it `secret:<target>:read`. `asResponse()` skips the set.
        */
-      egressHeaders?: MacosEgressHeaders;
+      egress?: MacosEgress;
     }
   }
 
@@ -560,7 +574,7 @@ declare module './macos-instances' {
 }
 
 /**
- * Setting the egress headers given in `spec.egressHeaders` failed after the instance was
+ * Setting the egress headers given in `spec.egress.headers` failed after the instance was
  * created. `deleted` tells whether the SDK deleted it; with `reuseIfExists` it never does.
  */
 export class MacosEgressHeadersError extends LimrunError {
@@ -1032,8 +1046,10 @@ MacosInstances.prototype.create = function (
   params: MacosInstanceCreateParams,
   options?: RequestOptions,
 ): APIPromise<MacosInstance> {
-  const { egressHeaders, ...spec } = params.spec ?? {};
-  if (!egressHeaders) return createInstance.call(this, params, options);
+  if (!params.spec?.egress) return createInstance.call(this, params, options);
+  const { egress, ...spec } = params.spec;
+  const egressHeaders = egress.headers;
+  if (!egressHeaders) return createInstance.call(this, { ...params, spec }, options);
   const request: MacosInstanceCreateParams = {
     ...params,
     wait: true,

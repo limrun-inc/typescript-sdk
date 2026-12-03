@@ -134,6 +134,7 @@ export {
   type MacosPoint,
   type MacosModifier,
   type MacosSshAccess,
+  type MacosEgress,
   type MacosEgressHeaders,
   type MacosEgressHeadersResult,
   MacosEgressHeadersError,

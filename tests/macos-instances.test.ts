@@ -417,22 +417,32 @@ describe('macOS client', () => {
     try {
       const set = {
         domains: ['api.example.com'],
-        headersFromSecret: { Authorization: 'name/api-key' },
-        headers: { 'X-Run-Id': 'run-4812' },
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
       };
       expect(await mac.setEgressHeaders(set)).toEqual(set);
       expect(await mac.setEgressHeaders({ domains: ['api.example.com'] })).toEqual({
         domains: ['api.example.com'],
-        headers: {},
-        headersFromSecret: {},
+        values: {},
+        fromSecret: {},
       });
-      const refused = mac.setEgressHeaders({ domains: ['api.example.com'], headers: { Authorization: 'x' } });
+      const refused = mac.setEgressHeaders({ domains: ['api.example.com'], values: { Authorization: 'x' } });
       await expect(refused).rejects.toThrow(
         'Setting the egress headers failed: 400 Authorization is both a value and a secret',
       );
       await expect(refused).rejects.toMatchObject({ status: 400 });
       expect(requests).toEqual([
-        { method: 'PUT', path: '/egress-headers', auth: 'Bearer control', body: set },
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          // The instance's body names the values headers and the references headersFromSecret.
+          body: {
+            domains: ['api.example.com'],
+            headers: { 'X-Run-Id': 'run-4812' },
+            headersFromSecret: { Authorization: 'name/api-key' },
+          },
+        },
         {
           method: 'PUT',
           path: '/egress-headers',
@@ -586,7 +596,7 @@ test('macOS snapshots are assets listed by kind, with the build they restore ont
   expect(calls[0]!.searchParams.get('namePrefixFilter')).toBe('my-');
 });
 
-describe('create with spec.egressHeaders', () => {
+describe('create with spec.egress.headers', () => {
   let server: import('http').Server;
   let apiUrl: string;
   // The instance's answers to PUT /egress-headers, in order; then 200 with the set.
@@ -645,6 +655,12 @@ describe('create with spec.egressHeaders', () => {
 
   const egressHeaders = {
     domains: ['api.example.com'],
+    values: { 'X-Run-Id': 'run-4812' },
+    fromSecret: { Authorization: 'name/api-key' },
+  };
+  const egress = { headers: egressHeaders };
+  const wire = {
+    domains: ['api.example.com'],
     headers: { 'X-Run-Id': 'run-4812' },
     headersFromSecret: { Authorization: 'name/api-key' },
   };
@@ -654,7 +670,7 @@ describe('create with spec.egressHeaders', () => {
     const created = await limrun.macosInstances.create({
       wait: false,
       metadata: { labels: { env: 'ci' } },
-      spec: { inactivityTimeout: '5m', egressHeaders },
+      spec: { inactivityTimeout: '5m', egress },
     });
     expect(created.metadata.id).toBe('macos_eu_01h');
     expect(calls).toHaveLength(1);
@@ -664,12 +680,20 @@ describe('create with spec.egressHeaders', () => {
       spec: { inactivityTimeout: '5m' },
     });
     expect(JSON.stringify(calls[0]!.body)).not.toContain('run-4812');
-    expect(puts).toEqual([{ auth: 'Bearer control', body: egressHeaders }]);
+    expect(puts).toEqual([{ auth: 'Bearer control', body: wire }]);
   });
 
   test('leaves a create without the set alone', async () => {
     const { limrun, calls } = client();
     await limrun.macosInstances.create({ wait: false, spec: { inactivityTimeout: '5m' } });
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('false');
+    expect(calls[0]!.body).toEqual({ spec: { inactivityTimeout: '5m' } });
+    expect(puts).toEqual([]);
+  });
+
+  test('strips an egress without headers and does nothing else', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ wait: false, spec: { inactivityTimeout: '5m', egress: {} } });
     expect(calls[0]!.url.searchParams.get('wait')).toBe('false');
     expect(calls[0]!.body).toEqual({ spec: { inactivityTimeout: '5m' } });
     expect(puts).toEqual([]);
@@ -681,7 +705,7 @@ describe('create with spec.egressHeaders', () => {
       { status: 500, reason: 'boom' },
     ];
     const { limrun, calls } = client();
-    await limrun.macosInstances.create({ spec: { egressHeaders } });
+    await limrun.macosInstances.create({ spec: { egress } });
     expect(puts).toHaveLength(3);
     expect(calls.map((call) => call.method)).toEqual(['POST']);
   });
@@ -694,7 +718,7 @@ describe('create with spec.egressHeaders', () => {
     async (status, reason) => {
       answers = [{ status, reason }];
       const { limrun, calls } = client();
-      const created = limrun.macosInstances.create({ spec: { egressHeaders } });
+      const created = limrun.macosInstances.create({ spec: { egress } });
       await expect(created).rejects.toBeInstanceOf(MacosEgressHeadersError);
       await expect(created).rejects.toMatchObject({
         status,
@@ -712,7 +736,7 @@ describe('create with spec.egressHeaders', () => {
   test('deletes the instance once the retries run out', async () => {
     answers = Array.from({ length: 4 }, () => ({ status: 502, reason: 'timed out' }));
     const { limrun, calls } = client();
-    await expect(limrun.macosInstances.create({ spec: { egressHeaders } })).rejects.toMatchObject({
+    await expect(limrun.macosInstances.create({ spec: { egress } })).rejects.toMatchObject({
       status: 502,
       deleted: true,
     });
@@ -725,7 +749,7 @@ describe('create with spec.egressHeaders', () => {
     await limrun.macosInstances.create({
       reuseIfExists: true,
       metadata: { labels: { env: 'ci' } },
-      spec: { egressHeaders },
+      spec: { egress },
     });
     expect(calls[0]!.url.searchParams.get('reuseIfExists')).toBe('true');
     expect(calls[0]!.body.metadata.labels['egress-headers']).toBe(egressHeadersLabelValue(egressHeaders));
@@ -736,7 +760,7 @@ describe('create with spec.egressHeaders', () => {
       limrun.macosInstances.create({
         reuseIfExists: true,
         metadata: { labels: { env: 'ci' } },
-        spec: { egressHeaders },
+        spec: { egress },
       }),
     ).rejects.toMatchObject({
       deleted: false,
@@ -751,23 +775,34 @@ describe('the egress-headers reuse label', () => {
   const label = (set: Parameters<typeof egressHeadersLabelValue>[0]) => egressHeadersLabelValue(set);
 
   test('changes with the domains, the header names and the secret references', () => {
-    const base = label({ domains: ['api.example.com'], headers: { 'X-Run-Id': '1' } });
+    const base = label({ domains: ['api.example.com'], values: { 'X-Run-Id': '1' } });
     expect(base).toMatch(/^[0-9a-f]{16}$/);
     for (const set of [
-      { domains: ['api.example.org'], headers: { 'X-Run-Id': '1' } },
-      { domains: ['api.example.com'], headers: { 'X-Other': '1' } },
-      { domains: ['api.example.com'], headers: { 'X-Run-Id': '1' }, headersFromSecret: { A: 'name/a' } },
+      { domains: ['api.example.org'], values: { 'X-Run-Id': '1' } },
+      { domains: ['api.example.com'], values: { 'X-Other': '1' } },
+      { domains: ['api.example.com'], values: { 'X-Run-Id': '1' }, fromSecret: { A: 'name/a' } },
     ]) {
       expect(label(set)).not.toBe(base);
     }
-    expect(label({ domains: ['a.example'], headersFromSecret: { A: 'name/a' } })).not.toBe(
-      label({ domains: ['a.example'], headersFromSecret: { A: 'name/b' } }),
+    expect(label({ domains: ['a.example'], fromSecret: { A: 'name/a' } })).not.toBe(
+      label({ domains: ['a.example'], fromSecret: { A: 'name/b' } }),
     );
   });
 
+  test('is the digest the Go SDK computes', () => {
+    expect(
+      label({
+        domains: ['API.example.com', '*.example.net'],
+        values: { 'X-Run-Id': '1', 'x-team': 'a' },
+        fromSecret: { Authorization: 'name/api-key&x' },
+      }),
+    ).toBe('441945f8b48e9924');
+    expect(label({ domains: ['a.example'] })).toBe('f82da00d9f4b25e2');
+  });
+
   test('leaves out header values, and the order and case of names', () => {
-    expect(label({ domains: ['api.example.com'], headers: { 'X-Run-Id': '1', 'X-Team': 'a' } })).toBe(
-      label({ domains: ['API.example.com'], headers: { 'x-team': 'b', 'X-Run-Id': '2' } }),
+    expect(label({ domains: ['api.example.com'], values: { 'X-Run-Id': '1', 'X-Team': 'a' } })).toBe(
+      label({ domains: ['API.example.com'], values: { 'x-team': 'b', 'X-Run-Id': '2' } }),
     );
   });
 });

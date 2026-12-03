@@ -178,10 +178,12 @@ test('passes the egress set to the SDK in the create spec, which applies it befo
   await command.run();
   expect(create.mock.calls[0][0].spec).toEqual({
     role: { permissions: ['secret:name/api-key:read'] },
-    egressHeaders: {
-      domains: ['api.example.com', '*.example.net'],
-      headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
-      headersFromSecret: { Authorization: 'name/api-key' },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
     },
   });
   // The SDK labels the instance for reuse; the CLI passes --label as given.
@@ -192,13 +194,13 @@ test('passes the egress set to the SDK in the create spec, which applies it befo
 test('--egress-domain alone passes only the domains', async () => {
   const { command, create } = setup({ 'egress-domain': ['api.example.com'] });
   await command.run();
-  expect(create.mock.calls[0][0].spec.egressHeaders).toEqual({ domains: ['api.example.com'] });
+  expect(create.mock.calls[0][0].spec.egress).toEqual({ headers: { domains: ['api.example.com'] } });
 });
 
-test('omits egressHeaders without --egress-domain', async () => {
+test('omits egress without --egress-domain', async () => {
   const { command, create } = setup({});
   await command.run();
-  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egress');
 });
 
 test('--egress-header without --egress-domain fails before the instance is created', async () => {
