@@ -5,6 +5,7 @@ import os from 'os';
 import { spawn } from 'child_process';
 import { createInstanceClient, Ios, type InstanceClient } from '@limrun/api';
 import { type InstanceType } from './instance-client-factory';
+import { CLI_USER_AGENT } from './user-agent';
 
 // Unix sockets have a 104-108 byte path limit depending on OS.
 // macOS tmpdir is long (~50 chars), instance IDs are ~40 chars.
@@ -346,6 +347,7 @@ export function startDaemonServer(): void {
         apiUrl: state.apiUrl,
         adbUrl: state.adbUrl,
         token: state.token,
+        userAgent: CLI_USER_AGENT,
       });
     } else {
       instanceClient = await Ios.createInstanceClient({

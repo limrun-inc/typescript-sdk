@@ -9,6 +9,7 @@ import Limrun, {
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
 import { spawnSessionDaemon } from './daemon';
+import { CLI_USER_AGENT } from './user-agent';
 import { saveInstanceCache, type LastAndroidInstance, type LastIosInstance } from './config';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
@@ -111,6 +112,7 @@ export async function getAndroidInstanceClient(
       token: target.token,
       adbPath: options.adbPath,
       logLevel: sessionAutoStart.silent ? 'warn' : 'info',
+      userAgent: CLI_USER_AGENT,
     });
     return { type: 'android', client, disconnect: () => client.disconnect(), isSession: false };
   }
@@ -136,6 +138,7 @@ export async function getAndroidInstanceClient(
     token,
     adbPath: options.adbPath,
     logLevel: sessionAutoStart.silent ? 'warn' : 'info',
+    userAgent: CLI_USER_AGENT,
   });
   return { type: 'android', client, disconnect: () => client.disconnect(), isSession: false };
 }
