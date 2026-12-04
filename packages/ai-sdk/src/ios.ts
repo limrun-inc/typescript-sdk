@@ -240,21 +240,28 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
       description:
         'Run xcrun simctl with these arguments and return its exit code and output. Name the simulator booted, for example ["ui", "booted", "appearance", "dark"], ["location", "booted", "set", "37.33,-122.03"], or ["status_bar", "booted", "override", "--time", "9:41"]. Limrun allows a subset of simctl, such as ui, location, status_bar, push, privacy, addmedia, uninstall, pbcopy, and pbpaste, and refuses the rest.',
       inputSchema: z.object({ args: z.array(z.string()).min(1), timeoutSeconds }),
-      execute: async ({ args, timeoutSeconds }) => {
+      execute: async ({ args, timeoutSeconds }, { abortSignal }) => {
         // simctl has commands that stream until stopped, such as log stream.
+        // A timeout or a cancelled generation stops the command on the simulator too.
+        const timeout = AbortSignal.timeout(timeoutSeconds * 1000);
+        const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
+        signal.throwIfAborted();
         const execution = client.simctl(args);
-        let timer: NodeJS.Timeout | undefined;
-        const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
+        let onAbort!: () => void;
+        const stopped = new Promise<never>((_, reject) => {
+          onAbort = () => {
             execution.stop();
-            reject(new Error(`simctl was stopped after ${timeoutSeconds} seconds.`));
-          }, timeoutSeconds * 1000);
+            reject(
+              timeout.aborted ? new Error(`simctl was stopped after ${timeoutSeconds} seconds.`) : signal.reason,
+            );
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
         });
         try {
-          const { code, stdout, stderr } = await Promise.race([execution.wait(), timeout]);
+          const { code, stdout, stderr } = await Promise.race([execution.wait(), stopped]);
           return { exitCode: code, stdout: tail(stdout), stderr: tail(stderr) };
         } finally {
-          clearTimeout(timer);
+          signal.removeEventListener('abort', onAbort);
         }
       },
     }),

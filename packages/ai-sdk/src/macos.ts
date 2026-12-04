@@ -106,15 +106,25 @@ async function runCommand(
   client: MacosClient,
   command: string,
   options: { cwd?: string; timeoutSeconds?: number },
+  abortSignal: AbortSignal | undefined,
 ) {
+  abortSignal?.throwIfAborted();
   const child = client.run(command, options);
+  // A cancelled generation ends the command and everything it started in the guest.
+  const onAbort = () => void child.kill();
+  abortSignal?.addEventListener('abort', onAbort, { once: true });
   // Each data event is one line without its line break.
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (line: string) => (stdout += line + '\n'));
   child.stderr.on('data', (line: string) => (stderr += line + '\n'));
-  const { exitCode } = await child;
-  return { exitCode, stdout: tail(stdout), stderr: tail(stderr) };
+  try {
+    const { exitCode } = await child;
+    abortSignal?.throwIfAborted();
+    return { exitCode, stdout: tail(stdout), stderr: tail(stderr) };
+  } finally {
+    abortSignal?.removeEventListener('abort', onAbort);
+  }
 }
 
 // The guest has no open-URL call; `open -u` hands the URL to the app that claims its scheme.
@@ -168,7 +178,7 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
       description: 'Open a web URL in the default browser, or a deeplink in the app that claims its scheme.',
       inputSchema: z.object({ url: z.string() }),
       execute: async ({ url }) => {
-        const { exitCode, stderr } = await runCommand(client, `open -u ${shellQuote(url)}`, {});
+        const { exitCode, stderr } = await runCommand(client, `open -u ${shellQuote(url)}`, {}, undefined);
         if (exitCode !== 0) throw new Error(`open exited with code ${exitCode}: ${stderr}`);
         return { opened: url };
       },
@@ -185,8 +195,8 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
           .describe("Working directory relative to the user's home. Defaults to the home."),
         timeoutSeconds: z.number().int().min(1).max(3600).default(300),
       }),
-      execute: ({ command, cwd, timeoutSeconds }) =>
-        runCommand(client, command, { ...(cwd && { cwd }), timeoutSeconds }),
+      execute: ({ command, cwd, timeoutSeconds }, { abortSignal }) =>
+        runCommand(client, command, { ...(cwd && { cwd }), timeoutSeconds }, abortSignal),
     }),
 
     installApp: tool({

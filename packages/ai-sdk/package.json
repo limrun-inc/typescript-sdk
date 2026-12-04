@@ -39,7 +39,7 @@
   "devDependencies": {
     "@limrun/api": "^0.82.0",
     "@types/node": "^22",
-    "ai": "^7.0.0",
+    "ai": "^7.1.0",
     "eslint": "^9.39.1",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1",

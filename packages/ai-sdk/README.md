@@ -16,7 +16,7 @@ Set `LIM_API_KEY` to an API key from the Limrun console (**Settings**, **API Key
 ## Drive a device your code creates
 
 ```ts
-import { generateText, stepCountIs } from 'ai';
+import { generateText, isStepCount } from 'ai';
 import Limrun, { Ios } from '@limrun/api';
 import { iosTools } from '@limrun/ai-sdk';
 
@@ -31,7 +31,7 @@ try {
   const { text } = await generateText({
     model: 'anthropic/claude-sonnet-5.5',
     tools: iosTools(client),
-    stopWhen: stepCountIs(20),
+    stopWhen: isStepCount(20),
     prompt: 'Open https://lim.run in Safari and tell me what the page heading says.',
   });
   console.log(text);
@@ -91,7 +91,7 @@ Recordings are listed by `lim.iosInstances.listRecordings(instanceId)`, and its 
 ## Let the agent manage devices
 
 ```ts
-import { generateText, stepCountIs } from 'ai';
+import { generateText, isStepCount } from 'ai';
 import { limrunTools } from '@limrun/ai-sdk';
 
 const limrun = limrunTools();
@@ -99,7 +99,7 @@ try {
   const { text } = await generateText({
     model: 'anthropic/claude-sonnet-5.5',
     tools: limrun.tools,
-    stopWhen: stepCountIs(40),
+    stopWhen: isStepCount(40),
     prompt:
       'Install my-app.tar.gz on an iOS simulator and my-app.apk on an Android emulator, sign up on each, and tell me where they differ.',
   });

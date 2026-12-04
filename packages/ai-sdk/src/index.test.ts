@@ -141,6 +141,43 @@ describe('macosTools', () => {
     expect(client.tap).toHaveBeenCalledWith({ x: 1, y: 2 }, undefined);
     expect(client.pressKey).not.toHaveBeenCalled();
   });
+
+  it('kills a running command when the generation is cancelled', async () => {
+    let finish!: (result: { exitCode: number }) => void;
+    const child = Object.assign(new Promise((resolve) => (finish = resolve)), {
+      stdout: { on: vi.fn() },
+      stderr: { on: vi.fn() },
+      kill: vi.fn(async () => finish({ exitCode: 143 })),
+    });
+    const client = { run: vi.fn(() => child) } as unknown as MacosClient;
+    const controller = new AbortController();
+
+    const result = macosTools(client).run.execute!(
+      { command: 'sleep 600', timeoutSeconds: 300 },
+      { ...call, abortSignal: controller.signal },
+    ) as Promise<unknown>;
+    controller.abort(new Error('cancelled'));
+
+    await expect(result).rejects.toThrow('cancelled');
+    expect(child.kill).toHaveBeenCalled();
+  });
+});
+
+describe('iosTools simctl', () => {
+  it('stops the command on the simulator when the generation is cancelled', async () => {
+    const execution = { wait: vi.fn(() => new Promise(() => {})), stop: vi.fn() };
+    const client = { simctl: vi.fn(() => execution) } as unknown as Ios.InstanceClient;
+    const controller = new AbortController();
+
+    const result = iosTools(client).simctl.execute!(
+      { args: ['spawn', 'booted', 'log', 'stream'], timeoutSeconds: 60 },
+      { ...call, abortSignal: controller.signal },
+    ) as Promise<unknown>;
+    controller.abort(new Error('cancelled'));
+
+    await expect(result).rejects.toThrow('cancelled');
+    expect(execution.stop).toHaveBeenCalled();
+  });
 });
 
 describe('limrunTools', () => {
