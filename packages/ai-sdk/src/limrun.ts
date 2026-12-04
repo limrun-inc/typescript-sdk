@@ -261,6 +261,16 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await Ios.createInstanceClient(connection(instance));
         return toDevice(client, createIosTools(client, resolveApp('ios')));
       },
+      // Built only when the platform is chosen.
+      tools: (): Record<string, Tool> => ({
+        createIosSimulator: tool({
+          description:
+            'Create an iOS simulator, install any apps given, and wait until it is ready. Returns its instanceId.',
+          inputSchema: createInput,
+          execute: async (input) => adopt('ios', await lim.iosInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('ios', iosToolDefinitions, connect),
+      }),
     },
     android: {
       instances: lim.androidInstances,
@@ -268,6 +278,16 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await createInstanceClient(connection(instance));
         return toDevice(client, createAndroidTools(client, resolveApp('android')));
       },
+      // Built only when the platform is chosen.
+      tools: (): Record<string, Tool> => ({
+        createAndroidEmulator: tool({
+          description:
+            'Create an Android emulator, install any apps given, and wait until it is ready. Returns its instanceId.',
+          inputSchema: createInput,
+          execute: async (input) => adopt('android', await lim.androidInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('android', androidToolDefinitions, connect),
+      }),
     },
     macos: {
       instances: lim.macosInstances,
@@ -275,6 +295,16 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await lim.macosInstances.createClient(connection(instance));
         return toDevice(client, createMacosTools(client, resolveApp('macos')));
       },
+      // Built only when the platform is chosen.
+      tools: (): Record<string, Tool> => ({
+        createMacosInstance: tool({
+          description:
+            'Create a macOS virtual machine and wait until it is ready. Returns its instanceId. macOS is enabled per organization, and creation fails with a message where it is not.',
+          inputSchema: createInput.omit({ apps: true }),
+          execute: async (input) => adopt('macos', await lim.macosInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('macos', macosToolDefinitions, connect),
+      }),
     },
   };
 
@@ -390,37 +420,6 @@ export function limrunTools<P extends Platform = Platform>(
     }
   }
 
-  // Built only for the chosen platforms.
-  const platformTools: Record<Platform, () => Record<string, Tool>> = {
-    ios: () => ({
-      createIosSimulator: tool({
-        description:
-          'Create an iOS simulator, install any apps given, and wait until it is ready. Returns its instanceId.',
-        inputSchema: createInput,
-        execute: async (input) => adopt('ios', await lim.iosInstances.create(createBody(input))),
-      }),
-      ...withInstanceId('ios', iosToolDefinitions, connect),
-    }),
-    android: () => ({
-      createAndroidEmulator: tool({
-        description:
-          'Create an Android emulator, install any apps given, and wait until it is ready. Returns its instanceId.',
-        inputSchema: createInput,
-        execute: async (input) => adopt('android', await lim.androidInstances.create(createBody(input))),
-      }),
-      ...withInstanceId('android', androidToolDefinitions, connect),
-    }),
-    macos: () => ({
-      createMacosInstance: tool({
-        description:
-          'Create a macOS virtual machine and wait until it is ready. Returns its instanceId. macOS is enabled per organization, and creation fails with a message where it is not.',
-        inputSchema: createInput.omit({ apps: true }),
-        execute: async (input) => adopt('macos', await lim.macosInstances.create(createBody(input))),
-      }),
-      ...withInstanceId('macos', macosToolDefinitions, connect),
-    }),
-  };
-
   const tools = {
     getInstance: tool({
       description:
@@ -478,7 +477,7 @@ export function limrunTools<P extends Platform = Platform>(
       },
     }),
 
-    ...Object.assign({}, ...enabled.map((platform) => platformTools[platform]())),
+    ...Object.assign({}, ...enabled.map((platform) => platforms[platform].tools())),
   } as LimrunToolSet<P>;
 
   return {
