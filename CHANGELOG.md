@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.84.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.83.0...v0.84.0) (2026-12-04)
+
+
+### Features
+
+* **ai-sdk:** let the model create and drive devices with limrunTools ([#835](https://github.com/limrun-inc/typescript-sdk/issues/835)) ([33d0617](https://github.com/limrun-inc/typescript-sdk/commit/33d0617faabe004d58ad30b2323d016d6181d0a0))
+* **macos:** exclude paths from a disk snapshot save ([#842](https://github.com/limrun-inc/typescript-sdk/issues/842)) ([1b7fd5d](https://github.com/limrun-inc/typescript-sdk/commit/1b7fd5dd6a000bf081edf760af0c480421d806b0))
+
+
+### Chores
+
+* **cli:** release 0.71.0 with SDK 0.83.0 ([#845](https://github.com/limrun-inc/typescript-sdk/issues/845)) ([131bf66](https://github.com/limrun-inc/typescript-sdk/commit/131bf66e95c8f63f17b8f82fe6d918701965b523))
+
 ## [0.83.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.82.0...v0.83.0) (2026-12-04)
 
 
