@@ -80,6 +80,17 @@ test('--snapshot-restore-keys restores from those names in order', async () => {
   );
 });
 
+test('--snapshot-exclude-paths sends the paths the save leaves out with the key', async () => {
+  const { command, guest } = setup({
+    'snapshot-key': 'my-mac',
+    'snapshot-exclude-paths': '~/**/node_modules, ~/MyApp/build',
+  });
+  await command.run();
+  expect(guest.restoreSnapshot).toHaveBeenCalledWith(
+    expect.objectContaining({ key: 'my-mac', excludePaths: ['~/**/node_modules', '~/MyApp/build'] }),
+  );
+});
+
 test('creates no guest client without a snapshot or captures', async () => {
   const { command, create, createClient } = setup({});
   await command.run();

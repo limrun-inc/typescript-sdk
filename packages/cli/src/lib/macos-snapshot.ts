@@ -6,6 +6,7 @@ import { formatBytes } from './bytes';
 export interface MacosSnapshotFlags {
   key?: string;
   restoreKeys?: string[];
+  excludePaths?: string[];
 }
 
 /**
@@ -52,6 +53,7 @@ export async function restoreMacosSnapshot(
   const result = await guest.restoreSnapshot({
     ...(flags.key && { key: flags.key }),
     ...(flags.restoreKeys && { restoreKeys: flags.restoreKeys }),
+    ...(flags.excludePaths && { excludePaths: flags.excludePaths }),
     onProgress: (progress) => {
       // A restore this request starts begins with a running phase; one that already ended
       // answers with its outcome alone.

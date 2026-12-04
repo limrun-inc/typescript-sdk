@@ -282,6 +282,7 @@ describe('macOS client', () => {
       const restored = await mac.restoreSnapshot({
         key: 'my-mac',
         restoreKeys: ['my-mac', 'base-'],
+        excludePaths: ['~/**/node_modules'],
         onProgress: (p) => progress.push(p.phase),
       });
       expect(restored).toEqual({ phase: 'restored', key: 'my-mac', matchKind: 'exact_hit' });
@@ -300,7 +301,12 @@ describe('macOS client', () => {
         { type: 'pressKey', key: 'q', modifiers: ['command'] },
         { type: 'scroll', dx: 0, dy: 300, coordinate: [5, 6] },
         { type: 'drag', fromX: 1, fromY: 2, toX: 3, toY: 4, durationMs: 100 },
-        { type: 'restoreSnapshot', key: 'my-mac', restoreKeys: ['my-mac', 'base-'] },
+        {
+          type: 'restoreSnapshot',
+          key: 'my-mac',
+          restoreKeys: ['my-mac', 'base-'],
+          excludePaths: ['~/**/node_modules'],
+        },
       ]);
 
       // This instance would ignore an encryption key, so the restore sends nothing at all.
@@ -326,6 +332,7 @@ describe('macOS client', () => {
       const restored = await mac.restoreSnapshot({
         key: 'my-mac',
         encryptionKey,
+        excludePaths: ['~/**/node_modules'],
         onProgress: (p) => progress.push(`${p.phase} ${p.doneBytes ?? 0}`),
       });
       expect(restored).toEqual({
@@ -338,7 +345,12 @@ describe('macOS client', () => {
       // A download that has not learned its total yet still reports its progress.
       expect(progress).toEqual(['resolving 0', 'downloading 2', 'downloading 4', 'restored 10']);
       expect(requests.map((r) => [r.method, r.path, r.auth, r.body])).toEqual([
-        ['POST', '/snapshot', 'Bearer control', { key: 'my-mac', encryptionKey }],
+        [
+          'POST',
+          '/snapshot',
+          'Bearer control',
+          { key: 'my-mac', encryptionKey, excludePaths: ['~/**/node_modules'] },
+        ],
         ['GET', '/snapshot', 'Bearer control', undefined],
       ]);
       expect(signals).toEqual([]);

@@ -470,6 +470,13 @@ export interface MacosSnapshotRestoreOptions {
    * `MacosSnapshotEncryptionUnsupportedError` and restores nothing.
    */
   encryptionKey?: string;
+  /**
+   * Guest paths the save under `key` leaves out, each with everything under it, such as build
+   * output or secrets. A path is absolute or relative to the guest user's home, and may use `*`,
+   * `?` and `[...]` within a segment, a backslash escaping each, and `**` for any number of
+   * segments, as in `~/**\/node_modules`. Up to 100. They need `key` and are fixed with it.
+   */
+  excludePaths?: string[];
   /** Called once per distinct state, and again as the download progresses. */
   onProgress?: (progress: MacosSnapshotProgress) => void;
   /** How long to wait for the restore to end. Defaults to twenty minutes. */
@@ -937,12 +944,14 @@ class MacosInstancesHelpers extends MacosInstances {
         key,
         restoreKeys,
         encryptionKey,
+        excludePaths,
         timeoutMs = MACOS_RESTORE_TIMEOUT_MS,
       }: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
         const request = {
           ...(key !== undefined && { key }),
           ...(restoreKeys !== undefined && { restoreKeys }),
           ...(encryptionKey !== undefined && { encryptionKey }),
+          ...(excludePaths !== undefined && { excludePaths }),
         };
         // A request for no restore reports the save, as signaling does.
         const restores = (restoreKeys ?? (key !== undefined ? [key] : [])).length > 0;
