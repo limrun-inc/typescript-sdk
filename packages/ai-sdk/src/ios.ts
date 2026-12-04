@@ -7,17 +7,18 @@ import {
   appSummaries,
   direction,
   launchMode,
-  recordingQuality,
-  screenshotToModel,
-  startRecordingDescription,
-  stopRecordingDescription,
+  screenshotOutput,
+  recordingDefinitions,
+  recordingTools,
   tail,
   timeoutSeconds,
+  waitMs,
   type AppSummary,
   type CommandOutput,
   type NoInput,
   type ResolveApp,
   type Screenshot,
+  type ToolDefinition,
 } from './shared.js';
 
 // The return types are spelled out so the published declarations name the AI SDK's
@@ -39,6 +40,9 @@ export type IosTools = {
     { set: string }
   >;
   appLogTail: Tool<{ bundleId: string; lines: number }, { logs: string }>;
+  deviceInfo: Tool<NoInput, Ios.DeviceInfo>;
+  discoverStoreKitConfig: Tool<{ bundleId: string; timeoutSeconds?: number }, Ios.StoreKitDiscoverResult>;
+  clearStoreKitConfig: Tool<{ bundleId: string }, { cleared: string }>;
   simctl: Tool<{ args: string[]; timeoutSeconds: number }, CommandOutput>;
   startRecording: Tool<{ quality?: 5 | 6 | 7 | 8 | 9 | 10 }, { recording: true }>;
   stopRecording: Tool<NoInput, { saved: true }>;
@@ -99,9 +103,9 @@ const action: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openUrl'), url: z.string() }),
   z.object({
     type: z.literal('setOrientation'),
-    orientation: z.enum(['Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight']),
+    orientation: z.enum(['Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight', 'Landscape']),
   }),
-  z.object({ type: z.literal('wait'), durationMs: z.number() }),
+  z.object({ type: z.literal('wait'), durationMs: waitMs }),
   z.object({ type: z.literal('touchDown'), ...touch }),
   z.object({ type: z.literal('touchMove'), ...touch }),
   z.object({ type: z.literal('touchUp'), ...touch }),
@@ -131,6 +135,95 @@ const privacyService = z.enum([
   'usertracking',
 ]) satisfies z.ZodType<Ios.PrivacyService>;
 
+/** What the model reads and sends for each iOS tool. `limrunTools` adds an instanceId to each. */
+export const iosToolDefinitions = {
+  screenshot: {
+    description:
+      'Take a screenshot of the iOS simulator and read its accessibility element tree. Call it before acting so actions target what is on screen, and after acting to check the result. The tree may not list every visible element.',
+    inputSchema: z.object({}),
+    toModelOutput: screenshotOutput,
+  },
+  performActions: {
+    description:
+      'Run a list of actions on the iOS simulator in order. The list stops at the first action that fails. Prefer tapElement with a selector from the element tree over tap with coordinates. Add a wait before the next screenshot when the screen needs time to change.',
+    inputSchema: z.object({ actions: z.array(action).min(1) }),
+  },
+  openUrl: {
+    description: 'Open a web URL in Safari, or a deeplink in the app that handles it.',
+    inputSchema: z.object({ url: z.string() }),
+  },
+  installApp: {
+    description:
+      'Install an app on the iOS simulator. The archive is a zip or tar.gz of a simulator .app folder. Returns its bundle ID.',
+    inputSchema: z.object({
+      app: appInput,
+      launchMode: launchMode.describe(
+        'Launch the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
+      ),
+    }),
+  },
+  listApps: {
+    description: 'List the apps installed on the iOS simulator.',
+    inputSchema: z.object({}),
+  },
+  launchApp: {
+    description: 'Launch an installed app by bundle ID.',
+    inputSchema: z.object({ bundleId: z.string(), mode: launchMode }),
+  },
+  terminateApp: {
+    description: 'Stop a running app by bundle ID.',
+    inputSchema: z.object({ bundleId: z.string() }),
+  },
+  softReset: {
+    description:
+      "Reset an installed app to a fresh state and relaunch it. strategy data (default) wipes the app's data; full also reinstalls it and clears its keychain items and privacy permissions.",
+    inputSchema: z.object({ bundleId: z.string(), strategy: z.enum(['data', 'full']).optional() }),
+  },
+  setPermission: {
+    description:
+      "Grant or deny an app's privacy permission so it does not prompt. limited applies only to photos and critical only to notifications; unset makes the app ask again. Setting notifications restarts SpringBoard, which stops every running app.",
+    inputSchema: z.object({
+      bundleId: z.string(),
+      service: privacyService,
+      status: z.enum(['granted', 'denied', 'limited', 'critical', 'unset']),
+    }),
+  },
+  appLogTail: {
+    description: "Read the last lines of an app's combined stdout and stderr.",
+    inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
+  },
+  deviceInfo: {
+    description:
+      'Read the simulator model, its screen size in points, and its current orientation and display size.',
+    inputSchema: z.object({}),
+  },
+  discoverStoreKitConfig: {
+    description:
+      "Make an app's in-app purchases work without a sandbox account. It captures the app's products from App Store Connect sandbox and registers them as a local StoreKit configuration. Start it, then open the app's paywall so the app fetches its products while this waits. The app needs in-app purchases registered in App Store Connect.",
+    inputSchema: z.object({
+      bundleId: z.string(),
+      timeoutSeconds: z
+        .number()
+        .int()
+        .min(1)
+        .max(300)
+        .optional()
+        .describe('Seconds to wait for the app to fetch its products. Defaults to 120.'),
+    }),
+  },
+  clearStoreKitConfig: {
+    description:
+      "Remove an app's local StoreKit configuration so its purchases go to the real sandbox again.",
+    inputSchema: z.object({ bundleId: z.string() }),
+  },
+  simctl: {
+    description:
+      'Run xcrun simctl with these arguments and return its exit code and output. Name the simulator booted, for example ["ui", "booted", "appearance", "dark"], ["location", "booted", "set", "37.33,-122.03"], or ["status_bar", "booted", "override", "--time", "9:41"]. Limrun allows a subset of simctl, such as ui, location, status_bar, push, privacy, addmedia, uninstall, pbcopy, and pbpaste, and refuses the rest.',
+    inputSchema: z.object({ args: z.array(z.string()).min(1), timeoutSeconds }),
+  },
+  ...recordingDefinitions,
+} satisfies Record<keyof IosTools, ToolDefinition>;
+
 /**
  * Returns Vercel AI SDK tools that drive one iOS simulator.
  *
@@ -141,29 +234,26 @@ export function iosTools(client: Ios.InstanceClient): IosTools {
 }
 
 export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveApp): IosTools {
+  const d = iosToolDefinitions;
   return {
     screenshot: tool({
-      description:
-        'Take a screenshot of the iOS simulator and read its accessibility element tree. Call it before acting so actions target what is on screen, and after acting to check the result. The tree may not list every visible element.',
-      inputSchema: z.object({}),
+      ...d.screenshot,
       execute: async () => {
-        const { base64, width, height } = await client.screenshot();
-        const elementTree = await client.elementTreeRaw();
+        const [{ base64, width, height }, elementTree] = await Promise.all([
+          client.screenshot(),
+          client.elementTreeRaw(),
+        ]);
         return { screenshot: { base64, mediaType: 'image/jpeg' }, width, height, elementTree };
       },
-      toModelOutput: ({ output }) => screenshotToModel(output),
     }),
 
     performActions: tool({
-      description:
-        'Run a list of actions on the iOS simulator in order. The list stops at the first action that fails. Prefer tapElement with a selector from the element tree over tap with coordinates. Add a wait before the next screenshot when the screen needs time to change.',
-      inputSchema: z.object({ actions: z.array(action).min(1) }),
+      ...d.performActions,
       execute: ({ actions }) => client.performActions(actions),
     }),
 
     openUrl: tool({
-      description: 'Open a web URL in Safari, or a deeplink in the app that handles it.',
-      inputSchema: z.object({ url: z.string() }),
+      ...d.openUrl,
       execute: async ({ url }) => {
         await client.openUrl(url);
         return { opened: url };
@@ -171,29 +261,24 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
     }),
 
     installApp: tool({
-      description:
-        'Install an app on the iOS simulator. The archive is a zip or tar.gz of a simulator .app folder. Returns its bundle ID.',
-      inputSchema: z.object({
-        app: appInput,
-        launchMode: launchMode.describe(
-          'Launch the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
-        ),
-      }),
+      ...d.installApp,
       execute: async ({ app, launchMode }) => {
-        const { bundleId } = await client.installApp(await resolveApp(app), launchMode && { launchMode });
+        const { source, md5 } = await resolveApp(app);
+        const { bundleId } = await client.installApp(source, {
+          ...(md5 && { md5 }),
+          ...(launchMode && { launchMode }),
+        });
         return { installed: bundleId };
       },
     }),
 
     listApps: tool({
-      description: 'List the apps installed on the iOS simulator.',
-      inputSchema: z.object({}),
+      ...d.listApps,
       execute: async () => appSummaries(await client.listApps()),
     }),
 
     launchApp: tool({
-      description: 'Launch an installed app by bundle ID.',
-      inputSchema: z.object({ bundleId: z.string(), mode: launchMode }),
+      ...d.launchApp,
       execute: async ({ bundleId, mode }) => {
         await client.launchApp(bundleId, mode);
         return { launched: bundleId };
@@ -201,8 +286,7 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
     }),
 
     terminateApp: tool({
-      description: 'Stop a running app by bundle ID.',
-      inputSchema: z.object({ bundleId: z.string() }),
+      ...d.terminateApp,
       execute: async ({ bundleId }) => {
         await client.terminateApp(bundleId);
         return { terminated: bundleId };
@@ -210,20 +294,12 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
     }),
 
     softReset: tool({
-      description:
-        "Reset an installed app to a fresh state and relaunch it. strategy data (default) wipes the app's data; full also reinstalls it and clears its keychain items and privacy permissions.",
-      inputSchema: z.object({ bundleId: z.string(), strategy: z.enum(['data', 'full']).optional() }),
+      ...d.softReset,
       execute: ({ bundleId, strategy }) => client.softReset(bundleId, strategy && { strategy }),
     }),
 
     setPermission: tool({
-      description:
-        "Grant or deny an app's privacy permission so it does not prompt. limited applies only to photos and critical only to notifications; unset makes the app ask again. Setting notifications restarts SpringBoard, which stops every running app.",
-      inputSchema: z.object({
-        bundleId: z.string(),
-        service: privacyService,
-        status: z.enum(['granted', 'denied', 'limited', 'critical', 'unset']),
-      }),
+      ...d.setPermission,
       execute: async ({ bundleId, service, status }) => {
         await client.setPermission(bundleId, service, status);
         return { set: `${service} ${status} for ${bundleId}` };
@@ -231,15 +307,31 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
     }),
 
     appLogTail: tool({
-      description: "Read the last lines of an app's combined stdout and stderr.",
-      inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
-      execute: async ({ bundleId, lines }) => ({ logs: await client.appLogTail(bundleId, lines) }),
+      ...d.appLogTail,
+      execute: async ({ bundleId, lines }) => ({ logs: tail(await client.appLogTail(bundleId, lines)) }),
+    }),
+
+    deviceInfo: tool({
+      ...d.deviceInfo,
+      execute: () => client.getDeviceInfo(),
+    }),
+
+    discoverStoreKitConfig: tool({
+      ...d.discoverStoreKitConfig,
+      execute: ({ bundleId, timeoutSeconds }) =>
+        client.discoverStoreKitConfig(bundleId, timeoutSeconds ? { timeoutSeconds } : undefined),
+    }),
+
+    clearStoreKitConfig: tool({
+      ...d.clearStoreKitConfig,
+      execute: async ({ bundleId }) => {
+        await client.clearStoreKitConfig(bundleId);
+        return { cleared: bundleId };
+      },
     }),
 
     simctl: tool({
-      description:
-        'Run xcrun simctl with these arguments and return its exit code and output. Name the simulator booted, for example ["ui", "booted", "appearance", "dark"], ["location", "booted", "set", "37.33,-122.03"], or ["status_bar", "booted", "override", "--time", "9:41"]. Limrun allows a subset of simctl, such as ui, location, status_bar, push, privacy, addmedia, uninstall, pbcopy, and pbpaste, and refuses the rest.',
-      inputSchema: z.object({ args: z.array(z.string()).min(1), timeoutSeconds }),
+      ...d.simctl,
       execute: async ({ args, timeoutSeconds }, { abortSignal }) => {
         // simctl has commands that stream until stopped, such as log stream.
         // A timeout or a cancelled generation stops the command on the simulator too.
@@ -271,22 +363,9 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
       },
     }),
 
-    startRecording: tool({
-      description: startRecordingDescription,
-      inputSchema: z.object({ quality: recordingQuality }),
-      execute: async ({ quality }) => {
-        await client.startRecording({ ...(quality && { quality }), persist: true });
-        return { recording: true as const };
-      },
-    }),
-
-    stopRecording: tool({
-      description: stopRecordingDescription,
-      inputSchema: z.object({}),
-      execute: async () => {
-        await client.stopRecording({});
-        return { saved: true as const };
-      },
-    }),
+    ...recordingTools(
+      (options) => client.startRecording(options),
+      () => client.stopRecording({}),
+    ),
   };
 }

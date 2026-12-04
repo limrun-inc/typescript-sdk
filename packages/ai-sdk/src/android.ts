@@ -19,10 +19,9 @@ import {
   appSummaries,
   direction,
   launchMode,
-  recordingQuality,
-  screenshotToModel,
-  startRecordingDescription,
-  stopRecordingDescription,
+  screenshotOutput,
+  recordingDefinitions,
+  recordingTools,
   tail,
   timeoutSeconds,
   type AppSummary,
@@ -30,6 +29,7 @@ import {
   type NoInput,
   type ResolveApp,
   type Screenshot,
+  type ToolDefinition,
 } from './shared.js';
 
 type ElementTarget = { selector?: AndroidSelector; x?: number; y?: number };
@@ -85,6 +85,75 @@ async function screenshot(client: InstanceClient): Promise<Screenshot> {
   return { mediaType: match[1]!, base64: match[2]! };
 }
 
+/** What the model reads and sends for each Android tool. `limrunTools` adds an instanceId to each. */
+export const androidToolDefinitions = {
+  screenshot: {
+    description:
+      'Take a screenshot of the Android emulator and read its UI hierarchy as UIAutomator XML. Call it before acting so actions target what is on screen, and after acting to check the result.',
+    inputSchema: z.object({}),
+    toModelOutput: screenshotOutput,
+  },
+  tap: {
+    description: 'Tap an element by selector, or a point by x and y. Give one of the two.',
+    inputSchema: z.object(target),
+  },
+  setText: {
+    description:
+      'Type text into the element matched by selector or at x and y. Without a target, types into the focused field.',
+    inputSchema: z.object({ text: z.string(), ...target }),
+  },
+  pressKey: {
+    description: 'Press a key, such as BACK, HOME, ENTER, or TAB, optionally with modifiers such as shift.',
+    inputSchema: z.object({ key: z.string(), modifiers: z.array(z.string()).optional() }),
+  },
+  scrollScreen: {
+    description: 'Scroll the whole screen.',
+    inputSchema: z.object({ direction, amount: z.number().optional() }),
+  },
+  scrollElement: {
+    description: 'Scroll inside the container matched by selector or at x and y.',
+    inputSchema: z.object({ direction, amount: z.number().optional(), ...target }),
+  },
+  findElement: {
+    description: 'Find the elements that match a selector. Use it to check a selector before acting on it.',
+    inputSchema: z.object({ selector, limit: z.number().int().min(1).optional() }),
+  },
+  openUrl: {
+    description: 'Open a URL or deeplink.',
+    inputSchema: z.object({ url: z.string() }),
+  },
+  installApp: {
+    description: 'Install an APK on the Android emulator. Find its package name with listApps afterwards.',
+    inputSchema: z.object({ app: appInput }),
+  },
+  listApps: {
+    description: 'List the launchable apps on the Android emulator. bundleId is the package name.',
+    inputSchema: z.object({}),
+  },
+  launchApp: {
+    description: 'Launch an installed app by package name.',
+    inputSchema: z.object({ packageName: z.string(), mode: launchMode }),
+  },
+  terminateApp: {
+    description: 'Force-stop an app by package name.',
+    inputSchema: z.object({ packageName: z.string() }),
+  },
+  logcat: {
+    description:
+      "Read the last lines of the device log. packageName keeps only a running app's lines; omit it to read a crash, since a crashed app has no process left.",
+    inputSchema: z.object({
+      lines: z.number().int().min(1).max(5000).default(200),
+      packageName: z.string().optional(),
+    }),
+  },
+  adbShell: {
+    description:
+      'Run a command line in the emulator\'s adb shell and return its exit code and output. For example "pm grant com.example android.permission.CAMERA", "pm clear com.example", "cmd uimode night yes", or "settings put system font_scale 1.3".',
+    inputSchema: z.object({ command: z.string().min(1), timeoutSeconds }),
+  },
+  ...recordingDefinitions,
+} satisfies Record<keyof AndroidTools, ToolDefinition>;
+
 /**
  * Returns Vercel AI SDK tools that drive one Android emulator.
  *
@@ -95,87 +164,73 @@ export function androidTools(client: InstanceClient): AndroidTools {
 }
 
 export function createAndroidTools(client: InstanceClient, resolveApp: ResolveApp): AndroidTools {
+  const d = androidToolDefinitions;
   return {
     screenshot: tool({
-      description:
-        'Take a screenshot of the Android emulator and read its UI hierarchy as UIAutomator XML. Call it before acting so actions target what is on screen, and after acting to check the result.',
-      inputSchema: z.object({}),
+      ...d.screenshot,
       execute: async () => {
-        const image = await screenshot(client);
-        const { xml } = await client.getElementTree();
+        const [image, { xml }] = await Promise.all([screenshot(client), client.getElementTree()]);
         return { screenshot: image, elementTree: xml };
       },
-      toModelOutput: ({ output }) => screenshotToModel(output),
     }),
 
     tap: tool({
-      description: 'Tap an element by selector, or a point by x and y. Give one of the two.',
-      inputSchema: z.object(target),
+      ...d.tap,
       execute: (input) => client.tap(input),
     }),
 
     setText: tool({
-      description:
-        'Type text into the element matched by selector or at x and y. Without a target, types into the focused field.',
-      inputSchema: z.object({ text: z.string(), ...target }),
+      ...d.setText,
       execute: ({ text, ...input }) =>
         client.setText(input.selector || input.x !== undefined ? input : undefined, text),
     }),
 
     pressKey: tool({
-      description: 'Press a key, such as BACK, HOME, ENTER, or TAB, optionally with modifiers such as shift.',
-      inputSchema: z.object({ key: z.string(), modifiers: z.array(z.string()).optional() }),
+      ...d.pressKey,
       execute: ({ key, modifiers }) => client.pressKey(key, modifiers),
     }),
 
     scrollScreen: tool({
-      description: 'Scroll the whole screen.',
-      inputSchema: z.object({ direction, amount: z.number().optional() }),
+      ...d.scrollScreen,
       execute: ({ direction, amount }) => client.scrollScreen(direction, amount),
     }),
 
     scrollElement: tool({
-      description: 'Scroll inside the container matched by selector or at x and y.',
-      inputSchema: z.object({ direction, amount: z.number().optional(), ...target }),
+      ...d.scrollElement,
       execute: ({ direction, amount, ...input }) => client.scrollElement(input, direction, amount),
     }),
 
     findElement: tool({
-      description: 'Find the elements that match a selector. Use it to check a selector before acting on it.',
-      inputSchema: z.object({ selector, limit: z.number().int().min(1).optional() }),
+      ...d.findElement,
       execute: ({ selector, limit }) => client.findElement(selector, limit),
     }),
 
     openUrl: tool({
-      description: 'Open a URL or deeplink.',
-      inputSchema: z.object({ url: z.string() }),
+      ...d.openUrl,
       execute: ({ url }) => client.openUrl(url),
     }),
 
     installApp: tool({
-      description: 'Install an APK on the Android emulator. Find its package name with listApps afterwards.',
-      inputSchema: z.object({ app: appInput }),
+      ...d.installApp,
       execute: async ({ app }) => {
-        await client.sendAsset(await resolveApp(app));
+        // sendAsset takes no checksum, so md5 is unused here.
+        await client.sendAsset((await resolveApp(app)).source);
         return { installed: app };
       },
     }),
 
     listApps: tool({
-      description: 'List the launchable apps on the Android emulator. bundleId is the package name.',
-      inputSchema: z.object({}),
+      ...d.listApps,
       execute: async () => appSummaries(await client.listApps()),
     }),
 
     launchApp: tool({
-      description: 'Launch an installed app by package name.',
-      inputSchema: z.object({ packageName: z.string(), mode: launchMode }),
+      ...d.launchApp,
       execute: ({ packageName, mode }) => client.launchApp(packageName, { mode }),
     }),
 
     terminateApp: tool({
-      description: 'Force-stop an app by package name.',
-      inputSchema: z.object({ packageName: z.string() }),
+      ...d.terminateApp,
       execute: async ({ packageName }) => {
         await client.terminateApp(packageName);
         return { terminated: packageName };
@@ -183,12 +238,7 @@ export function createAndroidTools(client: InstanceClient, resolveApp: ResolveAp
     }),
 
     logcat: tool({
-      description:
-        "Read the last lines of the device log. packageName keeps only a running app's lines; omit it to read a crash, since a crashed app has no process left.",
-      inputSchema: z.object({
-        lines: z.number().int().min(1).max(5000).default(200),
-        packageName: z.string().optional(),
-      }),
+      ...d.logcat,
       execute: async ({ lines, packageName }) => {
         const args = ['-d', '-t', String(lines)];
         if (packageName) {
@@ -204,9 +254,7 @@ export function createAndroidTools(client: InstanceClient, resolveApp: ResolveAp
     }),
 
     adbShell: tool({
-      description:
-        'Run a command line in the emulator\'s adb shell and return its exit code and output. For example "pm grant com.example android.permission.CAMERA", "pm clear com.example", "cmd uimode night yes", or "settings put system font_scale 1.3".',
-      inputSchema: z.object({ command: z.string().min(1), timeoutSeconds }),
+      ...d.adbShell,
       execute: async ({ command, timeoutSeconds }) => {
         const { exitCode, stdout, stderr } = await client.adbShell('sh', ['-c', command], {
           timeoutMs: timeoutSeconds * 1000,
@@ -215,22 +263,9 @@ export function createAndroidTools(client: InstanceClient, resolveApp: ResolveAp
       },
     }),
 
-    startRecording: tool({
-      description: startRecordingDescription,
-      inputSchema: z.object({ quality: recordingQuality }),
-      execute: async ({ quality }) => {
-        await client.startRecording({ ...(quality && { quality }), persist: true });
-        return { recording: true as const };
-      },
-    }),
-
-    stopRecording: tool({
-      description: stopRecordingDescription,
-      inputSchema: z.object({}),
-      execute: async () => {
-        await client.stopRecording({});
-        return { saved: true as const };
-      },
-    }),
+    ...recordingTools(
+      (options) => client.startRecording(options),
+      () => client.stopRecording({}),
+    ),
   };
 }

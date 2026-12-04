@@ -6,24 +6,28 @@ import {
   appSource,
   appSummaries,
   launchMode,
-  recordingQuality,
-  screenshotToModel,
-  startRecordingDescription,
-  stopRecordingDescription,
+  screenshotOutput,
+  sleep,
+  recordingDefinitions,
+  recordingTools,
   tail,
+  waitMs,
   type AppSummary,
   type CommandOutput,
   type NoInput,
   type ResolveApp,
   type Screenshot,
+  type ToolDefinition,
 } from './shared.js';
+
+type Point = { x: number; y: number };
 
 /** One action of the macOS performActions tool. Coordinates are pixels of the screenshot. */
 export type MacosAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' }
   | { type: 'typeText'; text: string }
   | { type: 'pressKey'; key: string; modifiers?: MacosModifier[] }
-  | { type: 'scroll'; dx?: number; dy?: number; x?: number; y?: number }
+  | { type: 'scroll'; dx?: number; dy?: number; at?: Point }
   | { type: 'drag'; fromX: number; fromY: number; toX: number; toY: number; durationMs?: number }
   | { type: 'wait'; durationMs: number };
 
@@ -60,21 +64,17 @@ const action: z.ZodType<MacosAction> = z.discriminatedUnion('type', [
     type: z.literal('scroll'),
     dx: z.number().optional().describe('Pixels to scroll right; negative scrolls left.'),
     dy: z.number().optional().describe('Pixels to scroll down; negative scrolls up.'),
-    x: x.optional().describe('Where to scroll, with y. Defaults to the pointer.'),
-    y: y.optional(),
+    at: z.object({ x, y }).optional().describe('Where to scroll. Defaults to the pointer.'),
   }),
-  z.object({
-    type: z.literal('drag'),
-    fromX: x,
-    fromY: y,
-    toX: x,
-    toY: y,
-    durationMs: z.number().optional(),
-  }),
-  z.object({ type: z.literal('wait'), durationMs: z.number() }),
+  z.object({ type: z.literal('drag'), fromX: x, fromY: y, toX: x, toY: y, durationMs: waitMs.optional() }),
+  z.object({ type: z.literal('wait'), durationMs: waitMs }),
 ]);
 
-async function run(action: MacosAction, client: MacosClient): Promise<void> {
+function perform(
+  action: MacosAction,
+  client: MacosClient,
+  abortSignal: AbortSignal | undefined,
+): Promise<void> {
   switch (action.type) {
     case 'click':
       return client.tap({ x: action.x, y: action.y }, action.button && { button: action.button });
@@ -83,13 +83,10 @@ async function run(action: MacosAction, client: MacosClient): Promise<void> {
     case 'pressKey':
       return client.pressKey(action.key, action.modifiers);
     case 'scroll':
-      if ((action.x === undefined) !== (action.y === undefined)) {
-        throw new Error('Give both x and y to scroll at a point, or neither.');
-      }
       return client.scroll({
         ...(action.dx !== undefined && { dx: action.dx }),
         ...(action.dy !== undefined && { dy: action.dy }),
-        ...(action.x !== undefined && { at: { x: action.x, y: action.y! } }),
+        ...(action.at && { at: action.at }),
       });
     case 'drag':
       return client.drag(
@@ -98,7 +95,10 @@ async function run(action: MacosAction, client: MacosClient): Promise<void> {
         action.durationMs !== undefined ? { durationMs: action.durationMs } : undefined,
       );
     case 'wait':
-      return new Promise((resolve) => setTimeout(resolve, action.durationMs));
+      return sleep(action.durationMs, abortSignal);
+    default:
+      // A new MacosAction type fails the build here instead of doing nothing.
+      return action satisfies never;
   }
 }
 
@@ -127,10 +127,72 @@ async function runCommand(
   }
 }
 
-// The guest has no open-URL call; `open -u` hands the URL to the app that claims its scheme.
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
+
+/** What the model reads and sends for each macOS tool. `limrunTools` adds an instanceId to each. */
+export const macosToolDefinitions = {
+  screenshot: {
+    description:
+      'Take a screenshot of the Mac. macOS has no element tree here, so read positions off a fresh screenshot before clicking. Its pixels are the coordinates performActions takes.',
+    inputSchema: z.object({}),
+    toModelOutput: screenshotOutput,
+  },
+  performActions: {
+    description:
+      'Run a list of mouse and keyboard actions on the Mac in order. The list stops at the first action that fails. Use pressKey with modifiers for shortcuts, such as space with command for Spotlight. Add a wait before the next screenshot when the screen needs time to change.',
+    inputSchema: z.object({ actions: z.array(action).min(1) }),
+  },
+  openUrl: {
+    description: 'Open a web URL in the default browser, or a deeplink in the app that claims its scheme.',
+    inputSchema: z.object({ url: z.string() }),
+  },
+  run: {
+    description:
+      "Run a shell command line on the Mac as the guest's user, with a login shell's PATH, and return its exit code and output. GUI tools such as open and osascript work. Start long-running servers in the background, for example with nohup ... &, so the call returns.",
+    inputSchema: z.object({
+      command: z.string().min(1),
+      cwd: z
+        .string()
+        .optional()
+        .describe("Working directory relative to the user's home. Defaults to the home."),
+      timeoutSeconds: z.number().int().min(1).max(3600).default(300),
+    }),
+  },
+  installApp: {
+    description: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
+    inputSchema: z.object({
+      app: appInput,
+      launchMode: launchMode.describe(
+        'Open the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
+      ),
+    }),
+  },
+  listApps: {
+    description: 'List the apps the guest user can open, with the pid of each running one.',
+    inputSchema: z.object({}),
+  },
+  launchApp: {
+    description: 'Launch an app and bring it to the front.',
+    inputSchema: z.object({
+      app: z
+        .string()
+        .describe('Bundle ID (com.apple.TextEdit), name (TextEdit), or path (/Applications/Safari.app).'),
+      mode: launchMode,
+    }),
+  },
+  terminateApp: {
+    description: 'Stop every process of an app by bundle ID.',
+    inputSchema: z.object({ bundleId: z.string() }),
+  },
+  appLogTail: {
+    description:
+      "Read the last lines of an app's log: its stdout and stderr when launchApp started it, and its unified log messages from the past hour.",
+    inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
+  },
+  ...recordingDefinitions,
+} satisfies Record<keyof MacosTools, ToolDefinition>;
 
 /**
  * Returns Vercel AI SDK tools that drive one macOS virtual machine.
@@ -142,31 +204,28 @@ export function macosTools(client: MacosClient): MacosTools {
 }
 
 export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): MacosTools {
+  const d = macosToolDefinitions;
   return {
     screenshot: tool({
-      description:
-        'Take a screenshot of the Mac. macOS has no element tree here, so read positions off a fresh screenshot before clicking. Its pixels are the coordinates performActions takes.',
-      inputSchema: z.object({}),
+      ...d.screenshot,
       execute: async () => ({
         screenshot: { base64: (await client.screenshot()).toString('base64'), mediaType: 'image/jpeg' },
       }),
-      toModelOutput: ({ output }) => screenshotToModel(output),
     }),
 
     performActions: tool({
-      description:
-        'Run a list of mouse and keyboard actions on the Mac in order. The list stops at the first action that fails. Use pressKey with modifiers for shortcuts, such as space with command for Spotlight. Add a wait before the next screenshot when the screen needs time to change.',
-      inputSchema: z.object({ actions: z.array(action).min(1) }),
-      execute: async ({ actions }) => {
+      ...d.performActions,
+      execute: async ({ actions }, { abortSignal }) => {
         for (const [index, action] of actions.entries()) {
           try {
-            await run(action, client);
+            await perform(action, client, abortSignal);
           } catch (error) {
             const ran = index ? `; actions 1 to ${index} ran` : '';
             throw new Error(
               `Action ${index + 1} of ${actions.length} (${action.type}) failed${ran}: ${
                 (error as Error).message
               }`,
+              { cause: error },
             );
           }
         }
@@ -175,64 +234,45 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
     }),
 
     openUrl: tool({
-      description: 'Open a web URL in the default browser, or a deeplink in the app that claims its scheme.',
-      inputSchema: z.object({ url: z.string() }),
-      execute: async ({ url }) => {
-        const { exitCode, stderr } = await runCommand(client, `open -u ${shellQuote(url)}`, {}, undefined);
+      ...d.openUrl,
+      // The guest has no open-URL call; `open -u` hands the URL to the app that claims its scheme.
+      execute: async ({ url }, { abortSignal }) => {
+        const { exitCode, stderr } = await runCommand(client, `open -u ${shellQuote(url)}`, {}, abortSignal);
         if (exitCode !== 0) throw new Error(`open exited with code ${exitCode}: ${stderr}`);
         return { opened: url };
       },
     }),
 
     run: tool({
-      description:
-        "Run a shell command line on the Mac as the guest's user, with a login shell's PATH, and return its exit code and output. GUI tools such as open and osascript work. Start long-running servers in the background, for example with nohup ... &, so the call returns.",
-      inputSchema: z.object({
-        command: z.string().min(1),
-        cwd: z
-          .string()
-          .optional()
-          .describe("Working directory relative to the user's home. Defaults to the home."),
-        timeoutSeconds: z.number().int().min(1).max(3600).default(300),
-      }),
+      ...d.run,
       execute: ({ command, cwd, timeoutSeconds }, { abortSignal }) =>
         runCommand(client, command, { ...(cwd && { cwd }), timeoutSeconds }, abortSignal),
     }),
 
     installApp: tool({
-      description: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
-      inputSchema: z.object({
-        app: appInput,
-        launchMode: launchMode.describe(
-          'Open the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
-        ),
-      }),
+      ...d.installApp,
       execute: async ({ app, launchMode }) => {
-        const { bundleId } = await client.installApp(await resolveApp(app), launchMode && { launchMode });
+        const { source, md5 } = await resolveApp(app);
+        const { bundleId } = await client.installApp(source, {
+          ...(md5 && { md5 }),
+          ...(launchMode && { launchMode }),
+        });
         return { installed: bundleId };
       },
     }),
 
     listApps: tool({
-      description: 'List the apps the guest user can open.',
-      inputSchema: z.object({}),
+      ...d.listApps,
       execute: async () => appSummaries(await client.listApps()),
     }),
 
     launchApp: tool({
-      description: 'Launch an app and bring it to the front.',
-      inputSchema: z.object({
-        app: z
-          .string()
-          .describe('Bundle ID (com.apple.TextEdit), name (TextEdit), or path (/Applications/Safari.app).'),
-        mode: launchMode,
-      }),
+      ...d.launchApp,
       execute: ({ app, mode }) => client.launchApp(app, mode && { mode }),
     }),
 
     terminateApp: tool({
-      description: 'Stop every process of an app by bundle ID.',
-      inputSchema: z.object({ bundleId: z.string() }),
+      ...d.terminateApp,
       execute: async ({ bundleId }) => {
         await client.terminateApp(bundleId);
         return { terminated: bundleId };
@@ -240,28 +280,13 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
     }),
 
     appLogTail: tool({
-      description:
-        "Read the last lines of an app's log: its stdout and stderr when launchApp started it, and its unified log messages from the past hour.",
-      inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
-      execute: async ({ bundleId, lines }) => ({ logs: await client.appLogTail(bundleId, lines) }),
+      ...d.appLogTail,
+      execute: async ({ bundleId, lines }) => ({ logs: tail(await client.appLogTail(bundleId, lines)) }),
     }),
 
-    startRecording: tool({
-      description: startRecordingDescription,
-      inputSchema: z.object({ quality: recordingQuality }),
-      execute: async ({ quality }) => {
-        await client.startRecording({ ...(quality && { quality }), persist: true });
-        return { recording: true as const };
-      },
-    }),
-
-    stopRecording: tool({
-      description: stopRecordingDescription,
-      inputSchema: z.object({}),
-      execute: async () => {
-        await client.stopRecording();
-        return { saved: true as const };
-      },
-    }),
+    ...recordingTools(
+      (options) => client.startRecording(options),
+      () => client.stopRecording(),
+    ),
   };
 }

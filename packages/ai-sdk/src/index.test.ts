@@ -1,5 +1,5 @@
 import type Limrun from '@limrun/api';
-import { createInstanceClient, Ios, type InstanceClient } from '@limrun/api';
+import { APIError, createInstanceClient, Ios, type InstanceClient } from '@limrun/api';
 import { describe, expect, it, vi } from 'vitest';
 import type { MacosClient } from '@limrun/api';
 import { androidTools, iosTools, limrunTools, macosTools } from './index.js';
@@ -35,6 +35,7 @@ function androidClient(dataUri = 'data:image/png;base64,cG5n') {
     getElementTree: vi.fn(async () => ({ xml: '<hierarchy/>', nodes: [] })),
     setText: vi.fn(async () => ({ textLength: 5 })),
     getConnectionState: vi.fn(() => 'connected'),
+    sendAsset: vi.fn(async () => {}),
     adbShell: vi.fn(async (command: string) =>
       command === 'pidof' ?
         { stdout: '', stderr: '', exitCode: 1 }
@@ -91,8 +92,17 @@ describe('installApp', () => {
     await installApp.execute!({ app: 'https://example.com/app.tar.gz' }, call);
     await installApp.execute!({ app: 'my-app.tar.gz' }, call);
 
-    expect(client.installApp).toHaveBeenNthCalledWith(1, 'https://example.com/app.tar.gz', undefined);
-    expect(client.installApp).toHaveBeenNthCalledWith(2, { assetName: 'my-app.tar.gz' }, undefined);
+    expect(client.installApp).toHaveBeenNthCalledWith(1, 'https://example.com/app.tar.gz', {});
+    expect(client.installApp).toHaveBeenNthCalledWith(2, { assetName: 'my-app.tar.gz' }, {});
+  });
+
+  it('refuses a URL that is not https instead of looking it up as an app name', async () => {
+    const client = iosClient();
+
+    await expect(
+      iosTools(client).installApp.execute!({ app: 'http://example.com/app.tar.gz' }, call),
+    ).rejects.toThrow('is not an https URL');
+    expect(client.installApp).not.toHaveBeenCalled();
   });
 });
 
@@ -142,6 +152,17 @@ describe('macosTools', () => {
     expect(client.pressKey).not.toHaveBeenCalled();
   });
 
+  it('stops a wait when the generation is cancelled', async () => {
+    const controller = new AbortController();
+    const result = macosTools({} as MacosClient).performActions.execute!(
+      { actions: [{ type: 'wait', durationMs: 60_000 }] },
+      { ...call, abortSignal: controller.signal },
+    ) as Promise<unknown>;
+    controller.abort(new Error('cancelled'));
+
+    await expect(result).rejects.toThrow('Action 1 of 1 (wait) failed: cancelled');
+  });
+
   it('kills a running command when the generation is cancelled', async () => {
     let finish!: (result: { exitCode: number }) => void;
     const child = Object.assign(new Promise((resolve) => (finish = resolve)), {
@@ -181,29 +202,39 @@ describe('iosTools simctl', () => {
 });
 
 describe('limrunTools', () => {
-  const ready = (id: string) => ({
+  type Status = { state: string; apiUrl?: string; token?: string; errorMessage?: string };
+  const ready = (id: string): { metadata: { id: string }; spec: { region: string }; status: Status } => ({
     metadata: { id },
     spec: { region: 'eu-north1' },
     status: { state: 'ready', apiUrl: `https://${id}`, token: 'secret' },
   });
 
-  async function* items<T>(...values: T[]) {
-    yield* values;
-  }
+  const page = <T>(...values: T[]) => ({ getPaginatedItems: () => values });
+  const apiError = (status: number) => APIError.generate(status, undefined, `HTTP ${status}`, new Headers());
+  type Asset = { name: string; platform?: 'ios' | 'android'; signedDownloadUrl?: string; md5?: string };
 
   function lim() {
     const platform = (created: string) => ({
       create: vi.fn(async () => ready(created)),
       get: vi.fn(async (id: string) => ready(id)),
       delete: vi.fn(async () => {}),
-      list: vi.fn(() => items<ReturnType<typeof ready>>()),
+      list: vi.fn(async (): Promise<{ getPaginatedItems(): ReturnType<typeof ready>[] }> => page()),
     });
     return {
       iosInstances: platform('ios_new'),
       androidInstances: platform('android_new'),
       macosInstances: { ...platform('macos_new'), createClient: vi.fn() },
       assets: {
-        list: vi.fn(async () => [{ name: 'my-app.tar.gz', signedDownloadUrl: 'https://signed/my-app' }]),
+        list: vi.fn(
+          async (): Promise<Asset[]> => [
+            {
+              name: 'my-app.tar.gz',
+              platform: 'ios',
+              signedDownloadUrl: 'https://signed/my-app',
+              md5: 'abc',
+            },
+          ],
+        ),
       },
     };
   }
@@ -258,7 +289,21 @@ describe('limrunTools', () => {
     await tools(api).tools.iosInstallApp.execute!({ instanceId: 'ios_a', app: 'my-app.tar.gz' }, call);
 
     expect(api.assets.list).toHaveBeenCalledWith(expect.objectContaining({ nameFilter: 'my-app.tar.gz' }));
-    expect(client.installApp).toHaveBeenCalledWith('https://signed/my-app', undefined);
+    expect(client.installApp).toHaveBeenCalledWith('https://signed/my-app', { md5: 'abc' });
+  });
+
+  it('installs the upload built for the device platform when names collide', async () => {
+    const client = androidClient();
+    vi.mocked(createInstanceClient).mockResolvedValue(client);
+    const api = lim();
+    api.assets.list.mockResolvedValue([
+      { name: 'my-app', platform: 'ios', signedDownloadUrl: 'https://signed/ios' },
+      { name: 'my-app', platform: 'android', signedDownloadUrl: 'https://signed/android' },
+    ]);
+
+    await tools(api).tools.androidInstallApp.execute!({ instanceId: 'android_a', app: 'my-app' }, call);
+
+    expect(client.sendAsset).toHaveBeenCalledWith('https://signed/android');
   });
 
   it('passes an Android target without the instanceId', async () => {
@@ -282,18 +327,53 @@ describe('limrunTools', () => {
     expect(api.androidInstances.get).not.toHaveBeenCalled();
   });
 
-  it('lists across pages and treats a forbidden macOS list as no machines', async () => {
+  it('lists every platform, treats a forbidden macOS list as no machines, and says when it cut the list', async () => {
     const api = lim();
-    api.iosInstances.list.mockReturnValue(items(ready('ios_a'), ready('ios_b')));
-    api.macosInstances.list.mockImplementation(() => {
-      throw Object.assign(new Error('forbidden'), { status: 403 });
-    });
+    const many = Array.from({ length: 50 }, (_, i) => ready(`android_${i}`));
+    api.iosInstances.list.mockResolvedValue(page(ready('ios_a'), ready('ios_b')));
+    api.androidInstances.list.mockResolvedValue(page(...many));
+    api.macosInstances.list.mockRejectedValue(apiError(403));
 
-    const { instances } = (await tools(api).tools.listInstances.execute!({}, call)) as {
+    const { instances, truncated } = (await tools(api).tools.listInstances.execute!({}, call)) as {
       instances: { instanceId: string }[];
+      truncated: boolean;
     };
 
-    expect(instances.map((i) => i.instanceId)).toEqual(['ios_a', 'ios_b']);
+    expect(instances).toHaveLength(52);
+    expect(truncated).toBe(true);
+  });
+
+  it('waits for a device that is still starting before connecting to it', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = iosClient();
+      vi.mocked(Ios.createInstanceClient).mockResolvedValue(client);
+      const api = lim();
+      api.iosInstances.get
+        .mockResolvedValueOnce({ ...ready('ios_a'), status: { state: 'creating' } })
+        .mockResolvedValueOnce(ready('ios_a'));
+
+      const result = tools(api).tools.iosListApps.execute!({ instanceId: 'ios_a' }, call);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await result;
+
+      expect(api.iosInstances.get).toHaveBeenCalledTimes(2);
+      expect(client.listApps).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports why a device failed instead of connecting to it', async () => {
+    const api = lim();
+    api.iosInstances.get.mockResolvedValue({
+      ...ready('ios_a'),
+      status: { state: 'failed', errorMessage: 'no capacity' },
+    });
+
+    await expect(tools(api).tools.iosListApps.execute!({ instanceId: 'ios_a' }, call)).rejects.toThrow(
+      'ios_a is failed: no capacity. Create a new one.',
+    );
   });
 
   it('deletes by instance ID prefix and disconnects the open client', async () => {
@@ -316,7 +396,7 @@ describe('limrunTools', () => {
     vi.mocked(Ios.createInstanceClient).mockResolvedValue({ ...iosClient(), disconnect: vi.fn() });
     vi.mocked(createInstanceClient).mockResolvedValue({ ...androidClient(), disconnect: vi.fn() });
     const api = lim();
-    api.androidInstances.delete.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
+    api.androidInstances.delete.mockRejectedValue(apiError(404));
     const limrun = tools(api);
     await limrun.tools.createIosSimulator.execute!({}, call);
     await limrun.tools.createAndroidEmulator.execute!({}, call);
@@ -327,6 +407,19 @@ describe('limrunTools', () => {
 
     expect(api.iosInstances.delete).toHaveBeenCalledTimes(1);
     expect(api.androidInstances.delete).toHaveBeenCalledWith('android_new');
+  });
+
+  it('deletes every leftover device on close and names each one it could not delete', async () => {
+    const api = lim();
+    api.iosInstances.delete.mockRejectedValue(apiError(500));
+    api.androidInstances.delete.mockRejectedValue(apiError(503));
+    const limrun = tools(api);
+    await limrun.tools.createIosSimulator.execute!({}, call);
+    await limrun.tools.createAndroidEmulator.execute!({}, call);
+    await limrun.tools.createMacosInstance.execute!({}, call);
+
+    await expect(limrun.close()).rejects.toThrow('Could not delete ios_new, android_new.');
+    expect(api.macosInstances.delete).toHaveBeenCalledWith('macos_new');
   });
 
   it('replaces a connection that has given up reconnecting', async () => {
