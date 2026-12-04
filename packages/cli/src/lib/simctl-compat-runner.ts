@@ -498,13 +498,22 @@ export class SimctlCompat {
 
   private async create(args: string[]): Promise<number> {
     const parsed = parseCreateArgs(args);
-    const instance = await this.lim.iosInstances.create({
-      wait: true,
-      // The display name only: the instance name stays unset, so the API files it in the caller's
-      // default folder.
-      metadata: { displayName: parsed.name },
-      spec: iosDeviceSelection(parsed.osVersion, parsed.model),
-    });
+    let instance: IosInstance;
+    try {
+      instance = await this.lim.iosInstances.create({
+        wait: true,
+        // The display name only: the instance name stays unset, so the API files it in the caller's
+        // default folder.
+        metadata: { displayName: parsed.name },
+        spec: iosDeviceSelection(parsed.osVersion, parsed.model),
+      });
+    } catch (err) {
+      if (!(err instanceof PermissionDeniedError)) throw err;
+      throw new SimctlCompatError(
+        `Unable to create device: this machine may not create simulators (${err.message}).`,
+        SIMCTL_EXIT.failure,
+      );
+    }
     this.deps.registerCreated(instance);
     const details: DeviceDetails = {
       requestedModel: parsed.model,

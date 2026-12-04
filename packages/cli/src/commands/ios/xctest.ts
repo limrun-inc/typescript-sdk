@@ -7,6 +7,7 @@ import { BaseCommand } from '../../base-command';
 import { getIosInstanceClient } from '../../lib/instance-client-factory';
 import type { LastIosInstance } from '../../lib/config';
 import { findByUdid } from '../../lib/simulator-udid';
+import { loadGivenDevices } from '../../lib/simctl-compat-runner';
 import { formatCaseLine, formatSummaryLine } from '../../lib/xctest-render';
 import { formatDurationMs } from '../../lib/duration';
 import { formatBytes } from '../../lib/bytes';
@@ -121,8 +122,18 @@ export default class IosXctest extends BaseCommand {
     });
   }
 
-  /** The running instance whose UDID, as compat simctl derives it, is the given one. */
+  /**
+   * The running instance whose UDID, as compat simctl derives it, is the given one. A device given
+   * in LIM_SIMCTL_DEVICES_FILE comes with its credentials, which work where the API key or
+   * workload token cannot list it.
+   */
   private async instanceByUdid(udid: string): Promise<LastIosInstance> {
+    const given = findByUdid(
+      loadGivenDevices().map((device) => ({ metadata: { id: device.id }, device })),
+      udid,
+    );
+    if (given)
+      return { id: given.device.id, type: 'ios', apiUrl: given.device.apiUrl, token: given.device.token };
     const instances: IosInstance[] = [];
     for await (const instance of this.client.iosInstances.list({ state: 'ready' })) instances.push(instance);
     const instance = findByUdid(instances, udid);
