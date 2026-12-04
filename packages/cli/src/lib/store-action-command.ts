@@ -2,7 +2,12 @@ import { Command, type Interfaces } from '@oclif/core';
 import { switchAppStoreConnectProvider } from '@limrun/apple-auth';
 import { BaseCommand } from '../base-command';
 import { LimrunSigningSecretStore, withAuthRetries } from './limrun-signing-store';
-import { appleSessionFlags, withAppleSession, type AppleSessionContext } from './apple-session';
+import {
+  appleSessionFlags,
+  appStoreConnectProviderId,
+  withAppleSession,
+  type AppleSessionContext,
+} from './apple-session';
 
 export function appleAction<F extends Interfaces.FlagInput>(input: {
   summary: string;
@@ -32,12 +37,10 @@ export function appleAction<F extends Interfaces.FlagInput>(input: {
         flags as Interfaces.InferredFlags<typeof appleSessionFlags>,
         async (context) => {
           if (input.appStoreConnect) {
-            if (!context.team?.providerId)
-              throw new Error('The selected team has no App Store Connect provider ID.');
-            await switchAppStoreConnectProvider({
-              relay: context.relay,
-              providerId: context.team.providerId,
-            });
+            if (!context.team) throw new Error('App Store Connect actions need a selected team.');
+            const providerId = await appStoreConnectProviderId(context.relay, context.team);
+            await switchAppStoreConnectProvider({ relay: context.relay, providerId });
+            context = { ...context, team: { ...context.team, providerId } };
           }
           return input.run(context, flags as Interfaces.InferredFlags<F>);
         },

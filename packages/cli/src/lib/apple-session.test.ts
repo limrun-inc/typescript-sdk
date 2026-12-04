@@ -1,13 +1,14 @@
 import prompts from 'prompts';
-import { listAppleTeams } from '@limrun/apple-auth';
-import { withAppleSession } from './apple-session';
+import { fetchAppleAccountSession, listAppleTeams } from '@limrun/apple-auth';
+import { appStoreConnectProviderId, withAppleSession } from './apple-session';
 import { connectAppleSession, signInAppleSession, type AppleSessionConnection } from './apple-session-daemon';
 
 jest.mock('prompts', () => ({ __esModule: true, default: jest.fn() }));
-jest.mock('@limrun/apple-auth', () => ({ listAppleTeams: jest.fn() }));
+jest.mock('@limrun/apple-auth', () => ({ listAppleTeams: jest.fn(), fetchAppleAccountSession: jest.fn() }));
 jest.mock('./apple-session-daemon', () => ({
   appleSessionAddress: () => ({ listen: '/tmp/apple.sock', running: ['/tmp/apple.sock'] }),
   connectAppleSession: jest.fn(),
+  prepareAppleSessionAddress: jest.fn(),
   signInAppleSession: jest.fn(),
 }));
 const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
@@ -118,4 +119,45 @@ test('asks for --team-id instead of prompting without a terminal', async () => {
   Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
   await expect(withAppleSession(relayToken, store, flags, jest.fn())).rejects.toThrow('--team-id');
   expect(prompts).not.toHaveBeenCalled();
+});
+
+describe('App Store Connect provider for a team', () => {
+  const relay = {} as never;
+  const providers = (availableProviders: unknown[]) =>
+    jest
+      .mocked(fetchAppleAccountSession)
+      .mockResolvedValue({ status: 200, statusText: 'OK', body: { availableProviders } });
+
+  test('uses the provider ID the team already carries', async () => {
+    expect(await appStoreConnectProviderId(relay, { teamId: 'T', providerId: '7' })).toBe('7');
+    expect(fetchAppleAccountSession).not.toHaveBeenCalled();
+  });
+
+  test('matches the provider named like the team', async () => {
+    providers([
+      { providerId: 128893988, name: 'Limrun, Inc.' },
+      { providerId: 126597724, name: 'MUHAMMED MUVAFFAK ONUS' },
+    ]);
+    expect(await appStoreConnectProviderId(relay, { teamId: '4374L65X94', name: 'Limrun, Inc.' })).toBe(
+      '128893988',
+    );
+    expect(
+      await appStoreConnectProviderId(relay, { teamId: 'VMBY3VYW4U', name: ' muhammed  muvaffak onus ' }),
+    ).toBe('126597724');
+  });
+
+  test('uses the only provider whatever its name', async () => {
+    providers([{ providerId: 42, name: 'Someone else' }]);
+    expect(await appStoreConnectProviderId(relay, { teamId: 'T', name: 'Team' })).toBe('42');
+  });
+
+  test('names the providers when none matches', async () => {
+    providers([
+      { providerId: 1, name: 'A' },
+      { providerId: 2, name: 'B' },
+    ]);
+    await expect(appStoreConnectProviderId(relay, { teamId: 'T', name: 'C' })).rejects.toThrow(
+      'Could not match team T (C) to an App Store Connect provider. Providers on this Apple Account: A, B.',
+    );
+  });
 });
