@@ -218,7 +218,9 @@ test.each([undefined, 'MISSING'])(
       },
     });
     Object.defineProperty(command, 'client', { value: fake.client });
-    await expect(command.run()).rejects.toThrow('Save an App Store Connect key first (lim ios apple secrets shows how)');
+    await expect(command.run()).rejects.toThrow(
+      'Save an App Store Connect key first (lim ios apple secrets shows how)',
+    );
     expect(resolveXcodeTargetOrCreate).not.toHaveBeenCalled();
   },
 );
