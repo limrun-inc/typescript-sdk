@@ -153,6 +153,13 @@ describe('macOS client', () => {
           id,
           ...(msg['bundleId'] === 'com.missing' && { error: 'no app com.missing is installed' }),
         });
+      case 'acceptAuthDialog':
+        return send({
+          type: 'acceptAuthDialogResult',
+          id,
+          app: 'SecurityAgent',
+          message: 'Allow administrator access for a script started by bash?',
+        });
       case 'appLogTail':
         return send({ type: 'appLogTailResult', id, bundleId: msg['bundleId'], logs: 'one\ntwo' });
       default:
@@ -401,6 +408,10 @@ describe('macOS client', () => {
       await mac.startPerformanceCapture({ ttlSeconds: 3600 });
       await mac.stopPerformanceCapture();
       expect(await mac.addCaCertificate('-----BEGIN CERTIFICATE-----')).toEqual({ sha256: 'ab'.repeat(32) });
+      expect(await mac.acceptAuthDialog()).toEqual({
+        app: 'SecurityAgent',
+        message: 'Allow administrator access for a script started by bash?',
+      });
 
       expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
         ['GET', '/files?name=recording_rec-1.mp4', 'Bearer control'],
@@ -435,6 +446,7 @@ describe('macOS client', () => {
         { type: 'stopEventCapture' },
         { type: 'startPerformanceCapture', ttlSeconds: 3600 },
         { type: 'stopPerformanceCapture' },
+        { type: 'acceptAuthDialog' },
       ]);
     } finally {
       mac.disconnect();

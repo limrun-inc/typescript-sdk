@@ -1060,6 +1060,15 @@ lim macos scroll down --amount 600 --coordinate 640,400
 lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
 ```
 
+When macOS asks for a password, such as an administrator's to install a package or the keychain's for a
+saved item, drive the guest up to the prompt and let the instance answer it. It types the guest user's name
+and password, `limrun`, presses Return, and fails when no prompt is on the screen or the prompt refuses the
+password:
+
+```bash
+lim macos accept-auth-dialog
+```
+
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
 `--snapshot-key` names the asset the instance saves under when it terminates, and restores from
 once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
