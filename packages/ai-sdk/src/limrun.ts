@@ -254,6 +254,7 @@ export function limrunTools<P extends Platform = Platform>(
     return { apiUrl, token: instanceToken(instance) };
   }
 
+  // Each platform's tools are built only when the platform is chosen.
   const platforms = {
     ios: {
       instances: lim.iosInstances,
@@ -261,7 +262,6 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await Ios.createInstanceClient(connection(instance));
         return toDevice(client, createIosTools(client, resolveApp('ios')));
       },
-      // Built only when the platform is chosen.
       tools: (): Record<string, Tool> => ({
         createIosSimulator: tool({
           description:
@@ -278,7 +278,6 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await createInstanceClient(connection(instance));
         return toDevice(client, createAndroidTools(client, resolveApp('android')));
       },
-      // Built only when the platform is chosen.
       tools: (): Record<string, Tool> => ({
         createAndroidEmulator: tool({
           description:
@@ -295,7 +294,6 @@ export function limrunTools<P extends Platform = Platform>(
         const client = await lim.macosInstances.createClient(connection(instance));
         return toDevice(client, createMacosTools(client, resolveApp('macos')));
       },
-      // Built only when the platform is chosen.
       tools: (): Record<string, Tool> => ({
         createMacosInstance: tool({
           description:
