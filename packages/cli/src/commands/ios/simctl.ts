@@ -18,8 +18,8 @@ export default class IosSimctl extends BaseCommand {
   static summary = 'Run simctl on a running iOS instance';
   static description =
     'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.\n\n' +
-    'With --compat the command acts as a local `xcrun simctl` whose devices are your running Limrun iOS instances, for tools that drive simctl themselves. ' +
-    'Each instance is a device with a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
+    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made on this machine, recorded in ~/.lim, so `list` and `delete all` never reach your other instances. ' +
+    'Each device has a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
     '`launch`, `terminate`, `openurl`, `privacy`, `push`, `location`, `status_bar`, `ui`, `listapps`, `appinfo`, `getenv`, `pbcopy`, `pbpaste`, `addmedia` and `uninstall` run on the device. ' +
     'Other subcommands exit with status 2.';
   static examples = [
@@ -45,7 +45,7 @@ export default class IosSimctl extends BaseCommand {
     }),
     compat: Flags.boolean({
       description:
-        'Act as a local `xcrun simctl` whose devices are your running Limrun iOS instances. Output and exit statuses follow simctl; cannot be combined with --id, --json or --env-from-secret.',
+        'Act as a local `xcrun simctl` whose devices are the iOS instances it created on this machine. Output and exit statuses follow simctl; cannot be combined with --id, --json or --env-from-secret.',
       default: false,
     }),
   };

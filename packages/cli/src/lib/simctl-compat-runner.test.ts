@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { EventEmitter } from 'events';
+import { NotFoundError } from '@limrun/api';
 import type { IosInstance } from '@limrun/api/resources/ios-instances';
 import type { DeviceDetails } from './simctl-compat';
 import { SimctlCompat, certificatePem, deviceArgIndex, type SimctlCompatDeps } from './simctl-compat-runner';
@@ -33,7 +34,12 @@ function execution(code: number, stdout = '', stderr = '') {
   return emitter;
 }
 
-function setup(instances: IosInstance[], details: Record<string, DeviceDetails> = {}) {
+/** Sets up the instances of the account; those in details, by default all, are the devices this machine created. */
+function setup(
+  instances: IosInstance[],
+  details: Record<string, DeviceDetails> = Object.fromEntries(instances.map((i) => [i.metadata.id, {}])),
+) {
+  const fetched = new Set<string>();
   const client = {
     deviceInfo: { udid: 'sim', model: 'iPhone 16 Pro', osVersion: '26.4', screenWidth: 1, screenHeight: 1 },
     simctl: jest.fn(() => execution(0, 'remote out\n')),
@@ -45,15 +51,16 @@ function setup(instances: IosInstance[], details: Record<string, DeviceDetails> 
   };
   const lim = {
     iosInstances: {
-      list: jest.fn(() => ({
-        async *[Symbol.asyncIterator]() {
-          yield* instances;
-        },
-      })),
-      get: jest.fn(async (id: string) => ({
-        ...instances.find((i) => i.metadata.id === id)!,
-        status: { state: 'ready' },
-      })),
+      // A starting instance is ready by the second time it is fetched.
+      get: jest.fn(async (id: string) => {
+        const found = instances.find((i) => i.metadata.id === id);
+        if (!found) throw new NotFoundError(404, undefined, 'not found', new Headers());
+        if (!fetched.has(id)) {
+          fetched.add(id);
+          return found;
+        }
+        return { ...found, status: { ...found.status, state: 'ready' as const } };
+      }),
       create: jest.fn(async () => instance(OTHER_ID, 'ready', 'New')),
       delete: jest.fn(async () => {}),
     },
@@ -106,6 +113,19 @@ describe('SimctlCompat', () => {
     expect(await compat.run(['list'])).toBe(0);
     expect(deps.connect).not.toHaveBeenCalled();
     expect(Object.keys(saved())).toEqual([READY_ID]);
+  });
+
+  it('sees only the devices this machine created, never the rest of the account', async () => {
+    const { compat, lim, out, saved } = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'ready')], {
+      [OTHER_ID]: {},
+    });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).not.toContain(READY_UDID);
+    expect(await compat.run(['listapps', READY_UDID])).toBe(148);
+    expect(await compat.run(['delete', 'all'])).toBe(0);
+    expect(lim.iosInstances.delete).toHaveBeenCalledTimes(1);
+    expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
+    expect(saved()).toEqual({});
   });
 
   it('creates an instance named after the device and prints only its UDID', async () => {

@@ -1,6 +1,7 @@
 /**
- * `lim ios simctl --compat`: a local `xcrun simctl` whose devices are the caller's Limrun iOS
- * instances. Device management (list, create, delete, boot) goes to the Limrun API, the file and
+ * `lim ios simctl --compat`: a local `xcrun simctl` whose devices are the Limrun iOS instances it
+ * created on this machine, as a local simctl sees only the simulators of its own machine. Device
+ * management (list, create, delete, boot) goes to the Limrun API, the file and
  * screen commands to the instance's client calls, and the rest to simctl on the instance.
  */
 import fs from 'fs';
@@ -45,8 +46,6 @@ export const FORWARDED_SUBCOMMANDS = new Set([
   'uninstall',
 ]);
 
-/** States of instances that appear as devices; terminated ones are gone. */
-const LISTED_STATES = 'creating,assigned,ready';
 const READY_TIMEOUT_MS = 10 * 60_000;
 const READY_POLL_MS = 2_000;
 /** How long `list` waits for a simulator to describe itself before showing it with defaults. */
@@ -55,7 +54,7 @@ const DETAILS_CONCURRENCY = 8;
 
 export const SIMCTL_COMPAT_USAGE = `usage: simctl [--set <path>] [--profiles <path>] <subcommand> ...
 
-Devices are your running Limrun iOS instances.
+Devices are the Limrun iOS instances simctl create made on this machine.
 
 Subcommands:
 \tlist          List devices, device types, runtimes, or device pairs.
@@ -81,6 +80,7 @@ export type ConnectedIosClient = { client: Ios.InstanceClient; disconnect: () =>
 
 export type SimctlCompatDeps = {
   connect: (target: LastIosInstance) => Promise<ConnectedIosClient>;
+  /** The devices this machine created, by instance ID, with what each simulator reports. */
   loadDetails: () => Record<string, DeviceDetails>;
   saveDetails: (details: Record<string, DeviceDetails>) => void;
   /** Remembers a created instance as the workspace's last iOS instance. */
@@ -90,9 +90,13 @@ export type SimctlCompatDeps = {
   sleep: (ms: number) => Promise<void>;
 };
 
-const DETAILS_FILE = path.join(os.homedir(), '.lim', 'simctl-devices.json');
+const DETAILS_FILE = path.join(os.homedir(), '.lim', 'simctl-created-devices.json');
 
-/** Reads the simulator details remembered per instance; they never change for an instance. */
+/**
+ * Reads the devices `simctl create` made on this machine. Only these are devices: list, delete all
+ * and every device argument see no other instance of the account. Each keeps what its simulator
+ * reported, which never changes for an instance.
+ */
 export function loadDeviceDetails(): Record<string, DeviceDetails> {
   try {
     const parsed = JSON.parse(fs.readFileSync(DETAILS_FILE, 'utf8')) as unknown;
@@ -109,7 +113,8 @@ export function saveDeviceDetails(details: Record<string, DeviceDetails>): void 
     fs.writeFileSync(temporary, JSON.stringify(details), { mode: 0o600 });
     fs.renameSync(temporary, DETAILS_FILE);
   } catch {
-    // A cache that cannot be written only costs a reconnect on the next list.
+    // A record that cannot be written leaves a created device out of later commands; nothing else
+    // keeps it, and `lim ios list` still shows it.
   }
 }
 
@@ -246,17 +251,46 @@ export class SimctlCompat {
 
   // ---------- devices ----------
 
+  /**
+   * The live instances this machine created, fetched one by one; other instances of the account
+   * are never devices. An instance leaves the record once the API says it has ended.
+   */
   private async instances(): Promise<IosInstance[]> {
     if (!this.instanceList) {
       const items: IosInstance[] = [];
-      for await (const instance of this.lim.iosInstances.list({ state: LISTED_STATES })) {
-        items.push(instance);
+      const ended: string[] = [];
+      await mapLimit(Object.keys(this.deps.loadDetails()), DETAILS_CONCURRENCY, async (id) => {
+        try {
+          const instance = await this.lim.iosInstances.get(id);
+          if (instance.status.state === 'terminated' || instance.status.state === 'terminating') {
+            ended.push(id);
+          } else {
+            items.push(instance);
+          }
+        } catch (err) {
+          if (!(err instanceof NotFoundError)) throw err;
+          ended.push(id);
+        }
+      });
+      if (ended.length > 0) {
+        this.updateRecord((record) => {
+          for (const id of ended) delete record[id];
+        });
       }
-      this.instanceList = items.filter(
-        (instance) => instance.status.state !== 'terminated' && instance.status.state !== 'terminating',
-      );
+      // Oldest first, as simctl lists devices in a stable order.
+      this.instanceList = items.sort((a, b) => a.metadata.createdAt.localeCompare(b.metadata.createdAt));
     }
     return this.instanceList;
+  }
+
+  /**
+   * Changes the record from what is on disk now, since another simctl may have created a device
+   * since this one read it.
+   */
+  private updateRecord(change: (details: Record<string, DeviceDetails>) => void): void {
+    const details = this.deps.loadDetails();
+    change(details);
+    this.deps.saveDetails(details);
   }
 
   /**
@@ -272,22 +306,21 @@ export class SimctlCompat {
         instance.status.state === 'ready' &&
         !(details[instance.metadata.id]?.model && details[instance.metadata.id]?.osVersion),
     );
-    let changed = false;
+    const reports: Record<string, DeviceDetails> = {};
     await mapLimit(unknown, DETAILS_CONCURRENCY, async (instance) => {
       const reported = await this.simulatorDetails(instance);
       if (reported) {
         details[instance.metadata.id] = { ...details[instance.metadata.id], ...reported };
-        changed = true;
+        reports[instance.metadata.id] = reported;
       }
     });
-    const listed = new Set(instances.map((instance) => instance.metadata.id));
-    for (const id of Object.keys(details)) {
-      if (!listed.has(id)) {
-        delete details[id];
-        changed = true;
-      }
+    if (Object.keys(reports).length > 0) {
+      this.updateRecord((record) => {
+        for (const [id, reported] of Object.entries(reports)) {
+          if (record[id]) record[id] = { ...record[id], ...reported };
+        }
+      });
     }
-    if (changed) this.deps.saveDetails(details);
     return instances.map((instance) => simDevice(instance, details[instance.metadata.id]));
   }
 
@@ -406,7 +439,9 @@ export class SimctlCompat {
       ...(parsed.osVersion ? { requestedMajor: parsed.osVersion } : {}),
     };
     if (instance.status.state === 'ready') Object.assign(details, await this.simulatorDetails(instance));
-    this.deps.saveDetails({ ...this.deps.loadDetails(), [instance.metadata.id]: details });
+    this.updateRecord((record) => {
+      record[instance.metadata.id] = details;
+    });
     this.io.stdout(`${instanceUdid(instance.metadata.id)}\n`);
     return 0;
   }
@@ -434,6 +469,9 @@ export class SimctlCompat {
       } catch (err) {
         if (!(err instanceof NotFoundError)) throw err;
       }
+      this.updateRecord((record) => {
+        delete record[instance.metadata.id];
+      });
       this.deps.forgetDeleted(instance.metadata.id);
     }
     return 0;

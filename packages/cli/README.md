@@ -483,7 +483,7 @@ lim ios lsof
 
 #### simctl and XCTest for tools that expect a local simulator
 
-`lim ios simctl --compat` acts as a local `xcrun simctl` whose devices are your running iOS instances, so tools that drive simctl themselves can use Limrun simulators. Each instance is a device whose UDID comes from its instance ID; `create` makes an instance and `delete` removes one. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
+`lim ios simctl --compat` acts as a local `xcrun simctl`, so tools that drive simctl themselves can use Limrun simulators. Like a local simctl, it sees only its own machine's devices: the instances its `create` made there, recorded in `~/.lim`. `list`, `delete all` and `booted` never reach your other instances. Each device's UDID comes from its instance ID, and `delete` removes the instance. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
 
 ```bash
 lim ios simctl --compat -- list devices --json
