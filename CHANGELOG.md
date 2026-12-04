@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.85.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.84.0...v0.85.0) (2026-12-04)
+
+
+### Features
+
+* **cli:** keep the Apple sign-in open for 15 minutes ([#861](https://github.com/limrun-inc/typescript-sdk/issues/861)) ([23bb918](https://github.com/limrun-inc/typescript-sdk/commit/23bb918899067eb596574e662bba3ed7947b9627))
+* **macos:** answer the guest's password prompt with acceptAuthDialog ([#864](https://github.com/limrun-inc/typescript-sdk/issues/864)) ([81e2323](https://github.com/limrun-inc/typescript-sdk/commit/81e23234430cef6afdfddc9647fc9729ff70c3d5))
+
 ## [0.84.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.83.0...v0.84.0) (2026-12-04)
 
 
