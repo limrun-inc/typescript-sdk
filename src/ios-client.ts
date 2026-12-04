@@ -2121,6 +2121,7 @@ export class SimctlExecution extends EventEmitter {
       this.stderrLineBuffer = '';
     }
 
+    if (this.completed) return;
     this.exitCodeValue = code;
     this.markEnded();
     this.emit('exit', code);
@@ -2128,6 +2129,8 @@ export class SimctlExecution extends EventEmitter {
 
   /** @internal - Handle errors from server or connection */
   _handleError(error: Error): void {
+    // An execution ends once: a late send failure after a stop must not emit a second error.
+    if (this.completed) return;
     this.markEnded();
     this.emit('error', error);
   }
@@ -3295,6 +3298,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       execution: E,
       request: SimctlRequest | LldbRequest,
       disconnectOnExit: boolean | undefined,
+      signal?: AbortSignal,
     ): E => {
       simctlExecutions.set(id, execution);
 
@@ -3308,6 +3312,26 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           logger.debug(`Execution ${id} errored, disconnecting due to disconnectOnExit`);
           disconnect();
         });
+      }
+
+      if (signal?.aborted) {
+        // Defer the error to the next tick so the caller can attach listeners.
+        process.nextTick(() => {
+          simctlExecutions.delete(id);
+          execution._handleError(signal.reason);
+        });
+        return execution;
+      }
+      if (signal) {
+        // Ends the command on the simulator too, then fails the execution at once
+        // instead of waiting for the simulator to report the exit.
+        const onAbort = () => {
+          transport.send({ type: 'simctlTerminate', id });
+          simctlExecutions.delete(id);
+          execution._handleError(signal.reason);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        execution._onEnd(() => signal.removeEventListener('abort', onAbort));
       }
 
       // Send request asynchronously
@@ -3352,31 +3376,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         args,
         ...(opts.stdin !== undefined && { stdin: Buffer.from(opts.stdin).toString('base64') }),
       };
-      const execution = new SimctlExecution(stopExecution(id, opts.disconnectOnExit));
       const signals = [
         opts.signal,
         opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
-      ];
-      const stoppers = signals.filter((s) => s !== undefined);
-      if (stoppers.length === 0) {
-        return startExecution(id, execution, request, opts.disconnectOnExit);
-      }
-      const signal = AbortSignal.any(stoppers);
-      if (signal.aborted) {
-        // Defer the error to the next tick so the caller can attach listeners.
-        process.nextTick(() => execution._handleError(signal.reason));
-        return execution;
-      }
-      // Ends the command on the simulator too, then fails the execution at once
-      // instead of waiting for the simulator to report the exit.
-      const onAbort = () => {
-        transport.send({ type: 'simctlTerminate', id });
-        simctlExecutions.delete(id);
-        execution._handleError(signal.reason);
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      execution._onEnd(() => signal.removeEventListener('abort', onAbort));
-      return startExecution(id, execution, request, opts.disconnectOnExit);
+      ].filter((s) => s !== undefined);
+      return startExecution(
+        id,
+        new SimctlExecution(stopExecution(id, opts.disconnectOnExit)),
+        request,
+        opts.disconnectOnExit,
+        signals.length > 0 ? AbortSignal.any(signals) : undefined,
+      );
     };
 
     const lldb = (args: string[], opts: LldbOptions = {}): LldbExecution => {

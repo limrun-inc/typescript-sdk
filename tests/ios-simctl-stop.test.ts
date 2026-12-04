@@ -82,12 +82,14 @@ describe('iOS simctl stop', () => {
     client.disconnect();
   });
 
-  it('sends nothing when the signal has already fired', async () => {
+  it('sends nothing, and still disconnects on exit, when the signal has already fired', async () => {
     const client = await connect();
-    const result = client.simctl(['ui', 'booted', 'appearance'], { signal: AbortSignal.abort() }).wait();
+    const result = client
+      .simctl(['ui', 'booted', 'appearance'], { signal: AbortSignal.abort(), disconnectOnExit: true })
+      .wait();
 
     await expect(result).rejects.toMatchObject({ name: 'AbortError' });
     expect(started()).toEqual([]);
-    client.disconnect();
+    expect(client.getConnectionState()).toBe('disconnected');
   });
 });
