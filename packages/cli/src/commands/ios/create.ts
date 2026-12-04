@@ -295,7 +295,7 @@ export default class IosCreate extends BaseCommand {
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
-      if (flags['snapshot-key']) params.spec!.deviceState = { key: flags['snapshot-key'] };
+      if (flags['snapshot-key']) params.spec!.snapshot = { key: flags['snapshot-key'] };
 
       const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
@@ -440,12 +440,12 @@ export default class IosCreate extends BaseCommand {
       this.info(`  Console URL: ${consoleUrl}`);
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
-      const deviceState = instance.status.deviceState;
-      if (flags['snapshot-key'] && deviceState) {
-        const restore = deviceState.restore;
+      const snapshot = instance.status.snapshot;
+      if (flags['snapshot-key'] && snapshot) {
+        const restore = snapshot.restore;
         const detail = restore.message ? `: ${restore.message}` : '';
         this.info(`  Simulator snapshot ${flags['snapshot-key']}: ${restore.phase}${detail}`);
-        if (deviceState.save.phase === 'disabled') {
+        if (snapshot.save.phase === 'disabled') {
           this.warn(
             'Saving is disabled for this instance, so the previous snapshot stays when it terminates.',
           );
