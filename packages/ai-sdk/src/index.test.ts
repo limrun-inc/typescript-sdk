@@ -202,7 +202,13 @@ describe('iosTools simctl', () => {
 });
 
 describe('limrunTools', () => {
-  type Status = { state: string; apiUrl?: string; token?: string; errorMessage?: string };
+  type Status = {
+    state: string;
+    apiUrl?: string;
+    token?: string;
+    terminationReason?: string;
+    errorMessage?: string;
+  };
   const ready = (id: string): { metadata: { id: string }; spec: { region: string }; status: Status } => ({
     metadata: { id },
     spec: { region: 'eu-north1' },
@@ -297,6 +303,8 @@ describe('limrunTools', () => {
     vi.mocked(createInstanceClient).mockResolvedValue(client);
     const api = lim();
     api.assets.list.mockResolvedValue([
+      // The name filter also matches the App Store app of the same name.
+      { name: 'appstore/my-app', platform: 'android', signedDownloadUrl: 'https://signed/store' },
       { name: 'my-app', platform: 'ios', signedDownloadUrl: 'https://signed/ios' },
       { name: 'my-app', platform: 'android', signedDownloadUrl: 'https://signed/android' },
     ]);
@@ -364,15 +372,46 @@ describe('limrunTools', () => {
     }
   });
 
+  it('looks a created device up again once its first connection fails', async () => {
+    const client = iosClient();
+    vi.mocked(Ios.createInstanceClient)
+      .mockRejectedValueOnce(new Error('connection refused'))
+      .mockResolvedValueOnce(client);
+    const api = lim();
+    const limrun = tools(api);
+    await limrun.tools.createIosSimulator.execute!({}, call);
+
+    await expect(limrun.tools.iosListApps.execute!({ instanceId: 'ios_new' }, call)).rejects.toThrow(
+      'connection refused',
+    );
+    await limrun.tools.iosListApps.execute!({ instanceId: 'ios_new' }, call);
+
+    expect(api.iosInstances.get).toHaveBeenCalledTimes(1);
+    expect(client.listApps).toHaveBeenCalled();
+  });
+
+  it('stops waiting for a starting device when closed', async () => {
+    const api = lim();
+    api.iosInstances.get.mockResolvedValue({ ...ready('ios_a'), status: { state: 'creating' } });
+    const limrun = tools(api);
+
+    const result = limrun.tools.iosListApps.execute!({ instanceId: 'ios_a' }, call);
+    await vi.waitFor(() => expect(api.iosInstances.get).toHaveBeenCalled());
+    await limrun.close();
+
+    await expect(result).rejects.toThrow('These Limrun tools are closed.');
+    expect(api.iosInstances.get).toHaveBeenCalledTimes(1);
+  });
+
   it('reports why a device failed instead of connecting to it', async () => {
     const api = lim();
     api.iosInstances.get.mockResolvedValue({
       ...ready('ios_a'),
-      status: { state: 'failed', errorMessage: 'no capacity' },
+      status: { state: 'terminated', terminationReason: 'CapacityTimeout', errorMessage: 'no capacity' },
     });
 
     await expect(tools(api).tools.iosListApps.execute!({ instanceId: 'ios_a' }, call)).rejects.toThrow(
-      'ios_a is failed: no capacity. Create a new one.',
+      'ios_a is terminated (CapacityTimeout: no capacity). Create a new one.',
     );
   });
 

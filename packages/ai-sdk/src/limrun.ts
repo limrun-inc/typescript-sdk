@@ -21,6 +21,7 @@ type InstanceSummary = {
   platform: Platform;
   state: string;
   region: string;
+  terminationReason?: string;
   errorMessage?: string;
 };
 type CreateInput = { apps?: string[]; inactivityTimeout?: string; tunnel?: string };
@@ -79,12 +80,13 @@ function platformOf(instanceId: string): Platform {
 }
 
 function summarize(platform: Platform, instance: Instance): InstanceSummary {
-  const { state, errorMessage } = instance.status;
+  const { state, terminationReason, errorMessage } = instance.status;
   return {
     instanceId: instance.metadata.id,
     platform,
     state,
     region: instance.spec.region,
+    ...(terminationReason && { terminationReason }),
     ...(errorMessage && { errorMessage }),
   };
 }
@@ -189,9 +191,11 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
         includeAppStore: true,
         includeDownloadUrl: true,
       });
-      const asset = assets.find((a) => a.platform === platform) ?? assets.find((a) => !a.platform);
+      // The filter also returns App Store apps whose name lacks the appstore/ prefix, so names are compared here.
+      const named = assets.filter((a) => a.name === source.assetName && a.signedDownloadUrl);
+      const asset = named.find((a) => a.platform === platform) ?? named.find((a) => !a.platform);
       if (!asset?.signedDownloadUrl) {
-        const other = assets[0]?.platform;
+        const other = named[0]?.platform;
         throw new Error(
           other ?
             `${app} is built for ${other}, not ${platform}.`
@@ -231,18 +235,17 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
     },
   };
 
-  async function readyInstance(instanceId: string, abortSignal: AbortSignal | undefined): Promise<Instance> {
+  async function readyInstance(instanceId: string, abortSignal: AbortSignal): Promise<Instance> {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     for (;;) {
       const instance: Instance = await platforms[platformOf(instanceId)].instances.get(instanceId, {
-        signal: abortSignal ?? null,
+        signal: abortSignal,
       });
-      const { state, errorMessage } = instance.status;
+      const { state, terminationReason, errorMessage } = instance.status;
       if (state === 'ready') return instance;
       if (state !== 'creating' && state !== 'assigned') {
-        throw new Error(
-          `${instanceId} is ${state}${errorMessage ? `: ${errorMessage}` : ''}. Create a new one.`,
-        );
+        const why = [terminationReason, errorMessage].filter(Boolean).join(': ');
+        throw new Error(`${instanceId} is ${state}${why ? ` (${why})` : ''}. Create a new one.`);
       }
       if (Date.now() >= deadline) {
         throw new Error(`${instanceId} is still ${state}. Check it later with getInstance.`);
@@ -253,8 +256,12 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
 
   // One connection per device, opened on first use and shared by every call.
   const devices = new Map<string, Promise<Device>>();
-  // Devices the model created and has not deleted, with the create response that connects to them.
-  const created = new Map<string, Instance>();
+  // Devices the model created and has not deleted, which close() deletes.
+  const created = new Set<string>();
+  // Create responses not yet used. The first connection uses one instead of looking the device up.
+  const createResponses = new Map<string, Instance>();
+  // Aborted by close(), so a connection still waiting for its device stops.
+  const closing = new AbortController();
   let closed = false;
 
   async function connect(instanceId: string, abortSignal: AbortSignal | undefined): Promise<Device> {
@@ -273,9 +280,18 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
       devices.delete(instanceId);
     }
     const { open } = platforms[platformOf(instanceId)];
-    // A token from the create response stays valid, so only other devices are looked up.
-    const opening = (async () =>
-      open(created.get(instanceId) ?? (await readyInstance(instanceId, abortSignal))))();
+    const response = createResponses.get(instanceId);
+    createResponses.delete(instanceId);
+    const opening = (async () => {
+      const signal = abortSignal ? AbortSignal.any([abortSignal, closing.signal]) : closing.signal;
+      const device = await open(response ?? (await readyInstance(instanceId, signal)));
+      // close() may have run while this connection opened; nobody would disconnect it then.
+      if (closed) {
+        device.disconnect();
+        throw closedError();
+      }
+      return device;
+    })();
     devices.set(instanceId, opening);
     // A failed connection is forgotten so the next call can retry it.
     opening.catch(() => {
@@ -301,6 +317,7 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
       if (!(error instanceof NotFoundError)) throw error;
     }
     created.delete(instanceId);
+    createResponses.delete(instanceId);
   }
 
   async function adopt(platform: Platform, instance: Instance): Promise<InstanceSummary> {
@@ -311,7 +328,8 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
         'These Limrun tools were closed while the device was being created, so it was deleted.',
       );
     }
-    created.set(instance.metadata.id, instance);
+    created.add(instance.metadata.id);
+    createResponses.set(instance.metadata.id, instance);
     return summarize(platform, instance);
   }
 
@@ -416,7 +434,8 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
     tools,
     async close() {
       closed = true;
-      const leftover = [...created.keys()];
+      closing.abort(new Error('These Limrun tools are closed.'));
+      const leftover = [...created];
       for (const instanceId of [...devices.keys()]) disconnect(instanceId);
       const results = await Promise.allSettled(leftover.map(deleteInstance));
       const failed = leftover.flatMap((instanceId, i) => {
