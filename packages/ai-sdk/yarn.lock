@@ -2,30 +2,29 @@
 # yarn lockfile v1
 
 
-"@ai-sdk/gateway@4.0.126":
-  version "4.0.126"
-  resolved "https://registry.yarnpkg.com/@ai-sdk/gateway/-/gateway-4.0.126.tgz#a41e9ad61d99b2b2e9cdc80d600839de0b73ec9a"
-  integrity sha512-gOrvnfrWxslTws5puMe+CvEDjZ0rxbpQYLZgdngQl1g/z3mRc5sllcflVAhy2xJSZacrWtsXwua+NJoc/IKZDw==
+"@ai-sdk/gateway@4.0.162":
+  version "4.0.162"
+  resolved "https://registry.yarnpkg.com/@ai-sdk/gateway/-/gateway-4.0.162.tgz#72c649e84deb43aca589489f513871a353582d29"
+  integrity sha512-sc3uGTL44wH06gV2MmfyAS0C6XCx1zQVSNsRXNkkbkztGf5exIdazxhAW0qmZLgEoDz0KP+n3PM+1O1jCCCCdA==
   dependencies:
-    "@ai-sdk/provider" "4.0.34"
-    "@ai-sdk/provider-utils" "5.0.68"
+    "@ai-sdk/provider" "4.0.40"
+    "@ai-sdk/provider-utils" "5.0.88"
     "@vercel/oidc" "3.2.0"
 
-"@ai-sdk/provider-utils@5.0.68":
-  version "5.0.68"
-  resolved "https://registry.yarnpkg.com/@ai-sdk/provider-utils/-/provider-utils-5.0.68.tgz#60e0e634f904c16d6ebd4758eab1b0eb03478da8"
-  integrity sha512-SASuC1DqSdWoYyYfpxbgPKm9VCnMP1VTahWY7WEYzi2QDmFdbw4runqmH7NKC33iB/INo+XbaN2hH3dXHSNQZw==
+"@ai-sdk/provider-utils@5.0.88":
+  version "5.0.88"
+  resolved "https://registry.yarnpkg.com/@ai-sdk/provider-utils/-/provider-utils-5.0.88.tgz#7c9a21374495e441822e08c6aafed9347256eea5"
+  integrity sha512-uo+8dBXdAMFSszHEKz29N3iY8WtK5fQQytcw4DDXPAfxq8vCfmVfq7bOJiAJpRCfBTihQKWVQd2Pc/2UTuctEg==
   dependencies:
-    "@ai-sdk/provider" "4.0.34"
+    "@ai-sdk/provider" "4.0.40"
     "@standard-schema/spec" "^1.1.0"
     "@workflow/serde" "4.1.0"
-    eventsource-parser "^3.0.8"
-    undici "^7.29.0"
+    eventsource-parser "^3.1.1"
 
-"@ai-sdk/provider@4.0.34":
-  version "4.0.34"
-  resolved "https://registry.yarnpkg.com/@ai-sdk/provider/-/provider-4.0.34.tgz#28b2212835b46f18416dfd2506b92a4dd7a5ee03"
-  integrity sha512-Ip7ZQBq/FiGpM1mmOVseTtX9PBjnzo0bLC41WTgBSBBRUBz6LhNFGbYaNUzI6hPm6ll1oNSPOAZc/q/z+3QZEQ==
+"@ai-sdk/provider@4.0.40":
+  version "4.0.40"
+  resolved "https://registry.yarnpkg.com/@ai-sdk/provider/-/provider-4.0.40.tgz#d2893156cf311412318117cb059fe69d8d88dad9"
+  integrity sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA==
   dependencies:
     json-schema "^0.4.0"
 
@@ -466,14 +465,14 @@ agent-base@^7.1.2:
   resolved "https://registry.yarnpkg.com/agent-base/-/agent-base-7.1.4.tgz#e3cd76d4c548ee895d3c3fd8dc1f6c5b9032e7a8"
   integrity sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==
 
-ai@^7.0.0:
-  version "7.0.153"
-  resolved "https://registry.yarnpkg.com/ai/-/ai-7.0.153.tgz#fa59a17be7dbb24c3eaee61529761bf189733622"
-  integrity sha512-Ib8v374jWn9FXsjADXodRaP7fsMutlmPsbTLT5gYBDyadFcF9XxfYX1CSSxgSvE1r06MmOeYVwvQjFb3CcBi1Q==
+ai@^7.1.0:
+  version "7.1.0"
+  resolved "https://registry.yarnpkg.com/ai/-/ai-7.1.0.tgz#f1f206eee3986e87fba7ab2705c1f70fcdd6f356"
+  integrity sha512-eOTxGkv0zsvqbuBLIcK7kLSuVGo/adt2mLvI+H/TJD6kp0yGpKEeoK3X+Nx5CJZ149VXJ9eUO8kxgbOQsJrhGQ==
   dependencies:
-    "@ai-sdk/gateway" "4.0.126"
-    "@ai-sdk/provider" "4.0.34"
-    "@ai-sdk/provider-utils" "5.0.68"
+    "@ai-sdk/gateway" "4.0.162"
+    "@ai-sdk/provider" "4.0.40"
+    "@ai-sdk/provider-utils" "5.0.88"
 
 ajv@^6.14.0:
   version "6.15.0"
@@ -764,7 +763,7 @@ eventsource-client@^1.2.0:
   dependencies:
     eventsource-parser "^3.0.0"
 
-eventsource-parser@^3.0.0, eventsource-parser@^3.0.8:
+eventsource-parser@^3.0.0, eventsource-parser@^3.1.1:
   version "3.1.1"
   resolved "https://registry.yarnpkg.com/eventsource-parser/-/eventsource-parser-3.1.1.tgz#b96cbb7dace4f3774f58a9e3b1ae9a4a524872e2"
   integrity sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==
@@ -1402,7 +1401,7 @@ undici-types@~6.21.0:
   resolved "https://registry.yarnpkg.com/undici-types/-/undici-types-6.21.0.tgz#691d00af3909be93a7faa13be61b3a5b50ef12cb"
   integrity sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==
 
-undici@7.30.1, undici@^7.29.0:
+undici@7.30.1:
   version "7.30.1"
   resolved "https://registry.yarnpkg.com/undici/-/undici-7.30.1.tgz#360b3de104b94abc52729aa1a4a07e027aa71f73"
   integrity sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==
