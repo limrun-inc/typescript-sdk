@@ -343,6 +343,27 @@ describe('limrunTools', () => {
     expect(live.listApps).toHaveBeenCalledTimes(1);
   });
 
+  it('opens no new connection for a call that was waiting when close ran', async () => {
+    const dead = iosClient();
+    vi.mocked(dead.getConnectionState).mockReturnValue('disconnected');
+    let opened!: () => void;
+    vi.mocked(Ios.createInstanceClient)
+      .mockReset()
+      .mockReturnValueOnce(new Promise((resolve) => (opened = () => resolve(dead))));
+    const limrun = tools(lim());
+
+    const first = limrun.tools.iosListApps.execute!({ instanceId: 'ios_a' }, call) as Promise<unknown>;
+    first.catch(() => {});
+    await vi.waitFor(() => expect(Ios.createInstanceClient).toHaveBeenCalled());
+    const waiting = limrun.tools.iosListApps.execute!({ instanceId: 'ios_a' }, call);
+    const closing = limrun.close();
+    opened();
+
+    await expect(waiting).rejects.toThrow('These Limrun tools are closed.');
+    await closing;
+    expect(Ios.createInstanceClient).toHaveBeenCalledTimes(1);
+  });
+
   it('deletes a device whose create finishes after close', async () => {
     const api = lim();
     let finish!: () => void;

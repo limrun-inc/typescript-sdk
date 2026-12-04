@@ -198,10 +198,13 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
   let closed = false;
 
   async function connect(instanceId: string, instance?: Instance): Promise<Device> {
-    if (closed) throw new Error('These Limrun tools are closed.');
+    const closedError = () => new Error('These Limrun tools are closed.');
+    if (closed) throw closedError();
     const cached = devices.get(instanceId);
     if (cached) {
       const open = await cached.catch(() => undefined);
+      // close() may have run while this call waited; a new connection would then never be closed.
+      if (closed) throw closedError();
       if (open?.alive()) return open;
       // Another call may have replaced the dead connection while this one waited.
       const current = devices.get(instanceId);
