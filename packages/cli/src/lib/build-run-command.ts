@@ -35,6 +35,7 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
       ...secretFileFlags,
       ...syncFlags,
       ...(platform === 'gradle' ? buildSnapshotFlags : snapshotFlags),
+      ...(platform === 'gradle' ? BaseCommand.gradleTunnelFlags : {}),
       id: Flags.string({
         description: `${platform} instance ID to run on. Defaults to the most recent standalone ${platform} target.`,
       }),

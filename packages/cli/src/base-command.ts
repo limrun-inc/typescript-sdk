@@ -146,6 +146,16 @@ export abstract class BaseCommand extends Command {
     }),
   };
 
+  /** --tunnel on the gradle commands that create an instance when none is targeted. */
+  static gradleTunnelFlags = {
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, for the ' +
+        "instance this command creates. Builds reach the tunnel's hosts through an HTTP proxy. Forces a " +
+        'fresh instance and cannot be combined with --id.',
+    }),
+  };
+
   static readOnlyFlags = {
     'api-key': BaseCommand.baseFlags['api-key'],
     json: BaseCommand.baseFlags.json,
@@ -909,7 +919,16 @@ export abstract class BaseCommand extends Command {
 
   /** Creation-time inactivity timeout requested by commands such as xcode build. */
   private autoCreateInactivityTimeout(): string | undefined {
-    const value = this.parsedFlags?.['inactivity-timeout'];
+    return this.trimmedFlag('inactivity-timeout');
+  }
+
+  /** Creation-time private tunnel requested by gradle commands such as gradle build. */
+  private autoCreateTunnel(): string | undefined {
+    return this.trimmedFlag('tunnel');
+  }
+
+  private trimmedFlag(name: string): string | undefined {
+    const value = this.parsedFlags?.[name];
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 
@@ -1807,6 +1826,9 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    if (this.autoCreateTunnel() && (providedId || envInstanceTarget('gradle'))) {
+      throw new Error('--tunnel applies at instance creation and cannot be combined with --id.');
+    }
 
     const target = this.tryResolveGradleTarget(providedId);
     // Uploads keep the selected workspace; permissions do not select an instance.
@@ -1815,7 +1837,7 @@ export abstract class BaseCommand extends Command {
       (this._overrideInstanceId ||
         providedId ||
         envInstanceTarget('gradle') ||
-        !this.autoCreateInactivityTimeout())
+        !(this.autoCreateInactivityTimeout() || this.autoCreateTunnel()))
     ) {
       return target;
     }
@@ -1873,6 +1895,7 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneGradleInstance(): Promise<LastGradleInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const config = this.cacheConfigFromFlags('gradle');
     const request = this.gradleSnapshotRequestFromFlags(config);
     const snapshot = request ? undefined : gradleSnapshotConfig(config);
@@ -1886,6 +1909,7 @@ export abstract class BaseCommand extends Command {
           ],
         },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(snapshot ? { snapshot } : {}),
       },
     });
