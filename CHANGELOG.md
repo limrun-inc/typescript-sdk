@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.83.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.82.0...v0.83.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ai-sdk:** bind tools to one device client the caller owns ([#833](https://github.com/limrun-inc/typescript-sdk/issues/833))
+
+### Features
+
+* **ai-sdk:** add Limrun tools for the Vercel AI SDK ([#824](https://github.com/limrun-inc/typescript-sdk/issues/824)) ([3592b24](https://github.com/limrun-inc/typescript-sdk/commit/3592b24a499d1c87126083fabf334fc0383f9f02))
+* **ai-sdk:** bind tools to one device client the caller owns ([#833](https://github.com/limrun-inc/typescript-sdk/issues/833)) ([ad8496e](https://github.com/limrun-inc/typescript-sdk/commit/ad8496e3fe02665b01b99c872e87d154cde39af8))
+* **cli:** add lim agent-feedback for agents to report problems with Limrun tools ([#830](https://github.com/limrun-inc/typescript-sdk/issues/830)) ([2fa390f](https://github.com/limrun-inc/typescript-sdk/commit/2fa390f8ccf37beeada56f178a8c7b66b8b768b0))
+* **cli:** save Android app performance with lim android create --perf ([#804](https://github.com/limrun-inc/typescript-sdk/issues/804)) ([332bee2](https://github.com/limrun-inc/typescript-sdk/commit/332bee2b78af8823a3268c0fafc119b5d507af5e))
+* **cli:** show Gradle snapshot download progress ([#820](https://github.com/limrun-inc/typescript-sdk/issues/820)) ([0f3f0f1](https://github.com/limrun-inc/typescript-sdk/commit/0f3f0f175b102850e5f4aadac453dd99f36850b7))
+* follow snapshot restores over the instance's event stream ([#819](https://github.com/limrun-inc/typescript-sdk/issues/819)) ([db6090a](https://github.com/limrun-inc/typescript-sdk/commit/db6090a827c259b422173d3b5df49feca765f843))
+* **ui:** send typed characters as text so non-US layouts type correctly ([#809](https://github.com/limrun-inc/typescript-sdk/issues/809)) ([9cb9886](https://github.com/limrun-inc/typescript-sdk/commit/9cb98865846128ecb2a6799e84f52eb7cbe8065b))
+
+
+### Bug Fixes
+
+* **ai-sdk:** keep signed URLs out of install-app output and allow require() ([#831](https://github.com/limrun-inc/typescript-sdk/issues/831)) ([0d3f525](https://github.com/limrun-inc/typescript-sdk/commit/0d3f5256b81920e8aa7afc6cf335f6e87d08fb5b))
+* **cli:** describe --result-bundle as downloading the bundle only ([3e55a19](https://github.com/limrun-inc/typescript-sdk/commit/3e55a19a42a646742187d6ce06f7d3ff4633d38d))
+
+
+### Chores
+
+* **cli:** release 0.69.0 with SDK 0.82.0 ([#813](https://github.com/limrun-inc/typescript-sdk/issues/813)) ([0281005](https://github.com/limrun-inc/typescript-sdk/commit/028100565ca8a9d6bca9f0ca572f08216d3aa57b))
+* **cli:** release 0.70.0 with SDK 0.82.0 ([#832](https://github.com/limrun-inc/typescript-sdk/issues/832)) ([59664b8](https://github.com/limrun-inc/typescript-sdk/commit/59664b830a8ee4e4e7426be1fcd1c04444813d51))
+* release @limrun/ui 0.22.8 ([#818](https://github.com/limrun-inc/typescript-sdk/issues/818)) ([0bb8eb1](https://github.com/limrun-inc/typescript-sdk/commit/0bb8eb1fcece3f9ebcac6a527d16a5a801012abc))
+* remove leftover Stainless references ([#829](https://github.com/limrun-inc/typescript-sdk/issues/829)) ([f49e34c](https://github.com/limrun-inc/typescript-sdk/commit/f49e34c6e7e592685506c249e01ffd9530cff1a0))
+
 ## [0.82.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.81.0...v0.82.0) (2026-12-02)
 
 
