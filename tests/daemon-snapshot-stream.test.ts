@@ -1,6 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
-import Limrun, { GradleSnapshotRequestUnavailableError } from '../src';
+import Limrun, { GradleSnapshotRequestUnavailableError, NotFoundError } from '../src';
 
 type Call = {
   method: string | undefined;
@@ -148,6 +148,7 @@ test('a stream that breaks is opened again, and a missing status is not an older
     const error = await client.restoreSnapshot({ key: 'app' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(GradleSnapshotRequestUnavailableError);
+    expect(error).not.toBeInstanceOf(NotFoundError);
   } finally {
     gone.closeAllConnections();
     await new Promise<void>((resolve) => gone.close(() => resolve()));

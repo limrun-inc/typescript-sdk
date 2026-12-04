@@ -47,12 +47,16 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
       return options.unavailableError();
     }
     // The body is the daemon's reason, which never repeats the encryption key.
-    return directInstanceHttpError(
-      'Disk snapshot request',
-      response.status,
-      (await response.text()).trim(),
-      response.headers,
-    );
+    const text = (await response.text()).trim();
+    if (response.status === 404) {
+      // Not a NotFoundError: the instance took the request, so a caller must not take it for a gone
+      // one and replace it.
+      return Object.assign(new Error(`Disk snapshot status failed: 404${text ? ` ${text}` : ''}`), {
+        status: 404,
+        body: text,
+      });
+    }
+    return directInstanceHttpError('Disk snapshot request', response.status, text, response.headers);
   };
 
   const answer = await nodeProxyTransport.fetch(url, {
