@@ -10,6 +10,7 @@ import path from 'path';
 import { NotFoundError, PermissionDeniedError, type Ios } from '@limrun/api';
 import type Limrun from '@limrun/api';
 import type { IosInstance } from '@limrun/api/resources/ios-instances';
+import { isLoginRequiredError } from './auth';
 import { iosDeviceSelection } from './ios-device-selection';
 import { findByUdid, instanceUdid } from './simulator-udid';
 import {
@@ -81,9 +82,10 @@ export type ConnectedIosClient = { client: Ios.InstanceClient; disconnect: () =>
 
 export type SimctlCompatDeps = {
   connect: (target: LastIosInstance) => Promise<ConnectedIosClient>;
-  /** The devices this machine created, by instance ID, with what each simulator reports. */
-  loadDetails: () => Record<string, DeviceDetails>;
-  saveDetails: (details: Record<string, DeviceDetails>) => void;
+  /** The devices this machine created or was given, with what each simulator reports. */
+  loadRecord: () => DeviceRecord;
+  writeDevice: (kind: DeviceKind, id: string, details: DeviceDetails) => void;
+  removeDevice: (kind: DeviceKind, id: string) => void;
   /** Remembers a created instance as the workspace's last iOS instance. */
   registerCreated: (instance: IosInstance) => void;
   /** Drops local state of a deleted instance: its daemon session and last-instance records. */
@@ -130,32 +132,61 @@ export function loadGivenDevices(file = process.env[GIVEN_DEVICES_FILE_ENV]): Gi
   );
 }
 
-const DETAILS_FILE = path.join(os.homedir(), '.lim', 'simctl-created-devices.json');
-
 /**
- * Reads the devices `simctl create` made on this machine. Only these are devices: list, delete all
- * and every device argument see no other instance of the account. Each keeps what its simulator
- * reported, which never changes for an instance.
+ * created: the devices `simctl create` made on this machine. Only these and the given ones are
+ * devices; list, delete all and every device argument see no other instance of the account.
+ * given: what the simulators of given devices reported, kept apart so a device given once never
+ * becomes one this machine created.
  */
-export function loadDeviceDetails(): Record<string, DeviceDetails> {
+export type DeviceKind = 'created' | 'given';
+export type DeviceRecord = Record<DeviceKind, Record<string, DeviceDetails>>;
+
+/** One file per device, so simctl commands running at once never write over each other's devices. */
+const RECORD_DIR = path.join(os.homedir(), '.lim', 'simctl-devices');
+
+export function loadDeviceRecord(dir = RECORD_DIR): DeviceRecord {
+  const record: DeviceRecord = { created: {}, given: {} };
+  for (const kind of ['created', 'given'] as const) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(dir, kind));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(dir, kind, name), 'utf8')) as unknown;
+        record[kind][name.slice(0, -'.json'.length)] =
+          parsed && typeof parsed === 'object' ? (parsed as DeviceDetails) : {};
+      } catch {
+        // A file another simctl is replacing reads again on the next command.
+      }
+    }
+  }
+  return record;
+}
+
+export function writeDeviceRecord(
+  kind: DeviceKind,
+  id: string,
+  details: DeviceDetails,
+  dir = RECORD_DIR,
+): void {
+  const file = path.join(dir, kind, `${id}.json`);
   try {
-    const parsed = JSON.parse(fs.readFileSync(DETAILS_FILE, 'utf8')) as unknown;
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, DeviceDetails>) : {};
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const temporary = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(details), { mode: 0o600 });
+    fs.renameSync(temporary, file);
   } catch {
-    return {};
+    // A created device that cannot be recorded is left out of later commands; `lim ios list`
+    // still shows it.
   }
 }
 
-export function saveDeviceDetails(details: Record<string, DeviceDetails>): void {
-  try {
-    fs.mkdirSync(path.dirname(DETAILS_FILE), { recursive: true, mode: 0o700 });
-    const temporary = `${DETAILS_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(details), { mode: 0o600 });
-    fs.renameSync(temporary, DETAILS_FILE);
-  } catch {
-    // A record that cannot be written leaves a created device out of later commands; nothing else
-    // keeps it, and `lim ios list` still shows it.
-  }
+export function removeDeviceRecord(kind: DeviceKind, id: string, dir = RECORD_DIR): void {
+  fs.rmSync(path.join(dir, kind, `${id}.json`), { force: true });
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, onLate: (value: T) => void): Promise<T | undefined> {
@@ -256,6 +287,8 @@ export function streamSimctl(execution: Ios.SimctlExecution, io: SimctlCompatIO)
 
 export class SimctlCompat {
   private instanceList?: IosInstance[];
+  private given = new Map<string, GivenDevice>();
+  private record: DeviceRecord = { created: {}, given: {} };
 
   constructor(
     private readonly lim: Limrun,
@@ -317,38 +350,44 @@ export class SimctlCompat {
   /**
    * The live instances this machine created or was given, fetched one by one; other instances of
    * the account are never devices. A given instance the API will not show is taken as ready, with
-   * its own credentials. A created one leaves the record once the API says it has ended or that
-   * this machine can no longer reach it.
+   * its own credentials. A created one leaves the record only once the API says it has ended. One
+   * that cannot be looked up now is left out of this command and stays recorded.
    */
   private async instances(): Promise<IosInstance[]> {
     if (!this.instanceList) {
-      const given = new Map(this.deps.givenDevices().map((device) => [device.id, device]));
-      const ids = new Set([...Object.keys(this.deps.loadDetails()), ...given.keys()]);
+      this.given = new Map(this.deps.givenDevices().map((device) => [device.id, device]));
+      this.record = this.deps.loadRecord();
+      for (const id of Object.keys(this.record.given)) {
+        if (!this.given.has(id)) this.deps.removeDevice('given', id);
+      }
+      const ids = new Set([...Object.keys(this.record.created), ...this.given.keys()]);
       const items: IosInstance[] = [];
-      const ended: string[] = [];
+      const unreachable: string[] = [];
       await mapLimit([...ids], DETAILS_CONCURRENCY, async (id) => {
-        const device = given.get(id);
+        const device = this.given.get(id);
         try {
           const instance = await this.lim.iosInstances.get(id);
           if (instance.status.state === 'terminated' || instance.status.state === 'terminating') {
-            ended.push(id);
+            this.deps.removeDevice('created', id);
           } else {
             items.push(device ? withGivenCredentials(instance, device) : instance);
           }
         } catch (err) {
-          if (err instanceof PermissionDeniedError && device) {
+          // A missing or expired login is the CLI's to handle, never a device that is gone.
+          if (isLoginRequiredError(err)) throw err;
+          if (err instanceof NotFoundError) {
+            this.deps.removeDevice('created', id);
+          } else if (err instanceof PermissionDeniedError && device) {
             items.push(givenInstance(device));
-          } else if (err instanceof NotFoundError || err instanceof PermissionDeniedError) {
-            ended.push(id);
           } else {
-            throw err;
+            unreachable.push(`${instanceUdid(id)} (${err instanceof Error ? err.message : String(err)})`);
           }
         }
       });
-      if (ended.length > 0) {
-        this.updateRecord((record) => {
-          for (const id of ended) delete record[id];
-        });
+      if (unreachable.length > 0) {
+        this.io.stderr(
+          `simctl: leaving out devices that cannot be looked up now: ${unreachable.join(', ')}\n`,
+        );
       }
       // Oldest first, as simctl lists devices in a stable order.
       this.instanceList = items.sort((a, b) => a.metadata.createdAt.localeCompare(b.metadata.createdAt));
@@ -356,14 +395,9 @@ export class SimctlCompat {
     return this.instanceList;
   }
 
-  /**
-   * Changes the record from what is on disk now, since another simctl may have created a device
-   * since this one read it.
-   */
-  private updateRecord(change: (details: Record<string, DeviceDetails>) => void): void {
-    const details = this.deps.loadDetails();
-    change(details);
-    this.deps.saveDetails(details);
+  /** What the instance's simulator reported, wherever the device is recorded. */
+  private details(id: string): DeviceDetails | undefined {
+    return this.record.created[id] ?? this.record.given[id];
   }
 
   /**
@@ -373,27 +407,19 @@ export class SimctlCompat {
    */
   private async devices(): Promise<SimDevice[]> {
     const instances = await this.instances();
-    const details = this.deps.loadDetails();
-    const unknown = instances.filter(
-      (instance) =>
-        instance.status.state === 'ready' &&
-        !(details[instance.metadata.id]?.model && details[instance.metadata.id]?.osVersion),
-    );
-    const reports: Record<string, DeviceDetails> = {};
-    await mapLimit(unknown, DETAILS_CONCURRENCY, async (instance) => {
-      const reported = await this.simulatorDetails(instance);
-      if (reported) {
-        details[instance.metadata.id] = { ...details[instance.metadata.id], ...reported };
-        reports[instance.metadata.id] = reported;
-      }
+    const unknown = instances.filter((instance) => {
+      const details = this.details(instance.metadata.id);
+      return instance.status.state === 'ready' && !(details?.model && details?.osVersion);
     });
-    if (Object.keys(reports).length > 0) {
-      this.updateRecord((record) => {
-        // A given device enters the record here, so its details are not asked for again.
-        for (const [id, reported] of Object.entries(reports)) record[id] = { ...record[id], ...reported };
-      });
-    }
-    return instances.map((instance) => simDevice(instance, details[instance.metadata.id]));
+    await mapLimit(unknown, DETAILS_CONCURRENCY, async (instance) => {
+      const id = instance.metadata.id;
+      const reported = await this.simulatorDetails(instance);
+      if (!reported) return;
+      const kind: DeviceKind = this.record.created[id] ? 'created' : 'given';
+      this.record[kind][id] = { ...this.record[kind][id], ...reported };
+      this.deps.writeDevice(kind, id, this.record[kind][id]!);
+    });
+    return instances.map((instance) => simDevice(instance, this.details(instance.metadata.id)));
   }
 
   /** The model and OS version the instance's simulator reports, or undefined if it cannot say. */
@@ -467,6 +493,8 @@ export class SimctlCompat {
       }
       await this.deps.sleep(READY_POLL_MS);
       current = await this.lim.iosInstances.get(current.metadata.id);
+      const device = this.given.get(current.metadata.id);
+      if (device) current = withGivenCredentials(current, device);
     }
     return current;
   }
@@ -508,7 +536,7 @@ export class SimctlCompat {
         spec: iosDeviceSelection(parsed.osVersion, parsed.model),
       });
     } catch (err) {
-      if (!(err instanceof PermissionDeniedError)) throw err;
+      if (!(err instanceof PermissionDeniedError) || isLoginRequiredError(err)) throw err;
       throw new SimctlCompatError(
         `Unable to create device: this machine may not create simulators (${err.message}).`,
         SIMCTL_EXIT.failure,
@@ -520,9 +548,7 @@ export class SimctlCompat {
       ...(parsed.osVersion ? { requestedMajor: parsed.osVersion } : {}),
     };
     if (instance.status.state === 'ready') Object.assign(details, await this.simulatorDetails(instance));
-    this.updateRecord((record) => {
-      record[instance.metadata.id] = details;
-    });
+    this.deps.writeDevice('created', instance.metadata.id, details);
     this.io.stdout(`${instanceUdid(instance.metadata.id)}\n`);
     return 0;
   }
@@ -544,26 +570,28 @@ export class SimctlCompat {
       targets = [];
       for (const arg of args) targets.push(await this.resolve(arg));
     }
+    // Like simctl, a device that cannot be deleted does not stop the others.
+    let status = 0;
     for (const instance of targets) {
+      const id = instance.metadata.id;
       try {
-        await this.lim.iosInstances.delete(instance.metadata.id);
+        await this.lim.iosInstances.delete(id);
       } catch (err) {
+        if (isLoginRequiredError(err)) throw err;
         if (err instanceof PermissionDeniedError) {
-          throw new SimctlCompatError(
-            `Unable to delete device ${instanceUdid(
-              instance.metadata.id,
-            )}: this machine may use it but not delete it.`,
-            SIMCTL_EXIT.failure,
+          this.io.stderr(
+            `Unable to delete device ${instanceUdid(id)}: this machine may use it but not delete it.\n`,
           );
+          status = SIMCTL_EXIT.failure;
+          continue;
         }
         if (!(err instanceof NotFoundError)) throw err;
       }
-      this.updateRecord((record) => {
-        delete record[instance.metadata.id];
-      });
-      this.deps.forgetDeleted(instance.metadata.id);
+      this.deps.removeDevice('created', id);
+      this.deps.removeDevice('given', id);
+      this.deps.forgetDeleted(id);
     }
-    return 0;
+    return status;
   }
 
   private async boot(args: string[]): Promise<number> {

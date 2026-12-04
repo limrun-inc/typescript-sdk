@@ -10,6 +10,7 @@ import {
   certificatePem,
   deviceArgIndex,
   loadGivenDevices,
+  type DeviceRecord,
   type GivenDevice,
   type SimctlCompatDeps,
 } from './simctl-compat-runner';
@@ -45,7 +46,11 @@ function execution(code: number, stdout = '', stderr = '') {
 function setup(
   instances: IosInstance[],
   details: Record<string, DeviceDetails> = Object.fromEntries(instances.map((i) => [i.metadata.id, {}])),
-  { given = [], refused = [] }: { given?: GivenDevice[]; refused?: string[] } = {},
+  {
+    given = [],
+    refused = [],
+    givenRecord = {},
+  }: { given?: GivenDevice[]; refused?: string[]; givenRecord?: Record<string, DeviceDetails> } = {},
 ) {
   const fetched = new Set<string>();
   const client = {
@@ -76,12 +81,15 @@ function setup(
       }),
     },
   };
-  let saved = { ...details };
+  const record: DeviceRecord = { created: { ...details }, given: { ...givenRecord } };
   const deps: SimctlCompatDeps = {
     connect: jest.fn(async () => ({ client: client as any, disconnect: jest.fn() })),
-    loadDetails: () => ({ ...saved }),
-    saveDetails: (next) => {
-      saved = next;
+    loadRecord: () => ({ created: { ...record.created }, given: { ...record.given } }),
+    writeDevice: (kind, id, next) => {
+      record[kind][id] = next;
+    },
+    removeDevice: (kind, id) => {
+      delete record[kind][id];
     },
     registerCreated: jest.fn(),
     forgetDeleted: jest.fn(),
@@ -102,7 +110,7 @@ function setup(
     },
     deps,
   );
-  return { compat, client, lim, deps, out, saved: () => saved };
+  return { compat, client, lim, deps, out, saved: () => record.created, givenSaved: () => record.given };
 }
 
 describe('SimctlCompat', () => {
@@ -147,10 +155,11 @@ describe('SimctlCompat', () => {
       token: 'given-token',
       name: 'iPhone 16',
     };
-    const { compat, deps, out, saved } = setup([], {}, { given: [given], refused: [READY_ID] });
+    const { compat, deps, out, saved, givenSaved } = setup([], {}, { given: [given], refused: [READY_ID] });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
-    expect(saved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(givenSaved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(saved()).toEqual({});
     expect(await compat.run(['listapps', 'booted'])).toBe(0);
     expect(deps.connect).toHaveBeenLastCalledWith({
       id: READY_ID,
@@ -171,11 +180,60 @@ describe('SimctlCompat', () => {
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(READY_ID);
   });
 
-  it('drops a created device this machine can no longer reach', async () => {
+  it('leaves out, but keeps recorded, a created device it cannot look up now', async () => {
     const { compat, out, saved } = setup([instance(READY_ID, 'ready')], undefined, { refused: [READY_ID] });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(out.stdout).not.toContain(READY_UDID);
+    expect(out.stderr).toContain('leaving out devices that cannot be looked up now');
+    expect(Object.keys(saved())).toEqual([READY_ID]);
+  });
+
+  it('hands a missing login to the CLI and keeps the record', async () => {
+    const { compat, lim, saved } = setup([instance(READY_ID, 'ready')]);
+    const login = new PermissionDeniedError(
+      403,
+      { message: 'unauthenticated: log in' },
+      'denied',
+      new Headers(),
+    );
+    lim.iosInstances.get.mockRejectedValue(login);
+    await expect(compat.run(['list', 'devices'])).rejects.toBe(login);
+    expect(Object.keys(saved())).toEqual([READY_ID]);
+    const creating = setup([]);
+    (creating.lim.iosInstances.create as jest.Mock).mockRejectedValue(login);
+    await expect(creating.compat.run(['create', 'x', 'iPhone 16 Pro'])).rejects.toBe(login);
+  });
+
+  it('deletes the devices it may when one cannot be deleted', async () => {
+    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
+    const { compat, lim, out, saved } = setup([instance(OTHER_ID, 'ready')], undefined, {
+      given: [given],
+      refused: [READY_ID],
+    });
+    expect(await compat.run(['delete', 'all'])).toBe(1);
+    expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
+    expect(out.stderr).toContain('may use it but not delete it');
     expect(saved()).toEqual({});
+  });
+
+  it('keeps a given device on its own credentials while waiting for it to boot', async () => {
+    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
+    const { compat, deps } = setup([instance(READY_ID, 'creating')], {}, { given: [given] });
+    expect(await compat.run(['listapps', READY_UDID])).toBe(0);
+    expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
+  });
+
+  it('forgets what a device reported once it is no longer given, and never counts it as created', async () => {
+    const { compat, out, givenSaved } = setup(
+      [instance(READY_ID, 'ready')],
+      {},
+      {
+        givenRecord: { [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' } },
+      },
+    );
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).not.toContain(READY_UDID);
+    expect(givenSaved()).toEqual({});
   });
 
   it('creates an instance named after the device and prints only its UDID', async () => {
@@ -322,7 +380,7 @@ describe('device details', () => {
     });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(deps.connect).toHaveBeenCalledTimes(1);
-    expect(deps.loadDetails()[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(deps.loadRecord().created[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
   });
 });
 

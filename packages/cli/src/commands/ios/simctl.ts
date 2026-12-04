@@ -8,9 +8,10 @@ import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import {
   SimctlCompat,
-  loadDeviceDetails,
+  loadDeviceRecord,
   loadGivenDevices,
-  saveDeviceDetails,
+  removeDeviceRecord,
+  writeDeviceRecord,
 } from '../../lib/simctl-compat-runner';
 
 type SimctlResult = {
@@ -139,8 +140,9 @@ export default class IosSimctl extends BaseCommand {
       },
       {
         connect: (target) => getIosInstanceClient(this.client, target),
-        loadDetails: loadDeviceDetails,
-        saveDetails: saveDeviceDetails,
+        loadRecord: () => loadDeviceRecord(),
+        writeDevice: (kind, id, details) => writeDeviceRecord(kind, id, details),
+        removeDevice: (kind, id) => removeDeviceRecord(kind, id),
         registerCreated: (instance) => registerCreatedInstance(instance),
         forgetDeleted: (id) => {
           stopDaemon(id);

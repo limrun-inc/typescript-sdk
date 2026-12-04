@@ -322,7 +322,10 @@ function runtimeJson(runtime: SimRuntime, deviceTypes: SimDeviceType[]) {
 
 function deviceJson(device: SimDevice) {
   return {
-    ...(device.state === 'Booted' ? { lastBootedAt: device.instance.metadata.createdAt } : {}),
+    // A given device the API will not show has no creation time to report.
+    ...(device.state === 'Booted' && device.instance.metadata.createdAt ?
+      { lastBootedAt: device.instance.metadata.createdAt }
+    : {}),
     dataPath: '',
     dataPathSize: 0,
     logPath: '',
