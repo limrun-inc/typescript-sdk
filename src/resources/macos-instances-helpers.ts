@@ -150,6 +150,14 @@ export interface MacosLaunchAppResult {
   launched: boolean;
 }
 
+/** The prompt {@link MacosClient.acceptAuthDialog} answered. */
+export interface MacosAuthDialogResult {
+  /** The process that showed the prompt: `SecurityAgent`, `coreautha`, or the app whose sheet asked. */
+  app: string;
+  /** The prompt's text, such as "Allow administrator access for a script started by bash?". */
+  message: string;
+}
+
 export interface MacosStreamHandlers<T> {
   onEntry: (entry: T) => void;
   /** Called once the entries the instance replays on connect have all arrived. */
@@ -348,6 +356,15 @@ export interface MacosClient {
    * few seconds. Adding a certificate the guest already trusts changes nothing.
    */
   addCaCertificate(pem: string): Promise<TrustedCaCertificate>;
+
+  /**
+   * Answer the password prompt in front of the guest: macOS asking for an administrator's or the
+   * keychain's password, in its own window or as a sheet such as System Settings shows. The
+   * instance types the guest user's name and password, `limrun`, presses Return, and resolves once
+   * the prompt closes. Drive the guest up to the prompt first. It rejects when no prompt is on the
+   * screen, or when the prompt stays open because it refused the password.
+   */
+  acceptAuthDialog(): Promise<MacosAuthDialogResult>;
 
   /**
    * Start recording the screen and return the recording's ID. Up to eight recordings may be
@@ -758,6 +775,18 @@ class MacosInstancesHelpers extends MacosInstances {
         return postTrustedCaCertificate<TrustedCaCertificate>(`${apiUrl}/trusted-cas`, token, pem);
       },
 
+      acceptAuthDialog() {
+        return send(
+          'acceptAuthDialog',
+          {},
+          (msg): MacosAuthDialogResult => ({
+            app: (msg['app'] as string | undefined) ?? '',
+            message: (msg['message'] as string | undefined) ?? '',
+          }),
+          acceptAuthDialogTimeoutMs,
+        );
+      },
+
       async startRecording(options) {
         if (options?.recordingId !== undefined) validateRecordingId(options.recordingId);
         return send(
@@ -1011,6 +1040,8 @@ const recordingStopTimeoutMs = 180_000;
 // A first launch or a relaunch can take longer than the default, as on iOS.
 const launchAppTimeoutMs = 90_000;
 const installAppTimeoutMs = 10 * 60_000;
+// The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
+const acceptAuthDialogTimeoutMs = 60_000;
 
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 

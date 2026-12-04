@@ -192,6 +192,7 @@ export {
   type MacosLaunchAppOptions,
   type MacosLaunchAppResult,
   type MacosInstalledApp,
+  type MacosAuthDialogResult,
   type MacosSyncOptions,
   type MacosSyncResult,
   type MacosFileEntry,
