@@ -2,8 +2,18 @@ import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { getIosInstanceClient } from '../../lib/instance-client-factory';
+import { getIosInstanceClient, setSessionAutoStart } from '../../lib/instance-client-factory';
 import { readStdin } from '../../lib/stdin';
+import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
+import { stopDaemon } from '../../lib/daemon';
+import {
+  SimctlCompat,
+  loadDeviceDetails,
+  loadGivenDevices,
+  removeDeviceDetails,
+  simctlOwner,
+  writeDeviceDetails,
+} from '../../lib/simctl-compat-runner';
 
 type SimctlResult = {
   code: number;
@@ -14,8 +24,15 @@ type SimctlResult = {
 export default class IosSimctl extends BaseCommand {
   static summary = 'Run simctl on a running iOS instance';
   static description =
-    'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.';
+    'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.\n\n' +
+    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made, which carry the label simctl-owner=<owner>, so `list` and `delete all` never reach your other instances. LIM_SIMCTL_OWNER names the owner; it defaults to an ID made once for this machine. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too. ' +
+    'Each device has a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
+    '`launch`, `terminate`, `openurl`, `privacy`, `push`, `location`, `status_bar`, `ui`, `listapps`, `appinfo`, `getenv`, `pbcopy`, `pbpaste`, `addmedia` and `uninstall` run on the device. ' +
+    'Other subcommands exit with status 2.';
   static examples = [
+    '<%= config.bin %> ios simctl --compat -- list devices --json',
+    '<%= config.bin %> ios simctl --compat -- create "CI iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-0',
+    '<%= config.bin %> ios simctl --compat -- launch <UDID> com.example.app',
     '<%= config.bin %> ios simctl -- listapps booted',
     '<%= config.bin %> ios simctl -- getenv booted HOME',
     '<%= config.bin %> ios simctl -- listapps booted --json',
@@ -33,6 +50,11 @@ export default class IosSimctl extends BaseCommand {
     id: Flags.string({
       description: 'iOS instance ID to target. Defaults to the last created iOS instance.',
     }),
+    compat: Flags.boolean({
+      description:
+        'Act as a local `xcrun simctl` whose devices are the iOS instances it created on this machine. Output and exit statuses follow simctl; cannot be combined with --id, --json or --env-from-secret.',
+      default: false,
+    }),
   };
 
   async run(): Promise<void> {
@@ -40,6 +62,11 @@ export default class IosSimctl extends BaseCommand {
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);
+
+    if (flags.compat) {
+      await this.runCompat(flags, rawArgs);
+      return;
+    }
 
     // pbcopy is the only allowed subcommand that reads standard input. Read it once, outside
     // withAuth: a retry against a replacement instance would find stdin drained.
@@ -97,5 +124,50 @@ export default class IosSimctl extends BaseCommand {
         disconnect();
       }
     });
+  }
+
+  private async runCompat(flags: Record<string, any>, rawArgs: string[]): Promise<void> {
+    if (flags.id || flags.json || flags['env-from-secret']?.length) {
+      this.error('--compat cannot be combined with --id, --json or --env-from-secret.');
+    }
+    // Standard output carries only what simctl would print, so connections stay quiet.
+    setSessionAutoStart({ enabled: false, silent: true });
+    const compat = new SimctlCompat(
+      this.client,
+      {
+        stdout: (chunk) => process.stdout.write(chunk),
+        stderr: (chunk) => process.stderr.write(chunk),
+        readStdin,
+      },
+      {
+        connect: (target) => getIosInstanceClient(this.client, target),
+        owner: () => simctlOwner(),
+        loadDetails: () => loadDeviceDetails(),
+        writeDetails: (id, details) => writeDeviceDetails(id, details),
+        removeDetails: (id) => removeDeviceDetails(id),
+        registerCreated: (instance) => registerCreatedInstance(instance),
+        forgetDeleted: (id) => {
+          stopDaemon(id);
+          clearLastInstanceId(id);
+        },
+        givenDevices: () => loadGivenDevices(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      },
+    );
+    let code: number;
+    try {
+      // A device that is gone is a simctl error, never a reason to create a replacement.
+      code = await this.withAuth(() => compat.run(rawArgs), { createReplacement: false });
+    } catch (err) {
+      // Login guidance and other CLI errors keep their own rendering and status.
+      if (err && typeof err === 'object' && 'oclif' in err) throw err;
+      process.stderr.write(
+        `An error was encountered processing the command: ${
+          err instanceof Error ? err.message : String(err)
+        }\n`,
+      );
+      code = 1;
+    }
+    if (code !== 0) this.exit(code);
   }
 }

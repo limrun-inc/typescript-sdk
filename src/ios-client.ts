@@ -14,6 +14,8 @@ import {
 } from './destination-tunnel-dialer';
 import { type SyncFolderResult, type FolderSyncOptions, syncFolder } from './folder-sync';
 import { createIgnoreFn } from './folder-sync-ignore';
+import { runXctestStream, type IosXctestEvent, type RunXctestRequest } from './internal/xctest-run';
+export type { IosXctestEvent, RunXctestRequest } from './internal/xctest-run';
 import { prepareAppBundlePath, watchAppArchive } from './app-archive';
 import { downloadFileToLocalPath } from './internal/download-file';
 import { sleep } from './internal/utils/sleep';
@@ -1378,6 +1380,36 @@ export type InstanceClient = {
       onSyncComplete?: FolderSyncOptions['onSyncComplete'];
     },
   ) => Promise<SyncFolderResult>;
+
+  /**
+   * Sync the output of `xcodebuild build-for-testing` (the products folder that holds the
+   * `.xctestrun`, the test bundles and their host apps) to the simulator without installing
+   * anything, so runXctest can run it. Later syncs of the same folder send only what changed.
+   * @param localProductsPath The local products folder, such as `Build/Products`
+   * @param opts.rootName Name of the folder on the simulator. Defaults to a name derived from the
+   * local path, so the same folder always syncs to the same place.
+   * @param opts.basisCacheDir Directory for the client-side folder-sync cache.
+   * @returns The root to pass to runXctest and the bytes sent.
+   */
+  syncTestProducts: (
+    localProductsPath: string,
+    opts?: { rootName?: string; basisCacheDir?: string },
+  ) => Promise<{ root: string; bytesSent: number }>;
+
+  /**
+   * Run the tests of a products tree that syncTestProducts synced, on this simulator. Yields each
+   * finished case, then the summary. When the iteration ends without a summary, the run died
+   * partway. Breaking out of the loop or aborting `opts.signal` cancels the run.
+   *
+   * @example
+   * ```typescript
+   * const { root } = await client.syncTestProducts('./Build/Products');
+   * for await (const event of client.runXctest({ root, onlyTesting: ['AppTests'] })) {
+   *   if (event.type === 'case') console.log(event.testClass, event.method, event.passed);
+   * }
+   * ```
+   */
+  runXctest: (request: RunXctestRequest, opts?: { signal?: AbortSignal }) => AsyncGenerator<IosXctestEvent>;
 
   /**
    * Register a StoreKit local-test configuration for an app on the
@@ -3228,6 +3260,33 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
     };
 
+    const syncTestProducts: InstanceClient['syncTestProducts'] = async (localProductsPath, opts) => {
+      const resolvedPath = path.resolve(localProductsPath);
+      const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+      if (!stat?.isDirectory()) {
+        throw new Error(`Test products must be a folder: ${resolvedPath}`);
+      }
+      const hash = crypto.createHash('sha1').update(resolvedPath).digest('hex').slice(0, 12);
+      const root = opts?.rootName ?? `xctest-${hash}`;
+      const result = await syncFolder(resolvedPath, {
+        apiUrl: options.apiUrl,
+        token: options.token,
+        udid: `xctest-${hash}`,
+        rootName: root,
+        // Test bundles and their host apps, not one app: the run installs what the manifest names.
+        install: false,
+        launchMode: 'None',
+        watch: false,
+        ignoreFn: () => false,
+        basisCacheDir: opts?.basisCacheDir ?? path.join(os.tmpdir(), `limsync-cache-xctest-${hash}`),
+        log: (level, msg) => logger[level](msg),
+      });
+      return { root, bytesSent: result.bytesSent ?? 0 };
+    };
+
+    const runXctest: InstanceClient['runXctest'] = (request, opts) =>
+      runXctestStream(options.apiUrl, options.token, request, opts?.signal);
+
     const lsof = (): Promise<LsofEntry[]> => {
       return sendRequest<LsofEntry[]>('listOpenFiles', { kind: 'unix' });
     };
@@ -3817,6 +3876,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       microphoneStatus,
       keepAlive,
       syncApp,
+      syncTestProducts,
+      runXctest,
       setStoreKitConfig,
       addCaCertificate,
       setBlockedDomains,
