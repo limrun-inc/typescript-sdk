@@ -57,7 +57,7 @@ export type LimrunToolsOptions<P extends Platform = Platform> = {
    * The platforms the model gets tools for. Defaults to all three. Every tool's schema goes
    * to the model on each step, so leaving out platforms the agent does not use saves tokens.
    */
-  platforms?: readonly [P, ...P[]];
+  platforms?: readonly P[];
 };
 
 /** Returned by {@link limrunTools}. */
@@ -209,6 +209,13 @@ export function limrunTools<P extends Platform = Platform>(
   options: LimrunToolsOptions<P> = {},
 ): LimrunTools<P> {
   const enabled = [...new Set<Platform>(options.platforms ?? PLATFORMS)];
+  if (!enabled.length || enabled.some((p) => !PLATFORMS.includes(p))) {
+    throw new Error(
+      `platforms must name at least one of ${PLATFORMS.join(', ')}; got ${JSON.stringify(
+        options.platforms,
+      )}.`,
+    );
+  }
   // Such as "iOS simulators and Android emulators".
   const enabledKinds = andList.format(enabled.map((p) => deviceKind[p].many));
 

@@ -368,6 +368,12 @@ describe('limrunTools', () => {
     expect(api.iosInstances.delete).not.toHaveBeenCalled();
   });
 
+  it('refuses a platforms list that names no known platform', () => {
+    expect(() => limrunTools(lim() as unknown as Limrun, { platforms: [] })).toThrow(
+      'platforms must name at least one of ios, android, macos; got [].',
+    );
+  });
+
   it('waits for a device that is still starting before connecting to it', async () => {
     vi.useFakeTimers();
     try {
