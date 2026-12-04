@@ -1748,8 +1748,8 @@ that `lim tunnel run` serves from your network:
 lim gradle build . --tunnel corp-network
 ```
 
-`--tunnel` on `lim gradle create`, `build`, `sync`, and `run` creates a fresh sandbox that becomes ready once
-the tunnel attaches. Builds and commands reach the tunnel's hosts through an HTTP proxy: Gradle and its
+`lim gradle create`, `build`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes ready once
+the tunnel attaches, and `build`, `sync`, and `run` reuse the last sandbox only when it names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy: Gradle and its
 wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
 that your build sets itself takes precedence.
 

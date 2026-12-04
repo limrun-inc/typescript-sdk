@@ -151,8 +151,8 @@ export abstract class BaseCommand extends Command {
     tunnel: Flags.string({
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, for the ' +
-        "instance this command creates. Builds reach the tunnel's hosts through an HTTP proxy. Forces a " +
-        'fresh instance and cannot be combined with --id.',
+        "instance this command creates. Builds reach the tunnel's hosts through an HTTP proxy. The last " +
+        'instance is reused only when it names the same tunnel. Cannot be combined with --id.',
     }),
   };
 
@@ -1826,18 +1826,22 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
-    if (this.autoCreateTunnel() && (providedId || envInstanceTarget('gradle'))) {
-      throw new Error('--tunnel applies at instance creation and cannot be combined with --id.');
+    const tunnel = this.autoCreateTunnel();
+    if (tunnel && (providedId || envInstanceTarget('gradle'))) {
+      throw new Error(
+        '--tunnel applies at instance creation and cannot be combined with --id or LIM_GRADLE_INSTANCE_URL.',
+      );
     }
 
     const target = this.tryResolveGradleTarget(providedId);
     // Uploads keep the selected workspace; permissions do not select an instance.
+    // A remembered instance serves --tunnel only when it names the same tunnel.
     if (
       target &&
       (this._overrideInstanceId ||
         providedId ||
         envInstanceTarget('gradle') ||
-        !(this.autoCreateInactivityTimeout() || this.autoCreateTunnel()))
+        (!this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)))
     ) {
       return target;
     }
@@ -1850,7 +1854,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneGradleInstance();
-    this.info(`No recent gradle target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent gradle target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }

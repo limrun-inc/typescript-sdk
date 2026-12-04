@@ -42,7 +42,7 @@ test('a remembered sandbox serves a build that names no tunnel', async () => {
   expect(cmd.create).not.toHaveBeenCalled();
 });
 
-test('--tunnel creates a sandbox that names it instead of reusing the remembered one', async () => {
+test('--tunnel creates a sandbox that names it when the remembered one names none', async () => {
   const cmd = command();
   await expect(cmd.resolve({ tunnel: 'corp-network' })).resolves.toEqual(created);
   expect(cmd.create).toHaveBeenCalledWith({
@@ -51,10 +51,19 @@ test('--tunnel creates a sandbox that names it instead of reusing the remembered
   });
 });
 
+test('--tunnel reuses the remembered sandbox that names the same tunnel', async () => {
+  const onTunnel = { ...remembered, spec: { tunnel: 'corp-network' } };
+  jest.mocked(loadLastGradleInstance).mockReturnValue(onTunnel as never);
+  const cmd = command();
+  await expect(cmd.resolve({ tunnel: 'corp-network' })).resolves.toEqual(onTunnel);
+  await expect(cmd.resolve({ tunnel: 'staging-network' })).resolves.toEqual(created);
+  expect(cmd.create).toHaveBeenCalledTimes(1);
+});
+
 test('--tunnel cannot pick an existing sandbox', async () => {
   const cmd = command();
   await expect(cmd.resolve({ tunnel: 'corp-network' }, remembered.id)).rejects.toThrow(
-    '--tunnel applies at instance creation and cannot be combined with --id.',
+    '--tunnel applies at instance creation and cannot be combined with --id or LIM_GRADLE_INSTANCE_URL.',
   );
   expect(cmd.create).not.toHaveBeenCalled();
 });
