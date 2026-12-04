@@ -33,6 +33,7 @@ import {
 import type {
   CameraStreamStats,
   ScreenshotData,
+  ScreenshotOptions,
   ImperativeKeyboardEvent,
   RemoteControlConnectionState,
 } from './stream-types';
@@ -2152,7 +2153,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         sendBinaryControlMessage(message);
       }
     },
-    screenshot: (display?: 'outer' | 'inner'): Promise<ScreenshotData> => {
+    screenshot: (display?: 'outer' | 'inner', options: ScreenshotOptions = {}): Promise<ScreenshotData> => {
       return new Promise<ScreenshotData>((resolve, reject) => {
         if (!currentWs || currentWs.readyState !== WebSocket.OPEN) {
           debugWarn('WebSocket not open, cannot send screenshot command.');
@@ -2163,6 +2164,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         const request = {
           type: display ? 'screenshotDisplay' : 'screenshot',
           ...(display ? { display } : {}),
+          ...(options.format ? { format: options.format } : {}),
+          ...(options.size ? { size: options.size } : {}),
           id: id,
         };
 
