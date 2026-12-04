@@ -35,7 +35,7 @@ function androidClient(dataUri = 'data:image/png;base64,cG5n') {
     getElementTree: vi.fn(async () => ({ xml: '<hierarchy/>', nodes: [] })),
     setText: vi.fn(async () => ({ textLength: 5 })),
     getConnectionState: vi.fn(() => 'connected'),
-    sendAsset: vi.fn(async () => {}),
+    installApp: vi.fn(async () => ({ packageName: 'com.example.app' })),
     adbShell: vi.fn(async (command: string) =>
       command === 'pidof' ?
         { stdout: '', stderr: '', exitCode: 1 }
@@ -309,9 +309,13 @@ describe('limrunTools', () => {
       { name: 'my-app', platform: 'android', signedDownloadUrl: 'https://signed/android' },
     ]);
 
-    await tools(api).tools.androidInstallApp.execute!({ instanceId: 'android_a', app: 'my-app' }, call);
+    const result = await tools(api).tools.androidInstallApp.execute!(
+      { instanceId: 'android_a', app: 'my-app' },
+      call,
+    );
 
-    expect(client.sendAsset).toHaveBeenCalledWith('https://signed/android');
+    expect(client.installApp).toHaveBeenCalledWith('https://signed/android', {});
+    expect(result).toEqual({ installed: 'com.example.app' });
   });
 
   it('passes an Android target without the instanceId', async () => {
