@@ -109,7 +109,9 @@ try {
 }
 ```
 
-`limrunTools()` reads `LIM_API_KEY`, or takes a `Limrun` client. The model acts with that key on every instance it can reach. `close()` disconnects from the devices and deletes the ones the model created and did not delete.
+`limrunTools()` reads `LIM_API_KEY`, or takes a `Limrun` client. The model acts with that key on every instance it can reach.
+
+Call `close()` in a `finally` block. The model can delete devices itself, but a run can end first: the step limit is reached, a call fails, the run is cancelled, or the model forgets. `close()` deletes the devices this `limrunTools()` created that are still running, leaves other devices alone, and closes the connections so your process can exit. Without it, leftover devices keep billing until their inactivity timeout.
 
 | `limrunTools().tools`                                                | What it does                                                                            |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
