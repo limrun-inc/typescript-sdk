@@ -390,8 +390,9 @@ export function limrunTools<P extends Platform = Platform>(
     }
   }
 
-  const platformTools: Record<Platform, Record<string, Tool>> = {
-    ios: {
+  // Built only for the chosen platforms.
+  const platformTools: Record<Platform, () => Record<string, Tool>> = {
+    ios: () => ({
       createIosSimulator: tool({
         description:
           'Create an iOS simulator, install any apps given, and wait until it is ready. Returns its instanceId.',
@@ -399,8 +400,8 @@ export function limrunTools<P extends Platform = Platform>(
         execute: async (input) => adopt('ios', await lim.iosInstances.create(createBody(input))),
       }),
       ...withInstanceId('ios', iosToolDefinitions, connect),
-    },
-    android: {
+    }),
+    android: () => ({
       createAndroidEmulator: tool({
         description:
           'Create an Android emulator, install any apps given, and wait until it is ready. Returns its instanceId.',
@@ -408,8 +409,8 @@ export function limrunTools<P extends Platform = Platform>(
         execute: async (input) => adopt('android', await lim.androidInstances.create(createBody(input))),
       }),
       ...withInstanceId('android', androidToolDefinitions, connect),
-    },
-    macos: {
+    }),
+    macos: () => ({
       createMacosInstance: tool({
         description:
           'Create a macOS virtual machine and wait until it is ready. Returns its instanceId. macOS is enabled per organization, and creation fails with a message where it is not.',
@@ -417,7 +418,7 @@ export function limrunTools<P extends Platform = Platform>(
         execute: async (input) => adopt('macos', await lim.macosInstances.create(createBody(input))),
       }),
       ...withInstanceId('macos', macosToolDefinitions, connect),
-    },
+    }),
   };
 
   const tools = {
@@ -477,7 +478,7 @@ export function limrunTools<P extends Platform = Platform>(
       },
     }),
 
-    ...Object.assign({}, ...enabled.map((platform) => platformTools[platform])),
+    ...Object.assign({}, ...enabled.map((platform) => platformTools[platform]())),
   } as LimrunToolSet<P>;
 
   return {
