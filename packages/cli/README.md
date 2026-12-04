@@ -1724,6 +1724,19 @@ lim gradle build . --env APP_ENV=staging
 to add files outside the source tree. Repeat the flag for multiple files. Remote
 paths starting with `~/` target the sandbox home used by builds and tool commands;
 other paths are relative to the workspace.
+
+Reach private hosts, such as an internal Maven repository or Gradle build cache, through a private tunnel
+that `lim tunnel run` serves from your network:
+
+```bash
+lim gradle build . --tunnel corp-network
+```
+
+`--tunnel` on `lim gradle create`, `build`, `sync`, and `run` creates a fresh sandbox that becomes ready once
+the tunnel attaches. Builds and commands reach the tunnel's hosts through an HTTP proxy: Gradle and its
+wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
+that your build sets itself takes precedence.
+
 Create a secret container, then save its value:
 
 ```bash
