@@ -87,16 +87,10 @@ function toDevice<C extends { getConnectionState(): string; disconnect(): void }
 }
 
 const deviceKind = {
-  ios: 'an iOS simulator',
-  android: 'an Android emulator',
-  macos: 'a macOS virtual machine',
-} satisfies Record<Platform, string>;
-
-const deviceKinds = {
-  ios: 'iOS simulators',
-  android: 'Android emulators',
-  macos: 'macOS virtual machines',
-} satisfies Record<Platform, string>;
+  ios: { one: 'an iOS simulator', many: 'iOS simulators' },
+  android: { one: 'an Android emulator', many: 'Android emulators' },
+  macos: { one: 'a macOS virtual machine', many: 'macOS virtual machines' },
+} satisfies Record<Platform, { one: string; many: string }>;
 
 function parsePlatform(instanceId: string): Platform {
   const platform = PLATFORMS.find((p) => instanceId.startsWith(`${p}_`));
@@ -106,8 +100,8 @@ function parsePlatform(instanceId: string): Platform {
   return platform;
 }
 
-const allOf = new Intl.ListFormat('en', { type: 'conjunction' });
-const oneOf = new Intl.ListFormat('en', { type: 'disjunction' });
+const andList = new Intl.ListFormat('en', { type: 'conjunction' });
+const orList = new Intl.ListFormat('en', { type: 'disjunction' });
 
 function summarize(platform: Platform, instance: Instance): InstanceSummary {
   const { state, terminationReason, errorMessage } = instance.status;
@@ -184,7 +178,7 @@ function withInstanceId(
         execute: async ({ instanceId, ...input }: { instanceId: string }, options) => {
           const platform = parsePlatform(instanceId);
           if (platform !== prefix) {
-            throw new Error(`${instanceId} is ${deviceKind[platform]}, not ${deviceKind[prefix]}.`);
+            throw new Error(`${instanceId} is ${deviceKind[platform].one}, not ${deviceKind[prefix].one}.`);
           }
           const { execute } = (await device(instanceId, options.abortSignal)).tools[name]!;
           return execute!(input, options);
@@ -214,15 +208,15 @@ export function limrunTools<P extends Platform = Platform>(
   lim: Limrun = new Limrun(),
   options: LimrunToolsOptions<P> = {},
 ): LimrunTools<P> {
-  const enabled: readonly Platform[] = options.platforms ?? PLATFORMS;
+  const enabled = [...new Set<Platform>(options.platforms ?? PLATFORMS)];
   // Such as "iOS simulators and Android emulators".
-  const enabledKinds = allOf.format(enabled.map((p) => deviceKinds[p]));
+  const enabledKinds = andList.format(enabled.map((p) => deviceKind[p].many));
 
-  function platformOf(instanceId: string): Platform {
+  function enabledPlatformOf(instanceId: string): Platform {
     const platform = parsePlatform(instanceId);
     if (!enabled.includes(platform)) {
       throw new Error(
-        `${instanceId} is ${deviceKind[platform]}, and these tools drive only ${enabledKinds}.`,
+        `${instanceId} is ${deviceKind[platform].one}, and these tools drive only ${enabledKinds}.`,
       );
     }
     return platform;
@@ -287,7 +281,7 @@ export function limrunTools<P extends Platform = Platform>(
   async function readyInstance(instanceId: string, abortSignal: AbortSignal): Promise<Instance> {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     for (;;) {
-      const instance: Instance = await platforms[platformOf(instanceId)].instances.get(instanceId, {
+      const instance: Instance = await platforms[enabledPlatformOf(instanceId)].instances.get(instanceId, {
         signal: abortSignal,
       });
       const { state, terminationReason, errorMessage } = instance.status;
@@ -328,7 +322,7 @@ export function limrunTools<P extends Platform = Platform>(
       open?.disconnect();
       devices.delete(instanceId);
     }
-    const { open } = platforms[platformOf(instanceId)];
+    const { open } = platforms[enabledPlatformOf(instanceId)];
     const response = createResponses.get(instanceId);
     createResponses.delete(instanceId);
     const opening = (async () => {
@@ -360,7 +354,7 @@ export function limrunTools<P extends Platform = Platform>(
   async function deleteInstance(instanceId: string) {
     disconnect(instanceId);
     try {
-      await platforms[platformOf(instanceId)].instances.delete(instanceId);
+      await platforms[enabledPlatformOf(instanceId)].instances.delete(instanceId);
     } catch (error) {
       // Already gone, which is what deleting asks for.
       if (!(error instanceof NotFoundError)) throw error;
@@ -432,7 +426,7 @@ export function limrunTools<P extends Platform = Platform>(
         "Read a device's state, such as creating, ready, or failed, and the error message of a device that failed to start.",
       inputSchema: z.object({ instanceId: instanceIdInput }),
       execute: async ({ instanceId }) => {
-        const platform = platformOf(instanceId);
+        const platform = enabledPlatformOf(instanceId);
         return summarize(platform, await platforms[platform].instances.get(instanceId));
       },
     }),
@@ -454,7 +448,7 @@ export function limrunTools<P extends Platform = Platform>(
     }),
 
     deleteInstance: tool({
-      description: `Delete ${oneOf.format(enabled.map((p) => deviceKind[p]))} by instanceId.`,
+      description: `Delete ${orList.format(enabled.map((p) => deviceKind[p].one))} by instanceId.`,
       inputSchema: z.object({ instanceId: instanceIdInput }),
       execute: async ({ instanceId }) => {
         await deleteInstance(instanceId);

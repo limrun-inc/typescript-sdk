@@ -128,7 +128,7 @@ macOS is enabled per organization; elsewhere `createMacosInstance` fails with a 
 
 ### Choose the platforms
 
-The model reads every tool's schema on each step. All three platforms make 50 tools, about 10k tokens; one platform makes 16 to 21 tools, about 2.5k to 5k tokens. If the agent drives only some platforms, name them:
+The model reads every tool's schema on each step, about 10k tokens for all three platforms. If the agent drives only some platforms, name them:
 
 ```ts
 import Limrun from '@limrun/api';
