@@ -212,6 +212,21 @@ describe('SimctlCompat', () => {
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(READY_ID);
   });
 
+  it('keeps a given device outside the credential folders, which the API answers with 404', async () => {
+    const given = {
+      id: READY_ID,
+      apiUrl: 'https://given.example.test',
+      token: 'given-token',
+      name: 'iPhone 16',
+    };
+    const { compat, lim, out } = setup([], { given: [given] });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
+    lim.iosInstances.delete.mockRejectedValue(new NotFoundError(404, undefined, 'not found', new Headers()));
+    expect(await compat.run(['delete', READY_UDID])).toBe(1);
+    expect(out.stderr).toContain('may use it but not delete it');
+  });
+
   it('leaves out a given device it cannot look up now', async () => {
     const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
     const { compat, lim, out } = setup([], { given: [given] });

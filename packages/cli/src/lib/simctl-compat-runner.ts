@@ -372,7 +372,7 @@ export class SimctlCompat {
   /**
    * The live instances this simctl created, found by their owner label, and those it was given;
    * other instances of the account are never devices. A given instance the API will not show is
-   * taken as ready, with its own credentials. One that cannot be looked up now is left out of
+   * taken as ready, with its own credentials, until the API says it has ended. One that cannot be looked up now is left out of
    * this command.
    */
   private async instances(): Promise<IosInstance[]> {
@@ -403,9 +403,11 @@ export class SimctlCompat {
           } catch (err) {
             // A missing or expired login is the CLI's to handle, never a device that is gone.
             if (isLoginRequiredError(err)) throw err;
-            if (err instanceof PermissionDeniedError) {
+            // Director answers 404 for an instance outside the credential's folders, and 403 to a
+            // credential that may see none; either way the device's own token still reaches it.
+            if (err instanceof PermissionDeniedError || err instanceof NotFoundError) {
               items.push(givenInstance(device));
-            } else if (!(err instanceof NotFoundError)) {
+            } else {
               unreachable.push(
                 `${instanceUdid(device.id)} (${err instanceof Error ? err.message : String(err)})`,
               );
@@ -610,7 +612,8 @@ export class SimctlCompat {
         await this.lim.iosInstances.delete(id);
       } catch (err) {
         if (isLoginRequiredError(err)) throw err;
-        if (err instanceof PermissionDeniedError) {
+        // A given device outside the credential's folders answers 404, not 403.
+        if (err instanceof PermissionDeniedError || (err instanceof NotFoundError && this.given.has(id))) {
           this.io.stderr(
             `Unable to delete device ${instanceUdid(id)}: this machine may use it but not delete it.\n`,
           );
