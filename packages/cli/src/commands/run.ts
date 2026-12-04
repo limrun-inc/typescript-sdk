@@ -18,7 +18,11 @@ import {
   type SampleKind,
   type SkillInstallResult,
 } from '../lib/onboarding';
-import { captureTelemetry, telemetryErrorCategory, type TelemetryProperties } from '../lib/telemetry';
+import {
+  captureTelemetryInBackground,
+  telemetryErrorCategory,
+  type TelemetryProperties,
+} from '../lib/telemetry';
 import { snapshotFlags } from '../lib/cache-flags';
 import { wantsRestore } from '../lib/cache';
 
@@ -90,7 +94,7 @@ export default class Run extends BaseCommand {
       this.runFailureStage = 'project_detection';
       const detection = detectProject(process.cwd());
       projectKind = detection.kind;
-      await captureTelemetry('cli_run_started', {
+      captureTelemetryInBackground('cli_run_started', {
         project_kind: projectKind,
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
@@ -131,12 +135,12 @@ export default class Run extends BaseCommand {
         await this.runSampleFlow(apiKey, allowAuthRetry);
       }
 
-      await captureTelemetry(
+      captureTelemetryInBackground(
         'cli_run_completed',
         this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
       );
     } catch (err) {
-      await captureTelemetry('cli_run_failed', {
+      captureTelemetryInBackground('cli_run_failed', {
         ...this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
         failure_stage: this.runFailureStage,
         error_category: telemetryErrorCategory(err),
