@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   AppleRelayError,
+  fetchAppleAccountSession,
   startAppleIDLogin,
   type AppleIDLoginResult,
   type AppleRelayResponse,
@@ -24,10 +25,12 @@ export const APPLE_SESSION_TTL_MS = 15 * 60 * 1000;
 const EXPIRY_GRACE_MS = 5 * 60 * 1000;
 /** How often the daemon checks that the relay WebSocket is still open. */
 const RELAY_CHECK_INTERVAL_MS = 5 * 1000;
+/**
+ * Proxies in front of the relay close a WebSocket after about 100 idle seconds, so an idle
+ * session sends a small Apple request after this long without traffic.
+ */
+const KEEPALIVE_IDLE_MS = 60 * 1000;
 
-/** macOS rejects Unix socket paths longer than 104 bytes; Linux allows 108. */
-const MAX_SOCKET_PATH = 100;
-const SOCKET_NAME_LENGTH = '/0123456789ab.sock'.length;
 const PIPE_PREFIX = '\\\\.\\pipe\\';
 /** How often a Windows session's pipe name changes. */
 const PIPE_ROTATION_MS = 5 * 60 * 1000;
@@ -44,7 +47,6 @@ export interface AppleSessionAddress {
 
 export interface AppleSessionAddressOptions {
   platform?: NodeJS.Platform;
-  env?: NodeJS.ProcessEnv;
   /** Overrides the folder for the Unix socket. */
   dir?: string;
   now?: number;
@@ -52,14 +54,18 @@ export interface AppleSessionAddressOptions {
   windowsSecret?: string;
 }
 
-/** One endpoint per registry, so staging and production sign-ins don't mix. */
+/**
+ * One endpoint per registry, so staging and production sign-ins don't mix. The endpoint depends
+ * only on the OS user, never on the shell's environment, so an agent's shell finds the session a
+ * person started in another shell even when its TMPDIR or XDG_RUNTIME_DIR differ.
+ */
 export function appleSessionAddress(
   registryEndpoint: string,
   options: AppleSessionAddressOptions = {},
 ): AppleSessionAddress {
   const platform = options.platform ?? process.platform;
   if (platform === 'win32') {
-    const secret = options.windowsSecret ?? windowsUserSecret(options.env ?? process.env);
+    const secret = options.windowsSecret ?? windowsUserSecret();
     const bucket = Math.floor((options.now ?? Date.now()) / PIPE_ROTATION_MS);
     const pipe = (bucket: number) =>
       PIPE_PREFIX +
@@ -72,38 +78,23 @@ export function appleSessionAddress(
     return { listen: running[0]!, running };
   }
   const key = crypto.createHash('sha256').update(registryEndpoint).digest('hex').slice(0, 12);
-  const socket = path.join(options.dir ?? unixSessionsDir(options.env ?? process.env), `${key}.sock`);
+  // /tmp is short enough for macOS's 104-byte socket path limit and is cleared on reboot.
+  const dir = options.dir ?? path.join('/tmp', `lim-apple-${os.userInfo().uid}`);
+  const socket = path.join(dir, `${key}.sock`);
   return { listen: socket, running: [socket] };
-}
-
-/**
- * A private per-user folder that the OS clears, so no session outlives a reboot: the login
- * session's runtime folder on Linux, else the temp folder ($TMPDIR is already per-user on
- * macOS), else /tmp when those would make the socket path too long.
- */
-function unixSessionsDir(env: NodeJS.ProcessEnv): string {
-  const fits = (dir: string) => dir.length + SOCKET_NAME_LENGTH <= MAX_SOCKET_PATH;
-  const runtime = env.XDG_RUNTIME_DIR;
-  if (runtime && path.isAbsolute(runtime) && isPrivateDir(runtime)) {
-    const dir = path.join(runtime, 'lim-apple');
-    if (fits(dir)) return dir;
-  }
-  const name = `lim-apple-${process.getuid?.() ?? os.userInfo().username}`;
-  const dir = path.join(os.tmpdir(), name);
-  return fits(dir) ? dir : path.join('/tmp', name);
 }
 
 /**
  * Pipe names are global on Windows and Node can't restrict who creates one, so another user
  * could claim a session's name first. The name is derived from details of this user's AppData
  * folders that other users can't read, which makes it hard to predict, and it rotates so that
- * seeing one session's pipe doesn't reveal the next one's.
+ * seeing one session's pipe doesn't reveal the next one's. The folders come from the account's
+ * profile rather than the environment, so every shell of the user derives the same names.
  */
-function windowsUserSecret(env: NodeJS.ProcessEnv): string {
-  const local = env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local');
-  const roaming = env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming');
-  const parts = [os.userInfo().username];
-  for (const dir of [local, roaming, path.join(local, 'Temp')]) {
+function windowsUserSecret(): string {
+  const { username, homedir } = os.userInfo();
+  const parts = [username];
+  for (const dir of [path.join(homedir, 'AppData', 'Local'), path.join(homedir, 'AppData', 'Roaming')]) {
     try {
       const stats = fs.statSync(dir, { bigint: true });
       parts.push(`${stats.ino}:${stats.birthtimeNs}`);
@@ -288,6 +279,12 @@ export interface ServeAppleSessionOptions {
   ttlMs?: number;
   graceMs?: number;
   relayCheckIntervalMs?: number;
+  /**
+   * Sends traffic over an idle relay so it stays open. Resolves false when Apple no longer
+   * accepts the session, which ends it.
+   */
+  keepAlive?: () => Promise<boolean>;
+  keepAliveIdleMs?: number;
   /** Called once the session has ended and the socket is gone. */
   onEnd: () => void;
 }
@@ -321,6 +318,8 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
   let ended = false;
   let socketInode: number | undefined;
   const timers: NodeJS.Timeout[] = [];
+  let lastRelayActivity = Date.now();
+  let keepingAlive = false;
 
   const server = net.createServer((socket) => {
     connections.add(socket);
@@ -358,7 +357,12 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
       case 'status':
         return { account, expiresAt } satisfies AppleSessionStatus;
       case 'request':
-        return relay.request(request.type, request.payload);
+        lastRelayActivity = Date.now();
+        try {
+          return await relay.request(request.type, request.payload);
+        } finally {
+          lastRelayActivity = Date.now();
+        }
       default:
         throw new Error('Unknown Apple session request.');
     }
@@ -412,7 +416,19 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
       else timers.push(setTimeout(end, graceMs));
     }, ttlMs),
     setInterval(() => {
-      if (!relayIsOpen(relay)) end();
+      if (!relayIsOpen(relay)) return end();
+      const { keepAlive } = options;
+      if (!keepAlive || keepingAlive) return;
+      if (Date.now() - lastRelayActivity < (options.keepAliveIdleMs ?? KEEPALIVE_IDLE_MS)) return;
+      keepingAlive = true;
+      keepAlive()
+        .then((valid) => {
+          lastRelayActivity = Date.now();
+          if (!valid) end();
+        }, end)
+        .finally(() => {
+          keepingAlive = false;
+        });
     }, options.relayCheckIntervalMs ?? RELAY_CHECK_INTERVAL_MS),
   );
   return { expiresAt };
@@ -556,11 +572,17 @@ export function runAppleSessionDaemon(
       const finalized = await session.finalize();
       if (finalized.status < 200 || finalized.status >= 300)
         throw new Error('Apple could not finalize the sign-in.');
+      const relay = session.relay;
       const { expiresAt } = await serve({
-        relay: session.relay,
+        relay,
         account,
         socketPath,
         replace,
+        // Reading the App Store Connect session is cheap and tells whether Apple still accepts it.
+        keepAlive: async () => {
+          const { status } = await fetchAppleAccountSession(relay);
+          return status !== 401 && status !== 403;
+        },
         onEnd: () => exit(0),
       });
       serving = true;

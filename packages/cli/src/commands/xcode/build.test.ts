@@ -218,7 +218,7 @@ test.each([undefined, 'MISSING'])(
       },
     });
     Object.defineProperty(command, 'client', { value: fake.client });
-    await expect(command.run()).rejects.toThrow('Run lim ios apple auth first');
+    await expect(command.run()).rejects.toThrow('Run lim ios apple ensure-api-key first');
     expect(resolveXcodeTargetOrCreate).not.toHaveBeenCalled();
   },
 );

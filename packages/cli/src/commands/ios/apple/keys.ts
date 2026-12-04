@@ -123,14 +123,17 @@ const downloadApiKey = appleAction({
 });
 
 const ensureApiKey = appleAction({
-  summary: "Ensure an App Store Connect API key, saved in your organization's Limrun secrets",
+  summary: "Save an App Store Connect API key for builds in your organization's Limrun secrets",
+  description:
+    'Reuses the active key the secret <team>/APP_STORE_CONNECT_API_KEY already holds; otherwise creates a key and saves it there. xcode build reads it for cloud signing and --upload-to-appstore, so the key does not stay on this computer. Cloud signing needs an ADMIN key, the default. Requires an Apple team administrator and secret write permission.',
   appStoreConnect: true,
   flags: {
-    nickname: Flags.string({ description: 'API key display name.', required: true }),
+    nickname: Flags.string({ description: 'API key display name.', default: 'Lim CLI' }),
     role: Flags.string({
       description: 'Role for the API key. Repeat for several roles.',
       options: ['ADMIN', 'APP_MANAGER', 'CUSTOMER_SUPPORT', 'DEVELOPER', 'FINANCE', 'MARKETING', 'SALES'],
       multiple: true,
+      default: ['ADMIN'],
     }),
   },
   run: async (context, flags) => {

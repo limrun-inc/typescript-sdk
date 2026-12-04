@@ -6,6 +6,7 @@ import { withAppleSession, type AppleSessionContext } from './apple-session';
 import { fakeSecretsClient } from './fake-secrets-client';
 import { LimrunSigningSecretStore } from './limrun-signing-store';
 
+import AppleAuth from '../commands/ios/apple/auth';
 import { COMMANDS as accounts } from '../commands/ios/apple/accounts';
 import { COMMANDS as bundleIds } from '../commands/ios/apple/bundle-ids';
 import { COMMANDS as keys } from '../commands/ios/apple/keys';
@@ -18,6 +19,7 @@ const AssignGroups = bundleIds['ios:apple:assign-app-groups'];
 const CreateApp = accounts['ios:apple:create-app'];
 const FindApp = accounts['ios:apple:find-app'];
 const CreateApiKey = keys['ios:apple:create-api-key'];
+const EnsureApiKey = keys['ios:apple:ensure-api-key'];
 const DownloadKey = keys['ios:apple:download-developer-key'];
 const RegenerateProfile = profiles['ios:apple:regenerate-profile'];
 const EnrollSigning = publishing['android:play:enroll-signing'];
@@ -76,6 +78,7 @@ beforeEach(async () => {
   request.mockReset();
   context = {
     relay: { request } as unknown as AppleSessionContext['relay'],
+    session: { account: 'user@example.com', expiresAt: Date.now() + 60_000 },
     team: { teamId: 'TEAM', providerId: '123' },
     store: new LimrunSigningSecretStore(vault.client),
   };
@@ -122,11 +125,21 @@ test('App Store app creation switches provider before its single mutation', asyn
 });
 
 test('unknown providers fail before App Store Connect mutations', async () => {
-  context.team = { teamId: 'TEAM' };
+  context.team = { teamId: 'TEAM', name: 'Team' };
+  request.mockResolvedValueOnce({
+    status: 200,
+    body: {
+      availableProviders: [
+        { providerId: 1, name: 'Other' },
+        { providerId: 2, name: 'Another' },
+      ],
+    },
+  });
   await expect(
     setup(CreateApp, ['--bundle-id', 'com.example.app', '--name', 'Example']).command.run(),
-  ).rejects.toThrow('provider ID');
-  expect(request).not.toHaveBeenCalled();
+  ).rejects.toThrow('Could not match team TEAM (Team) to an App Store Connect provider');
+  // Only the session read that lists the providers reached Apple.
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 test('assignment requires an explicit set or explicit clearing', async () => {
@@ -280,4 +293,23 @@ test('API key creation preserves requested roles and visibility', async () => {
     roles: ['DEVELOPER'],
     allAppsVisible: false,
   });
+});
+
+test('apple auth only signs in and reports the session', async () => {
+  const outputResult = jest.fn();
+  const { command } = setup(AppleAuth as unknown as typeof Command, []);
+  command.outputResult = outputResult;
+  await command.run();
+  expect(jest.mocked(withAppleSession).mock.lastCall![4]).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(vault.client.secrets.create).not.toHaveBeenCalled();
+  expect(outputResult).toHaveBeenCalledWith(
+    { account: 'user@example.com', expiresAt: new Date(context.session.expiresAt).toISOString() },
+    expect.stringContaining('Signed in to Apple as user@example.com'),
+  );
+});
+
+test('ensure-api-key defaults to an ADMIN key for builds', async () => {
+  const { flags } = await Parser.parse([], { flags: EnsureApiKey.flags });
+  expect(flags).toMatchObject({ nickname: 'Lim CLI', role: ['ADMIN'] });
 });

@@ -62,27 +62,22 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('on macOS and Linux the socket lives in a per-user temp folder, short enough for macOS', () => {
-  const env = { XDG_RUNTIME_DIR: undefined };
-  const { listen, running } = appleSessionAddress('https://a.test', { platform: 'darwin', env });
-  expect(running).toEqual([listen]);
-  expect(listen).not.toBe(appleSessionAddress('https://b.test', { platform: 'darwin', env }).listen);
-  expect(path.basename(listen)).toMatch(/^[0-9a-f]{12}\.sock$/);
-  expect(path.basename(path.dirname(listen))).toBe(`lim-apple-${process.getuid!()}`);
-  expect([os.tmpdir(), '/tmp']).toContain(path.dirname(path.dirname(listen)));
-  expect(listen.length).toBeLessThanOrEqual(100);
-});
-
-test('on Linux the socket prefers the private runtime folder', () => {
-  const runtime = path.join(dir, 'run');
-  fs.mkdirSync(runtime, { mode: 0o700 });
-  const env = { XDG_RUNTIME_DIR: runtime };
-  expect(path.dirname(appleSessionAddress('https://a.test', { platform: 'linux', env }).listen)).toBe(
-    path.join(runtime, 'lim-apple'),
-  );
-  // A runtime folder others can enter is ignored.
-  fs.chmodSync(runtime, 0o755);
-  expect(appleSessionAddress('https://a.test', { platform: 'linux', env }).listen).not.toContain(runtime);
+test('on macOS and Linux the socket path depends only on the user, not the shell environment', () => {
+  const env = { ...process.env };
+  const before = appleSessionAddress('https://a.test', { platform: 'darwin' });
+  try {
+    // Agent shells often run with their own TMPDIR and without XDG_RUNTIME_DIR.
+    process.env.TMPDIR = path.join(dir, 'agent-tmp');
+    process.env.XDG_RUNTIME_DIR = path.join(dir, 'run');
+    expect(appleSessionAddress('https://a.test', { platform: 'linux' })).toEqual(before);
+  } finally {
+    process.env = env;
+  }
+  expect(before.running).toEqual([before.listen]);
+  expect(path.dirname(before.listen)).toBe(`/tmp/lim-apple-${os.userInfo().uid}`);
+  expect(path.basename(before.listen)).toMatch(/^[0-9a-f]{12}\.sock$/);
+  expect(before.listen).not.toBe(appleSessionAddress('https://b.test', { platform: 'darwin' }).listen);
+  expect(before.listen.length).toBeLessThan(104);
 });
 
 test('on Windows the pipe name is per user and registry, and rotates', () => {
@@ -161,6 +156,34 @@ test('expires after the TTL, letting a running command finish first', async () =
   running.close();
   await waitFor(() => onEnd.mock.calls.length === 1);
   expect(relay.close).toHaveBeenCalled();
+});
+
+test('keeps an idle relay open and ends when Apple drops the session', async () => {
+  const keepAlive = jest.fn(async () => true);
+  const { relay, onEnd } = await serve({ keepAlive, keepAliveIdleMs: 50, relayCheckIntervalMs: 10 });
+  await waitFor(() => keepAlive.mock.calls.length >= 2);
+  expect(onEnd).not.toHaveBeenCalled();
+  // Commands count as traffic, so a busy session sends no keepalive.
+  const session = (await connectAppleSession(socketPath))!;
+  keepAlive.mockClear();
+  for (let i = 0; i < 6; i++) {
+    await session.relay.request('provisioning');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  expect(keepAlive).not.toHaveBeenCalled();
+  session.close();
+  keepAlive.mockResolvedValue(false);
+  await waitFor(() => onEnd.mock.calls.length === 1);
+  expect(relay.close).toHaveBeenCalled();
+  expect(fs.existsSync(socketPath)).toBe(false);
+});
+
+test('ends when a keepalive fails', async () => {
+  const keepAlive = jest.fn(async () => {
+    throw new AppleRelayError('Apple relay WebSocket closed');
+  });
+  const { onEnd } = await serve({ keepAlive, keepAliveIdleMs: 20, relayCheckIntervalMs: 10 });
+  await waitFor(() => onEnd.mock.calls.length === 1);
 });
 
 test('ends when the relay WebSocket closes', async () => {

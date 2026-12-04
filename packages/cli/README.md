@@ -146,17 +146,24 @@ lim android play auth
 ```
 
 Apple sign-in prompts for your Apple Account password and verification code in
-the terminal. It creates or reuses an App Store Connect API key with the `ADMIN`
-role for signing and uploads. You must be an administrator of the Apple team.
-Use `--team-id` to select a team, or choose one at the prompt. The Apple password
-is never saved.
-
-After you sign in, a background `lim` process keeps the Apple session open for
-15 minutes, so other `lim ios apple` commands run without asking again. The
-session stays in that process's memory and is never saved. Commands reach it
-through a socket in a private temporary folder (`$XDG_RUNTIME_DIR` on Linux when
-set), or a named pipe on Windows. Pass `--account` with another Apple Account to
+the terminal and changes nothing in your account. The Apple password is never
+saved. After you sign in, a background `lim` process keeps the Apple session open for
+15 minutes, so other `lim ios apple` commands run without asking again, from
+any shell your user opens on that computer, including an agent's non-interactive
+shell. The session stays in that process's memory and is never saved. Commands
+reach it through a socket in `/tmp/lim-apple-<uid>`, a folder only your user can
+open, or a named pipe on Windows. Pass `--account` with another Apple Account to
 sign in again as that account.
+
+Builds sign and upload with an App Store Connect API key saved in your
+organization's Limrun secrets. Save one with:
+
+```bash
+lim ios apple ensure-api-key --team-id <team>
+```
+
+It reuses the active key the secret already holds, or creates an `ADMIN` key.
+You must be an administrator of the Apple team.
 
 Google sign-in uses the bundled Limrun Desktop OAuth client. Run the command on
 the same computer as your browser. The signed-in account needs publishing access

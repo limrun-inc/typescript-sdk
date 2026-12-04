@@ -132,7 +132,7 @@ export function cloudSigningFlagsProblem(
     if (!saved.hasIssuer) {
       return `Cloud signing needs a team API key, but ${saved.target.slice(
         5,
-      )} has no issuer ID. Run lim ios apple auth to save a team key.`;
+      )} has no issuer ID. Run lim ios apple ensure-api-key to save a team key.`;
     }
   } else {
     if (!flags['asc-key-id'] && !saved?.keyId) missing.push('--asc-key-id');
