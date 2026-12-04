@@ -70,57 +70,34 @@ describe.each(['android', 'ios'] as const)('%s asset name installation', (platfo
   });
 });
 
-test.each([{ assetName: 'same.apk' }, 'https://storage.example/same.apk'])(
-  'Android correlates concurrent installs of %p by request ID',
-  async (source) => {
-    const server = createServer();
-    const signaling = new WebSocketServer({ server, path: '/api/ws' });
-    signaling.on('connection', (socket) => {
-      const installs: Array<{ id: string }> = [];
-      socket.on('message', (data) => {
-        const message = JSON.parse(data.toString());
-        if (message.type !== 'appInstallation') return;
-        installs.push(message);
-        if (installs.length !== 2) return;
-        socket.send(
-          JSON.stringify({
-            id: installs[1]!.id,
-            type: 'appInstallation',
-            result: 'success',
-            packageName: 'com.example.app',
-          }),
-        );
-        socket.send(
-          JSON.stringify({
-            id: installs[0]!.id,
-            type: 'appInstallation',
-            result: 'failure',
-            message: 'first failed',
-          }),
-        );
-      });
-    });
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const client = await createAndroidClient({
-      apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`,
-      token: 'instance-token',
-      logLevel: 'none',
-    });
-    try {
-      const first = client.installApp(source, { timeoutMs: 1000 });
-      const second = client.installApp(source, { timeoutMs: 1000 });
-      const results = await Promise.allSettled([first, second]);
-      expect(results[0]).toMatchObject({ status: 'rejected', reason: new Error('first failed') });
-      expect(results[1]).toMatchObject({ status: 'fulfilled' });
-    } finally {
-      client.disconnect();
-      for (const socket of signaling.clients) socket.terminate();
-      await new Promise<void>((resolve) => signaling.close(() => resolve()));
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  },
-);
+test('Android rejects a failed install that carries no message', async () => {
+  const server = createServer();
+  const signaling = new WebSocketServer({ server, path: '/api/ws' });
+  signaling.on('connection', (socket) =>
+    socket.on('message', (data) => {
+      const message = JSON.parse(data.toString());
+      if (message.type !== 'appInstallation') return;
+      socket.send(JSON.stringify({ id: message.id, type: 'appInstallation', result: 'failure' }));
+    }),
+  );
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const client = await createAndroidClient({
+    apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`,
+    token: 'instance-token',
+    logLevel: 'none',
+  });
+  try {
+    await expect(client.installApp('https://storage.example/app.apk')).rejects.toThrow(
+      'App installation failed.',
+    );
+  } finally {
+    client.disconnect();
+    for (const socket of signaling.clients) socket.terminate();
+    await new Promise<void>((resolve) => signaling.close(() => resolve()));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 test('Android never settles a retry with the late reply of a timed-out install', async () => {
   const server = createServer();

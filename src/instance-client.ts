@@ -1165,7 +1165,7 @@ type CommandResultMap = {
   scrollElement: ScrollResult;
   openUrl: OpenUrlResult;
   launchApp: LaunchAppResult;
-  appInstallation: { packageName?: string };
+  appInstallation: { result: 'success' | 'failure'; packageName?: string };
   terminateApp: { packageName?: string };
   watchApp: { packageName?: string };
   unwatchApp: EmptyCommandResult;
@@ -2126,19 +2126,21 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       installOptions?: AppInstallationOptions,
     ): Promise<AppInstallationResult> => {
       const fields = assetSourceFields(source);
-      const { packageName } = await sendRequest(
+      const md5 = installOptions?.md5;
+      if ('assetName' in fields && md5) {
+        throw new Error('md5 applies to URLs only; a named asset uses its stored checksum.');
+      }
+      const target = 'url' in fields ? { urls: [fields.url], ...(md5 && { md5List: [md5] }) } : fields;
+      const reply = await sendRequest(
         'appInstallation',
-        {
-          ...('url' in fields ?
-            { urls: [fields.url], ...(installOptions?.md5 && { md5List: [installOptions.md5] }) }
-          : fields),
-          ...(installOptions?.launchMode && { launchMode: installOptions.launchMode }),
-        },
+        { ...target, ...(installOptions?.launchMode && { launchMode: installOptions.launchMode }) },
         installOptions?.timeoutMs ?? 120_000,
       );
-      if (!packageName)
+      if (reply.result !== 'success') throw new Error('App installation failed.');
+      if (!reply.packageName) {
         throw new Error('The instance installed the app but did not report its package name.');
-      return { packageName };
+      }
+      return { packageName: reply.packageName };
     };
 
     const syncApp: InstanceClient['syncApp'] = async (apkPath, syncOpts) => {
