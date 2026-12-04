@@ -196,6 +196,7 @@ export {
   type MacosSyncResult,
   type MacosFileEntry,
   type PullResult,
+  MacosSnapshotEncryptionUnsupportedError,
 } from './resources/macos-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {
