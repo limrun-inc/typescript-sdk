@@ -7,9 +7,10 @@ import {
 } from '@limrun/apple-auth';
 import prompts from 'prompts';
 import {
-  appleSessionSocketPath,
+  appleSessionAddress,
   connectAppleSession,
   signInAppleSession,
+  type AppleSessionAddress,
   type AppleSessionConnection,
 } from './apple-session-daemon';
 
@@ -40,10 +41,10 @@ const promptOptions = {
 
 /** The running session for this registry, unless it belongs to another account than --account. */
 async function runningSession(
-  socketPath: string,
+  address: AppleSessionAddress,
   account: string | undefined,
 ): Promise<AppleSessionConnection | undefined> {
-  const session = await connectAppleSession(socketPath);
+  const session = await connectAppleSession(address.running);
   if (!session) return undefined;
   try {
     const status = await session.status();
@@ -56,7 +57,7 @@ async function runningSession(
 async function signIn(
   relayToken: () => Promise<string>,
   flags: AppleSessionFlags,
-  socketPath: string,
+  address: AppleSessionAddress,
 ): Promise<void> {
   if (!process.stdin.isTTY) throw new Error('Apple sign-in requires an interactive terminal.');
   const answers = await prompts(
@@ -82,7 +83,7 @@ async function signIn(
       token: await relayToken(),
       account: flags.account ?? answers.account,
       password: answers.password,
-      socketPath,
+      address,
       verificationCode: async () => {
         const { code } = await prompts(
           {
@@ -113,11 +114,11 @@ export async function withAppleSession<T>(
   action: (context: AppleSessionContext) => Promise<T>,
   selectTeam = true,
 ): Promise<T> {
-  const socketPath = appleSessionSocketPath(flags['registry-endpoint']);
-  let session = await runningSession(socketPath, flags.account);
+  const address = appleSessionAddress(flags['registry-endpoint']);
+  let session = await runningSession(address, flags.account);
   if (!session) {
-    await signIn(relayToken, flags, socketPath);
-    session = await connectAppleSession(socketPath);
+    await signIn(relayToken, flags, address);
+    session = await connectAppleSession(address.listen);
     if (!session) throw new Error('The Apple session ended right after sign-in. Try again.');
   }
   try {

@@ -6,7 +6,7 @@ import { connectAppleSession, signInAppleSession, type AppleSessionConnection } 
 jest.mock('prompts', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@limrun/apple-auth', () => ({ listAppleTeams: jest.fn() }));
 jest.mock('./apple-session-daemon', () => ({
-  appleSessionSocketPath: () => '/tmp/apple.sock',
+  appleSessionAddress: () => ({ listen: '/tmp/apple.sock', running: ['/tmp/apple.sock'] }),
   connectAppleSession: jest.fn(),
   signInAppleSession: jest.fn(),
 }));
@@ -57,7 +57,7 @@ test('signs in through the session daemon and disconnects after a failed operati
       account: 'user@example.com',
       password: 'private-password',
       token: 'token',
-      socketPath: '/tmp/apple.sock',
+      address: { listen: '/tmp/apple.sock', running: ['/tmp/apple.sock'] },
     }),
   );
   expect(close).toHaveBeenCalledTimes(1);

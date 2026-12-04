@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AppleRelayError } from '@limrun/apple-auth';
 import {
-  appleSessionSocketPath,
+  appleSessionAddress,
   connectAppleSession,
   runAppleSessionDaemon,
   serveAppleSession,
@@ -51,7 +51,7 @@ const waitFor = async (check: () => boolean) => {
 beforeEach(() => {
   // Unix socket paths are short; the default macOS tmpdir leaves enough room for this one.
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'las-'));
-  socketPath = appleSessionSocketPath('https://registry.example.test', path.join(dir, 'apple'));
+  socketPath = appleSessionAddress('https://registry.example.test', { dir: path.join(dir, 'apple') }).listen;
 });
 afterEach(async () => {
   // End any session a test left running so its timers don't hold Jest open.
@@ -62,13 +62,47 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('the socket lives in a per-user temp folder and stays short enough for macOS', () => {
-  const socket = appleSessionSocketPath('https://a.test');
-  expect(socket).not.toBe(appleSessionSocketPath('https://b.test'));
-  expect(path.basename(socket)).toMatch(/^[0-9a-f]{12}\.sock$/);
-  expect(path.basename(path.dirname(socket))).toBe(`lim-apple-${process.getuid!()}`);
-  expect([os.tmpdir(), '/tmp']).toContain(path.dirname(path.dirname(socket)));
-  expect(socket.length).toBeLessThanOrEqual(100);
+test('on macOS and Linux the socket lives in a per-user temp folder, short enough for macOS', () => {
+  const env = { XDG_RUNTIME_DIR: undefined };
+  const { listen, running } = appleSessionAddress('https://a.test', { platform: 'darwin', env });
+  expect(running).toEqual([listen]);
+  expect(listen).not.toBe(appleSessionAddress('https://b.test', { platform: 'darwin', env }).listen);
+  expect(path.basename(listen)).toMatch(/^[0-9a-f]{12}\.sock$/);
+  expect(path.basename(path.dirname(listen))).toBe(`lim-apple-${process.getuid!()}`);
+  expect([os.tmpdir(), '/tmp']).toContain(path.dirname(path.dirname(listen)));
+  expect(listen.length).toBeLessThanOrEqual(100);
+});
+
+test('on Linux the socket prefers the private runtime folder', () => {
+  const runtime = path.join(dir, 'run');
+  fs.mkdirSync(runtime, { mode: 0o700 });
+  const env = { XDG_RUNTIME_DIR: runtime };
+  expect(path.dirname(appleSessionAddress('https://a.test', { platform: 'linux', env }).listen)).toBe(
+    path.join(runtime, 'lim-apple'),
+  );
+  // A runtime folder others can enter is ignored.
+  fs.chmodSync(runtime, 0o755);
+  expect(appleSessionAddress('https://a.test', { platform: 'linux', env }).listen).not.toContain(runtime);
+});
+
+test('on Windows the pipe name is per user and registry, and rotates', () => {
+  const at = (now: number, options: { windowsSecret?: string; endpoint?: string } = {}) =>
+    appleSessionAddress(options.endpoint ?? 'https://a.test', {
+      platform: 'win32',
+      windowsSecret: options.windowsSecret ?? 'secret',
+      now,
+    });
+  const start = 1_000 * 5 * 60 * 1000;
+  const address = at(start);
+  expect(address.listen).toMatch(/^\\\\\.\\pipe\\lim-apple-[0-9a-f]{32}$/);
+  expect(address.running[0]).toBe(address.listen);
+  expect(at(start + 60_000).listen).toBe(address.listen);
+  expect(at(start, { endpoint: 'https://b.test' }).listen).not.toBe(address.listen);
+  expect(at(start, { windowsSecret: 'other user' }).listen).not.toBe(address.listen);
+  // The name changes every 5 minutes, and a session started just under 15 minutes ago is still found.
+  expect(at(start + 5 * 60_000).listen).not.toBe(address.listen);
+  const signedIn = start + 5 * 60_000 - 1;
+  expect(at(signedIn + 15 * 60_000 - 1).running).toContain(at(signedIn).listen);
 });
 
 test('refuses a session folder other users can reach', async () => {
@@ -109,6 +143,13 @@ test('returns undefined when no session is running', async () => {
   expect(await connectAppleSession(socketPath)).toBeUndefined();
 });
 
+test('connects to whichever endpoint has a session', async () => {
+  await serve();
+  const session = (await connectAppleSession([path.join(dir, 'apple', 'missing.sock'), socketPath]))!;
+  expect((await session.status()).account).toBe('user@example.com');
+  session.close();
+});
+
 test('expires after the TTL, letting a running command finish first', async () => {
   const { relay, onEnd } = await serve({ ttlMs: 100, graceMs: 10_000 });
   const running = (await connectAppleSession(socketPath))!;
@@ -140,6 +181,15 @@ test('a new sign-in replaces the running session', async () => {
   session.close();
 });
 
+test('a sign-in on a new endpoint ends the session on the old one', async () => {
+  const oldPath = path.join(dir, 'apple', 'old.sock');
+  const first = await serve({ socketPath: oldPath });
+  const second = await serve({ replace: [socketPath, oldPath] });
+  expect(first.onEnd).toHaveBeenCalled();
+  expect(fs.existsSync(oldPath)).toBe(false);
+  expect(second.onEnd).not.toHaveBeenCalled();
+});
+
 test('end signs out and frees the socket', async () => {
   const { relay, onEnd } = await serve();
   const session = (await connectAppleSession(socketPath))!;
@@ -168,11 +218,26 @@ test('signs in through the child, sending the code only when Apple asks for it',
   const child = new FakeChild();
   const verificationCode = jest.fn(async () => '123456');
   const signedIn = signInAppleSession(
-    { registryApiUrl: 'r', token: 't', account: 'a', password: 'p', socketPath: 's', verificationCode },
+    {
+      registryApiUrl: 'r',
+      token: 't',
+      account: 'a',
+      password: 'p',
+      address: { listen: 's', running: ['s', 'old'] },
+      verificationCode,
+    },
     () => child,
   );
   expect(child.sent).toEqual([
-    { type: 'login', registryApiUrl: 'r', token: 't', account: 'a', password: 'p', socketPath: 's' },
+    {
+      type: 'login',
+      registryApiUrl: 'r',
+      token: 't',
+      account: 'a',
+      password: 'p',
+      socketPath: 's',
+      replace: ['s', 'old'],
+    },
   ]);
   child.emit('message', { type: 'code' });
   await waitFor(() => child.sent.length === 2);
@@ -193,7 +258,7 @@ test('stops the child when sign-in fails', async () => {
       token: 't',
       account: 'a',
       password: 'p',
-      socketPath: 's',
+      address: { listen: 's', running: ['s'] },
       verificationCode: jest.fn(),
     },
     () => child,
@@ -239,6 +304,7 @@ test('the daemon signs in, then serves the session', async () => {
     account: 'user@example.com',
     password: 'p',
     socketPath,
+    replace: ['old'],
   });
   await waitFor(() => sent.length === 1);
   expect(sent[0]).toEqual({ type: 'code' });
@@ -252,7 +318,7 @@ test('the daemon signs in, then serves the session', async () => {
   await waitFor(() => sent.length === 2);
   expect(finishTwoFactor).toHaveBeenCalledWith('123456');
   expect(serve).toHaveBeenCalledWith(
-    expect.objectContaining({ relay, account: 'user@example.com', socketPath }),
+    expect.objectContaining({ relay, account: 'user@example.com', socketPath, replace: ['old'] }),
   );
   expect(sent[1]).toEqual({ type: 'ready', expiresAt: 42 });
   // The command disconnecting after sign-in leaves the daemon running.
@@ -273,6 +339,7 @@ test('the daemon exits when the command leaves before sign-in finishes', async (
     account: 'a',
     password: 'p',
     socketPath,
+    replace: ['old'],
   });
   await waitFor(() => login.mock.calls.length === 1);
   await new Promise((resolve) => setImmediate(resolve));
@@ -295,6 +362,7 @@ test('the daemon reports a failed sign-in and exits', async () => {
     account: 'a',
     password: 'p',
     socketPath,
+    replace: ['old'],
   });
   await waitFor(() => exit.mock.calls.length === 1);
   expect(sent).toEqual([{ type: 'error', error: 'Apple SRP complete failed', relaySessionId: 'relay-9' }]);
