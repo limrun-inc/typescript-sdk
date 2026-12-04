@@ -151,8 +151,9 @@ saved. After you sign in, a background `lim` process keeps the Apple session ope
 15 minutes, so other `lim ios apple` commands run without asking again, from
 any shell your user opens on that computer, including an agent's non-interactive
 shell. The session stays in that process's memory and is never saved. Commands
-reach it through a socket in `/tmp/lim-apple-<uid>`, a folder only your user can
-open, or a named pipe on Windows. Pass `--account` with another Apple Account to
+reach it through a socket in a folder only your user can open: the per-user
+temporary folder on macOS, `/run/user/<uid>` on Linux, or `/tmp/lim-apple-<uid>`
+when neither exists. On Windows they use a named pipe. Pass `--account` with another Apple Account to
 sign in again as that account.
 
 Builds sign and upload with an App Store Connect API key saved in your

@@ -127,7 +127,7 @@ const createApiKey = appleAction({
         .then((numbers) => numbers[0])
         // The vendor number only serves sales reports and needs finance access; never block the key on it.
         .catch(() => undefined);
-      await apple.putAppStoreConnectApiKeySecret(context.store, secret, {
+      const data: apple.AppStoreConnectApiKeySecretData = {
         privateKeyP8Base64: Buffer.from(downloaded.privateKeyPem).toString('base64'),
         keyId,
         issuerId: downloaded.issuerId,
@@ -135,7 +135,15 @@ const createApiKey = appleAction({
         roles: roles.join(','),
         nickname: flags.nickname,
         teamID: teamId,
-      });
+      };
+      // Never replace a secret someone saved under this name since the check above.
+      const saved = await context.store.create(
+        apple.APP_STORE_CONNECT_API_KEY_SECRET_TYPE,
+        secret,
+        Object.fromEntries(Object.entries(data).filter(([, value]) => value)) as Record<string, string>,
+      );
+      if (!saved.created)
+        throw new Error(`the secret ${secret} was saved by someone else meanwhile and is kept`);
       return { keyId, secret, issuerId: downloaded.issuerId };
     } catch (error) {
       throw new Error(

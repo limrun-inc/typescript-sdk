@@ -6,6 +6,7 @@ import { AppleRelayError } from '@limrun/apple-auth';
 import {
   appleSessionAddress,
   connectAppleSession,
+  prepareAppleSessionAddress,
   runAppleSessionDaemon,
   serveAppleSession,
   signInAppleSession,
@@ -64,20 +65,43 @@ afterEach(async () => {
 
 test('on macOS and Linux the socket path depends only on the user, not the shell environment', () => {
   const env = { ...process.env };
-  const before = appleSessionAddress('https://a.test', { platform: 'darwin' });
+  const before = appleSessionAddress('https://a.test');
   try {
     // Agent shells often run with their own TMPDIR and without XDG_RUNTIME_DIR.
     process.env.TMPDIR = path.join(dir, 'agent-tmp');
     process.env.XDG_RUNTIME_DIR = path.join(dir, 'run');
-    expect(appleSessionAddress('https://a.test', { platform: 'linux' })).toEqual(before);
+    expect(appleSessionAddress('https://a.test')).toEqual(before);
   } finally {
     process.env = env;
   }
-  expect(before.running).toEqual([before.listen]);
-  expect(path.dirname(before.listen)).toBe(`/tmp/lim-apple-${os.userInfo().uid}`);
+  expect(before.running.at(-1)).toBe(`/tmp/lim-apple-${os.userInfo().uid}/${path.basename(before.listen)}`);
   expect(path.basename(before.listen)).toMatch(/^[0-9a-f]{12}\.sock$/);
-  expect(before.listen).not.toBe(appleSessionAddress('https://b.test', { platform: 'darwin' }).listen);
-  expect(before.listen.length).toBeLessThan(104);
+  expect(before.listen).not.toBe(appleSessionAddress('https://b.test').listen);
+  for (const endpoint of before.running) expect(endpoint.length).toBeLessThan(104);
+});
+
+test('prefers the private folder of the user and falls back to /tmp', () => {
+  const base = path.join(dir, 'private');
+  fs.mkdirSync(base, { mode: 0o700 });
+  const address = appleSessionAddress('https://a.test', { platform: 'linux', privateBase: base });
+  expect(address.listen).toBe(path.join(base, 'lim-apple', path.basename(address.listen)));
+  expect(address.running).toEqual([
+    address.listen,
+    `/tmp/lim-apple-${os.userInfo().uid}/${path.basename(address.listen)}`,
+  ]);
+  const fallback = appleSessionAddress('https://a.test', { platform: 'linux', privateBase: null });
+  expect(fallback.running).toEqual([address.running[1]]);
+});
+
+test('a socket folder others can open fails before sign-in', () => {
+  const taken = path.join(dir, 'taken');
+  fs.mkdirSync(taken, { mode: 0o777 });
+  fs.chmodSync(taken, 0o777);
+  const address = { listen: path.join(taken, 'a.sock'), running: [path.join(taken, 'a.sock')] };
+  expect(() => prepareAppleSessionAddress(address)).toThrow('belongs to another user or others can open it');
+  const fresh = path.join(dir, 'fresh', 'a.sock');
+  prepareAppleSessionAddress({ listen: fresh, running: [fresh] });
+  expect(fs.statSync(path.dirname(fresh)).mode & 0o777).toBe(0o700);
 });
 
 test('on Windows the pipe name is per user and registry, and rotates', () => {
@@ -103,7 +127,7 @@ test('on Windows the pipe name is per user and registry, and rotates', () => {
 test('refuses a session folder other users can reach', async () => {
   fs.mkdirSync(path.dirname(socketPath), { mode: 0o755 });
   fs.chmodSync(path.dirname(socketPath), 0o755);
-  await expect(serve()).rejects.toThrow('not a private folder');
+  await expect(serve()).rejects.toThrow('others can open it');
   expect(await connectAppleSession(socketPath)).toBeUndefined();
 });
 
@@ -176,6 +200,30 @@ test('keeps an idle relay open and ends when Apple drops the session', async () 
   await waitFor(() => onEnd.mock.calls.length === 1);
   expect(relay.close).toHaveBeenCalled();
   expect(fs.existsSync(socketPath)).toBe(false);
+});
+
+test('sends no keepalive while a request is in flight', async () => {
+  const keepAlive = jest.fn(async () => true);
+  const { relay } = await serve({ keepAlive, keepAliveIdleMs: 20, relayCheckIntervalMs: 5 });
+  let finish!: () => void;
+  relay.request.mockImplementationOnce(
+    () =>
+      new Promise(
+        (resolve) =>
+          (finish = () =>
+            resolve({ status: 200, statusText: 'OK', body: { type: 'provisioning', payload: undefined } })),
+      ),
+  );
+  const session = (await connectAppleSession(socketPath))!;
+  const pending = session.relay.request('provisioning');
+  await waitFor(() => relay.request.mock.calls.length === 1);
+  keepAlive.mockClear();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(keepAlive).not.toHaveBeenCalled();
+  finish();
+  await pending;
+  session.close();
+  await waitFor(() => keepAlive.mock.calls.length >= 1);
 });
 
 test('ends when a keepalive fails', async () => {

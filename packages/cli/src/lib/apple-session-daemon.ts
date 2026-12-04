@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   AppleRelayError,
   fetchAppleAccountSession,
@@ -49,6 +49,8 @@ export interface AppleSessionAddressOptions {
   platform?: NodeJS.Platform;
   /** Overrides the folder for the Unix socket. */
   dir?: string;
+  /** Overrides the user's private base folder; null means there is none. */
+  privateBase?: string | null;
   now?: number;
   /** Overrides the per-user value Windows pipe names are derived from. */
   windowsSecret?: string;
@@ -78,10 +80,43 @@ export function appleSessionAddress(
     return { listen: running[0]!, running };
   }
   const key = crypto.createHash('sha256').update(registryEndpoint).digest('hex').slice(0, 12);
-  // /tmp is short enough for macOS's 104-byte socket path limit and is cleared on reboot.
-  const dir = options.dir ?? path.join('/tmp', `lim-apple-${os.userInfo().uid}`);
-  const socket = path.join(dir, `${key}.sock`);
-  return { listen: socket, running: [socket] };
+  const base = options.privateBase !== undefined ? options.privateBase : userPrivateBase(platform);
+  // Another user can create a folder in /tmp first, so it is only the fallback. /tmp is short
+  // enough for macOS's 104-byte socket path limit and is cleared on reboot.
+  const dirs =
+    options.dir ?
+      [options.dir]
+    : [...(base ? [path.join(base, 'lim-apple')] : []), path.join('/tmp', `lim-apple-${os.userInfo().uid}`)];
+  const running = dirs.map((dir) => path.join(dir, `${key}.sock`));
+  return { listen: running[0]!, running };
+}
+
+/**
+ * A folder only this user can enter, found without the shell's environment: macOS's per-user
+ * temporary folder (what TMPDIR normally points to), or the login session's /run/user/<uid> on
+ * Linux.
+ */
+function userPrivateBase(platform: NodeJS.Platform): string | undefined {
+  let dir: string | undefined;
+  if (platform === 'darwin') {
+    try {
+      dir = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    } catch {}
+  } else if (platform === 'linux') {
+    dir = `/run/user/${os.userInfo().uid}`;
+  }
+  return dir && isPrivateDir(dir) ? path.resolve(dir) : undefined;
+}
+
+/**
+ * Makes the socket folder of a sign-in, so a folder another user took fails before the user
+ * types a password.
+ */
+export function prepareAppleSessionAddress(address: AppleSessionAddress): void {
+  if (!isPipe(address.listen)) ensurePrivateDir(path.dirname(address.listen));
 }
 
 /**
@@ -266,7 +301,9 @@ function relayIsOpen(relay: unknown): boolean {
 function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!isPrivateDir(dir))
-    throw new Error(`${dir} is not a private folder of this user. Remove it and sign in again.`);
+    throw new Error(
+      `${dir} belongs to another user or others can open it, so the Apple session cannot use it. Remove it, or ask an administrator to, then sign in again.`,
+    );
 }
 
 export interface ServeAppleSessionOptions {
@@ -320,6 +357,7 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
   const timers: NodeJS.Timeout[] = [];
   let lastRelayActivity = Date.now();
   let keepingAlive = false;
+  let inFlight = 0;
 
   const server = net.createServer((socket) => {
     connections.add(socket);
@@ -357,10 +395,11 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
       case 'status':
         return { account, expiresAt } satisfies AppleSessionStatus;
       case 'request':
-        lastRelayActivity = Date.now();
+        inFlight++;
         try {
           return await relay.request(request.type, request.payload);
         } finally {
+          inFlight--;
           lastRelayActivity = Date.now();
         }
       default:
@@ -418,7 +457,8 @@ export async function serveAppleSession(options: ServeAppleSessionOptions): Prom
     setInterval(() => {
       if (!relayIsOpen(relay)) return end();
       const { keepAlive } = options;
-      if (!keepAlive || keepingAlive) return;
+      // A command's request in flight is activity too; never probe beside it.
+      if (!keepAlive || keepingAlive || inFlight > 0) return;
       if (Date.now() - lastRelayActivity < (options.keepAliveIdleMs ?? KEEPALIVE_IDLE_MS)) return;
       keepingAlive = true;
       keepAlive()

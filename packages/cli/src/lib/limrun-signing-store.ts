@@ -293,7 +293,7 @@ function checkType(metadata: SecretMetadata, type: string): void {
   }
 }
 
-type StoreMethods = Pick<LimrunSigningSecretStore, 'get' | 'put' | 'list' | 'delete'>;
+type StoreMethods = Pick<LimrunSigningSecretStore, 'get' | 'put' | 'create' | 'list' | 'delete'>;
 
 /**
  * Run each secret call through the command's login retry. Store writes happen after an Apple or
@@ -307,6 +307,7 @@ export function withAuthRetries(
   return {
     get: (type, name) => withAuth(() => store().get(type, name)),
     put: (type, name, data) => withAuth(() => store().put(type, name, data)),
+    create: (type, name, data) => withAuth(() => store().create(type, name, data)),
     list: () => withAuth(() => store().list()),
     delete: (type, name) => withAuth(() => store().delete(type, name)),
   };

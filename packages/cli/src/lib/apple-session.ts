@@ -7,9 +7,11 @@ import {
   type SigningSecretStore,
 } from '@limrun/apple-auth';
 import prompts from 'prompts';
+import type { LimrunSigningSecretStore } from './limrun-signing-store';
 import {
   appleSessionAddress,
   connectAppleSession,
+  prepareAppleSessionAddress,
   signInAppleSession,
   type AppleSessionAddress,
   type AppleSessionConnection,
@@ -26,13 +28,16 @@ export const appleSessionFlags = {
     default: 'https://registry.limrun.com',
   }),
 };
+/** Secret storage that can also save a value only when the name is still free. */
+export type AppleSecretStore = SigningSecretStore & Pick<LimrunSigningSecretStore, 'create'>;
+
 export interface AppleSessionContext {
   relay: AppleRelayWebSocketClient;
   /** The signed-in Apple Account and when its session ends, in epoch milliseconds. */
   session: { account: string; expiresAt: number };
   team?: AppleTeam;
   /** The organization's Limrun secret storage; Apple keys and certificates land there. */
-  store: SigningSecretStore;
+  store: AppleSecretStore;
 }
 type AppleSessionFlags = { account?: string; 'team-id'?: string; 'registry-endpoint': string };
 
@@ -63,6 +68,8 @@ async function signIn(
   address: AppleSessionAddress,
 ): Promise<void> {
   if (!process.stdin.isTTY) throw new Error('Apple sign-in requires an interactive terminal.');
+  // Fail on an unusable socket folder before the user types a password.
+  prepareAppleSessionAddress(address);
   const answers = await prompts(
     [
       {
@@ -112,7 +119,7 @@ async function signIn(
  */
 export async function withAppleSession<T>(
   relayToken: () => Promise<string>,
-  store: SigningSecretStore,
+  store: AppleSecretStore,
   flags: AppleSessionFlags,
   action: (context: AppleSessionContext) => Promise<T>,
   selectTeam = true,

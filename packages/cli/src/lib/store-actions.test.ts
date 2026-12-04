@@ -333,6 +333,28 @@ test('API key creation saves the key in secret storage and returns its name', as
   });
 });
 
+test('API key creation keeps a secret saved under its name meanwhile', async () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nAAA\n-----END PRIVATE KEY-----\n';
+  const store = new LimrunSigningSecretStore(vault.client);
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } })
+    .mockImplementationOnce(async () => {
+      // Someone saves a key under the same name while this one is being created.
+      await store.put('appStoreConnectApiKey', 'TEAM/APP_STORE_CONNECT_API_KEY', {
+        keyId: 'OTHER',
+        privateKeyP8Base64: 'other',
+      });
+      return { status: 201, body: { data: { id: 'KEY' } } };
+    })
+    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY', attributes: { privateKey: pem } } } })
+    .mockResolvedValue({ status: 200, body: {} });
+  await expect(setup(CreateApiKey, ['--nickname', 'Lim CLI']).command.run()).rejects.toThrow(
+    'saving it failed: the secret TEAM/APP_STORE_CONNECT_API_KEY was saved by someone else meanwhile',
+  );
+  expect(vault.value('TEAM/APP_STORE_CONNECT_API_KEY')).toMatchObject({ keyId: 'OTHER' });
+});
+
 test('API key creation refuses a taken secret name before creating a key', async () => {
   await new LimrunSigningSecretStore(vault.client).put('appStoreConnectApiKey', 'TEAM/RELEASE', {
     keyId: 'OLD',

@@ -8,6 +8,7 @@ jest.mock('@limrun/apple-auth', () => ({ listAppleTeams: jest.fn(), fetchAppleAc
 jest.mock('./apple-session-daemon', () => ({
   appleSessionAddress: () => ({ listen: '/tmp/apple.sock', running: ['/tmp/apple.sock'] }),
   connectAppleSession: jest.fn(),
+  prepareAppleSessionAddress: jest.fn(),
   signInAppleSession: jest.fn(),
 }));
 const tty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
