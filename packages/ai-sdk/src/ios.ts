@@ -2,9 +2,9 @@ import type { Ios, LaunchAppMode } from '@limrun/api';
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import {
-  appInput,
+  appDefinitions,
   appSource,
-  appSummaries,
+  appTools,
   direction,
   launchMode,
   screenshotOutput,
@@ -152,27 +152,9 @@ export const iosToolDefinitions = {
     description: 'Open a web URL in Safari, or a deeplink in the app that handles it.',
     inputSchema: z.object({ url: z.string() }),
   },
-  installApp: {
-    description:
-      'Install an app on the iOS simulator. The archive is a zip or tar.gz of a simulator .app folder. Returns its bundle ID.',
-    inputSchema: z.object({
-      app: appInput,
-      launchMode: launchMode.describe(
-        'Launch the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
-      ),
-    }),
-  },
-  listApps: {
-    description: 'List the apps installed on the iOS simulator.',
-    inputSchema: z.object({}),
-  },
   launchApp: {
     description: 'Launch an installed app by bundle ID.',
     inputSchema: z.object({ bundleId: z.string(), mode: launchMode }),
-  },
-  terminateApp: {
-    description: 'Stop a running app by bundle ID.',
-    inputSchema: z.object({ bundleId: z.string() }),
   },
   softReset: {
     description:
@@ -187,10 +169,6 @@ export const iosToolDefinitions = {
       service: privacyService,
       status: z.enum(['granted', 'denied', 'limited', 'critical', 'unset']),
     }),
-  },
-  appLogTail: {
-    description: "Read the last lines of an app's combined stdout and stderr.",
-    inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
   },
   deviceInfo: {
     description:
@@ -221,6 +199,13 @@ export const iosToolDefinitions = {
       'Run xcrun simctl with these arguments and return its exit code and output. Name the simulator booted, for example ["ui", "booted", "appearance", "dark"], ["location", "booted", "set", "37.33,-122.03"], or ["status_bar", "booted", "override", "--time", "9:41"]. Limrun allows a subset of simctl, such as ui, location, status_bar, push, privacy, addmedia, uninstall, pbcopy, and pbpaste, and refuses the rest.',
     inputSchema: z.object({ args: z.array(z.string()).min(1), timeoutSeconds }),
   },
+  ...appDefinitions({
+    installApp:
+      'Install an app on the iOS simulator. The archive is a zip or tar.gz of a simulator .app folder. Returns its bundle ID.',
+    listApps: 'List the apps installed on the iOS simulator.',
+    terminateApp: 'Stop a running app by bundle ID.',
+    appLogTail: "Read the last lines of an app's combined stdout and stderr.",
+  }),
   ...recordingDefinitions,
 } satisfies Record<keyof IosTools, ToolDefinition>;
 
@@ -260,36 +245,11 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
       },
     }),
 
-    installApp: tool({
-      ...d.installApp,
-      execute: async ({ app, launchMode }) => {
-        const { source, md5 } = await resolveApp(app);
-        const { bundleId } = await client.installApp(source, {
-          ...(md5 && { md5 }),
-          ...(launchMode && { launchMode }),
-        });
-        return { installed: bundleId };
-      },
-    }),
-
-    listApps: tool({
-      ...d.listApps,
-      execute: async () => appSummaries(await client.listApps()),
-    }),
-
     launchApp: tool({
       ...d.launchApp,
       execute: async ({ bundleId, mode }) => {
         await client.launchApp(bundleId, mode);
         return { launched: bundleId };
-      },
-    }),
-
-    terminateApp: tool({
-      ...d.terminateApp,
-      execute: async ({ bundleId }) => {
-        await client.terminateApp(bundleId);
-        return { terminated: bundleId };
       },
     }),
 
@@ -304,11 +264,6 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
         await client.setPermission(bundleId, service, status);
         return { set: `${service} ${status} for ${bundleId}` };
       },
-    }),
-
-    appLogTail: tool({
-      ...d.appLogTail,
-      execute: async ({ bundleId, lines }) => ({ logs: tail(await client.appLogTail(bundleId, lines)) }),
     }),
 
     deviceInfo: tool({
@@ -362,6 +317,8 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
         }
       },
     }),
+
+    ...appTools(client, resolveApp, d),
 
     ...recordingTools(
       (options) => client.startRecording(options),
