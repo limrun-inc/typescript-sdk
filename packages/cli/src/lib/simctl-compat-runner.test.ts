@@ -2,10 +2,17 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { EventEmitter } from 'events';
-import { NotFoundError } from '@limrun/api';
+import { NotFoundError, PermissionDeniedError } from '@limrun/api';
 import type { IosInstance } from '@limrun/api/resources/ios-instances';
 import type { DeviceDetails } from './simctl-compat';
-import { SimctlCompat, certificatePem, deviceArgIndex, type SimctlCompatDeps } from './simctl-compat-runner';
+import {
+  SimctlCompat,
+  certificatePem,
+  deviceArgIndex,
+  loadGivenDevices,
+  type GivenDevice,
+  type SimctlCompatDeps,
+} from './simctl-compat-runner';
 
 const READY_ID = 'ios_euna_01h455vb4pex5vsknk084sn02q';
 const READY_UDID = '01890A5D-AC96-774B-BCCE-B302099A8057';
@@ -38,6 +45,7 @@ function execution(code: number, stdout = '', stderr = '') {
 function setup(
   instances: IosInstance[],
   details: Record<string, DeviceDetails> = Object.fromEntries(instances.map((i) => [i.metadata.id, {}])),
+  { given = [], refused = [] }: { given?: GivenDevice[]; refused?: string[] } = {},
 ) {
   const fetched = new Set<string>();
   const client = {
@@ -53,6 +61,7 @@ function setup(
     iosInstances: {
       // A starting instance is ready by the second time it is fetched.
       get: jest.fn(async (id: string) => {
+        if (refused.includes(id)) throw new PermissionDeniedError(403, undefined, 'denied', new Headers());
         const found = instances.find((i) => i.metadata.id === id);
         if (!found) throw new NotFoundError(404, undefined, 'not found', new Headers());
         if (!fetched.has(id)) {
@@ -62,7 +71,9 @@ function setup(
         return { ...found, status: { ...found.status, state: 'ready' as const } };
       }),
       create: jest.fn(async () => instance(OTHER_ID, 'ready', 'New')),
-      delete: jest.fn(async () => {}),
+      delete: jest.fn(async (id: string) => {
+        if (refused.includes(id)) throw new PermissionDeniedError(403, undefined, 'denied', new Headers());
+      }),
     },
   };
   let saved = { ...details };
@@ -74,6 +85,7 @@ function setup(
     },
     registerCreated: jest.fn(),
     forgetDeleted: jest.fn(),
+    givenDevices: () => given,
     sleep: jest.fn(async () => {}),
   };
   const out = { stdout: '', stderr: '', stdin: Buffer.from('') };
@@ -125,6 +137,44 @@ describe('SimctlCompat', () => {
     expect(await compat.run(['delete', 'all'])).toBe(0);
     expect(lim.iosInstances.delete).toHaveBeenCalledTimes(1);
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
+    expect(saved()).toEqual({});
+  });
+
+  it('drives a given device with its own credentials when the API will not show it', async () => {
+    const given = {
+      id: READY_ID,
+      apiUrl: 'https://given.example.test',
+      token: 'given-token',
+      name: 'iPhone 16',
+    };
+    const { compat, deps, out, saved } = setup([], {}, { given: [given], refused: [READY_ID] });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
+    expect(saved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(await compat.run(['listapps', 'booted'])).toBe(0);
+    expect(deps.connect).toHaveBeenLastCalledWith({
+      id: READY_ID,
+      type: 'ios',
+      apiUrl: 'https://given.example.test',
+      token: 'given-token',
+    });
+    expect(await compat.run(['delete', READY_UDID])).toBe(1);
+    expect(out.stderr).toContain('may use it but not delete it');
+  });
+
+  it('takes a given device the API shows from the API, with the given credentials', async () => {
+    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
+    const { compat, lim, deps } = setup([instance(READY_ID, 'ready', 'CI iPhone')], {}, { given: [given] });
+    expect(await compat.run(['listapps', 'booted'])).toBe(0);
+    expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
+    expect(await compat.run(['delete', 'all'])).toBe(0);
+    expect(lim.iosInstances.delete).toHaveBeenCalledWith(READY_ID);
+  });
+
+  it('drops a created device this machine can no longer reach', async () => {
+    const { compat, out, saved } = setup([instance(READY_ID, 'ready')], undefined, { refused: [READY_ID] });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).not.toContain(READY_UDID);
     expect(saved()).toEqual({});
   });
 
@@ -273,6 +323,27 @@ describe('device details', () => {
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(deps.connect).toHaveBeenCalledTimes(1);
     expect(deps.loadDetails()[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+  });
+});
+
+describe('given devices', () => {
+  it('reads valid entries and gives none without a file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-test-'));
+    try {
+      const file = path.join(dir, 'devices.json');
+      expect(loadGivenDevices(file)).toEqual([]);
+      expect(loadGivenDevices(undefined)).toEqual([]);
+      const valid = { id: READY_ID, apiUrl: 'https://a.example.test', token: 't' };
+      fs.writeFileSync(
+        file,
+        JSON.stringify({ devices: [valid, { id: 'android_x', apiUrl: 'u', token: 't' }, { id: OTHER_ID }] }),
+      );
+      expect(loadGivenDevices(file)).toEqual([valid]);
+      fs.writeFileSync(file, '{');
+      expect(() => loadGivenDevices(file)).toThrow(/Unable to read LIM_SIMCTL_DEVICES_FILE/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

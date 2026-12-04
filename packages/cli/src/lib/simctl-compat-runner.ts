@@ -7,7 +7,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { NotFoundError, type Ios } from '@limrun/api';
+import { NotFoundError, PermissionDeniedError, type Ios } from '@limrun/api';
 import type Limrun from '@limrun/api';
 import type { IosInstance } from '@limrun/api/resources/ios-instances';
 import { iosDeviceSelection } from './ios-device-selection';
@@ -54,7 +54,8 @@ const DETAILS_CONCURRENCY = 8;
 
 export const SIMCTL_COMPAT_USAGE = `usage: simctl [--set <path>] [--profiles <path>] <subcommand> ...
 
-Devices are the Limrun iOS instances simctl create made on this machine.
+Devices are the Limrun iOS instances simctl create made on this machine, and those
+LIM_SIMCTL_DEVICES_FILE gives.
 
 Subcommands:
 \tlist          List devices, device types, runtimes, or device pairs.
@@ -87,8 +88,47 @@ export type SimctlCompatDeps = {
   registerCreated: (instance: IosInstance) => void;
   /** Drops local state of a deleted instance: its daemon session and last-instance records. */
   forgetDeleted: (instanceId: string) => void;
+  /** Instances given with their credentials, which are devices as if this machine created them. */
+  givenDevices: () => GivenDevice[];
   sleep: (ms: number) => Promise<void>;
 };
+
+/** An instance handed to simctl with its credentials, such as the simulator an Xcode sandbox is attached to. */
+export type GivenDevice = { id: string; apiUrl: string; token: string; name?: string };
+
+/**
+ * Names a JSON file of devices given to simctl, `{"devices": [{"id", "apiUrl", "token", "name"}]}`.
+ * They are devices as if this machine created them, and simctl drives them with their own token
+ * even where the API key or workload token cannot read them.
+ */
+export const GIVEN_DEVICES_FILE_ENV = 'LIM_SIMCTL_DEVICES_FILE';
+
+/** Reads the devices the file in LIM_SIMCTL_DEVICES_FILE gives; none without one. */
+export function loadGivenDevices(file = process.env[GIVEN_DEVICES_FILE_ENV]): GivenDevice[] {
+  if (!file) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    // A missing file gives no devices: whoever wrote it has nothing to give right now.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new SimctlCompatError(
+      `Unable to read ${GIVEN_DEVICES_FILE_ENV} (${file}): ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+      SIMCTL_EXIT.failure,
+    );
+  }
+  const devices = (parsed as { devices?: unknown })?.devices;
+  if (!Array.isArray(devices)) return [];
+  return devices.filter(
+    (device): device is GivenDevice =>
+      typeof device?.id === 'string' &&
+      device.id.startsWith('ios_') &&
+      typeof device.apiUrl === 'string' &&
+      typeof device.token === 'string',
+  );
+}
 
 const DETAILS_FILE = path.join(os.homedir(), '.lim', 'simctl-created-devices.json');
 
@@ -152,6 +192,29 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
       while (next < items.length) await fn(items[next++]!);
     }),
   );
+}
+
+/** A given device's instance, with its credentials and, without a display name, its given name. */
+function withGivenCredentials(instance: IosInstance, device: GivenDevice): IosInstance {
+  return {
+    ...instance,
+    metadata: { ...instance.metadata, displayName: instance.metadata.displayName || device.name },
+    status: { ...instance.status, apiUrl: device.apiUrl, token: device.token },
+  };
+}
+
+/** A given device the API will not show: running, as whoever gave it says. */
+function givenInstance(device: GivenDevice): IosInstance {
+  return {
+    metadata: {
+      id: device.id,
+      createdAt: '',
+      organizationId: '',
+      ...(device.name ? { displayName: device.name } : {}),
+    },
+    spec: {} as IosInstance['spec'],
+    status: { state: 'ready', apiUrl: device.apiUrl, token: device.token },
+  } as IosInstance;
 }
 
 /** simctl boot options that may take their value as the next argument. */
@@ -252,24 +315,34 @@ export class SimctlCompat {
   // ---------- devices ----------
 
   /**
-   * The live instances this machine created, fetched one by one; other instances of the account
-   * are never devices. An instance leaves the record once the API says it has ended.
+   * The live instances this machine created or was given, fetched one by one; other instances of
+   * the account are never devices. A given instance the API will not show is taken as ready, with
+   * its own credentials. A created one leaves the record once the API says it has ended or that
+   * this machine can no longer reach it.
    */
   private async instances(): Promise<IosInstance[]> {
     if (!this.instanceList) {
+      const given = new Map(this.deps.givenDevices().map((device) => [device.id, device]));
+      const ids = new Set([...Object.keys(this.deps.loadDetails()), ...given.keys()]);
       const items: IosInstance[] = [];
       const ended: string[] = [];
-      await mapLimit(Object.keys(this.deps.loadDetails()), DETAILS_CONCURRENCY, async (id) => {
+      await mapLimit([...ids], DETAILS_CONCURRENCY, async (id) => {
+        const device = given.get(id);
         try {
           const instance = await this.lim.iosInstances.get(id);
           if (instance.status.state === 'terminated' || instance.status.state === 'terminating') {
             ended.push(id);
           } else {
-            items.push(instance);
+            items.push(device ? withGivenCredentials(instance, device) : instance);
           }
         } catch (err) {
-          if (!(err instanceof NotFoundError)) throw err;
-          ended.push(id);
+          if (err instanceof PermissionDeniedError && device) {
+            items.push(givenInstance(device));
+          } else if (err instanceof NotFoundError || err instanceof PermissionDeniedError) {
+            ended.push(id);
+          } else {
+            throw err;
+          }
         }
       });
       if (ended.length > 0) {
@@ -316,9 +389,8 @@ export class SimctlCompat {
     });
     if (Object.keys(reports).length > 0) {
       this.updateRecord((record) => {
-        for (const [id, reported] of Object.entries(reports)) {
-          if (record[id]) record[id] = { ...record[id], ...reported };
-        }
+        // A given device enters the record here, so its details are not asked for again.
+        for (const [id, reported] of Object.entries(reports)) record[id] = { ...record[id], ...reported };
       });
     }
     return instances.map((instance) => simDevice(instance, details[instance.metadata.id]));
@@ -467,6 +539,14 @@ export class SimctlCompat {
       try {
         await this.lim.iosInstances.delete(instance.metadata.id);
       } catch (err) {
+        if (err instanceof PermissionDeniedError) {
+          throw new SimctlCompatError(
+            `Unable to delete device ${instanceUdid(
+              instance.metadata.id,
+            )}: this machine may use it but not delete it.`,
+            SIMCTL_EXIT.failure,
+          );
+        }
         if (!(err instanceof NotFoundError)) throw err;
       }
       this.updateRecord((record) => {
