@@ -156,14 +156,15 @@ open, or a named pipe on Windows. Pass `--account` with another Apple Account to
 sign in again as that account.
 
 Builds sign and upload with an App Store Connect API key saved in your
-organization's Limrun secrets. Save one with:
+organization's Limrun secrets. Create one with:
 
 ```bash
-lim ios apple ensure-api-key --team-id <team>
+lim ios apple create-api-key --team-id <team> --nickname "Lim CLI" --role ADMIN
 ```
 
-It reuses the active key the secret already holds, or creates an `ADMIN` key.
-You must be an administrator of the Apple team.
+It saves the key as the secret `<team>/APP_STORE_CONNECT_API_KEY`, which builds
+for that team find themselves, and prints the secret name. Pass `--secret-name`
+to save it under another name. You must be an administrator of the Apple team.
 
 Google sign-in uses the bundled Limrun Desktop OAuth client. Run the command on
 the same computer as your browser. The signed-in account needs publishing access

@@ -148,7 +148,9 @@ export async function appleStoreSecrets(
     missing.push({
       need: 'App Store Connect API key',
       reason: 'xcode build --upload-to-appstore and cloud signing need it.',
-      command: `lim ios apple ensure-api-key${filters.teamId ? ` --team-id ${filters.teamId}` : ''}`,
+      command: `lim ios apple create-api-key${
+        filters.teamId ? ` --team-id ${filters.teamId}` : ''
+      } --nickname "Lim CLI" --role ADMIN`,
     });
   } else if (!filters.teamId && new Set(keys.map(secretTeam)).size > 1) {
     missing.push({

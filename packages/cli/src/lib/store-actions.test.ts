@@ -19,7 +19,6 @@ const AssignGroups = bundleIds['ios:apple:assign-app-groups'];
 const CreateApp = accounts['ios:apple:create-app'];
 const FindApp = accounts['ios:apple:find-app'];
 const CreateApiKey = keys['ios:apple:create-api-key'];
-const EnsureApiKey = keys['ios:apple:ensure-api-key'];
 const DownloadKey = keys['ios:apple:download-developer-key'];
 const RegenerateProfile = profiles['ios:apple:regenerate-profile'];
 const EnrollSigning = publishing['android:play:enroll-signing'];
@@ -278,23 +277,6 @@ test('app lookup reports an absent app explicitly', async () => {
   expect(outputJson).toHaveBeenCalledWith({ app: null });
 });
 
-test('API key creation preserves requested roles and visibility', async () => {
-  request
-    .mockResolvedValueOnce({ status: 200, body: {} })
-    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY' } } });
-  await setup(CreateApiKey, [
-    '--nickname',
-    'Release key',
-    '--role',
-    'DEVELOPER',
-    '--no-all-apps-visible',
-  ]).command.run();
-  expect(request.mock.calls[1][1].payload.data.attributes).toMatchObject({
-    roles: ['DEVELOPER'],
-    allAppsVisible: false,
-  });
-});
-
 test('apple auth only signs in and reports the session', async () => {
   const outputResult = jest.fn();
   const { command } = setup(AppleAuth as unknown as typeof Command, []);
@@ -309,7 +291,56 @@ test('apple auth only signs in and reports the session', async () => {
   );
 });
 
-test('ensure-api-key defaults to an ADMIN key for builds', async () => {
-  const { flags } = await Parser.parse([], { flags: EnsureApiKey.flags });
-  expect(flags).toMatchObject({ nickname: 'Lim CLI', role: ['ADMIN'] });
+test('API key creation saves the key in secret storage and returns its name', async () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nAAA\n-----END PRIVATE KEY-----\n';
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } })
+    .mockResolvedValueOnce({ status: 201, body: { data: { id: 'KEY' } } })
+    .mockResolvedValueOnce({
+      status: 200,
+      body: {
+        data: { id: 'KEY', attributes: { privateKey: pem } },
+        included: [{ type: 'providers', id: '1', attributes: { publicProviderId: 'ISSUER' } }],
+      },
+    })
+    .mockRejectedValueOnce(new Error('no finance access'));
+  const { command, outputJson } = setup(CreateApiKey, [
+    '--nickname',
+    'Lim CLI',
+    '--role',
+    'ADMIN',
+    '--no-all-apps-visible',
+  ]);
+  await command.run();
+  expect(request.mock.calls[2][1].payload.data.attributes).toMatchObject({
+    nickname: 'Lim CLI',
+    roles: ['ADMIN'],
+    allAppsVisible: false,
+  });
+  expect(vault.value('TEAM/APP_STORE_CONNECT_API_KEY')).toMatchObject({
+    keyId: 'KEY',
+    issuerId: 'ISSUER',
+    roles: 'ADMIN',
+    nickname: 'Lim CLI',
+    teamID: 'TEAM',
+    privateKeyP8Base64: Buffer.from(pem).toString('base64'),
+  });
+  expect(outputJson).toHaveBeenCalledWith({
+    keyId: 'KEY',
+    secret: 'TEAM/APP_STORE_CONNECT_API_KEY',
+    issuerId: 'ISSUER',
+  });
+});
+
+test('API key creation refuses a taken secret name before creating a key', async () => {
+  await new LimrunSigningSecretStore(vault.client).put('appStoreConnectApiKey', 'TEAM/RELEASE', {
+    keyId: 'OLD',
+    privateKeyP8Base64: 'x',
+  });
+  request.mockResolvedValueOnce({ status: 200, body: {} });
+  await expect(
+    setup(CreateApiKey, ['--nickname', 'Lim CLI', '--secret-name', 'TEAM/RELEASE']).command.run(),
+  ).rejects.toThrow('The secret TEAM/RELEASE already exists');
+  expect(request).toHaveBeenCalledTimes(1);
 });

@@ -239,7 +239,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'upload-to-appstore': Flags.boolean({
       description:
-        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Signs with Apple cloud signing (app-store-connect) unless --signing-method or manual signing flags are given. Uses the key saved by lim ios apple ensure-api-key, --asc-key-secret, or --asc-key-id with --asc-key.',
+        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Signs with Apple cloud signing (app-store-connect) unless --signing-method or manual signing flags are given. Uses the key saved by lim ios apple create-api-key, --asc-key-secret, or --asc-key-id with --asc-key.',
       default: false,
     }),
     'asc-app-id': Flags.string({
@@ -261,7 +261,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'asc-key-secret': Flags.string({
       description:
-        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple ensure-api-key saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
+        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple create-api-key saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
     }),
     'asc-wait-timeout': Flags.integer({
       description:
@@ -374,7 +374,7 @@ export default class XcodeBuild extends BaseCommand {
       this.appleCredentials = await this.withAuth(() => resolveAppleCredentials(flags, this.client));
       if (!this.appleCredentials && !hasASCCredentialFlags(flags)) {
         this.error(
-          'Run lim ios apple ensure-api-key first, or provide --asc-key-secret, or --asc-key-id and --asc-key.',
+          'Save an App Store Connect key first (lim ios apple secrets shows how), or provide --asc-key-secret, or --asc-key-id and --asc-key.',
         );
       }
     } else if (flags['asc-key-secret'] !== undefined) {
@@ -770,7 +770,7 @@ export default class XcodeBuild extends BaseCommand {
     const key = this.appleCredentials;
     if (!key) {
       this.error(
-        'Run lim ios apple ensure-api-key first, or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
+        'Save an App Store Connect key first (lim ios apple secrets shows how), or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
       );
     }
     return {
