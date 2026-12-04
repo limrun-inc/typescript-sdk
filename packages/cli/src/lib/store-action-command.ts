@@ -16,16 +16,15 @@ export function appleAction<F extends Interfaces.FlagInput>(input: {
     static summary = input.summary;
     static description =
       input.description ??
-      'Uses a fresh interactive Apple session. Results are JSON; private downloads require --output.';
+      'Signs in to Apple, or reuses a sign-in from the last 15 minutes. Results are JSON; private downloads require --output.';
     static flags = { ...BaseCommand.baseFlags, ...appleSessionFlags, ...input.flags };
     async run(): Promise<void> {
       const { flags } = await this.parse(this.constructor as typeof Command);
       this.setParsedFlags(flags);
-      const { token } = await this.withAuth(() =>
-        this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] }),
-      );
       const result = await withAppleSession(
-        token,
+        async () =>
+          (await this.withAuth(() => this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] })))
+            .token,
         withAuthRetries(
           () => new LimrunSigningSecretStore(this.client),
           (fn) => this.withAuth(fn),
