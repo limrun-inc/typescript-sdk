@@ -22,17 +22,18 @@ describe.each(['android', 'ios'] as const)('%s asset name installation', (platfo
         if (message.type === 'deviceInfo') {
           socket.send(JSON.stringify({ type: 'deviceInfoResult', id: message.id, udid: 'simulator' }));
         }
-        if (!['asset', 'appInstallation'].includes(message.type)) return;
+        if (message.type !== 'appInstallation') return;
         requests.push(message);
         const denied = message.assetName === 'denied.apk';
         socket.send(
           JSON.stringify({
-            type: platform === 'ios' ? 'appInstallationResult' : 'assetResult',
+            type: platform === 'ios' ? 'appInstallationResult' : 'appInstallation',
             id: message.id,
             url: message.url,
             assetName: message.assetName,
             result: denied ? 'failure' : 'success',
             bundleId: 'com.example.app',
+            packageName: 'com.example.app',
             ...(denied && { error: 'asset read denied', message: 'asset read denied' }),
           }),
         );
@@ -47,15 +48,19 @@ describe.each(['android', 'ios'] as const)('%s asset name installation', (platfo
       logLevel: 'none',
     });
     try {
-      const install = 'installApp' in client ? client.installApp : client.sendAsset;
       await client.installAppByName('team/app:prod+版本.zip');
-      await install('https://storage.example/app.zip');
-      await expect(install({ assetName: 'denied.apk' })).rejects.toThrow('asset read denied');
+      const installed = await client.installApp('https://storage.example/app.zip', { md5: 'abc' });
+      await expect(client.installApp({ assetName: 'denied.apk' })).rejects.toThrow('asset read denied');
       expect(requests[0]).toMatchObject({ assetName: 'team/app:prod+版本.zip' });
       expect(requests[0]).not.toHaveProperty('url');
-      expect(requests[1]).toMatchObject({ url: 'https://storage.example/app.zip' });
       expect(requests[1]).not.toHaveProperty('assetName');
-      if (platform === 'android') expect(requests[0]!['id']).not.toBe(requests[2]!['id']);
+      if (platform === 'android') {
+        expect(requests[0]).not.toHaveProperty('urls');
+        expect(requests[1]).toMatchObject({ urls: ['https://storage.example/app.zip'], md5List: ['abc'] });
+        expect(installed).toEqual({ packageName: 'com.example.app' });
+      } else {
+        expect(requests[1]).toMatchObject({ url: 'https://storage.example/app.zip', md5: 'abc' });
+      }
     } finally {
       client.disconnect();
       for (const socket of signaling.clients) socket.terminate();
@@ -71,15 +76,27 @@ test.each([{ assetName: 'same.apk' }, 'https://storage.example/same.apk'])(
     const server = createServer();
     const signaling = new WebSocketServer({ server, path: '/api/ws' });
     signaling.on('connection', (socket) => {
-      const installs: Array<{ id: string; assetName: string }> = [];
+      const installs: Array<{ id: string }> = [];
       socket.on('message', (data) => {
         const message = JSON.parse(data.toString());
-        if (message.type !== 'asset') return;
+        if (message.type !== 'appInstallation') return;
         installs.push(message);
         if (installs.length !== 2) return;
-        socket.send(JSON.stringify({ ...installs[1], type: 'assetResult', result: 'success' }));
         socket.send(
-          JSON.stringify({ ...installs[0], type: 'assetResult', result: 'failure', message: 'first failed' }),
+          JSON.stringify({
+            id: installs[1]!.id,
+            type: 'appInstallation',
+            result: 'success',
+            packageName: 'com.example.app',
+          }),
+        );
+        socket.send(
+          JSON.stringify({
+            id: installs[0]!.id,
+            type: 'appInstallation',
+            result: 'failure',
+            message: 'first failed',
+          }),
         );
       });
     });
@@ -91,8 +108,8 @@ test.each([{ assetName: 'same.apk' }, 'https://storage.example/same.apk'])(
       logLevel: 'none',
     });
     try {
-      const first = client.sendAsset(source, 1000);
-      const second = client.sendAsset(source, 1000);
+      const first = client.installApp(source, { timeoutMs: 1000 });
+      const second = client.installApp(source, { timeoutMs: 1000 });
       const results = await Promise.allSettled([first, second]);
       expect(results[0]).toMatchObject({ status: 'rejected', reason: new Error('first failed') });
       expect(results[1]).toMatchObject({ status: 'fulfilled' });
@@ -105,33 +122,32 @@ test.each([{ assetName: 'same.apk' }, 'https://storage.example/same.apk'])(
   },
 );
 
-test.each(['legacy', 'stale-id'] as const)('Android handles %s URL replies', async (mode) => {
+test('Android never settles a retry with the late reply of a timed-out install', async () => {
   const server = createServer();
   const signaling = new WebSocketServer({ server, path: '/api/ws' });
-  const installs: Array<{ id: string; url: string }> = [];
+  const installs: Array<{ id: string }> = [];
   signaling.on('connection', (socket) =>
     socket.on('message', (data) => {
       const message = JSON.parse(data.toString());
-      if (message.type !== 'asset') return;
+      if (message.type !== 'appInstallation') return;
       installs.push(message);
       if (installs.length !== 2) return;
-      if (mode === 'legacy') {
-        socket.send(
-          JSON.stringify({
-            type: 'assetResult',
-            url: message.url,
-            result: 'failure',
-            message: 'first failed',
-          }),
-        );
-        socket.send(JSON.stringify({ type: 'assetResult', url: message.url, result: 'success' }));
-      } else {
-        // A late ID-bearing reply must never fall back to the retry's identical URL.
-        socket.send(JSON.stringify({ ...installs[0], type: 'assetResult', result: 'success' }));
-        socket.send(
-          JSON.stringify({ ...installs[1], type: 'assetResult', result: 'failure', message: 'retry failed' }),
-        );
-      }
+      socket.send(
+        JSON.stringify({
+          id: installs[0]!.id,
+          type: 'appInstallation',
+          result: 'success',
+          packageName: 'com.example.app',
+        }),
+      );
+      socket.send(
+        JSON.stringify({
+          id: installs[1]!.id,
+          type: 'appInstallation',
+          result: 'failure',
+          message: 'retry failed',
+        }),
+      );
     }),
   );
   server.listen(0, '127.0.0.1');
@@ -143,15 +159,8 @@ test.each(['legacy', 'stale-id'] as const)('Android handles %s URL replies', asy
   });
   try {
     const url = 'https://storage.example/same.apk';
-    if (mode === 'legacy') {
-      const results = await Promise.allSettled([client.sendAsset(url, 1000), client.sendAsset(url, 1000)]);
-      expect(results[0]).toMatchObject({ status: 'rejected', reason: new Error('first failed') });
-      expect(results[1]).toMatchObject({ status: 'fulfilled' });
-    } else {
-      await expect(client.sendAsset(url, 30)).rejects.toThrow('timed out');
-      await expect(client.sendAsset(url, 1000)).rejects.toThrow('retry failed');
-    }
-    expect(installs.every((request) => typeof request.id === 'string' && request.id.length > 0)).toBe(true);
+    await expect(client.installApp(url, { timeoutMs: 30 })).rejects.toThrow('timed out');
+    await expect(client.installApp(url, { timeoutMs: 1000 })).rejects.toThrow('retry failed');
     expect(installs[0]!.id).not.toBe(installs[1]!.id);
   } finally {
     client.disconnect();
