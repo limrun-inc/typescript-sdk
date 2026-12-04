@@ -8,10 +8,11 @@ import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import {
   SimctlCompat,
-  loadDeviceRecord,
+  loadDeviceDetails,
   loadGivenDevices,
-  removeDeviceRecord,
-  writeDeviceRecord,
+  removeDeviceDetails,
+  simctlOwner,
+  writeDeviceDetails,
 } from '../../lib/simctl-compat-runner';
 
 type SimctlResult = {
@@ -24,7 +25,7 @@ export default class IosSimctl extends BaseCommand {
   static summary = 'Run simctl on a running iOS instance';
   static description =
     'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.\n\n' +
-    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made on this machine, recorded in ~/.lim, so `list` and `delete all` never reach your other instances. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too. ' +
+    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made, which carry the label simctl-owner=<owner>, so `list` and `delete all` never reach your other instances. LIM_SIMCTL_OWNER names the owner; it defaults to an ID made once for this machine. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too. ' +
     'Each device has a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
     '`launch`, `terminate`, `openurl`, `privacy`, `push`, `location`, `status_bar`, `ui`, `listapps`, `appinfo`, `getenv`, `pbcopy`, `pbpaste`, `addmedia` and `uninstall` run on the device. ' +
     'Other subcommands exit with status 2.';
@@ -140,9 +141,10 @@ export default class IosSimctl extends BaseCommand {
       },
       {
         connect: (target) => getIosInstanceClient(this.client, target),
-        loadRecord: () => loadDeviceRecord(),
-        writeDevice: (kind, id, details) => writeDeviceRecord(kind, id, details),
-        removeDevice: (kind, id) => removeDeviceRecord(kind, id),
+        owner: () => simctlOwner(),
+        loadDetails: () => loadDeviceDetails(),
+        writeDetails: (id, details) => writeDeviceDetails(id, details),
+        removeDetails: (id) => removeDeviceDetails(id),
         registerCreated: (instance) => registerCreatedInstance(instance),
         forgetDeleted: (id) => {
           stopDaemon(id);

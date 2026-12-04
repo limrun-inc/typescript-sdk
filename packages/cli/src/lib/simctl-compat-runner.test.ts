@@ -10,7 +10,7 @@ import {
   certificatePem,
   deviceArgIndex,
   loadGivenDevices,
-  type DeviceRecord,
+  simctlOwner,
   type GivenDevice,
   type SimctlCompatDeps,
 } from './simctl-compat-runner';
@@ -42,15 +42,26 @@ function execution(code: number, stdout = '', stderr = '') {
   return emitter;
 }
 
-/** Sets up the instances of the account; those in details, by default all, are the devices this machine created. */
+/**
+ * Sets up the instances of the account. Those in owned, by default all, carry this simctl's owner
+ * label; listRefused makes the credential unable to list instances, as a workload token without a
+ * role is.
+ */
 function setup(
   instances: IosInstance[],
-  details: Record<string, DeviceDetails> = Object.fromEntries(instances.map((i) => [i.metadata.id, {}])),
   {
+    details = {},
     given = [],
     refused = [],
-    givenRecord = {},
-  }: { given?: GivenDevice[]; refused?: string[]; givenRecord?: Record<string, DeviceDetails> } = {},
+    owned = instances.map((i) => i.metadata.id),
+    listRefused = false,
+  }: {
+    details?: Record<string, DeviceDetails>;
+    given?: GivenDevice[];
+    refused?: string[];
+    owned?: string[];
+    listRefused?: boolean;
+  } = {},
 ) {
   const fetched = new Set<string>();
   const client = {
@@ -64,6 +75,15 @@ function setup(
   };
   const lim = {
     iosInstances: {
+      list: jest.fn(({ labelSelector }: { labelSelector: string }) => {
+        if (listRefused) throw new PermissionDeniedError(403, undefined, 'denied', new Headers());
+        const mine = labelSelector === 'simctl-owner=me' ? owned : [];
+        return {
+          async *[Symbol.asyncIterator]() {
+            yield* instances.filter((i) => mine.includes(i.metadata.id));
+          },
+        };
+      }),
       // A starting instance is ready by the second time it is fetched.
       get: jest.fn(async (id: string) => {
         if (refused.includes(id)) throw new PermissionDeniedError(403, undefined, 'denied', new Headers());
@@ -75,21 +95,22 @@ function setup(
         }
         return { ...found, status: { ...found.status, state: 'ready' as const } };
       }),
-      create: jest.fn(async () => instance(OTHER_ID, 'ready', 'New')),
+      create: jest.fn(async (_body: unknown) => instance(OTHER_ID, 'ready', 'New')),
       delete: jest.fn(async (id: string) => {
         if (refused.includes(id)) throw new PermissionDeniedError(403, undefined, 'denied', new Headers());
       }),
     },
   };
-  const record: DeviceRecord = { created: { ...details }, given: { ...givenRecord } };
+  const cache = { ...details };
   const deps: SimctlCompatDeps = {
     connect: jest.fn(async () => ({ client: client as any, disconnect: jest.fn() })),
-    loadRecord: () => ({ created: { ...record.created }, given: { ...record.given } }),
-    writeDevice: (kind, id, next) => {
-      record[kind][id] = next;
+    owner: () => 'me',
+    loadDetails: () => ({ ...cache }),
+    writeDetails: (id, next) => {
+      cache[id] = next;
     },
-    removeDevice: (kind, id) => {
-      delete record[kind][id];
+    removeDetails: (id) => {
+      delete cache[id];
     },
     registerCreated: jest.fn(),
     forgetDeleted: jest.fn(),
@@ -110,7 +131,7 @@ function setup(
     },
     deps,
   );
-  return { compat, client, lim, deps, out, saved: () => record.created, givenSaved: () => record.given };
+  return { compat, client, lim, deps, out, saved: () => cache };
 }
 
 describe('SimctlCompat', () => {
@@ -125,27 +146,32 @@ describe('SimctlCompat', () => {
     expect(deps.connect).toHaveBeenCalledTimes(1);
   });
 
-  it('reuses remembered details and forgets instances that are gone', async () => {
+  it('reuses remembered details and forgets those of devices that are gone', async () => {
     const { compat, deps, saved } = setup([instance(READY_ID, 'ready')], {
-      [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
-      [OTHER_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
+      details: {
+        [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
+        [OTHER_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
+      },
     });
     expect(await compat.run(['list'])).toBe(0);
     expect(deps.connect).not.toHaveBeenCalled();
     expect(Object.keys(saved())).toEqual([READY_ID]);
   });
 
-  it('sees only the devices this machine created, never the rest of the account', async () => {
-    const { compat, lim, out, saved } = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'ready')], {
-      [OTHER_ID]: {},
+  it('sees only the devices it created, by their owner label, never the rest of the account', async () => {
+    const { compat, lim, out } = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'ready')], {
+      owned: [OTHER_ID],
     });
     expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(lim.iosInstances.list).toHaveBeenCalledWith({
+      labelSelector: 'simctl-owner=me',
+      state: 'creating,assigned,ready',
+    });
     expect(out.stdout).not.toContain(READY_UDID);
     expect(await compat.run(['listapps', READY_UDID])).toBe(148);
     expect(await compat.run(['delete', 'all'])).toBe(0);
     expect(lim.iosInstances.delete).toHaveBeenCalledTimes(1);
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
-    expect(saved()).toEqual({});
   });
 
   it('drives a given device with its own credentials when the API will not show it', async () => {
@@ -155,11 +181,14 @@ describe('SimctlCompat', () => {
       token: 'given-token',
       name: 'iPhone 16',
     };
-    const { compat, deps, out, saved, givenSaved } = setup([], {}, { given: [given], refused: [READY_ID] });
+    const { compat, deps, out, saved } = setup([], {
+      given: [given],
+      refused: [READY_ID],
+      listRefused: true,
+    });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
-    expect(givenSaved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
-    expect(saved()).toEqual({});
+    expect(saved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
     expect(await compat.run(['listapps', 'booted'])).toBe(0);
     expect(deps.connect).toHaveBeenLastCalledWith({
       id: READY_ID,
@@ -173,67 +202,58 @@ describe('SimctlCompat', () => {
 
   it('takes a given device the API shows from the API, with the given credentials', async () => {
     const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, lim, deps } = setup([instance(READY_ID, 'ready', 'CI iPhone')], {}, { given: [given] });
+    const { compat, lim, deps } = setup([instance(READY_ID, 'ready', 'CI iPhone')], {
+      owned: [],
+      given: [given],
+    });
     expect(await compat.run(['listapps', 'booted'])).toBe(0);
     expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
     expect(await compat.run(['delete', 'all'])).toBe(0);
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(READY_ID);
   });
 
-  it('leaves out, but keeps recorded, a created device it cannot look up now', async () => {
-    const { compat, out, saved } = setup([instance(READY_ID, 'ready')], undefined, { refused: [READY_ID] });
+  it('leaves out a given device it cannot look up now', async () => {
+    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
+    const { compat, lim, out } = setup([], { given: [given] });
+    lim.iosInstances.get.mockRejectedValue(new Error('upstream unavailable'));
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(out.stdout).not.toContain(READY_UDID);
     expect(out.stderr).toContain('leaving out devices that cannot be looked up now');
-    expect(Object.keys(saved())).toEqual([READY_ID]);
   });
 
-  it('hands a missing login to the CLI and keeps the record', async () => {
-    const { compat, lim, saved } = setup([instance(READY_ID, 'ready')]);
+  it('hands a missing login to the CLI', async () => {
     const login = new PermissionDeniedError(
       403,
       { message: 'unauthenticated: log in' },
       'denied',
       new Headers(),
     );
-    lim.iosInstances.get.mockRejectedValue(login);
-    await expect(compat.run(['list', 'devices'])).rejects.toBe(login);
-    expect(Object.keys(saved())).toEqual([READY_ID]);
+    const listing = setup([instance(READY_ID, 'ready')]);
+    listing.lim.iosInstances.list.mockImplementation(() => {
+      throw login;
+    });
+    await expect(listing.compat.run(['list', 'devices'])).rejects.toBe(login);
     const creating = setup([]);
-    (creating.lim.iosInstances.create as jest.Mock).mockRejectedValue(login);
+    creating.lim.iosInstances.create.mockRejectedValue(login);
     await expect(creating.compat.run(['create', 'x', 'iPhone 16 Pro'])).rejects.toBe(login);
   });
 
   it('deletes the devices it may when one cannot be deleted', async () => {
     const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, lim, out, saved } = setup([instance(OTHER_ID, 'ready')], undefined, {
+    const { compat, lim, out } = setup([instance(OTHER_ID, 'ready')], {
       given: [given],
       refused: [READY_ID],
     });
     expect(await compat.run(['delete', 'all'])).toBe(1);
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
     expect(out.stderr).toContain('may use it but not delete it');
-    expect(saved()).toEqual({});
   });
 
   it('keeps a given device on its own credentials while waiting for it to boot', async () => {
     const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, deps } = setup([instance(READY_ID, 'creating')], {}, { given: [given] });
+    const { compat, deps } = setup([instance(READY_ID, 'creating')], { owned: [], given: [given] });
     expect(await compat.run(['listapps', READY_UDID])).toBe(0);
     expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
-  });
-
-  it('forgets what a device reported once it is no longer given, and never counts it as created', async () => {
-    const { compat, out, givenSaved } = setup(
-      [instance(READY_ID, 'ready')],
-      {},
-      {
-        givenRecord: { [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' } },
-      },
-    );
-    expect(await compat.run(['list', 'devices'])).toBe(0);
-    expect(out.stdout).not.toContain(READY_UDID);
-    expect(givenSaved()).toEqual({});
   });
 
   it('creates an instance named after the device and prints only its UDID', async () => {
@@ -248,7 +268,7 @@ describe('SimctlCompat', () => {
     ).toBe(0);
     expect(lim.iosInstances.create).toHaveBeenCalledWith({
       wait: true,
-      metadata: { displayName: 'My Phone' },
+      metadata: { displayName: 'My Phone', labels: { 'simctl-owner': 'me' } },
       spec: { model: 'iphone', clues: [{ kind: 'OSVersion', osVersion: '27' }] },
     });
     expect(deps.registerCreated).toHaveBeenCalled();
@@ -375,12 +395,31 @@ describe('SimctlCompat', () => {
 
 describe('device details', () => {
   it('asks a simulator again until it reports its OS version', async () => {
-    const { compat, deps } = setup([instance(READY_ID, 'ready')], {
-      [READY_ID]: { model: 'iPhone 16 Pro' },
+    const { compat, deps, saved } = setup([instance(READY_ID, 'ready')], {
+      details: { [READY_ID]: { model: 'iPhone 16 Pro' } },
     });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(deps.connect).toHaveBeenCalledTimes(1);
-    expect(deps.loadRecord().created[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+    expect(saved()[READY_ID]).toMatchObject({ model: 'iPhone 16 Pro', osVersion: '26.4' });
+  });
+});
+
+describe('owner', () => {
+  it('takes LIM_SIMCTL_OWNER, else makes one ID for the machine and keeps it', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-test-'));
+    const saved = process.env.LIM_SIMCTL_OWNER;
+    try {
+      process.env.LIM_SIMCTL_OWNER = 'xcode_eu_abc';
+      expect(simctlOwner(dir)).toBe('xcode_eu_abc');
+      delete process.env.LIM_SIMCTL_OWNER;
+      const made = simctlOwner(dir);
+      expect(made).toMatch(/^machine-[0-9a-f]{24}$/);
+      expect(simctlOwner(dir)).toBe(made);
+    } finally {
+      if (saved === undefined) delete process.env.LIM_SIMCTL_OWNER;
+      else process.env.LIM_SIMCTL_OWNER = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
