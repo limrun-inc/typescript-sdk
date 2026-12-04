@@ -141,6 +141,8 @@ const createApiKey = appleAction({
         apple.APP_STORE_CONNECT_API_KEY_SECRET_TYPE,
         secret,
         Object.fromEntries(Object.entries(data).filter(([, value]) => value)) as Record<string, string>,
+        // Apple key IDs are unique, so a retry recognizes the empty secret it made itself.
+        { ownField: 'keyId' },
       );
       if (!saved.created)
         throw new Error(`the secret ${secret} was saved by someone else meanwhile and is kept`);
