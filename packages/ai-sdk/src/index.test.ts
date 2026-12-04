@@ -351,6 +351,29 @@ describe('limrunTools', () => {
     expect(truncated).toBe(true);
   });
 
+  it('gives the model only the chosen platforms and refuses instances of the others', async () => {
+    const api = lim();
+    const { tools: t } = limrunTools(api as unknown as Limrun, { platforms: ['android'] });
+    // @ts-expect-error The iOS tools are left out of the type too.
+    expect(t.iosScreenshot).toBeUndefined();
+
+    expect(Object.keys(t).filter((name) => /^(ios|macos)|Ios|Macos/.test(name))).toEqual([]);
+    expect(t.createAndroidEmulator).toBeDefined();
+    await t.listInstances.execute!({}, call);
+    await expect(t.deleteInstance.execute!({ instanceId: 'ios_a' }, call)).rejects.toThrow(
+      'ios_a is an iOS simulator, and these tools drive only Android emulators.',
+    );
+    expect(api.iosInstances.list).not.toHaveBeenCalled();
+    expect(api.macosInstances.list).not.toHaveBeenCalled();
+    expect(api.iosInstances.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a platforms list that names no known platform', () => {
+    expect(() => limrunTools(lim() as unknown as Limrun, { platforms: [] })).toThrow(
+      'platforms must name at least one of ios, android, macos; got [].',
+    );
+  });
+
   it('waits for a device that is still starting before connecting to it', async () => {
     vi.useFakeTimers();
     try {

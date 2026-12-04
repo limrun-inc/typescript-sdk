@@ -126,4 +126,17 @@ Call `close()` in a `finally` block. The model can delete devices itself, but a 
 
 macOS is enabled per organization; elsewhere `createMacosInstance` fails with a message.
 
+### Choose the platforms
+
+The model reads every tool's schema on each step, about 10k tokens for all three platforms. If the agent drives only some platforms, name them:
+
+```ts
+import Limrun from '@limrun/api';
+import { limrunTools } from '@limrun/ai-sdk';
+
+const limrun = limrunTools(new Limrun(), { platforms: ['ios'] });
+```
+
+The model then gets the create and device tools of those platforms, and `getInstance`, `listInstances`, `deleteInstance` and `listUploadedApps`. `listInstances` lists only their devices, and the tools refuse an instance ID of another platform. The type of `limrun.tools` leaves out the other platforms' tools too.
+
 Agents that already use MCP tools can connect to the [Limrun remote MCP server](https://docs.limrun.com/agents/remote-mcp) instead.
