@@ -6,7 +6,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
-import { parseSnapshotConfig } from '../../lib/cache';
+import { parseSnapshotConfig, splitList } from '../../lib/cache';
 import { macosSnapshotPermissions, restoreMacosSnapshot } from '../../lib/macos-snapshot';
 import { macosSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
@@ -25,6 +25,7 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --jurisdiction eu',
     '<%= config.bin %> macos create --label env=dev --display-name review-mac --inactivity-timeout 30m',
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
+    '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-exclude-paths "~/**/node_modules,~/MyApp/build"',
     '<%= config.bin %> macos create --tunnel staging',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
@@ -144,10 +145,12 @@ export default class MacosCreate extends BaseCommand {
     this.setParsedFlags(flags);
     // A macOS snapshot is an asset: the instance's role grants it, and the CLI restores it once the
     // instance is ready and names the key the instance saves under at termination.
-    const snapshot = parseSnapshotConfig({
+    const parsed = parseSnapshotConfig({
       'snapshot-key': flags['snapshot-key'],
       'snapshot-restore-keys': flags['snapshot-restore-keys'],
     });
+    const excludePaths = splitList(flags['snapshot-exclude-paths']);
+    const snapshot = parsed && { ...parsed, ...(excludePaths && { excludePaths }) };
     if (snapshot && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the permissions it was created with.');
     }

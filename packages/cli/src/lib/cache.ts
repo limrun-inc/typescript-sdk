@@ -134,7 +134,8 @@ export function gradleSnapshotPermissions({ key, restoreKeys }: GradleSnapshotRe
 /** @deprecated Use parseSnapshotConfig. */
 export const parseCacheConfig = parseSnapshotConfig;
 
-function splitList(value: string | undefined): string[] | undefined {
+/** splitList reads a comma-separated flag, undefined when it names nothing. */
+export function splitList(value: string | undefined): string[] | undefined {
   if (!value) return undefined;
   const items = value
     .split(',')

@@ -115,6 +115,11 @@ export const macosSnapshotFlags = {
     description:
       'Comma-separated snapshot asset names to restore from, tried in this order: exact name first, then the newest name starting with it. A snapshot saved on another macOS build is skipped for the next key.',
   }),
+  'snapshot-exclude-paths': Flags.string({
+    dependsOn: ['snapshot-key'],
+    description:
+      'Comma-separated guest paths the disk snapshot leaves out, each with everything under it, such as "~/**/node_modules,~/MyApp/build". A path is absolute or relative to the guest user\'s home; * matches within one path segment and ** matches any number of segments. A restore of the snapshot leaves those paths as the new instance has them.',
+  }),
 };
 
 export const waitSnapshotFlag = Flags.boolean({
