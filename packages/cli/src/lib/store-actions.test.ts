@@ -396,6 +396,17 @@ test('API key revocation reports a revoked key without changing it', async () =>
   expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: true });
 });
 
+test('API key revocation treats a revocation date as revoked', async () => {
+  request.mockResolvedValueOnce({ status: 200, body: {} }).mockResolvedValueOnce({
+    status: 200,
+    body: { data: [{ id: 'KEY', attributes: { revocationDate: '2026-12-05T12:00:00Z' } }] },
+  });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: true });
+});
+
 test('API key revocation passes on Apple errors', async () => {
   request
     .mockResolvedValueOnce({ status: 200, body: {} })

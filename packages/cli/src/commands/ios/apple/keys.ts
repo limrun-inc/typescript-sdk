@@ -162,9 +162,11 @@ type AppStoreConnectResponse = {
   errors?: { detail?: string; title?: string; code?: string }[];
 };
 
+/** The same test apple-auth applies to a stored key: inactive, or carrying either revocation date. */
 function apiKeyRevoked(attributes: Record<string, unknown> | undefined): boolean {
-  const revokingDate = attributes?.revokingDate;
-  return attributes?.isActive === false || (typeof revokingDate === 'string' && revokingDate !== '');
+  if (attributes?.isActive === false) return true;
+  const revokingDate = attributes?.revokingDate ?? attributes?.revocationDate;
+  return typeof revokingDate === 'string' && revokingDate !== '';
 }
 
 const revokeApiKey = appleAction({
