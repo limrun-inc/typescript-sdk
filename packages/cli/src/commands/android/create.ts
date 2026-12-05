@@ -356,7 +356,11 @@ export default class AndroidCreate extends BaseCommand {
             this.outputJson(createdInstanceOutput(instance, consoleUrl));
             return;
           }
-          if (!tunnel) return;
+          if (!tunnel) {
+            // Same as --no-connect, so --quiet still prints the instance ID.
+            this.output(this.isQuietEnabled() ? id : `Created instance ${id}`);
+            return;
+          }
           this.output('');
           this.output(`ADB tunnel running in background (PID ${tunnel.pid}, log ${tunnel.logPath}).`);
           this.output('Find the device serial with: adb devices');

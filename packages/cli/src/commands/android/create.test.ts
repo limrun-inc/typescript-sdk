@@ -146,6 +146,19 @@ describe('--connect in the background', () => {
     expect(command.warn).not.toHaveBeenCalled();
     expect(command.logToStderr).toHaveBeenCalledWith(expect.stringMatching(/^adb not found/));
   });
+
+  test.each([
+    [false, 'Created instance android_test'],
+    [true, 'android_test'],
+  ])('still prints the instance when the tunnel fails, quiet=%s', async (quiet, line) => {
+    jest.mocked(startDetached).mockRejectedValue(new Error('spawn adb ENOENT'));
+    const { command } = setup({ connect: true, daemon: true });
+    command.isQuietEnabled = () => quiet;
+
+    await command.run();
+
+    expect(command.output).toHaveBeenCalledWith(line);
+  });
 });
 
 test('--connect in the foreground runs adb from --adb-path', async () => {
