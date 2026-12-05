@@ -36,6 +36,10 @@ function macKeys() {
 }
 
 async function renderMacOS(props: { showFrame?: boolean; animateLid?: boolean } = {}) {
+  return renderInstance('wss://example.com/v1/macos_eu_test/endpointWebSocket', props);
+}
+
+async function renderInstance(url: string, props: { showFrame?: boolean; animateLid?: boolean } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -47,11 +51,7 @@ async function renderMacOS(props: { showFrame?: boolean; animateLid?: boolean } 
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <RemoteControl url="wss://example.com/v1/macos_eu_test/endpointWebSocket" token="t" {...props} />,
-    ),
-  );
+  await act(async () => root.render(<RemoteControl url={url} token="t" {...props} />));
   return { host, root, video: host.querySelector('video')! };
 }
 
@@ -525,6 +525,54 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
       [MAC_INPUT_ACTION.DOWN, 800, 500, 1],
       [MAC_INPUT_ACTION.UP, 800, 500, 0],
     ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+// A Windows instance speaks the macOS input protocol, so a windows_ URL gets the desktop pointer and
+// Mac key codes, with no MacBook around its screen.
+it('drives a Windows guest as a desktop and streams it without a frame', async () => {
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+  const { host, root, video } = await renderInstance(
+    'wss://example.com/v1/windows_eu_test/endpointWebSocket',
+  );
+  try {
+    expect(host.querySelector('.rc-macbook')).toBeNull();
+    expect(video.classList).toContain('rc-video-frameless');
+    expect(video.classList).toContain('rc-video-loading-desktop');
+
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 400, clientY: 250, buttons: 1, bubbles: true }),
+      );
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true, bubbles: true }),
+      );
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyC', key: 'c', ctrlKey: true, bubbles: true }),
+      );
+    });
+    const pointer = new DataView(sendControl.mock.calls[0]![0] as ArrayBuffer);
+    expect([pointer.getUint8(0), pointer.getInt32(2, true), pointer.getInt32(6, true)]).toEqual([
+      CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
+      800,
+      500,
+    ]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x3b],
+      [MAC_INPUT_ACTION.DOWN, 0x08],
+    ]);
+
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    video.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -1,6 +1,7 @@
 import { createDeviceStream, type DeviceStream } from '../core/device-stream';
 import {
   detectPlatform,
+  isDesktopPlatform,
   debugLog,
   debugWarn,
   cancelSpeakerRetry,
@@ -438,6 +439,16 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
 
 // Device-specific configuration for frame sizing and video positioning
 // Video position percentages are relative to the frame image dimensions
+// A virtual machine's display is a desktop display.
+const desktopConfig: DeviceConfig = {
+  videoBorderRadiusMultiplier: 0,
+  loadingLogoSize: '10%',
+  videoPosition: {
+    portrait: { heightMultiplier: 1 },
+    landscape: { widthMultiplier: 1 },
+  },
+};
+
 const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   ios: {
     videoBorderRadiusMultiplier: 0.15,
@@ -457,16 +468,10 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
       landscape: { widthMultiplier: 0.962 },
     },
   },
-  // A macOS virtual machine is a desktop display. Its MacBook Pro frame is drawn in CSS around
-  // whatever size the guest display has; see MACBOOK below.
-  macos: {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '10%',
-    videoPosition: {
-      portrait: { heightMultiplier: 1 },
-      landscape: { widthMultiplier: 1 },
-    },
-  },
+  // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
+  // display has; see MACBOOK below. A Windows virtual machine streams without a frame.
+  macos: desktopConfig,
+  windows: desktopConfig,
 };
 
 // The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
@@ -702,6 +707,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const inspectModeResolved: InspectMode = inspectMode === 'hover-only' ? 'hover-only' : 'select';
 
     const platform = useMemo(() => detectPlatform(url), [url]);
+    const desktop = isDesktopPlatform(platform);
     const sessionId = useMemo(
       () =>
         propSessionId ||
@@ -728,8 +734,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    // A macOS frame is a MacBook, laid out around its own screen opening below.
-    const frameVisible = !isDuo && platform !== 'macos' && showFrame && !!frameImageSrc;
+    // A desktop guest has no phone frame: macOS has a MacBook, laid out around its own screen
+    // opening below, and Windows streams frameless.
+    const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
     const macbookVisible = platform === 'macos' && showFrame;
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
@@ -752,13 +759,13 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
 
-    // Keys a macOS guest holds down. A key whose up the browser never delivers
+    // Keys a desktop guest holds down. A key whose up the browser never delivers
     // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
     // guest keeps it held and later clicks and keys run as a shortcut.
     const heldMacKeysRef = useRef(new Set<number>());
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
-    // A macOS guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
+    // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
     inputBlockedRef.current = inspectMode === true;
@@ -1324,9 +1331,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A macOS guest takes a desktop pointer: hover moves, every button, and no
+      // A desktop guest takes a desktop pointer: hover moves, every button, and no
       // touch emulation or Alt two-finger gestures.
-      if (platform === 'macos') {
+      if (desktop) {
         if (!ctx || !clientRef.current?.getState().controlReady) return;
         if ('touches' in event) {
           const touches = Array.from(event.touches, (touch) => ({ x: touch.clientX, y: touch.clientY }));
@@ -1630,8 +1637,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       if (!clientRef.current?.getState().controlReady) return;
       // Trackpad pinches arrive as ctrl+wheel; don't turn them into scrolls.
       if (event.ctrlKey) return;
-      // A macOS guest scrolls natively; no synthesized finger drag.
-      if (platform === 'macos') {
+      // A desktop guest scrolls natively; no synthesized finger drag.
+      if (desktop) {
         if (macbook3dRef.current) return;
         const ctx = computeVideoMappingContext();
         if (!ctx) return;
@@ -1821,14 +1828,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A macOS guest gets every key as pressed, modifiers included, so its own
+      // A desktop guest gets every key as pressed, modifiers included, so its own
       // shortcuts work: Cmd+V pastes the guest's clipboard. The guest repeats a
       // held key itself, so the browser's repeats are dropped.
-      if (platform === 'macos') {
+      if (desktop) {
         if (event.type === 'keydown' && event.repeat) return;
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
-          debugLog(`Ignoring unmapped key for macOS: code=${event.code}`);
+          debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
         }
         if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
@@ -2449,8 +2456,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onTouchMove={handleInteraction}
         onTouchEnd={handleInteraction}
         onTouchCancel={handleInteraction}
-        // A right click goes to the macOS guest, not the browser's menu.
-        onContextMenu={platform === 'macos' ? (event) => event.preventDefault() : undefined}
+        // A right click goes to the desktop guest, not the browser's menu.
+        onContextMenu={desktop ? (event) => event.preventDefault() : undefined}
       >
         {showAltIndicators && hoverPoint && (
           <>
@@ -2532,7 +2539,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           className={[
             'rc-video',
             !frameVisible && !macbookVisible && 'rc-video-frameless',
-            !videoLoaded && (platform === 'macos' ? 'rc-video-loading-desktop' : 'rc-video-loading'),
+            !videoLoaded && (desktop ? 'rc-video-loading-desktop' : 'rc-video-loading'),
           ]
             .filter(Boolean)
             .join(' ')}
