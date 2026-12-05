@@ -1069,6 +1069,18 @@ password:
 lim macos accept-auth-dialog
 ```
 
+Grant an app privacy permissions instead of switching them on in System Settings, or revoke them. Name the
+app by its bundle ID, its name, its `.app` bundle path, or an executable's absolute path. The permissions are
+`accessibility`, `screen-recording`, `input-monitoring`, `post-events`, `full-disk-access`, `developer-tools`
+and `remote-desktop`, or `all` for every one. Camera, microphone and other permissions macOS keeps per user
+are not covered; answer their prompts on the screen:
+
+```bash
+lim macos grant com.example.App accessibility screen-recording
+lim macos grant /usr/local/bin/agent all
+lim macos revoke com.example.App screen-recording
+```
+
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
 `--snapshot-key` names the asset the instance saves under when it terminates, and restores from
 once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
