@@ -9,6 +9,7 @@ import SecretDelete from './delete';
 import SecretRead from './read';
 import SecretWrite from './write';
 import { secretBytes, secretMetadata, secretTarget } from '../../lib/secret-input';
+import * as guestSecrets from '../../lib/macos-guest-secrets';
 
 function setup(
   command:
@@ -117,6 +118,25 @@ test('JSON reads are explicitly base64 and preserve binary values', async () => 
   const { instance } = setup(SecretRead, { target: 'npm/token' });
   await instance.run();
   expect(instance.outputJson).toHaveBeenCalledWith({ encoding: 'base64', data: 'AP8K' });
+});
+
+test("inside a macOS instance, read uses the instance's role instead of an API key", async () => {
+  const agent = jest
+    .spyOn(guestSecrets, 'macosGuestAgent')
+    .mockReturnValue('/usr/local/libexec/limacvm-agent');
+  const read = jest.spyOn(guestSecrets, 'readMacosGuestSecret').mockResolvedValue(Buffer.from([1, 2]));
+  try {
+    const { instance, secrets } = setup(SecretRead, { target: 'npm/token' });
+    instance.withAuth = jest.fn();
+    await instance.run();
+    expect(read).toHaveBeenCalledWith('/usr/local/libexec/limacvm-agent', 'name/npm/token');
+    expect(instance.withAuth).not.toHaveBeenCalled();
+    expect(secrets.read).not.toHaveBeenCalled();
+    expect(instance.outputJson).toHaveBeenCalledWith({ encoding: 'base64', data: 'AQI=' });
+  } finally {
+    agent.mockRestore();
+    read.mockRestore();
+  }
 });
 
 test('names are literal and metadata must be a bounded object', () => {
