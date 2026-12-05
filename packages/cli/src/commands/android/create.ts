@@ -31,6 +31,9 @@ export function androidDeviceSelection(
   return spec;
 }
 
+// A missing adb is common on agent machines, and the other android commands do not need it.
+const ADB_NOT_FOUND_NOTE = 'adb not found, skipped the ADB tunnel. Other android commands work without it.';
+
 export default class AndroidCreate extends BaseCommand {
   static summary = 'Create a new Android instance';
   static description =
@@ -339,12 +342,9 @@ export default class AndroidCreate extends BaseCommand {
               ],
             });
           } catch (err) {
-            // The instance exists either way; the tunnel can be retried on its own. A missing adb is
-            // common on agent machines, and the other commands do not need it.
+            // The instance exists either way; the tunnel can be retried on its own.
             if ((err as Error).message.includes('ENOENT')) {
-              this.logToStderr(
-                'adb not found, skipped the ADB tunnel. Other android commands work without it.',
-              );
+              this.logToStderr(ADB_NOT_FOUND_NOTE);
             } else {
               this.warn(
                 `The instance was created, but its ADB tunnel failed to start: ${(err as Error).message}\n` +
@@ -384,12 +384,30 @@ export default class AndroidCreate extends BaseCommand {
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 
-        const tunnel = await instanceClient.startAdbTunnel();
+        let tunnel: Awaited<ReturnType<typeof instanceClient.startAdbTunnel>> | undefined;
+        try {
+          tunnel = await instanceClient.startAdbTunnel();
+        } catch (err) {
+          if (!(err as Error).message.includes('ENOENT')) throw err;
+          this.logToStderr(ADB_NOT_FOUND_NOTE);
+        }
         if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
-        if (!flags.json)
+        else if (tunnel)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
           );
+        else
+          this.output(
+            this.isQuietEnabled() ? instance.metadata.id : `Created instance ${instance.metadata.id}`,
+          );
+        if (!tunnel) {
+          if (!flags.rm) {
+            instanceClient.disconnect();
+            return;
+          }
+          // --rm still waits, so Ctrl+C deletes the instance.
+          this.info('Press Ctrl+C to delete the instance.');
+        }
         await new Promise<void>((resolve) => {
           const keepAlive = setInterval(() => {}, 1 << 30);
           const shutdown = () => {
@@ -400,7 +418,7 @@ export default class AndroidCreate extends BaseCommand {
           process.on('SIGTERM', shutdown);
         });
 
-        tunnel.close();
+        tunnel?.close();
         instanceClient.disconnect();
       } else {
         if (flags.json) {

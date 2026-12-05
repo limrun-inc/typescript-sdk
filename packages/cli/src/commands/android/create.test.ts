@@ -176,3 +176,49 @@ test('--connect in the foreground runs adb from --adb-path', async () => {
 
   expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
 });
+
+describe('--connect in the foreground without adb', () => {
+  function foreground(flags: Record<string, unknown>) {
+    const missing = Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' });
+    const direct = { startAdbTunnel: jest.fn().mockRejectedValue(missing), disconnect: jest.fn() };
+    jest.mocked(createInstanceClient).mockResolvedValue(direct as never);
+    const { command, create } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
+    create.mockResolvedValue({
+      metadata: { id: 'android_test' },
+      status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
+    });
+    return { command, direct };
+  }
+
+  test('notes it, prints the instance and returns', async () => {
+    const { command, direct } = foreground({});
+
+    await command.run();
+
+    expect(command.logToStderr).toHaveBeenCalledWith(expect.stringMatching(/^adb not found/));
+    expect(command.output).toHaveBeenCalledWith('Created instance android_test');
+    expect(direct.disconnect).toHaveBeenCalled();
+  });
+
+  test('keeps waiting under --rm so Ctrl+C still deletes the instance', async () => {
+    const handlers: Record<string, () => void> = {};
+    const on = jest.spyOn(process, 'on').mockImplementation(((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      return process;
+    }) as typeof process.on);
+    try {
+      const { command, direct } = foreground({ rm: true });
+      const running = command.run();
+      for (let i = 0; i < 20 && !command.info.mock.calls.some(([m]: [string]) => m.startsWith('Press')); i++)
+        await new Promise(setImmediate);
+
+      expect(command.info).toHaveBeenCalledWith('Press Ctrl+C to delete the instance.');
+      expect(direct.disconnect).not.toHaveBeenCalled();
+      handlers['SIGTERM']!();
+      await running;
+      expect(direct.disconnect).toHaveBeenCalled();
+    } finally {
+      on.mockRestore();
+    }
+  });
+});
