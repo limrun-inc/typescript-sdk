@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.87.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.86.0...v0.87.0) (2026-12-05)
+
+
+### Features
+
+* **cli:** revoke App Store Connect API keys with revoke-api-key ([#873](https://github.com/limrun-inc/typescript-sdk/issues/873)) ([cfd73fd](https://github.com/limrun-inc/typescript-sdk/commit/cfd73fdf74d376f2e61612b6f1883714e0fa638e))
+* **macos:** grant and revoke guest privacy permissions with setPermissions ([#869](https://github.com/limrun-inc/typescript-sdk/issues/869)) ([2d9a483](https://github.com/limrun-inc/typescript-sdk/commit/2d9a4836a32b21ffa173b592ec3a2e99ec8a9cda))
+
+
+### Bug Fixes
+
+* **cli:** reach the Apple session from agent shells; sign-in no longer creates keys ([#865](https://github.com/limrun-inc/typescript-sdk/issues/865)) ([61b20a4](https://github.com/limrun-inc/typescript-sdk/commit/61b20a43e7833a66491b7600da69bc6a34994139))
+
+
+### Chores
+
+* **cli:** release 0.72.0 with SDK 0.86.0 ([2584121](https://github.com/limrun-inc/typescript-sdk/commit/258412111298c6cf034dbe7ba27fffca106fb679))
+
 ## [0.86.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.85.0...v0.86.0) (2026-12-05)
 
 
