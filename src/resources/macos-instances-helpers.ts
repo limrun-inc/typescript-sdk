@@ -4,7 +4,13 @@ import { type ConnectionState, type ConnectionStateCallback } from '../internal/
 import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
 import { createBuildRun, type BuildRunOptions, type LogLevel } from './daemon-client-shared';
-import { connectDesktopClient } from './desktop-client-shared';
+import {
+  connectDesktopClient,
+  type DesktopLaunchAppOptions,
+  type DesktopLaunchAppResult,
+  type DesktopLaunchMode,
+  type DesktopPoint,
+} from './desktop-client-shared';
 import { MacosInstances, type MacosInstance } from './macos-instances';
 import {
   destinationTunnelDialOptions,
@@ -86,16 +92,9 @@ export interface MacosRecordingDestination {
  * How {@link MacosClient.launchApp} treats an app that already runs: `ForegroundIfRunning` brings
  * it to the front, `RelaunchIfRunning` stops it and starts it anew.
  */
-export type MacosLaunchMode = 'ForegroundIfRunning' | 'RelaunchIfRunning';
+export type MacosLaunchMode = DesktopLaunchMode;
 
-export interface MacosLaunchAppOptions {
-  /** Defaults to `ForegroundIfRunning`. */
-  mode?: MacosLaunchMode;
-  /** Command-line arguments for the app. */
-  arguments?: string[];
-  /** Environment variables for the app. */
-  env?: Record<string, string>;
-}
+export type MacosLaunchAppOptions = DesktopLaunchAppOptions;
 
 export interface MacosInstallAppOptions {
   /** The archive's MD5. The instance checks the download against it. */
@@ -133,12 +132,7 @@ export interface MacosInstalledApp {
   installedAt?: number;
 }
 
-export interface MacosLaunchAppResult {
-  bundleId: string;
-  pid: number;
-  /** False when the app already ran and was brought to the front. */
-  launched: boolean;
-}
+export type MacosLaunchAppResult = DesktopLaunchAppResult;
 
 /** The prompt {@link MacosClient.acceptAuthDialog} answered. */
 export interface MacosAuthDialogResult {
@@ -185,10 +179,7 @@ export interface MacosStreamHandlers<T> {
 }
 
 /** A point on the screen, in pixels of `screenshot()`, from the top-left corner. */
-export interface MacosPoint {
-  x: number;
-  y: number;
-}
+export type MacosPoint = DesktopPoint;
 
 /** Modifier keys held while a key is pressed. */
 export type MacosModifier = 'shift' | 'control' | 'option' | 'command';

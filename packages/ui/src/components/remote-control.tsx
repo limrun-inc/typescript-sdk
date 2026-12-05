@@ -439,6 +439,16 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
 
 // Device-specific configuration for frame sizing and video positioning
 // Video position percentages are relative to the frame image dimensions
+// A virtual machine's display is a desktop display.
+const desktopConfig: DeviceConfig = {
+  videoBorderRadiusMultiplier: 0,
+  loadingLogoSize: '10%',
+  videoPosition: {
+    portrait: { heightMultiplier: 1 },
+    landscape: { widthMultiplier: 1 },
+  },
+};
+
 const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   ios: {
     videoBorderRadiusMultiplier: 0.15,
@@ -458,25 +468,10 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
       landscape: { widthMultiplier: 0.962 },
     },
   },
-  // A macOS virtual machine is a desktop display. Its MacBook Pro frame is drawn in CSS around
-  // whatever size the guest display has; see MACBOOK below.
-  macos: {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '10%',
-    videoPosition: {
-      portrait: { heightMultiplier: 1 },
-      landscape: { widthMultiplier: 1 },
-    },
-  },
-  // A Windows virtual machine is a desktop display too, streamed without a frame.
-  windows: {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '10%',
-    videoPosition: {
-      portrait: { heightMultiplier: 1 },
-      landscape: { widthMultiplier: 1 },
-    },
-  },
+  // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
+  // display has; see MACBOOK below. A Windows virtual machine streams without a frame.
+  macos: desktopConfig,
+  windows: desktopConfig,
 };
 
 // The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact

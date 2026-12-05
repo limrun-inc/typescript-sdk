@@ -21,7 +21,33 @@ export type DesktopSend = <T = void>(
   timeoutMs?: number,
 ) => Promise<T>;
 
-type Point = { x: number; y: number };
+/** A point on the screen, in pixels of `screenshot()`, from the top-left corner. */
+export interface DesktopPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * How launchApp treats an app that already runs: `ForegroundIfRunning` brings it to the front,
+ * `RelaunchIfRunning` stops it and starts it anew.
+ */
+export type DesktopLaunchMode = 'ForegroundIfRunning' | 'RelaunchIfRunning';
+
+export interface DesktopLaunchAppOptions {
+  /** Defaults to `ForegroundIfRunning`. */
+  mode?: DesktopLaunchMode;
+  /** Command-line arguments for the app. */
+  arguments?: string[];
+  /** Environment variables for the app. */
+  env?: Record<string, string>;
+}
+
+export interface DesktopLaunchAppResult {
+  bundleId: string;
+  pid: number;
+  /** False when the app already ran and was brought to the front. */
+  launched: boolean;
+}
 
 // A first launch or a relaunch can take longer than the default, as on iOS.
 const launchAppTimeoutMs = 90_000;
@@ -86,7 +112,7 @@ function desktopCommands(transport: SignalingTransport, send: DesktopSend) {
       );
     },
 
-    async tap(point: Point, options?: { button?: 'left' | 'right' }) {
+    async tap(point: DesktopPoint, options?: { button?: 'left' | 'right' }) {
       await send('tap', { x: point.x, y: point.y, ...(options?.button && { button: options.button }) });
     },
 
@@ -98,11 +124,11 @@ function desktopCommands(transport: SignalingTransport, send: DesktopSend) {
       await send('pressKey', { key, ...(modifiers?.length && { modifiers }) });
     },
 
-    async scroll({ dx, dy, at }: { dx?: number; dy?: number; at?: Point }) {
+    async scroll({ dx, dy, at }: { dx?: number; dy?: number; at?: DesktopPoint }) {
       await send('scroll', { dx: dx ?? 0, dy: dy ?? 0, ...(at && { coordinate: [at.x, at.y] }) });
     },
 
-    async drag(from: Point, to: Point, options?: { durationMs?: number }) {
+    async drag(from: DesktopPoint, to: DesktopPoint, options?: { durationMs?: number }) {
       await send('drag', {
         fromX: from.x,
         fromY: from.y,
@@ -120,10 +146,7 @@ function desktopCommands(transport: SignalingTransport, send: DesktopSend) {
       });
     },
 
-    launchApp(
-      app: string,
-      options?: { mode?: string; arguments?: string[]; env?: Record<string, string> },
-    ): Promise<{ bundleId: string; pid: number; launched: boolean }> {
+    launchApp(app: string, options?: DesktopLaunchAppOptions): Promise<DesktopLaunchAppResult> {
       return send(
         'launchApp',
         {

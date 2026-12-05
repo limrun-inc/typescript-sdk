@@ -4,13 +4,13 @@ import { nodeProxyTransport } from '../internal/proxy-transport';
 import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { postTrustedCaCertificate } from '../internal/trusted-ca';
 import { type LogLevel } from './daemon-client-shared';
-import { connectDesktopClient } from './desktop-client-shared';
 import {
-  type MacosLaunchAppOptions,
-  type MacosLaunchAppResult,
-  type MacosLaunchMode,
-  type MacosPoint,
-} from './macos-instances-helpers';
+  connectDesktopClient,
+  type DesktopLaunchAppOptions,
+  type DesktopLaunchAppResult,
+  type DesktopLaunchMode,
+  type DesktopPoint,
+} from './desktop-client-shared';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
 
 export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
@@ -19,16 +19,16 @@ export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
 );
 
 /** A point on the screen, in pixels of {@link WindowsClient.screenshot}, from the top-left corner. */
-export type WindowsPoint = MacosPoint;
+export type WindowsPoint = DesktopPoint;
 /** What launchApp and installApp do with an app that already runs. */
-export type WindowsLaunchMode = MacosLaunchMode;
+export type WindowsLaunchMode = DesktopLaunchMode;
 /**
  * Options of {@link WindowsClient.launchApp}. Arguments and environment reach desktop apps only,
  * and only when the app starts.
  */
-export type WindowsLaunchAppOptions = MacosLaunchAppOptions;
+export type WindowsLaunchAppOptions = DesktopLaunchAppOptions;
 /** The app {@link WindowsClient.launchApp} launched or brought to the front. */
-export type WindowsLaunchAppResult = MacosLaunchAppResult;
+export type WindowsLaunchAppResult = DesktopLaunchAppResult;
 
 /**
  * Modifier keys held while a key is pressed. `meta` is the Windows key, except with C, V, X, A or
@@ -213,13 +213,7 @@ class WindowsInstancesHelpers extends WindowsInstances {
           const text = (await response.text()).trim();
           throw directInstanceHttpError('POST /agent/exec', response.status, text, response.headers);
         }
-        const result = (await response.json()) as WindowsExecResult;
-        return {
-          exitCode: result.exitCode,
-          stdout: result.stdout,
-          stderr: result.stderr,
-          ...(result.truncated && { truncated: true }),
-        };
+        return (await response.json()) as WindowsExecResult;
       },
 
       installApp(url, options) {
