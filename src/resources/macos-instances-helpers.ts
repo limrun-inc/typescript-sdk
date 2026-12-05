@@ -158,6 +158,35 @@ export interface MacosAuthDialogResult {
   message: string;
 }
 
+/** A privacy permission {@link MacosClient.setPermissions} grants or revokes, as System Settings names it. */
+export type MacosPermission =
+  | 'accessibility'
+  | 'screenRecording'
+  | 'inputMonitoring'
+  | 'postEvents'
+  | 'fullDiskAccess'
+  | 'developerTools'
+  | 'remoteDesktop';
+
+/** One change for {@link MacosClient.setPermissions}. */
+export interface MacosPermissionChange {
+  permission: MacosPermission;
+  /** The app: its bundle ID, its name, the path of its `.app` bundle, or an executable's absolute path. */
+  app: string;
+  /** False revokes the permission, leaving it denied. Default: true. */
+  allowed?: boolean;
+}
+
+/** One change {@link MacosClient.setPermissions} applied, in the order of the request. */
+export interface MacosPermissionResult {
+  permission: MacosPermission;
+  /** The app as the request named it. */
+  app: string;
+  /** The bundle ID or executable path macOS records the permission for. */
+  client: string;
+  allowed: boolean;
+}
+
 export interface MacosStreamHandlers<T> {
   onEntry: (entry: T) => void;
   /** Called once the entries the instance replays on connect have all arrived. */
@@ -365,6 +394,14 @@ export interface MacosClient {
    * screen, or when the prompt stays open because it refused the password.
    */
   acceptAuthDialog(): Promise<MacosAuthDialogResult>;
+
+  /**
+   * Grant or revoke privacy permissions in the guest, as System Settings would, all in one pass.
+   * Pass 1 to 64 changes; it resolves with what each change applied, in the same order. Camera,
+   * microphone and other permissions macOS keeps per user are not covered: answer their prompts
+   * on the screen instead.
+   */
+  setPermissions(permissions: MacosPermissionChange[]): Promise<MacosPermissionResult[]>;
 
   /**
    * Start recording the screen and return the recording's ID. Up to eight recordings may be
@@ -787,6 +824,21 @@ class MacosInstancesHelpers extends MacosInstances {
         );
       },
 
+      setPermissions(permissions) {
+        return send(
+          'setPermissions',
+          { permissions },
+          (msg): MacosPermissionResult[] =>
+            ((msg['permissions'] as MacosPermissionResult[] | undefined) ?? []).map((p) => ({
+              permission: p.permission,
+              app: p.app,
+              client: p.client,
+              allowed: p.allowed,
+            })),
+          setPermissionsTimeoutMs,
+        );
+      },
+
       async startRecording(options) {
         if (options?.recordingId !== undefined) validateRecordingId(options.recordingId);
         return send(
@@ -1042,6 +1094,7 @@ const launchAppTimeoutMs = 90_000;
 const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;
+const setPermissionsTimeoutMs = 60_000;
 
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 

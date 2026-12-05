@@ -160,6 +160,22 @@ describe('macOS client', () => {
           app: 'SecurityAgent',
           message: 'Allow administrator access for a script started by bash?',
         });
+      case 'setPermissions': {
+        const changes = msg['permissions'] as { permission: string; app: string; allowed?: boolean }[];
+        if (changes.some((c) => c.app === 'com.missing')) {
+          return send({ type: 'setPermissionsResult', id, error: 'no app com.missing is installed' });
+        }
+        return send({
+          type: 'setPermissionsResult',
+          id,
+          permissions: changes.map((c) => ({
+            permission: c.permission,
+            app: c.app,
+            client: c.app === 'Terminal' ? 'com.apple.Terminal' : c.app,
+            allowed: c.allowed ?? true,
+          })),
+        });
+      }
       case 'appLogTail':
         return send({ type: 'appLogTailResult', id, bundleId: msg['bundleId'], logs: 'one\ntwo' });
       default:
@@ -412,6 +428,18 @@ describe('macOS client', () => {
         app: 'SecurityAgent',
         message: 'Allow administrator access for a script started by bash?',
       });
+      expect(
+        await mac.setPermissions([
+          { permission: 'accessibility', app: 'Terminal' },
+          { permission: 'screenRecording', app: 'com.example.app', allowed: false },
+        ]),
+      ).toEqual([
+        { permission: 'accessibility', app: 'Terminal', client: 'com.apple.Terminal', allowed: true },
+        { permission: 'screenRecording', app: 'com.example.app', client: 'com.example.app', allowed: false },
+      ]);
+      await expect(
+        mac.setPermissions([{ permission: 'fullDiskAccess', app: 'com.missing' }]),
+      ).rejects.toThrow('no app com.missing is installed');
 
       expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
         ['GET', '/files?name=recording_rec-1.mp4', 'Bearer control'],
@@ -447,6 +475,14 @@ describe('macOS client', () => {
         { type: 'startPerformanceCapture', ttlSeconds: 3600 },
         { type: 'stopPerformanceCapture' },
         { type: 'acceptAuthDialog' },
+        {
+          type: 'setPermissions',
+          permissions: [
+            { permission: 'accessibility', app: 'Terminal' },
+            { permission: 'screenRecording', app: 'com.example.app', allowed: false },
+          ],
+        },
+        { type: 'setPermissions', permissions: [{ permission: 'fullDiskAccess', app: 'com.missing' }] },
       ]);
     } finally {
       mac.disconnect();
