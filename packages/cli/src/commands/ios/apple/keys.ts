@@ -151,9 +151,57 @@ const createApiKey = appleAction({
       throw new Error(
         `Created App Store Connect API key ${keyId}, but saving it failed: ${
           error instanceof Error ? error.message : String(error)
-        }. Apple serves its private key only once, so revoke the key in App Store Connect and create a new one.`,
+        }. Apple serves its private key only once, so revoke it with lim ios apple revoke-api-key --id ${keyId} and create a new one.`,
       );
     }
+  },
+});
+
+type AppStoreConnectResponse = {
+  data?: { id?: string; attributes?: Record<string, unknown> };
+  errors?: { detail?: string; title?: string; code?: string }[];
+};
+
+function apiKeyRevoked(attributes: Record<string, unknown> | undefined): boolean {
+  const revokingDate = attributes?.revokingDate;
+  return attributes?.isActive === false || (typeof revokingDate === 'string' && revokingDate !== '');
+}
+
+const revokeApiKey = appleAction({
+  summary: 'Revoke an App Store Connect API key',
+  description:
+    'Revokes the key at Apple, the same way the App Store Connect website does, so nothing can sign requests with it again. This cannot be undone. A Limrun secret holding the key stays; delete it with lim secret delete.',
+  appStoreConnect: true,
+  flags: {
+    id: Flags.string({
+      description: 'API key ID, such as one list-api-keys or create-api-key returned.',
+      required: true,
+    }),
+  },
+  run: async (context, flags) => {
+    const teamId = context.team!.teamId;
+    // Listing first also primes the session's CSRF context, which Apple requires on the change below.
+    const key = (await apple.listAppStoreConnectApiKeys({ relay: context.relay })).find(
+      (item) => item.id === flags.id,
+    );
+    if (!key) throw new Error(`Team ${teamId} has no App Store Connect API key ${flags.id}.`);
+    if (apiKeyRevoked(key.attributes)) return { keyId: flags.id, revoked: true, alreadyRevoked: true };
+    const response = await context.relay.request<AppStoreConnectResponse>('appstoreconnect', {
+      method: 'PATCH',
+      path: `/iris/v1/apiKeys/${encodeURIComponent(flags.id)}`,
+      payload: { data: { type: 'apiKeys', id: flags.id, attributes: { isActive: false } } },
+    });
+    const errors = response.body?.errors ?? [];
+    if (errors.length || response.status < 200 || response.status >= 300) {
+      const detail = errors
+        .map((error) => error.detail ?? error.title ?? error.code)
+        .filter(Boolean)
+        .join('; ');
+      throw new Error(
+        `Revoking App Store Connect API key ${flags.id} failed: ${detail || `HTTP ${response.status}`}`,
+      );
+    }
+    return { keyId: flags.id, revoked: true, alreadyRevoked: false };
   },
 });
 
@@ -165,4 +213,5 @@ export const COMMANDS = {
   'ios:apple:revoke-developer-key': revokeDeveloperKey,
   'ios:apple:list-api-keys': listApiKeys,
   'ios:apple:create-api-key': createApiKey,
+  'ios:apple:revoke-api-key': revokeApiKey,
 };

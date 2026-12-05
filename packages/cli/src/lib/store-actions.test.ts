@@ -19,6 +19,7 @@ const AssignGroups = bundleIds['ios:apple:assign-app-groups'];
 const CreateApp = accounts['ios:apple:create-app'];
 const FindApp = accounts['ios:apple:find-app'];
 const CreateApiKey = keys['ios:apple:create-api-key'];
+const RevokeApiKey = keys['ios:apple:revoke-api-key'];
 const DownloadKey = keys['ios:apple:download-developer-key'];
 const RegenerateProfile = profiles['ios:apple:regenerate-profile'];
 const EnrollSigning = publishing['android:play:enroll-signing'];
@@ -365,4 +366,52 @@ test('API key creation refuses a taken secret name before creating a key', async
     setup(CreateApiKey, ['--nickname', 'Lim CLI', '--secret-name', 'TEAM/RELEASE']).command.run(),
   ).rejects.toThrow('The secret TEAM/RELEASE already exists');
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('API key revocation marks the key inactive after finding it', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: true } }] } })
+    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY', attributes: { isActive: false } } } });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request.mock.calls[2]).toEqual([
+    'appstoreconnect',
+    {
+      method: 'PATCH',
+      path: '/iris/v1/apiKeys/KEY',
+      payload: { data: { type: 'apiKeys', id: 'KEY', attributes: { isActive: false } } },
+    },
+  ]);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: false });
+});
+
+test('API key revocation reports a revoked key without changing it', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: false } }] } });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: true });
+});
+
+test('API key revocation passes on Apple errors', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: true } }] } })
+    .mockResolvedValueOnce({ status: 403, body: { errors: [{ detail: 'Not allowed' }] } });
+  await expect(setup(RevokeApiKey, ['--id', 'KEY']).command.run()).rejects.toThrow(
+    'Revoking App Store Connect API key KEY failed: Not allowed',
+  );
+});
+
+test('API key revocation refuses an unknown key before changing anything', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } });
+  await expect(setup(RevokeApiKey, ['--id', 'KEY']).command.run()).rejects.toThrow(
+    'Team TEAM has no App Store Connect API key KEY.',
+  );
+  expect(request).toHaveBeenCalledTimes(2);
 });

@@ -179,8 +179,9 @@ need secret write permission. Apple keys are named
 the key ID; values go directly to Google Secret Manager. Anyone allowed to read a
 store secret can sign or publish with it, so keep store logins in a personal
 organization or restrict who can read them. Remove a login with
-`lim secret delete <name>`, and revoke the Apple API key or Google OAuth grant
-with the provider to revoke it everywhere.
+`lim secret delete <name>`. To revoke it everywhere, revoke the Apple API key
+with `lim ios apple revoke-api-key --id <key ID>`, or remove the Google OAuth
+grant in your Google Account.
 
 Builds use saved credentials when explicit credentials are absent:
 
