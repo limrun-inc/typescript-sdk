@@ -174,6 +174,10 @@ describe('lim run Android project detection', () => {
   test('leaves library-only Gradle builds and Expo android directories alone', () => {
     withRoot((root) => {
       writeFile(path.join(root, 'settings.gradle.kts'), 'include(":lib")');
+      writeFile(
+        path.join(root, 'build.gradle.kts'),
+        'plugins {\n  alias(libs.plugins.android.application) apply false\n  id("com.android.application") version "8.7.0" apply(false)\n}',
+      );
       writeFile(path.join(root, 'lib', 'build.gradle.kts'), 'plugins { id("com.android.library") }');
       expect(detectProject(root)).toEqual({ kind: 'sample' });
     });
@@ -184,6 +188,23 @@ describe('lim run Android project detection', () => {
       writeFile(path.join(root, 'android', 'settings.gradle'), '');
       writeFile(path.join(root, 'android', 'app', 'build.gradle'), 'apply plugin: "com.android.application"');
       expect(detectProjects(root)).toEqual([{ kind: 'expo', projectDir: root }]);
+    });
+  });
+
+  test('finds an Android build nested in another Gradle build, with modules below two levels', () => {
+    withRoot((root) => {
+      writeFile(path.join(root, 'settings.gradle.kts'), 'include(":server")');
+      writeFile(path.join(root, 'server', 'build.gradle.kts'), 'plugins { kotlin("jvm") }');
+      writeFile(path.join(root, 'apps', 'android', 'settings.gradle.kts'), 'include(":app")');
+      writeFile(
+        path.join(root, 'apps', 'android', 'app', 'build.gradle.kts'),
+        'plugins { id("com.android.application") }',
+      );
+
+      expect(detectProject(root)).toEqual({
+        kind: 'android',
+        projectDir: path.join(root, 'apps', 'android'),
+      });
     });
   });
 

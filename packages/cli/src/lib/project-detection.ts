@@ -188,6 +188,8 @@ const GRADLE_BUILD_FILES = ['build.gradle', 'build.gradle.kts'];
 // and the Kotlin Multiplatform wizard's `alias(libs.plugins.androidApplication)`.
 const ANDROID_APPLICATION_PLUGIN_RE =
   /com\.android\.application|plugins\.android\.application\b|plugins\.androidApplication\b/;
+// A root build often declares the plugin for its modules without applying it.
+const APPLY_FALSE_RE = /\bapply\s*\(?\s*false\b/;
 
 function isGradleRootDir(dir: string): boolean {
   return GRADLE_SETTINGS_FILES.some((name) => isPlainFile(path.join(dir, name)));
@@ -198,23 +200,42 @@ function appliesAndroidApplicationPlugin(dir: string): boolean {
     const filePath = path.join(dir, name);
     if (!isPlainFile(filePath)) return false;
     try {
-      return ANDROID_APPLICATION_PLUGIN_RE.test(fs.readFileSync(filePath, 'utf8'));
+      return fs
+        .readFileSync(filePath, 'utf8')
+        .split('\n')
+        .some((line) => ANDROID_APPLICATION_PLUGIN_RE.test(line) && !APPLY_FALSE_RE.test(line));
     } catch {
       return false;
     }
   });
 }
 
+/** The nearest directory at or above `dir`, up to `stopAt`, that has a settings script. */
+function owningGradleRoot(dir: string, stopAt: string): string | undefined {
+  for (let current = dir; isSameOrInside(stopAt, current); current = path.dirname(current)) {
+    if (isGradleRootDir(current)) return current;
+    if (current === stopAt) break;
+  }
+  return undefined;
+}
+
 /**
- * Gradle roots (a settings script) whose build applies the Android application
- * plugin in the root or in a module up to two levels below it. Roots nested in
- * another root, such as an included `build-logic` build, are not counted.
+ * Gradle roots (a settings script) that own a module applying the Android
+ * application plugin, looking up to two levels below each root found. A module
+ * belongs to its nearest settings script, so an Android build nested in another
+ * Gradle build is found as itself, and an included build such as `build-logic`
+ * that builds no app is not counted.
  */
 function androidGradleRoots(dirs: string[]): string[] {
-  const roots = dirs.filter(isGradleRootDir);
-  return roots
-    .filter((root) => !roots.some((other) => other !== root && isSameOrInside(other, root)))
-    .filter((root) => walkDirs(root).some(appliesAndroidApplicationPlugin));
+  const owners = new Set<string>();
+  for (const root of dirs.filter(isGradleRootDir)) {
+    for (const moduleDir of walkDirs(root)) {
+      if (!appliesAndroidApplicationPlugin(moduleDir)) continue;
+      const owner = owningGradleRoot(moduleDir, root);
+      if (owner) owners.add(owner);
+    }
+  }
+  return [...owners].sort();
 }
 
 function detectAppleProject(

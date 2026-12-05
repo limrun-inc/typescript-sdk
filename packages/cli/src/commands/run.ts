@@ -127,9 +127,12 @@ export default class Run extends BaseCommand {
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
       });
-      if (platform === 'android' && candidates.length === 0) {
+      // A requested platform never falls back to cloning the iOS sample into this folder.
+      if (platform && candidates.length === 0) {
         this.error(
-          'No Android app project found. Run lim run in the folder that holds settings.gradle(.kts), or omit --platform.',
+          platform === 'android' ?
+            'No Android app project found. Run lim run in the folder that holds settings.gradle(.kts), or omit --platform.'
+          : 'No iOS or Expo project found. Run lim run in the project folder, or omit --platform.',
         );
       }
 
@@ -606,10 +609,10 @@ export default class Run extends BaseCommand {
           }
         } catch (err) {
           this.reporter.stop('failure');
-          // Only clean up this workflow's emulator. A supplied device belongs
-          // to the caller and must remain available for another attempt.
-          if (emulator && !this.androidInstanceId) {
-            await this.client.androidInstances.delete(emulator.metadata.id).catch(() => {});
+          // Keep the emulator: reuseIfExists may have returned one an earlier run
+          // created, and an unused one stops after its inactivity timeout.
+          if (emulator) {
+            this.info(`Retry on the same emulator with: lim run --android-id ${emulator.metadata.id}`);
           }
           throw err;
         }
