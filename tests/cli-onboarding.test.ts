@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 
-import { detectProject } from '../packages/cli/src/lib/project-detection';
+import { detectProject, detectProjects } from '../packages/cli/src/lib/project-detection';
 import {
   applyProjectEnvApiKey,
   ensureSampleRepo,
@@ -128,6 +128,95 @@ describe('lim run project detection', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('lim run Android project detection', () => {
+  function withRoot(fn: (root: string) => void): void {
+    const root = makeTempDir();
+    try {
+      fn(root);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  test('detects a Kotlin Multiplatform app with an androidApp module', () => {
+    withRoot((root) => {
+      writeFile(path.join(root, 'settings.gradle.kts'), 'include(":androidApp", ":shared")');
+      writeFile(path.join(root, 'build.gradle.kts'), 'plugins { kotlin("multiplatform") apply false }');
+      writeFile(
+        path.join(root, 'androidApp', 'build.gradle.kts'),
+        'plugins {\n  alias(libs.plugins.androidApplication)\n}',
+      );
+      writeFile(
+        path.join(root, 'shared', 'build.gradle.kts'),
+        'plugins { alias(libs.plugins.androidLibrary) }',
+      );
+
+      expect(detectProject(root)).toEqual({ kind: 'android', projectDir: root });
+    });
+  });
+
+  test('detects a native Android app in a subdirectory and ignores included builds', () => {
+    withRoot((root) => {
+      writeFile(path.join(root, 'android', 'settings.gradle'), "include ':app'\nincludeBuild 'build-logic'");
+      writeFile(
+        path.join(root, 'android', 'app', 'build.gradle'),
+        "plugins { id 'com.android.application' }",
+      );
+      writeFile(path.join(root, 'android', 'build-logic', 'settings.gradle.kts'), '');
+
+      expect(detectProject(root)).toEqual({ kind: 'android', projectDir: path.join(root, 'android') });
+    });
+  });
+
+  test('leaves library-only Gradle builds and Expo android directories alone', () => {
+    withRoot((root) => {
+      writeFile(path.join(root, 'settings.gradle.kts'), 'include(":lib")');
+      writeFile(path.join(root, 'lib', 'build.gradle.kts'), 'plugins { id("com.android.library") }');
+      expect(detectProject(root)).toEqual({ kind: 'sample' });
+    });
+
+    withRoot((root) => {
+      writeFile(path.join(root, 'package.json'), JSON.stringify({ dependencies: { expo: '~56.0.0' } }));
+      writeFile(path.join(root, 'app.json'), '{}');
+      writeFile(path.join(root, 'android', 'settings.gradle'), '');
+      writeFile(path.join(root, 'android', 'app', 'build.gradle'), 'apply plugin: "com.android.application"');
+      expect(detectProjects(root)).toEqual([{ kind: 'expo', projectDir: root }]);
+    });
+  });
+
+  test('lists iOS ahead of Android and picks either by platform', () => {
+    withRoot((root) => {
+      writeFile(path.join(root, 'settings.gradle.kts'), '');
+      writeFile(
+        path.join(root, 'composeApp', 'build.gradle.kts'),
+        'plugins { alias(libs.plugins.android.application) }',
+      );
+      writeFile(path.join(root, 'iosApp', 'iosApp.xcodeproj', 'project.pbxproj'), '');
+
+      expect(detectProjects(root)).toEqual([
+        { kind: 'native-ios', projectDir: path.join(root, 'iosApp') },
+        { kind: 'android', projectDir: root },
+      ]);
+      expect(detectProject(root)).toEqual({ kind: 'native-ios', projectDir: path.join(root, 'iosApp') });
+      expect(detectProject(root, 'android')).toEqual({ kind: 'android', projectDir: root });
+      expect(detectProject(root, 'ios')).toEqual({
+        kind: 'native-ios',
+        projectDir: path.join(root, 'iosApp'),
+      });
+    });
+  });
+
+  test('falls back to sample when several Android apps are equally likely', () => {
+    withRoot((root) => {
+      for (const name of ['one', 'two']) {
+        writeFile(path.join(root, name, 'settings.gradle'), '');
+        writeFile(path.join(root, name, 'app', 'build.gradle'), "plugins { id 'com.android.application' }");
+      }
+      expect(detectProject(root)).toEqual({ kind: 'sample' });
+    });
   });
 });
 

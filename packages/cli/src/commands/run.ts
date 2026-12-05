@@ -6,7 +6,13 @@ import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
 import { readConfig, registerCreatedInstance } from '../lib/config';
-import { detectProject, type ProjectDetection } from '../lib/project-detection';
+import {
+  detectProjects,
+  projectPlatform,
+  type DetectedProject,
+  type ProjectDetection,
+  type ProjectPlatform,
+} from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
@@ -20,14 +26,20 @@ import {
 } from '../lib/onboarding';
 import { captureTelemetry, telemetryErrorCategory, type TelemetryProperties } from '../lib/telemetry';
 import { snapshotFlags } from '../lib/cache-flags';
-import { wantsRestore } from '../lib/cache';
+import { gradleSnapshotConfig, wantsRestore } from '../lib/cache';
 
 const VERSION = require('../../package.json').version;
 
 const XCODE_SKILL = 'limrun-xcode';
 const IOS_SIMULATOR_SKILL = 'limrun-ios-simulator';
 const EXPO_SKILL = 'limrun-expo-development';
-type DetectedProject = Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>;
+const GRADLE_SKILL = 'limrun-gradle';
+const ANDROID_EMULATOR_SKILL = 'limrun-android-emulator';
+const PROJECT_SKILLS: Record<DetectedProject['kind'], string[]> = {
+  'native-ios': [XCODE_SKILL, IOS_SIMULATOR_SKILL],
+  expo: [XCODE_SKILL, IOS_SIMULATOR_SKILL, EXPO_SKILL],
+  android: [GRADLE_SKILL, ANDROID_EMULATOR_SKILL],
+};
 type RunFlow = 'existing_project' | 'sample' | 'unknown';
 type RunFailureStage =
   | 'initialization'
@@ -43,6 +55,7 @@ type RunFailureStage =
   | 'sync'
   | 'build'
   | 'simulator_attach'
+  | 'emulator_attach'
   | 'stream_url'
   | 'unknown';
 type BuildAndLaunchOptions = {
@@ -67,14 +80,27 @@ export default class Run extends BaseCommand {
       description:
         'Attach this existing iOS simulator before building, so the console can stream build output live.',
     }),
+    'android-id': Flags.string({
+      description: 'Install the Android build on this existing emulator instead of creating one.',
+    }),
+    platform: Flags.string({
+      description:
+        'Platform to run when the folder has both an iOS (or Expo) and an Android project, such as a Kotlin Multiplatform app. Defaults to iOS.',
+      options: ['ios', 'android'],
+    }),
   };
   static hiddenAliases = ['go'];
   static summary = 'Get started with Limrun';
   static description = 'Prepare your app for Limrun, or launch a working sample in a cloud simulator.';
-  static examples = ['<%= config.bin %> run', '<%= config.bin %> run --ios-id ios_abc123'];
+  static examples = [
+    '<%= config.bin %> run',
+    '<%= config.bin %> run --ios-id ios_abc123',
+    '<%= config.bin %> run --platform android --android-id android_abc123',
+  ];
   private reporter = new ProgressReporter(() => this.shouldSuppressInfo());
   private runFailureStage: RunFailureStage = 'initialization';
   private iosInstanceId: string | undefined;
+  private androidInstanceId: string | undefined;
 
   async run(): Promise<void> {
     const startedAt = Date.now();
@@ -86,22 +112,32 @@ export default class Run extends BaseCommand {
       this.setParsedFlags(flags);
       quiet = Boolean(flags.quiet);
       this.iosInstanceId = flags['ios-id'];
+      this.androidInstanceId = flags['android-id'];
+      // An emulator ID only makes sense for the Android project, so it picks that one.
+      const platform =
+        (flags.platform as ProjectPlatform | undefined) ?? (this.androidInstanceId ? 'android' : undefined);
 
       this.runFailureStage = 'project_detection';
-      const detection = detectProject(process.cwd());
-      projectKind = detection.kind;
+      const projects = detectProjects(process.cwd());
+      const candidates =
+        platform ? projects.filter((project) => projectPlatform(project) === platform) : projects;
+      projectKind = candidates[0]?.kind ?? 'sample';
       await captureTelemetry('cli_run_started', {
         project_kind: projectKind,
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
       });
+      if (platform === 'android' && candidates.length === 0) {
+        this.error(
+          'No Android app project found. Run lim run in the folder that holds settings.gradle(.kts), or omit --platform.',
+        );
+      }
 
       this.runFailureStage = 'project_selection';
-      const useDetectedProject =
-        detection.kind !== 'sample' ? await this.shouldUseDetectedProject(detection) : false;
-      flow = detection.kind !== 'sample' && useDetectedProject ? 'existing_project' : 'sample';
-      const envRoot =
-        detection.kind !== 'sample' && useDetectedProject ? detection.projectDir : process.cwd();
+      const project = candidates.length > 0 ? await this.selectProject(candidates) : undefined;
+      if (project) projectKind = project.kind;
+      flow = project ? 'existing_project' : 'sample';
+      const envRoot = project ? project.projectDir : process.cwd();
       const projectEnvApiKey = flags['api-key'] ? undefined : applyProjectEnvApiKey(envRoot).apiKey;
 
       this.runFailureStage = 'authentication';
@@ -113,20 +149,8 @@ export default class Run extends BaseCommand {
 
       const apiKey = flags['api-key'] || readConfig().apiKey;
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
-      if (detection.kind === 'native-ios' && useDetectedProject) {
-        await this.setupExistingProject(
-          detection,
-          [XCODE_SKILL, IOS_SIMULATOR_SKILL],
-          apiKey,
-          allowAuthRetry,
-        );
-      } else if (detection.kind === 'expo' && useDetectedProject) {
-        await this.setupExistingProject(
-          detection,
-          [XCODE_SKILL, IOS_SIMULATOR_SKILL, EXPO_SKILL],
-          apiKey,
-          allowAuthRetry,
-        );
+      if (project) {
+        await this.setupExistingProject(project, apiKey, allowAuthRetry);
       } else {
         await this.runSampleFlow(apiKey, allowAuthRetry);
       }
@@ -160,8 +184,7 @@ export default class Run extends BaseCommand {
   }
 
   private async setupExistingProject(
-    detection: Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>,
-    skillNames: string[],
+    detection: DetectedProject,
     apiKey: string,
     allowAuthRetry: boolean,
   ): Promise<void> {
@@ -169,17 +192,19 @@ export default class Run extends BaseCommand {
     const projectPath = humanPath(projectRoot);
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
-    this.reporter.success(`Detected an iOS/Expo project at ${projectPath}`);
+    this.reporter.success(`Detected ${projectKindLabel(detection.kind)} at ${projectPath}`);
     this.runFailureStage = 'skills_install';
     const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
-      installProjectSkills({ projectRoot, skillNames }),
+      installProjectSkills({ projectRoot, skillNames: PROJECT_SKILLS[detection.kind] }),
     );
     this.printSkillSummary(results);
     this.runFailureStage = 'env_setup';
     this.printEnvWarnings(ensureProjectEnvApiKey(projectRoot, apiKey).warnings);
     this.reporter.success('Configured .env for Limrun');
 
-    const streamUrl = await this.buildAndLaunchProject({
+    const launch =
+      detection.kind === 'android' ? this.buildAndLaunchAndroidProject : this.buildAndLaunchProject;
+    const streamUrl = await launch.call(this, {
       projectRoot,
       displayName: 'lim-run-project',
       labels: {
@@ -198,18 +223,42 @@ export default class Run extends BaseCommand {
     this.outputNextSteps(projectRoot, 'Make a change and rebuild with Limrun skills.');
   }
 
-  private async shouldUseDetectedProject(detection: DetectedProject): Promise<boolean> {
+  /**
+   * Asks which detected project to use, or whether to run the sample instead.
+   * Without a terminal it takes the first project and names the others.
+   */
+  private async selectProject(projects: DetectedProject[]): Promise<DetectedProject | undefined> {
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
-      return true;
+      const [first, ...others] = projects;
+      for (const other of others) {
+        this.info(
+          `Also found ${projectKindLabel(other.kind)} at ${humanPath(other.projectDir)}. ` +
+            `Run it with: lim run --platform ${projectPlatform(other)}`,
+        );
+      }
+      return first;
     }
-    const projectPath = interactivePathLabel(humanPath(detection.projectDir));
+    const message =
+      projects.length === 1 ?
+        `Found ${projectKindLabel(projects[0]!.kind)} at ${interactivePathLabel(
+          humanPath(projects[0]!.projectDir),
+        )}. What do you want to use?`
+      : 'Found more than one project. What do you want to use?';
     const response = await prompts(
       {
         type: 'select',
         name: 'choice',
-        message: `Found an iOS/Expo project at ${projectPath}. What do you want to use?`,
+        message,
         choices: [
-          { title: `Use ${projectPath}`, value: 'project' },
+          ...projects.map((project, index) => ({
+            title:
+              projects.length === 1 ?
+                `Use ${interactivePathLabel(humanPath(project.projectDir))}`
+              : `${capitalize(projectKindLabel(project.kind))} at ${interactivePathLabel(
+                  humanPath(project.projectDir),
+                )}`,
+            value: index,
+          })),
           { title: 'Clone and run the sample app', value: 'sample' },
         ],
         initial: 0,
@@ -220,7 +269,7 @@ export default class Run extends BaseCommand {
         },
       },
     );
-    return response.choice !== 'sample';
+    return typeof response.choice === 'number' ? projects[response.choice] : undefined;
   }
 
   private printSkillSummary(results: SkillInstallResult[]): void {
@@ -454,6 +503,133 @@ export default class Run extends BaseCommand {
     }
   }
 
+  private async buildAndLaunchAndroidProject({
+    projectRoot,
+    displayName,
+    labels,
+    progressLabel,
+    failureLabel,
+    recoveryPath,
+    recoveryFromDir,
+  }: BuildAndLaunchOptions): Promise<string> {
+    this.snapshotProjectPath = projectRoot;
+    const snapshot = gradleSnapshotConfig(this.cacheConfigFromFlags('gradle'));
+    let recoveryPrinted = false;
+    try {
+      return await this.withAuth(async () => {
+        // Resolve a supplied emulator before allocating a builder, so a wrong ID
+        // fails fast. New emulators are created after a successful build.
+        this.runFailureStage = 'emulator_attach';
+        let emulator =
+          this.androidInstanceId ? await this.client.androidInstances.get(this.androidInstanceId) : undefined;
+        this.runFailureStage = 'instance_create';
+        const sandbox = await this.reporter.withProgress('Preparing a Limrun Gradle build sandbox', () =>
+          this.client.gradleInstances.create({
+            wait: true,
+            reuseIfExists: true,
+            spec: {
+              role: { permissions: delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [] },
+              ...(snapshot ? { snapshot } : {}),
+            },
+            metadata: {
+              displayName,
+              labels,
+            },
+          }),
+        );
+        registerCreatedInstance(sandbox);
+        if (wantsRestore(snapshot)) {
+          await this.awaitCacheRestore(sandbox.metadata.id, 'gradle');
+        }
+
+        const gradle = await this.client.gradleInstances.createClient({
+          instance: sandbox,
+          logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
+        });
+
+        this.runFailureStage = 'sync';
+        await this.reporter.withProgress('Syncing project to the sandbox', () =>
+          gradle.sync(projectRoot, { watch: false }),
+        );
+
+        this.runFailureStage = 'build';
+        // No tasks: the sandbox runs assembleDebug, which yields the APK the emulator installs.
+        const build = gradle.gradlebuild();
+        this.reporter.start(progressLabel);
+        build.stdout.on('data', (line: string) => this.reporter.appendLog(line));
+        build.stderr.on('data', (line: string) => this.reporter.appendLog(line));
+        const buildStart = Date.now();
+        let result: Awaited<typeof build>;
+        try {
+          result = await build;
+        } catch (err) {
+          this.reporter.stop('failure');
+          throw err;
+        }
+        const snapshotTip = await this.buildSnapshotTip(sandbox.metadata.id, 'gradle');
+        if (result.exitCode !== 0) {
+          this.reporter.stop('failure');
+          this.outputProjectRecovery(recoveryPath, recoveryFromDir);
+          recoveryPrinted = true;
+          const reason =
+            result.timedOut && result.incomplete ?
+              `: ${result.incomplete.message}`
+            : ` with exit code ${result.exitCode}`;
+          this.error(`${failureLabel}${reason}${snapshotTip}`, { exit: result.exitCode });
+        }
+        this.reporter.stop('success', `Built in ${formatDurationMs(Date.now() - buildStart)}`);
+        if (snapshotTip) this.info(snapshotTip.trim());
+
+        // Attaching the emulator makes the sandbox install the APK it just built.
+        this.runFailureStage = 'emulator_attach';
+        this.reporter.start('Launching app in a Limrun Android emulator');
+        const launchStart = Date.now();
+        try {
+          if (!emulator) {
+            emulator = await this.client.androidInstances.create({
+              spec: { role: { permissions: [] } },
+              wait: true,
+              reuseIfExists: true,
+              metadata: {
+                displayName,
+                labels,
+              },
+            });
+            registerCreatedInstance(emulator);
+          }
+          const attach = await gradle.attachEmulator(emulator);
+          if (attach.installError) {
+            throw new Error(`Failed to install the built app on the emulator: ${attach.installError}`);
+          }
+          if (!attach.installedLastBuild) {
+            throw new Error('The emulator is attached, but the built app was not installed on it.');
+          }
+        } catch (err) {
+          this.reporter.stop('failure');
+          // Only clean up this workflow's emulator. A supplied device belongs
+          // to the caller and must remain available for another attempt.
+          if (emulator && !this.androidInstanceId) {
+            await this.client.androidInstances.delete(emulator.metadata.id).catch(() => {});
+          }
+          throw err;
+        }
+        this.reporter.stop('success', `Launched app in ${formatDurationMs(Date.now() - launchStart)}`);
+
+        this.runFailureStage = 'stream_url';
+        const streamUrl = this.signedStreamUrl(emulator!.status);
+        if (!streamUrl) {
+          this.error('The Android instance is ready, but its signed stream URL is missing.');
+        }
+        return streamUrl;
+      });
+    } catch (err) {
+      if (!recoveryPrinted) {
+        this.outputProjectRecovery(recoveryPath, recoveryFromDir);
+      }
+      throw err;
+    }
+  }
+
   private outputProjectRecovery(projectPath: string, fromDir = process.cwd()): void {
     this.output('');
     this.output(`Project is available at ${humanPath(projectPath, fromDir)}.`);
@@ -501,7 +677,25 @@ function buildProgressLabel(kind: DetectedProject['kind']): string {
   if (kind === 'expo') {
     return 'Building app (est. 5-10m)';
   }
+  if (kind === 'android') {
+    return 'Building app (est. 1-10m)';
+  }
   return 'Building app (est. 30s-5m)';
+}
+
+function projectKindLabel(kind: DetectedProject['kind']): string {
+  switch (kind) {
+    case 'native-ios':
+      return 'an iOS project';
+    case 'expo':
+      return 'an Expo project';
+    case 'android':
+      return 'an Android project';
+  }
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function samplePrompt(): string {
