@@ -98,8 +98,6 @@ export type SimctlCompatDeps = {
   forgetDeleted: (instanceId: string) => void;
   /** Instances given with their credentials, which are devices as if this machine created them. */
   givenDevices: () => GivenDevice[];
-  /** Whether a given instance's own endpoint still answers its token; false once it has ended. */
-  givenAlive: (device: GivenDevice) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -108,8 +106,8 @@ export type GivenDevice = { id: string; apiUrl: string; token: string; name?: st
 
 /**
  * Names a JSON file of devices given to simctl, `{"devices": [{"id", "apiUrl", "token", "name"}]}`.
- * They are devices as if this machine created them, and simctl drives them with their own token
- * even where the API key or workload token cannot read them.
+ * They are ready devices for as long as the file lists them. simctl drives them with their own
+ * token, never asks the API about them, and never deletes them.
  */
 export const GIVEN_DEVICES_FILE_ENV = 'LIM_SIMCTL_DEVICES_FILE';
 
@@ -249,16 +247,7 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   );
 }
 
-/** A given device's instance, with its credentials and, without a display name, its given name. */
-function withGivenCredentials(instance: IosInstance, device: GivenDevice): IosInstance {
-  return {
-    ...instance,
-    metadata: { ...instance.metadata, displayName: instance.metadata.displayName || device.name },
-    status: { ...instance.status, apiUrl: device.apiUrl, token: device.token },
-  };
-}
-
-/** A given device the API will not show: running, as whoever gave it says. */
+/** A given device as an instance: running, as whoever gave it says. */
 function givenInstance(device: GivenDevice): IosInstance {
   return {
     metadata: {
@@ -373,55 +362,25 @@ export class SimctlCompat {
 
   /**
    * The live instances this simctl created, found by their owner label, and those it was given;
-   * other instances of the account are never devices. A given instance the API will not show is
-   * taken as ready, with its own credentials, while its own endpoint answers. One that cannot be
-   * looked up now is left out of this command.
+   * other instances of the account are never devices. A given device is whatever its giver says:
+   * ready, with its own credentials, until the giver takes it back. The API is never asked about
+   * it, since it may not show the device to this credential at all.
    */
   private async instances(): Promise<IosInstance[]> {
     if (!this.instanceList) {
       this.given = new Map(this.deps.givenDevices().map((device) => [device.id, device]));
-      const items: IosInstance[] = [];
-      const unreachable: string[] = [];
+      const items = [...this.given.values()].map(givenInstance);
       try {
         for await (const instance of this.lim.iosInstances.list({
           labelSelector: `${OWNER_LABEL}=${this.deps.owner()}`,
           state: LISTED_STATES,
         })) {
-          const device = this.given.get(instance.metadata.id);
-          items.push(device ? withGivenCredentials(instance, device) : instance);
+          if (!this.given.has(instance.metadata.id)) items.push(instance);
         }
       } catch (err) {
         if (isLoginRequiredError(err)) throw err;
         // A credential that may not list instances has created none; given devices still work.
         if (!(err instanceof PermissionDeniedError)) throw err;
-      }
-      const listed = new Set(items.map((instance) => instance.metadata.id));
-      await mapLimit(
-        [...this.given.values()].filter((device) => !listed.has(device.id)),
-        DETAILS_CONCURRENCY,
-        async (device) => {
-          try {
-            items.push(withGivenCredentials(await this.lim.iosInstances.get(device.id), device));
-          } catch (err) {
-            // A missing or expired login is the CLI's to handle, never a device that is gone.
-            if (isLoginRequiredError(err)) throw err;
-            // Director answers 404 for an instance outside the credential's folders, and 403 to a
-            // credential that may see none; either way the device's own token still reaches it.
-            // Director also answers 404 once the instance has ended, which its own endpoint tells.
-            if (err instanceof PermissionDeniedError || err instanceof NotFoundError) {
-              if (await this.deps.givenAlive(device)) items.push(givenInstance(device));
-            } else {
-              unreachable.push(
-                `${instanceUdid(device.id)} (${err instanceof Error ? err.message : String(err)})`,
-              );
-            }
-          }
-        },
-      );
-      if (unreachable.length > 0) {
-        this.io.stderr(
-          `simctl: leaving out devices that cannot be looked up now: ${unreachable.join(', ')}\n`,
-        );
       }
       // Oldest first, as simctl lists devices in a stable order.
       this.instanceList = items
@@ -527,8 +486,6 @@ export class SimctlCompat {
       }
       await this.deps.sleep(READY_POLL_MS);
       current = await this.lim.iosInstances.get(current.metadata.id);
-      const device = this.given.get(current.metadata.id);
-      if (device) current = withGivenCredentials(current, device);
     }
     return current;
   }
@@ -599,7 +556,8 @@ export class SimctlCompat {
       // Every listed device is available.
       targets = [];
     } else if (args.length === 1 && args[0] === 'all') {
-      targets = await this.instances();
+      // Given devices belong to whoever gave them, so all means all this simctl created.
+      targets = (await this.instances()).filter((instance) => !this.given.has(instance.metadata.id));
     } else {
       targets = [];
       for (const arg of args) targets.push(await this.resolve(arg));
@@ -608,12 +566,20 @@ export class SimctlCompat {
     let status = 0;
     for (const instance of targets) {
       const id = instance.metadata.id;
+      if (this.given.has(id)) {
+        this.io.stderr(
+          `Unable to delete device ${instanceUdid(
+            id,
+          )}: it was given to this simctl, which may use it but not delete it.\n`,
+        );
+        status = SIMCTL_EXIT.failure;
+        continue;
+      }
       try {
         await this.lim.iosInstances.delete(id);
       } catch (err) {
         if (isLoginRequiredError(err)) throw err;
-        // A given device outside the credential's folders answers 404, not 403.
-        if (err instanceof PermissionDeniedError || (err instanceof NotFoundError && this.given.has(id))) {
+        if (err instanceof PermissionDeniedError) {
           this.io.stderr(
             `Unable to delete device ${instanceUdid(id)}: this machine may use it but not delete it.\n`,
           );

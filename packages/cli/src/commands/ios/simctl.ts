@@ -8,7 +8,6 @@ import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import {
   SimctlCompat,
-  type GivenDevice,
   loadDeviceDetails,
   loadGivenDevices,
   removeDeviceDetails,
@@ -26,7 +25,7 @@ export default class IosSimctl extends BaseCommand {
   static summary = 'Run simctl on a running iOS instance';
   static description =
     'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.\n\n' +
-    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made, which carry the label simctl-owner=<owner>, so `list` and `delete all` never reach your other instances. LIM_SIMCTL_OWNER names the owner; it defaults to an ID made once for this machine. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too. ' +
+    'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made, which carry the label simctl-owner=<owner>, so `list` and `delete all` never reach your other instances. LIM_SIMCTL_OWNER names the owner; it defaults to an ID made once for this machine. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too, used but never deleted. ' +
     'Each device has a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
     '`launch`, `terminate`, `openurl`, `privacy`, `push`, `location`, `status_bar`, `ui`, `listapps`, `appinfo`, `getenv`, `pbcopy`, `pbpaste`, `addmedia` and `uninstall` run on the device. ' +
     'Other subcommands exit with status 2.';
@@ -154,7 +153,6 @@ export default class IosSimctl extends BaseCommand {
             clearLastInstanceId(id);
           },
           givenDevices: () => loadGivenDevices(),
-          givenAlive: (device) => givenDeviceAlive(device),
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         },
       );
@@ -173,21 +171,5 @@ export default class IosSimctl extends BaseCommand {
       code = 1;
     }
     if (code !== 0) this.exit(code);
-  }
-}
-
-/**
- * Whether a given device's own endpoint still answers its token. The router answers 404 once the
- * instance has ended; any other answer, or none, keeps the device.
- */
-async function givenDeviceAlive(device: GivenDevice): Promise<boolean> {
-  try {
-    const response = await fetch(`${device.apiUrl}/files/list`, {
-      headers: { Authorization: `Bearer ${device.token}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.status !== 404;
-  } catch {
-    return true;
   }
 }

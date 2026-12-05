@@ -55,14 +55,12 @@ function setup(
     refused = [],
     owned = instances.map((i) => i.metadata.id),
     listRefused = false,
-    ended = [],
   }: {
     details?: Record<string, DeviceDetails>;
     given?: GivenDevice[];
     refused?: string[];
     owned?: string[];
     listRefused?: boolean;
-    ended?: string[];
   } = {},
 ) {
   const fetched = new Set<string>();
@@ -117,7 +115,6 @@ function setup(
     registerCreated: jest.fn(),
     forgetDeleted: jest.fn(),
     givenDevices: () => given,
-    givenAlive: async (device) => !ended.includes(device.id),
     sleep: jest.fn(async () => {}),
   };
   const out = { stdout: '', stderr: '', stdin: Buffer.from('') };
@@ -177,18 +174,14 @@ describe('SimctlCompat', () => {
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
   });
 
-  it('drives a given device with its own credentials when the API will not show it', async () => {
+  it('drives a given device with its own credentials and never asks the API about it', async () => {
     const given = {
       id: READY_ID,
       apiUrl: 'https://given.example.test',
       token: 'given-token',
       name: 'iPhone 16',
     };
-    const { compat, deps, out, saved } = setup([], {
-      given: [given],
-      refused: [READY_ID],
-      listRefused: true,
-    });
+    const { compat, lim, deps, out, saved } = setup([], { given: [given], listRefused: true });
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
     expect(saved()[READY_ID]).toEqual({ model: 'iPhone 16 Pro', osVersion: '26.4' });
@@ -201,50 +194,20 @@ describe('SimctlCompat', () => {
     });
     expect(await compat.run(['delete', READY_UDID])).toBe(1);
     expect(out.stderr).toContain('may use it but not delete it');
+    expect(lim.iosInstances.get).not.toHaveBeenCalled();
+    expect(lim.iosInstances.delete).not.toHaveBeenCalled();
   });
 
-  it('takes a given device the API shows from the API, with the given credentials', async () => {
+  it('takes a created device that is also given as given, and leaves it out of delete all', async () => {
     const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, lim, deps } = setup([instance(READY_ID, 'ready', 'CI iPhone')], {
-      owned: [],
+    const { compat, lim, deps } = setup([instance(READY_ID, 'creating'), instance(OTHER_ID, 'ready')], {
       given: [given],
     });
-    expect(await compat.run(['listapps', 'booted'])).toBe(0);
+    expect(await compat.run(['listapps', READY_UDID])).toBe(0);
     expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
     expect(await compat.run(['delete', 'all'])).toBe(0);
-    expect(lim.iosInstances.delete).toHaveBeenCalledWith(READY_ID);
-  });
-
-  it('keeps a given device outside the credential folders, which the API answers with 404', async () => {
-    const given = {
-      id: READY_ID,
-      apiUrl: 'https://given.example.test',
-      token: 'given-token',
-      name: 'iPhone 16',
-    };
-    const { compat, lim, out } = setup([], { given: [given] });
-    expect(await compat.run(['list', 'devices'])).toBe(0);
-    expect(out.stdout).toContain(`    iPhone 16 (${READY_UDID}) (Booted)`);
-    lim.iosInstances.delete.mockRejectedValue(new NotFoundError(404, undefined, 'not found', new Headers()));
-    expect(await compat.run(['delete', READY_UDID])).toBe(1);
-    expect(out.stderr).toContain('may use it but not delete it');
-  });
-
-  it('leaves out a given device that has ended, which the API also answers with 404', async () => {
-    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, out } = setup([], { given: [given], ended: [READY_ID] });
-    expect(await compat.run(['list', 'devices'])).toBe(0);
-    expect(out.stdout).not.toContain(READY_UDID);
-    expect(await compat.run(['delete', READY_UDID])).not.toBe(0);
-  });
-
-  it('leaves out a given device it cannot look up now', async () => {
-    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, lim, out } = setup([], { given: [given] });
-    lim.iosInstances.get.mockRejectedValue(new Error('upstream unavailable'));
-    expect(await compat.run(['list', 'devices'])).toBe(0);
-    expect(out.stdout).not.toContain(READY_UDID);
-    expect(out.stderr).toContain('leaving out devices that cannot be looked up now');
+    expect(lim.iosInstances.delete).toHaveBeenCalledTimes(1);
+    expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
   });
 
   it('hands a missing login to the CLI', async () => {
@@ -265,21 +228,12 @@ describe('SimctlCompat', () => {
   });
 
   it('deletes the devices it may when one cannot be deleted', async () => {
-    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, lim, out } = setup([instance(OTHER_ID, 'ready')], {
-      given: [given],
+    const { compat, lim, out } = setup([instance(READY_ID, 'ready'), instance(OTHER_ID, 'ready')], {
       refused: [READY_ID],
     });
     expect(await compat.run(['delete', 'all'])).toBe(1);
     expect(lim.iosInstances.delete).toHaveBeenCalledWith(OTHER_ID);
     expect(out.stderr).toContain('may use it but not delete it');
-  });
-
-  it('keeps a given device on its own credentials while waiting for it to boot', async () => {
-    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
-    const { compat, deps } = setup([instance(READY_ID, 'creating')], { owned: [], given: [given] });
-    expect(await compat.run(['listapps', READY_UDID])).toBe(0);
-    expect(deps.connect).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'given-token' }));
   });
 
   it('creates an instance named after the device and prints only its UDID', async () => {
