@@ -75,8 +75,8 @@ export interface WindowsExecOptions {
   /** The shell the command line runs in: `powershell`, the default, or `cmd`. */
   shell?: 'powershell' | 'cmd';
   /**
-   * Seconds the command may run before the instance ends it, from 1 to 3590. Defaults to 600. The
-   * instance answers up to ten seconds after the command ends, and the client waits an hour at most.
+   * Seconds the command may run before the instance ends it, from 1 to 3540. Defaults to 600. The
+   * instance answers only once the command ends, and the client waits an hour at most.
    */
   timeoutSeconds?: number;
 }
@@ -236,8 +236,9 @@ class WindowsInstancesHelpers extends WindowsInstances {
   }
 }
 
-// The instance answers up to ten seconds after an exec's timeout, inside the client's hour.
-const maxExecTimeoutSeconds = 3590;
+// The instance may answer some seconds after an exec's timeout. A minute short of the client's
+// one-hour wait leaves room for that and for the network.
+const maxExecTimeoutSeconds = 3540;
 
 // Waits past the instance's own thirty-minute bound, so its error arrives before the client gives up.
 const installAppTimeoutMs = 35 * 60_000;
