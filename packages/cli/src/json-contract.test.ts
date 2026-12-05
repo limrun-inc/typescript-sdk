@@ -22,6 +22,11 @@ jest.mock('./lib/browser', () => ({ openInBrowser: jest.fn() }));
 jest.mock('./lib/detached', () => ({ ...jest.requireActual('./lib/detached'), startDetached: jest.fn() }));
 
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: jest.fn() }));
+// Hand-built flags carry no --adb-path, and the tunnel contract does not depend on a local adb.
+jest.mock('./lib/adb', () => ({
+  ...jest.requireActual('./lib/adb'),
+  adbAvailable: jest.fn(async () => true),
+}));
 jest.mock('./lib/config', () => ({
   ...jest.requireActual('./lib/config'),
   registerCreatedInstance: jest.fn(),

@@ -2,6 +2,7 @@ import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { inheritedFlags, startDetached } from '../../lib/detached';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
+import { adbAvailable, adbMissingMessage } from '../../lib/adb';
 
 export default class AndroidConnect extends BaseCommand {
   static summary = 'Connect to an existing Android instance via ADB tunnel';
@@ -36,6 +37,11 @@ export default class AndroidConnect extends BaseCommand {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AndroidConnect);
     this.setParsedFlags(flags);
+    // Checked here so a missing adb is named plainly instead of surfacing as a spawn error in the
+    // background process's log.
+    if (!(await adbAvailable(flags['adb-path']))) {
+      this.error(adbMissingMessage(flags['adb-path']));
+    }
 
     if (flags.detach) {
       const id = this.resolveAndroidInstance(flags.id).id;

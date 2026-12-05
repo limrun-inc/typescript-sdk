@@ -4,6 +4,7 @@ import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
 import { inheritedFlags, startDetached } from '../../lib/detached';
+import { adbAvailable, adbMissingMessage } from '../../lib/adb';
 import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
@@ -172,7 +173,7 @@ export default class AndroidCreate extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { flags } = await this.parse(AndroidCreate);
+    const { flags, metadata } = await this.parse(AndroidCreate);
     if (flags.region) {
       this.warn(
         '--region is deprecated and only a preference; use --jurisdiction to constrain where it runs.',
@@ -187,6 +188,21 @@ export default class AndroidCreate extends BaseCommand {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
+    }
+    // The ADB tunnel is on by default but needs a local adb. Without one, a default tunnel is
+    // skipped, since adb-shell and the other commands work without it. A tunnel the user asked
+    // for, or that --rm needs to hold the instance, fails before the instance is created.
+    let connect = flags.connect;
+    let skippedTunnel = false;
+    if (connect && !(await adbAvailable(flags['adb-path']))) {
+      const setByUser = (name: string) => !metadata?.flags?.[name]?.setFromDefault;
+      if (setByUser('connect') || setByUser('adb-path') || flags.rm) {
+        this.error(
+          `${adbMissingMessage(flags['adb-path'])} Pass --no-connect to create the instance without one.`,
+        );
+      }
+      connect = false;
+      skippedTunnel = true;
     }
 
     await this.withAuth(async () => {
@@ -320,7 +336,14 @@ export default class AndroidCreate extends BaseCommand {
         });
       }
 
-      if (flags.connect) {
+      if (skippedTunnel) {
+        this.info(
+          'adb was not found, so no ADB tunnel was started. lim android adb-shell, screenshot, install and ' +
+            'the other android commands work without it; run lim android connect once adb is installed.',
+        );
+      }
+
+      if (connect) {
         if (flags.daemon && !flags.rm) {
           // android connect runs the tunnel in the background and waits until it is up, so a
           // failure surfaces here with its log, and the PID printed is the one holding the tunnel.
