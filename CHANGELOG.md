@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.86.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.85.0...v0.86.0) (2026-12-05)
+
+
+### Features
+
+* name a private tunnel on Gradle instances ([0f38252](https://github.com/limrun-inc/typescript-sdk/commit/0f3825255234db5b7b7fad5faa4b30c9bdd53f19))
+
+
+### Bug Fixes
+
+* **cli:** reuse the last Gradle sandbox when it names the same tunnel ([977b7c0](https://github.com/limrun-inc/typescript-sdk/commit/977b7c0270bae96116ae5f51a236fb3739a7f178))
+
+
+### Chores
+
+* **cli:** release 0.71.2 with SDK 0.85.0 ([#866](https://github.com/limrun-inc/typescript-sdk/issues/866)) ([d4b75e9](https://github.com/limrun-inc/typescript-sdk/commit/d4b75e9117bf1f7581857af67817ef56aa0bd365))
+
 ## [0.85.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.84.0...v0.85.0) (2026-12-04)
 
 
