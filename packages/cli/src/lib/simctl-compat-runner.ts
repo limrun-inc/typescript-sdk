@@ -49,7 +49,7 @@ export const FORWARDED_SUBCOMMANDS = new Set([
 ]);
 
 /** States of instances that appear as devices; terminated ones are gone. */
-const LISTED_STATES = 'creating,assigned,ready';
+const LISTED_STATES = 'creating,assigned,ready,unknown';
 const READY_TIMEOUT_MS = 10 * 60_000;
 const READY_POLL_MS = 2_000;
 /** How long `list` waits for a simulator to describe itself before showing it with defaults. */
@@ -98,6 +98,8 @@ export type SimctlCompatDeps = {
   forgetDeleted: (instanceId: string) => void;
   /** Instances given with their credentials, which are devices as if this machine created them. */
   givenDevices: () => GivenDevice[];
+  /** Whether a given instance's own endpoint still answers its token; false once it has ended. */
+  givenAlive: (device: GivenDevice) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
 };
 
@@ -372,8 +374,8 @@ export class SimctlCompat {
   /**
    * The live instances this simctl created, found by their owner label, and those it was given;
    * other instances of the account are never devices. A given instance the API will not show is
-   * taken as ready, with its own credentials, until the API says it has ended. One that cannot be looked up now is left out of
-   * this command.
+   * taken as ready, with its own credentials, while its own endpoint answers. One that cannot be
+   * looked up now is left out of this command.
    */
   private async instances(): Promise<IosInstance[]> {
     if (!this.instanceList) {
@@ -405,8 +407,9 @@ export class SimctlCompat {
             if (isLoginRequiredError(err)) throw err;
             // Director answers 404 for an instance outside the credential's folders, and 403 to a
             // credential that may see none; either way the device's own token still reaches it.
+            // Director also answers 404 once the instance has ended, which its own endpoint tells.
             if (err instanceof PermissionDeniedError || err instanceof NotFoundError) {
-              items.push(givenInstance(device));
+              if (await this.deps.givenAlive(device)) items.push(givenInstance(device));
             } else {
               unreachable.push(
                 `${instanceUdid(device.id)} (${err instanceof Error ? err.message : String(err)})`,
@@ -433,15 +436,12 @@ export class SimctlCompat {
   /**
    * Every instance as a device, with what its simulator reports about itself. Simulators not seen
    * before are asked until they report both model and OS version, which never change for an
-   * instance. Devices that are gone leave the cache.
+   * instance. A device's entry leaves the cache when this simctl deletes it; the directory is
+   * shared by every owner, so a device missing from this list is no reason to drop one.
    */
   private async devices(): Promise<SimDevice[]> {
     const instances = await this.instances();
     this.cachedDetails = this.deps.loadDetails();
-    const live = new Set(instances.map((instance) => instance.metadata.id));
-    for (const id of Object.keys(this.cachedDetails)) {
-      if (!live.has(id)) this.deps.removeDetails(id);
-    }
     const unknown = instances.filter((instance) => {
       const details = this.cachedDetails[instance.metadata.id];
       return instance.status.state === 'ready' && !(details?.model && details?.osVersion);

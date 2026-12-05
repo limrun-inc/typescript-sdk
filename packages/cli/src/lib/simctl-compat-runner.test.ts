@@ -55,12 +55,14 @@ function setup(
     refused = [],
     owned = instances.map((i) => i.metadata.id),
     listRefused = false,
+    ended = [],
   }: {
     details?: Record<string, DeviceDetails>;
     given?: GivenDevice[];
     refused?: string[];
     owned?: string[];
     listRefused?: boolean;
+    ended?: string[];
   } = {},
 ) {
   const fetched = new Set<string>();
@@ -115,6 +117,7 @@ function setup(
     registerCreated: jest.fn(),
     forgetDeleted: jest.fn(),
     givenDevices: () => given,
+    givenAlive: async (device) => !ended.includes(device.id),
     sleep: jest.fn(async () => {}),
   };
   const out = { stdout: '', stderr: '', stdin: Buffer.from('') };
@@ -146,7 +149,7 @@ describe('SimctlCompat', () => {
     expect(deps.connect).toHaveBeenCalledTimes(1);
   });
 
-  it('reuses remembered details and forgets those of devices that are gone', async () => {
+  it("reuses remembered details and keeps those of devices it does not list, which may be another owner's", async () => {
     const { compat, deps, saved } = setup([instance(READY_ID, 'ready')], {
       details: {
         [READY_ID]: { model: 'iPhone 16 Pro', osVersion: '26.4' },
@@ -155,7 +158,7 @@ describe('SimctlCompat', () => {
     });
     expect(await compat.run(['list'])).toBe(0);
     expect(deps.connect).not.toHaveBeenCalled();
-    expect(Object.keys(saved())).toEqual([READY_ID]);
+    expect(Object.keys(saved()).sort()).toEqual([READY_ID, OTHER_ID].sort());
   });
 
   it('sees only the devices it created, by their owner label, never the rest of the account', async () => {
@@ -165,7 +168,7 @@ describe('SimctlCompat', () => {
     expect(await compat.run(['list', 'devices'])).toBe(0);
     expect(lim.iosInstances.list).toHaveBeenCalledWith({
       labelSelector: 'simctl-owner=me',
-      state: 'creating,assigned,ready',
+      state: 'creating,assigned,ready,unknown',
     });
     expect(out.stdout).not.toContain(READY_UDID);
     expect(await compat.run(['listapps', READY_UDID])).toBe(148);
@@ -225,6 +228,14 @@ describe('SimctlCompat', () => {
     lim.iosInstances.delete.mockRejectedValue(new NotFoundError(404, undefined, 'not found', new Headers()));
     expect(await compat.run(['delete', READY_UDID])).toBe(1);
     expect(out.stderr).toContain('may use it but not delete it');
+  });
+
+  it('leaves out a given device that has ended, which the API also answers with 404', async () => {
+    const given = { id: READY_ID, apiUrl: 'https://given.example.test', token: 'given-token' };
+    const { compat, out } = setup([], { given: [given], ended: [READY_ID] });
+    expect(await compat.run(['list', 'devices'])).toBe(0);
+    expect(out.stdout).not.toContain(READY_UDID);
+    expect(await compat.run(['delete', READY_UDID])).not.toBe(0);
   });
 
   it('leaves out a given device it cannot look up now', async () => {

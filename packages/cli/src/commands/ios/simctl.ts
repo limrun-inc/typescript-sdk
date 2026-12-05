@@ -8,6 +8,7 @@ import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import {
   SimctlCompat,
+  type GivenDevice,
   loadDeviceDetails,
   loadGivenDevices,
   removeDeviceDetails,
@@ -132,32 +133,35 @@ export default class IosSimctl extends BaseCommand {
     }
     // Standard output carries only what simctl would print, so connections stay quiet.
     setSessionAutoStart({ enabled: false, silent: true });
-    const compat = new SimctlCompat(
-      this.client,
-      {
-        stdout: (chunk) => process.stdout.write(chunk),
-        stderr: (chunk) => process.stderr.write(chunk),
-        readStdin,
-      },
-      {
-        connect: (target) => getIosInstanceClient(this.client, target),
-        owner: () => simctlOwner(),
-        loadDetails: () => loadDeviceDetails(),
-        writeDetails: (id, details) => writeDeviceDetails(id, details),
-        removeDetails: (id) => removeDeviceDetails(id),
-        registerCreated: (instance) => registerCreatedInstance(instance),
-        forgetDeleted: (id) => {
-          stopDaemon(id);
-          clearLastInstanceId(id);
+    // Built per attempt: a retry after login must use the client holding the new credentials.
+    const compat = () =>
+      new SimctlCompat(
+        this.client,
+        {
+          stdout: (chunk) => process.stdout.write(chunk),
+          stderr: (chunk) => process.stderr.write(chunk),
+          readStdin,
         },
-        givenDevices: () => loadGivenDevices(),
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      },
-    );
+        {
+          connect: (target) => getIosInstanceClient(this.client, target),
+          owner: () => simctlOwner(),
+          loadDetails: () => loadDeviceDetails(),
+          writeDetails: (id, details) => writeDeviceDetails(id, details),
+          removeDetails: (id) => removeDeviceDetails(id),
+          registerCreated: (instance) => registerCreatedInstance(instance),
+          forgetDeleted: (id) => {
+            stopDaemon(id);
+            clearLastInstanceId(id);
+          },
+          givenDevices: () => loadGivenDevices(),
+          givenAlive: (device) => givenDeviceAlive(device),
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        },
+      );
     let code: number;
     try {
       // A device that is gone is a simctl error, never a reason to create a replacement.
-      code = await this.withAuth(() => compat.run(rawArgs), { createReplacement: false });
+      code = await this.withAuth(() => compat().run(rawArgs), { createReplacement: false });
     } catch (err) {
       // Login guidance and other CLI errors keep their own rendering and status.
       if (err && typeof err === 'object' && 'oclif' in err) throw err;
@@ -169,5 +173,21 @@ export default class IosSimctl extends BaseCommand {
       code = 1;
     }
     if (code !== 0) this.exit(code);
+  }
+}
+
+/**
+ * Whether a given device's own endpoint still answers its token. The router answers 404 once the
+ * instance has ended; any other answer, or none, keeps the device.
+ */
+async function givenDeviceAlive(device: GivenDevice): Promise<boolean> {
+  try {
+    const response = await fetch(`${device.apiUrl}/files/list`, {
+      headers: { Authorization: `Bearer ${device.token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    return response.status !== 404;
+  } catch {
+    return true;
   }
 }
