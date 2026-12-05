@@ -47,10 +47,6 @@ test('fails with the end of the log when the background process exits first', as
   await expect(startDetached({ name: 'test-exit', args: ['android', 'connect'] })).rejects.toThrow(
     /exited during startup \(code 2\)[\s\S]*the instance is gone/,
   );
-  await expect(startDetached({ name: 'test-exit', args: ['android', 'connect'] })).rejects.toMatchObject({
-    name: 'DetachedStartError',
-    exitCode: 2,
-  });
 });
 
 test('stops a background process that never becomes ready', async () => {

@@ -16,17 +16,6 @@ export interface DetachedCommand {
   ready: Record<string, unknown>;
 }
 
-/** Why a background command did not become ready, with its exit code when it exited. */
-export class DetachedStartError extends Error {
-  constructor(
-    message: string,
-    readonly exitCode?: number | null,
-  ) {
-    super(message);
-    this.name = 'DetachedStartError';
-  }
-}
-
 /** The folder background commands keep their output in. */
 export function detachedDirectory(): string {
   return path.join(os.homedir(), '.lim', 'detached');
@@ -84,11 +73,10 @@ export async function startDetached(opts: {
   }
   const tail =
     fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').slice(-10).join('\n') : '';
-  throw new DetachedStartError(
+  throw new Error(
     `The background process ${
       exited === undefined ? 'did not become ready in time' : `exited during startup (code ${exited})`
     }.` + `${tail ? `\n${tail}` : ''}\nSee ${logPath} for details, or run with --no-detach.`,
-    exited,
   );
 }
 

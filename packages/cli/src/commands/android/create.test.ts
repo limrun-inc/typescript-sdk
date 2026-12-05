@@ -1,5 +1,5 @@
 import { createInstanceClient } from '@limrun/api';
-import { DetachedStartError, startDetached } from '../../lib/detached';
+import { startDetached } from '../../lib/detached';
 import AndroidCreate, { androidDeviceSelection } from './create';
 
 jest.mock('../../lib/detached', () => ({
@@ -135,20 +135,16 @@ describe('--connect in the background', () => {
     expect(command.output).not.toHaveBeenCalledWith(expect.stringMatching(/^- kill/));
   });
 
-  test('says adb is missing, without a warning, when android connect exits for a missing adb', async () => {
+  test('notes a missing adb instead of warning', async () => {
     jest
       .mocked(startDetached)
-      .mockRejectedValue(new DetachedStartError('exited during startup (code 127)', 127));
-    const { command } = setup({ connect: true, daemon: true, json: true, 'adb-path': 'adb' });
-    command.outputJson = jest.fn();
+      .mockRejectedValue(new Error('exited during startup (code 2)\nspawn adb ENOENT'));
+    const { command } = setup({ connect: true, daemon: true });
 
     await command.run();
 
     expect(command.warn).not.toHaveBeenCalled();
-    expect(command.logToStderr).toHaveBeenCalledWith(
-      expect.stringMatching(/^adb was not found on your PATH, so no ADB tunnel was started[\s\S]*adb-shell/),
-    );
-    expect(command.outputJson).toHaveBeenCalled();
+    expect(command.logToStderr).toHaveBeenCalledWith(expect.stringMatching(/^adb not found/));
   });
 });
 
@@ -166,61 +162,4 @@ test('--connect in the foreground runs adb from --adb-path', async () => {
   await expect(command.run()).rejects.toThrow('tunnel not under test');
 
   expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
-});
-
-describe('--connect in the foreground without adb', () => {
-  const missing = Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' });
-
-  function foreground(flags: Record<string, unknown>) {
-    const direct = { startAdbTunnel: jest.fn().mockRejectedValue(missing), disconnect: jest.fn() };
-    jest.mocked(createInstanceClient).mockResolvedValue(direct as never);
-    const { command, create } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
-    create.mockResolvedValue({
-      metadata: { id: 'android_test' },
-      status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
-    });
-    command.shouldSuppressInfo = () => false;
-    return { command, direct };
-  }
-
-  test('says so and returns with the instance created', async () => {
-    const { command, direct } = foreground({});
-
-    await command.run();
-
-    expect(command.logToStderr).toHaveBeenCalledWith(
-      expect.stringMatching(/^adb was not found on your PATH/),
-    );
-    expect(command.output).toHaveBeenCalledWith('Created instance android_test');
-    expect(direct.disconnect).toHaveBeenCalled();
-  });
-
-  test('stays in the foreground under --rm so Ctrl+C still deletes the instance', async () => {
-    const handlers: Record<string, () => void> = {};
-    const on = jest.spyOn(process, 'on').mockImplementation(((event: string, handler: () => void) => {
-      handlers[event] = handler;
-      return process;
-    }) as typeof process.on);
-    try {
-      const { command, direct } = foreground({ rm: true });
-      const running = command.run();
-      for (let i = 0; i < 20 && !command.info.mock.calls.some(([m]: [string]) => m.startsWith('Press')); i++)
-        await new Promise(setImmediate);
-
-      expect(command.info).toHaveBeenCalledWith('Press Ctrl+C to delete the instance.');
-      expect(direct.disconnect).not.toHaveBeenCalled();
-      handlers['SIGTERM']!();
-      await running;
-      expect(direct.disconnect).toHaveBeenCalled();
-    } finally {
-      on.mockRestore();
-    }
-  });
-
-  test('still fails on other tunnel errors', async () => {
-    const { command, direct } = foreground({});
-    direct.startAdbTunnel.mockRejectedValue(new Error('handshake failed'));
-
-    await expect(command.run()).rejects.toThrow('handshake failed');
-  });
 });

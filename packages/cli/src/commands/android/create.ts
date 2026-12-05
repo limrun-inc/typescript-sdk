@@ -3,8 +3,7 @@ import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
-import { DetachedStartError, inheritedFlags, startDetached } from '../../lib/detached';
-import { ADB_NOT_FOUND_EXIT, adbNotFoundMessage, isAdbNotFound } from '../../lib/adb';
+import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
@@ -30,12 +29,6 @@ export function androidDeviceSelection(
     spec.model = model;
   }
   return spec;
-}
-
-// The tunnel is optional: without adb the instance still works through the android commands.
-function adbNotFoundNote(adbPath: string): string {
-  const withoutAdb = 'lim android adb-shell, screenshot and the other android commands work without adb.';
-  return `${adbNotFoundMessage(adbPath)} The instance is ready; ${withoutAdb}`;
 }
 
 export default class AndroidCreate extends BaseCommand {
@@ -346,9 +339,12 @@ export default class AndroidCreate extends BaseCommand {
               ],
             });
           } catch (err) {
-            // The instance exists either way; the tunnel can be retried on its own.
-            if (err instanceof DetachedStartError && err.exitCode === ADB_NOT_FOUND_EXIT) {
-              this.logToStderr(adbNotFoundNote(flags['adb-path']));
+            // The instance exists either way; the tunnel can be retried on its own. A missing adb is
+            // common on agent machines, and the other commands do not need it.
+            if ((err as Error).message.includes('ENOENT')) {
+              this.logToStderr(
+                'adb not found, skipped the ADB tunnel. Other android commands work without it.',
+              );
             } else {
               this.warn(
                 `The instance was created, but its ADB tunnel failed to start: ${(err as Error).message}\n` +
@@ -384,25 +380,12 @@ export default class AndroidCreate extends BaseCommand {
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 
-        let tunnel: Awaited<ReturnType<typeof instanceClient.startAdbTunnel>> | undefined;
-        try {
-          tunnel = await instanceClient.startAdbTunnel();
-        } catch (err) {
-          if (!isAdbNotFound(err)) throw err;
-          this.logToStderr(adbNotFoundNote(flags['adb-path']));
-        }
+        const tunnel = await instanceClient.startAdbTunnel();
         if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
-        if (!flags.json && tunnel)
+        if (!flags.json)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
           );
-        if (!tunnel && !flags.rm) {
-          if (!flags.json) this.output(`Created instance ${instance.metadata.id}`);
-          instanceClient.disconnect();
-          return;
-        }
-        // --rm stays in the foreground even without a tunnel, so Ctrl+C still deletes the instance.
-        if (!tunnel) this.info('Press Ctrl+C to delete the instance.');
         await new Promise<void>((resolve) => {
           const keepAlive = setInterval(() => {}, 1 << 30);
           const shutdown = () => {
@@ -413,7 +396,7 @@ export default class AndroidCreate extends BaseCommand {
           process.on('SIGTERM', shutdown);
         });
 
-        tunnel?.close();
+        tunnel.close();
         instanceClient.disconnect();
       } else {
         if (flags.json) {
