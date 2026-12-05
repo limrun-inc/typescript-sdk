@@ -1,25 +1,19 @@
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { adbAvailable, adbMissingMessage } from './adb';
+import { execFile } from 'child_process';
+import { adbNotFoundMessage, isAdbNotFound } from './adb';
 
-test('a binary that does not exist is unavailable', async () => {
-  await expect(adbAvailable(path.join(os.tmpdir(), 'lim-no-such-adb'))).resolves.toBe(false);
-  await expect(adbAvailable('lim-no-such-adb-on-path')).resolves.toBe(false);
+test('a missing adb binary is recognized from the spawn error', async () => {
+  const err = await new Promise<Error | null>((resolve) =>
+    execFile('lim-no-such-adb-on-path', ['connect', '127.0.0.1:5555'], (e) => resolve(e)),
+  );
+  expect(isAdbNotFound(err)).toBe(true);
 });
 
-test('a binary that starts is available even when it exits non-zero', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-adb-'));
-  const fake = path.join(dir, 'adb');
-  fs.writeFileSync(fake, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
-  try {
-    await expect(adbAvailable(fake)).resolves.toBe(true);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('adb that ran and failed is not mistaken for a missing one', () => {
+  expect(isAdbNotFound(Object.assign(new Error('Command failed'), { code: 1 }))).toBe(false);
+  expect(isAdbNotFound(new Error('handshake failed'))).toBe(false);
 });
 
 test('the message names where adb was looked for', () => {
-  expect(adbMissingMessage('adb')).toMatch(/not found on your PATH/);
-  expect(adbMissingMessage('/opt/adb')).toMatch(/not found at \/opt\/adb/);
+  expect(adbNotFoundMessage('adb')).toMatch(/^adb was not found on your PATH/);
+  expect(adbNotFoundMessage('/opt/adb')).toMatch(/^adb was not found at \/opt\/adb/);
 });

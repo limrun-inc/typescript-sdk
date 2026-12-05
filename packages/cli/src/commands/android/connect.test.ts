@@ -1,21 +1,27 @@
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
-import { adbAvailable } from '../../lib/adb';
-import { startDetached } from '../../lib/detached';
+import { DetachedStartError, startDetached } from '../../lib/detached';
 import AndroidConnect from './connect';
 
 jest.mock('../../lib/instance-client-factory', () => ({
   getAndroidInstanceClient: jest.fn(),
 }));
 
-jest.mock('../../lib/adb', () => ({
-  ...jest.requireActual('../../lib/adb'),
-  adbAvailable: jest.fn(async () => true),
-}));
-
 jest.mock('../../lib/detached', () => ({
   ...jest.requireActual('../../lib/detached'),
   startDetached: jest.fn(),
 }));
+
+function connectCommand(flags: Record<string, unknown>) {
+  return Object.assign(Object.create(AndroidConnect.prototype), {
+    parse: async () => ({ flags: { id: 'android_test', 'adb-path': 'adb', ...flags } }),
+    setParsedFlags: jest.fn(),
+    withAuth: async (run: () => Promise<void>) => run(),
+    resolveAndroidInstance: () => ({ id: 'android_test' }),
+    error: jest.fn((message: string, options?: { exit?: number }) => {
+      throw Object.assign(new Error(message), { exit: options?.exit });
+    }),
+  });
+}
 
 test('--no-detach runs adb from --adb-path', async () => {
   jest.mocked(getAndroidInstanceClient).mockResolvedValue({
@@ -36,17 +42,33 @@ test('--no-detach runs adb from --adb-path', async () => {
   expect(getAndroidInstanceClient).toHaveBeenCalledWith(lim, target, { adbPath: '/opt/adb' });
 });
 
-test('fails with a plain message, before starting a background process, when adb is missing', async () => {
-  jest.mocked(adbAvailable).mockResolvedValueOnce(false);
-  const command = Object.assign(Object.create(AndroidConnect.prototype), {
-    parse: async () => ({ flags: { id: 'android_test', detach: true, 'adb-path': 'adb' } }),
-    setParsedFlags: jest.fn(),
-    error: jest.fn((message: string) => {
-      throw new Error(message);
-    }),
+test('--no-detach exits 127 with a plain message when adb is missing', async () => {
+  const disconnect = jest.fn();
+  jest.mocked(getAndroidInstanceClient).mockResolvedValue({
+    client: {
+      startAdbTunnel: jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' })),
+      disconnect,
+    },
+  } as never);
+  const command = connectCommand({ detach: false });
+  Object.defineProperty(command, 'client', { value: {} });
+
+  await expect(command.run()).rejects.toMatchObject({
+    message: expect.stringMatching(/^adb was not found on your PATH/),
+    exit: 127,
   });
+  expect(disconnect).toHaveBeenCalled();
+});
 
-  await expect(command.run()).rejects.toThrow('adb was not found on your PATH');
+test('the background run reports a missing adb plainly instead of its log tail', async () => {
+  jest
+    .mocked(startDetached)
+    .mockRejectedValue(new DetachedStartError('exited during startup (code 127)', 127));
 
-  expect(startDetached).not.toHaveBeenCalled();
+  await expect(connectCommand({ detach: true, 'adb-path': '/opt/adb' }).run()).rejects.toMatchObject({
+    message: expect.stringMatching(/^adb was not found at \/opt\/adb/),
+    exit: 127,
+  });
 });

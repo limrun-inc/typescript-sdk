@@ -1,12 +1,6 @@
 import { createInstanceClient } from '@limrun/api';
-import { startDetached } from '../../lib/detached';
-import { adbAvailable } from '../../lib/adb';
+import { DetachedStartError, startDetached } from '../../lib/detached';
 import AndroidCreate, { androidDeviceSelection } from './create';
-
-jest.mock('../../lib/adb', () => ({
-  ...jest.requireActual('../../lib/adb'),
-  adbAvailable: jest.fn(async () => true),
-}));
 
 jest.mock('../../lib/detached', () => ({
   ...jest.requireActual('../../lib/detached'),
@@ -48,17 +42,13 @@ test('Android create exposes supported OS versions and models', () => {
   expect(AndroidCreate.flags.model.options).toEqual(['phone', 'tablet']);
 });
 
-function setup(
-  flags: Record<string, unknown>,
-  metadata?: { flags: Record<string, { setFromDefault?: boolean }> },
-) {
+function setup(flags: Record<string, unknown>) {
   const create = jest
     .fn()
     .mockResolvedValue({ metadata: { id: 'android_test' }, status: { state: 'ready' } });
   const command = Object.assign(Object.create(AndroidCreate.prototype), {
     parse: async () => ({
       flags: { connect: false, open: false, 'persist-ttl': '72h', ...flags },
-      metadata,
     }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
@@ -66,9 +56,7 @@ function setup(
     info: jest.fn(),
     output: jest.fn(),
     warn: jest.fn(),
-    error: jest.fn((message: string) => {
-      throw new Error(message);
-    }),
+    logToStderr: jest.fn(),
   });
   Object.defineProperty(command, 'client', { value: { androidInstances: { create } } });
   return { command, create };
@@ -146,6 +134,22 @@ describe('--connect in the background', () => {
     );
     expect(command.output).not.toHaveBeenCalledWith(expect.stringMatching(/^- kill/));
   });
+
+  test('says adb is missing, without a warning, when android connect exits for a missing adb', async () => {
+    jest
+      .mocked(startDetached)
+      .mockRejectedValue(new DetachedStartError('exited during startup (code 127)', 127));
+    const { command } = setup({ connect: true, daemon: true, json: true, 'adb-path': 'adb' });
+    command.outputJson = jest.fn();
+
+    await command.run();
+
+    expect(command.warn).not.toHaveBeenCalled();
+    expect(command.logToStderr).toHaveBeenCalledWith(
+      expect.stringMatching(/^adb was not found on your PATH, so no ADB tunnel was started[\s\S]*adb-shell/),
+    );
+    expect(command.outputJson).toHaveBeenCalled();
+  });
 });
 
 test('--connect in the foreground runs adb from --adb-path', async () => {
@@ -164,46 +168,59 @@ test('--connect in the foreground runs adb from --adb-path', async () => {
   expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
 });
 
-describe('without adb', () => {
-  const fromDefaults = { flags: { connect: { setFromDefault: true }, 'adb-path': { setFromDefault: true } } };
+describe('--connect in the foreground without adb', () => {
+  const missing = Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' });
 
-  beforeEach(() => {
-    jest.mocked(adbAvailable).mockResolvedValue(false);
-    jest.mocked(startDetached).mockReset();
-  });
-  afterEach(() => jest.mocked(adbAvailable).mockResolvedValue(true));
+  function foreground(flags: Record<string, unknown>) {
+    const direct = { startAdbTunnel: jest.fn().mockRejectedValue(missing), disconnect: jest.fn() };
+    jest.mocked(createInstanceClient).mockResolvedValue(direct as never);
+    const { command, create } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
+    create.mockResolvedValue({
+      metadata: { id: 'android_test' },
+      status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
+    });
+    command.shouldSuppressInfo = () => false;
+    return { command, direct };
+  }
 
-  test('skips the default tunnel and still creates the instance', async () => {
-    const { command, create } = setup({ connect: true, daemon: true, 'adb-path': 'adb' }, fromDefaults);
+  test('says so and returns with the instance created', async () => {
+    const { command, direct } = foreground({});
 
     await command.run();
 
-    expect(create).toHaveBeenCalled();
-    expect(startDetached).not.toHaveBeenCalled();
-    expect(command.warn).not.toHaveBeenCalled();
-    expect(command.info).toHaveBeenCalledWith(expect.stringMatching(/^adb was not found, so no ADB tunnel/));
+    expect(command.logToStderr).toHaveBeenCalledWith(
+      expect.stringMatching(/^adb was not found on your PATH/),
+    );
     expect(command.output).toHaveBeenCalledWith('Created instance android_test');
+    expect(direct.disconnect).toHaveBeenCalled();
   });
 
-  test.each([
-    ['--connect', { flags: { 'adb-path': { setFromDefault: true } } }, {}],
-    ['--adb-path', { flags: { connect: { setFromDefault: true } } }, {}],
-    ['--rm', fromDefaults, { rm: true }],
-  ])('fails before creating the instance when %s asks for the tunnel', async (_, metadata, extra) => {
-    const { command, create } = setup({ connect: true, daemon: true, 'adb-path': 'adb', ...extra }, metadata);
+  test('stays in the foreground under --rm so Ctrl+C still deletes the instance', async () => {
+    const handlers: Record<string, () => void> = {};
+    const on = jest.spyOn(process, 'on').mockImplementation(((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      return process;
+    }) as typeof process.on);
+    try {
+      const { command, direct } = foreground({ rm: true });
+      const running = command.run();
+      for (let i = 0; i < 20 && !command.info.mock.calls.some(([m]: [string]) => m.startsWith('Press')); i++)
+        await new Promise(setImmediate);
 
-    await expect(command.run()).rejects.toThrow(/adb was not found on your PATH[\s\S]*--no-connect/);
-
-    expect(create).not.toHaveBeenCalled();
+      expect(command.info).toHaveBeenCalledWith('Press Ctrl+C to delete the instance.');
+      expect(direct.disconnect).not.toHaveBeenCalled();
+      handlers['SIGTERM']!();
+      await running;
+      expect(direct.disconnect).toHaveBeenCalled();
+    } finally {
+      on.mockRestore();
+    }
   });
 
-  test('does not look for adb under --no-connect', async () => {
-    const { command, create } = setup({ connect: false });
-    jest.mocked(adbAvailable).mockClear();
+  test('still fails on other tunnel errors', async () => {
+    const { command, direct } = foreground({});
+    direct.startAdbTunnel.mockRejectedValue(new Error('handshake failed'));
 
-    await command.run();
-
-    expect(adbAvailable).not.toHaveBeenCalled();
-    expect(create).toHaveBeenCalled();
+    await expect(command.run()).rejects.toThrow('handshake failed');
   });
 });
