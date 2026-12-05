@@ -1,20 +1,10 @@
 import { LogStream } from '../log-stream';
 import { assetSourceFields, type AssetSource } from '../internal/asset-source';
-import {
-  openSignalingTransport,
-  type ConnectionState,
-  type ConnectionStateCallback,
-  type SignalingMessage,
-} from '../internal/signaling-transport';
-import { instanceToken } from '../instance-token';
+import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
-import {
-  createBuildRun,
-  createDaemonLogger,
-  type BuildRunOptions,
-  type LogLevel,
-} from './daemon-client-shared';
+import { createBuildRun, type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { connectDesktopClient } from './desktop-client-shared';
 import { MacosInstances, type MacosInstance } from './macos-instances';
 import {
   destinationTunnelDialOptions,
@@ -581,20 +571,17 @@ declare module './macos-instances' {
 // as for the other instance types, so generated files need no patch.
 class MacosInstancesHelpers extends MacosInstances {
   override async createClient(params: MacosCreateClientParams): Promise<MacosClient> {
-    let apiUrl: string;
-    let token: string;
-    if ('instance' in params) {
-      if (!params.instance.status.apiUrl) {
-        throw new Error('Instance not ready: apiUrl is not available');
-      }
-      apiUrl = params.instance.status.apiUrl;
-      token = instanceToken(params.instance);
-    } else {
-      apiUrl = params.apiUrl;
-      token = params.token;
-    }
-    apiUrl = apiUrl.replace(/\/+$/, '');
-    const log = createDaemonLogger('[MacosInstance]', params.logLevel ?? 'info');
+    // Restores in progress by request ID; the instance sends progress before the result.
+    const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
+    const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
+      params,
+      '[MacosInstance]',
+      (message) => {
+        if (message.type !== 'restoreSnapshotProgress') return false;
+        if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
+        return true;
+      },
+    );
 
     function tail<T extends { ts: number }>(
       kind: 'applogs' | 'events' | 'performance',
@@ -609,23 +596,6 @@ class MacosInstancesHelpers extends MacosInstances {
       });
     }
 
-    // Restores in progress by request ID; the instance sends progress before the result.
-    const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
-    const transport = await openSignalingTransport({
-      apiUrl,
-      token,
-      logger: {
-        debug: (...args) => log('debug', args.map(String).join(' ')),
-        info: (...args) => log('info', args.map(String).join(' ')),
-        warn: (...args) => log('warn', args.map(String).join(' ')),
-        error: (...args) => log('error', args.map(String).join(' ')),
-      },
-      handleMessage: (message: SignalingMessage) => {
-        if (message.type !== 'restoreSnapshotProgress') return false;
-        if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
-        return true;
-      },
-    });
     // limacvm's restoreSnapshot over signaling, which every limacvm takes. Progress arrives as
     // restoreSnapshotProgress before the result.
     const restoreOverSignaling = async (
@@ -662,14 +632,6 @@ class MacosInstancesHelpers extends MacosInstances {
         restoreProgress.delete(id);
       }
     };
-    const send = <T = void>(
-      type: string,
-      params: Record<string, unknown> = {},
-      transform?: (message: SignalingMessage) => T,
-      timeoutMs?: number,
-    ): Promise<T> =>
-      transport.request<T>(type, params, transform ?? ((() => undefined) as () => T), timeoutMs);
-
     // limulator's appInstallation, which the instance takes for a Mac app.
     const installApp = (
       source: AssetSource,
@@ -698,6 +660,12 @@ class MacosInstancesHelpers extends MacosInstances {
     };
 
     return {
+      ...commands,
+
+      enableSsh(publicKey: string): Promise<MacosSshAccess> {
+        return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
+      },
+
       run: createBuildRun({ apiUrl, token, log }),
 
       async sync(localFolder, options = {}) {
@@ -776,15 +744,6 @@ class MacosInstancesHelpers extends MacosInstances {
           headers: { Authorization: `Bearer ${token}` },
         });
         await checked(response as unknown as Response, `Deletion of '${path}'`);
-      },
-
-      disconnect: () => transport.disconnect(),
-      keepAlive: () => transport.keepAlive(),
-      getConnectionState: () => transport.getConnectionState(),
-      onConnectionStateChange: (callback) => transport.onConnectionStateChange(callback),
-
-      enableSsh(publicKey: string): Promise<MacosSshAccess> {
-        return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
       },
 
       startPortForward(localPort, remotePort, options) {
@@ -894,40 +853,10 @@ class MacosInstancesHelpers extends MacosInstances {
         return downloadUrl;
       },
 
-      listApps() {
-        // The instance sends the list as JSON text, as limulator does.
-        return send('listApps', {}, (msg): MacosInstalledApp[] => {
-          const apps = typeof msg['apps'] === 'string' ? JSON.parse(msg['apps']) : msg['apps'];
-          return Array.isArray(apps) ? apps : [];
-        });
-      },
-
-      launchApp(app, options) {
-        return send(
-          'launchApp',
-          {
-            bundleId: app,
-            ...(options?.mode !== undefined && { mode: options.mode }),
-            ...(options?.arguments !== undefined && { args: options.arguments }),
-            ...(options?.env !== undefined && { env: options.env }),
-          },
-          (msg): MacosLaunchAppResult => ({
-            bundleId: msg['bundleId'] ?? app,
-            pid: msg['pid'],
-            launched: msg['launched'] ?? false,
-          }),
-          launchAppTimeoutMs,
-        );
-      },
-
       installApp,
 
       installAppByName(assetName, options) {
         return installApp({ assetName }, options);
-      },
-
-      async terminateApp(bundleId) {
-        await send('terminateApp', { bundleId });
       },
 
       appLogTail(bundleId, lines) {
@@ -998,28 +927,6 @@ class MacosInstancesHelpers extends MacosInstances {
         await stopDestinationTunnel(apiUrl, token, tunnelId);
       },
 
-      screenshot(): Promise<Buffer> {
-        return send('screenshot', {}, (msg) =>
-          Buffer.from((msg['base64'] as string | undefined) ?? '', 'base64'),
-        );
-      },
-
-      async tap(point, options) {
-        await send('tap', { x: point.x, y: point.y, ...(options?.button && { button: options.button }) });
-      },
-
-      async typeText(text) {
-        await send('typeText', { text });
-      },
-
-      async pressKey(key, modifiers) {
-        await send('pressKey', { key, ...(modifiers?.length && { modifiers }) });
-      },
-
-      async scroll({ dx, dy, at }) {
-        await send('scroll', { dx: dx ?? 0, dy: dy ?? 0, ...(at && { coordinate: [at.x, at.y] }) });
-      },
-
       async restoreSnapshot({
         onProgress,
         key,
@@ -1072,16 +979,6 @@ class MacosInstancesHelpers extends MacosInstances {
         if (encryptionKey !== undefined) throw new MacosSnapshotEncryptionUnsupportedError();
         return restoreOverSignaling(request, onProgress);
       },
-
-      async drag(from, to, options) {
-        await send('drag', {
-          fromX: from.x,
-          fromY: from.y,
-          toX: to.x,
-          toY: to.y,
-          ...(options?.durationMs !== undefined && { durationMs: options.durationMs }),
-        });
-      },
     };
   }
 }
@@ -1089,8 +986,6 @@ class MacosInstancesHelpers extends MacosInstances {
 // A stop answers once its persisted capture or recording is uploaded, which grows with its length.
 const captureStopTimeoutMs = 300_000;
 const recordingStopTimeoutMs = 180_000;
-// A first launch or a relaunch can take longer than the default, as on iOS.
-const launchAppTimeoutMs = 90_000;
 const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;

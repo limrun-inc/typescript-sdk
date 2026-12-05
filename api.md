@@ -97,6 +97,20 @@ Methods:
 - <code title="patch /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">update</a>(id, { ...params }) -> void</code>
 - <code title="get /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">get</a>(id) -> MacosInstance</code>
 
+# WindowsInstances
+
+Types:
+
+- <code><a href="./src/resources/windows-instances.ts">WindowsInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">create</a>({ ...params }) -> WindowsInstance</code>
+- <code title="get /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">list</a>({ ...params }) -> WindowsInstancesItems</code>
+- <code title="delete /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">get</a>(id) -> WindowsInstance</code>
+
 # Analytics
 
 Types:
