@@ -1,5 +1,4 @@
-// Runs in the default jsdom environment: parseProvisioningProfileBase64
-// needs DOMParser to read the profile plist.
+// @vitest-environment node
 
 import { describe, expect, test } from 'vitest';
 import type { AppleRelayWebSocketClient } from './relay';
