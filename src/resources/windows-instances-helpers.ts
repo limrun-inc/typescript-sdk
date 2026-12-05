@@ -18,6 +18,18 @@ export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
   | { apiUrl: string; token: string }
 );
 
+/** A point on the screen, in pixels of {@link WindowsClient.screenshot}, from the top-left corner. */
+export type WindowsPoint = MacosPoint;
+/** What launchApp and installApp do with an app that already runs. */
+export type WindowsLaunchMode = MacosLaunchMode;
+/**
+ * Options of {@link WindowsClient.launchApp}. Arguments and environment reach desktop apps only,
+ * and only when the app starts.
+ */
+export type WindowsLaunchAppOptions = MacosLaunchAppOptions;
+/** The app {@link WindowsClient.launchApp} launched or brought to the front. */
+export type WindowsLaunchAppResult = MacosLaunchAppResult;
+
 /**
  * Modifier keys held while a key is pressed. `meta` is the Windows key, except with C, V, X, A or
  * Z, where it sends Control, as Command does on a Mac.
@@ -42,7 +54,7 @@ export interface WindowsInstallAppOptions {
   /** The installer's MD5. The instance checks the download against it. */
   md5?: string;
   /** Opens the app the install added once it is installed. Omit it to leave the app closed. */
-  launchMode?: MacosLaunchMode;
+  launchMode?: WindowsLaunchMode;
   /**
    * Defaults to 35 minutes, past the instance's own 30-minute bound on downloading and running the
    * installer.
@@ -63,8 +75,8 @@ export interface WindowsExecOptions {
   /** The shell the command line runs in: `powershell`, the default, or `cmd`. */
   shell?: 'powershell' | 'cmd';
   /**
-   * Seconds the command may run before the instance ends it, from 1 to 3600. Defaults to 600. The
-   * instance answers only once the command ends, and the client waits an hour at most.
+   * Seconds the command may run before the instance ends it, from 1 to 3590. Defaults to 600. The
+   * instance answers up to ten seconds after the command ends, and the client waits an hour at most.
    */
   timeoutSeconds?: number;
 }
@@ -87,7 +99,7 @@ export interface WindowsExecResult {
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
  */
 export interface WindowsClient {
-  /** Close the signaling WebSocket. Pending commands fail. */
+  /** Close the signaling WebSocket. Pending commands fail; an exec already running keeps going. */
   disconnect(): void;
 
   /** Send an application-level keepAlive message on the signaling WebSocket. */
@@ -110,7 +122,7 @@ export interface WindowsClient {
   screenshot(): Promise<Buffer>;
 
   /** Click at a point. */
-  tap(point: MacosPoint, options?: { button?: 'left' | 'right' }): Promise<void>;
+  tap(point: WindowsPoint, options?: { button?: 'left' | 'right' }): Promise<void>;
 
   /** Type text with key presses on the US layout. Text with any other character is refused whole. */
   typeText(text: string): Promise<void>;
@@ -125,10 +137,10 @@ export interface WindowsClient {
    * Scroll by `dy` (positive scrolls down) and `dx` (positive scrolls right) pixels over the point,
    * or wherever the pointer is when none is given. The guest scrolls in wheel notches.
    */
-  scroll(options: { dx?: number; dy?: number; at?: MacosPoint }): Promise<void>;
+  scroll(options: { dx?: number; dy?: number; at?: WindowsPoint }): Promise<void>;
 
   /** Press at `from`, move to `to` over `durationMs`, and release. */
-  drag(from: MacosPoint, to: MacosPoint, options?: { durationMs?: number }): Promise<void>;
+  drag(from: WindowsPoint, to: WindowsPoint, options?: { durationMs?: number }): Promise<void>;
 
   /**
    * The apps the logged-on user can launch: the Start menu's entries and the installed programs
@@ -141,7 +153,7 @@ export interface WindowsClient {
    * front where Windows allows it. Arguments and environment reach desktop apps only, and only when
    * the app starts.
    */
-  launchApp(app: string, options?: MacosLaunchAppOptions): Promise<MacosLaunchAppResult>;
+  launchApp(app: string, options?: WindowsLaunchAppOptions): Promise<WindowsLaunchAppResult>;
 
   /**
    * Stop every process of an app: each is asked to close its windows, and those still running five
@@ -183,9 +195,9 @@ class WindowsInstancesHelpers extends WindowsInstances {
         const timeoutSeconds = options?.timeoutSeconds;
         if (
           timeoutSeconds !== undefined &&
-          (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600)
+          (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > maxExecTimeoutSeconds)
         ) {
-          throw new Error('timeoutSeconds must be an integer between 1 and 3600');
+          throw new Error(`timeoutSeconds must be an integer between 1 and ${maxExecTimeoutSeconds}`);
         }
         // The instance answers once the command ends, so the request waits as long as it runs.
         const response = await nodeProxyTransport.fetchLongRequest(`${apiUrl}/agent/exec`, {
@@ -229,6 +241,9 @@ class WindowsInstancesHelpers extends WindowsInstances {
     };
   }
 }
+
+// The instance answers up to ten seconds after an exec's timeout, inside the client's hour.
+const maxExecTimeoutSeconds = 3590;
 
 // Waits past the instance's own thirty-minute bound, so its error arrives before the client gives up.
 const installAppTimeoutMs = 35 * 60_000;
