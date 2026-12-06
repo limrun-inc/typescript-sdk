@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.87.0...v0.87.1) (2026-12-06)
+
+
+### Chores
+
+* **cli:** release 0.72.1 with SDK 0.87.0 ([#876](https://github.com/limrun-inc/typescript-sdk/issues/876)) ([d1f6e2e](https://github.com/limrun-inc/typescript-sdk/commit/d1f6e2eea40808a5aaff0e03fc570403d521239f))
+
 ## [0.87.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.86.0...v0.87.0) (2026-12-05)
 
 
