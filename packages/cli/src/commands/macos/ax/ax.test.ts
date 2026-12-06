@@ -279,6 +279,16 @@ test('menu with titles presses the item, and --list lists under it', async () =>
   expect(renderMenu([])).toBe('');
 });
 
+test('menu keeps every title in argv, the first included', async () => {
+  // oclif also puts the first positional in args.titles; argv still holds all of them.
+  const { argv } = await Parser.parse(['File', 'Export as PDF...', '--list'], {
+    args: MacosAxMenu.args,
+    flags: { list: MacosAxMenu.flags.list },
+    strict: MacosAxMenu.strict,
+  });
+  expect(argv).toEqual(['File', 'Export as PDF...']);
+});
+
 test.each([
   [false, save, JSON.stringify(save, null, 2)],
   [true, null, 'No element matches the selector.'],
