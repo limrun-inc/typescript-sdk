@@ -26,11 +26,13 @@ import {
   loadGradleInstanceCache,
   loadLastGradleInstance,
   loadLastMacosInstance,
+  loadLastWindowsInstance,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
   type LastGradleInstance,
   type LastMacosInstance,
+  type LastWindowsInstance,
 } from './lib/config';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
@@ -42,6 +44,7 @@ import { deleteCreatedInstance } from './lib/instance-cleanup';
 import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
+import type { WindowsClient } from '@limrun/api/resources/windows-instances-helpers';
 import {
   gradleSnapshotConfig,
   gradleSnapshotPermissions,
@@ -68,7 +71,7 @@ const VERSION = require('../package.json').version;
 // Full instance-id shape only: prefix_region_suffix with a long TypeID suffix.
 // TypeIDs are lowercase, so no /i flag; this avoids matching bare prefix words
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
-const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos)_[a-z0-9]+_[a-z0-9]{20,}\b/;
+const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos|windows)_[a-z0-9]+_[a-z0-9]{20,}\b/;
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 /** The products whose disk snapshots these helpers follow. */
@@ -85,6 +88,8 @@ type CachePublicationFollow =
 type CachePublicationWatch = { opened: Promise<void>; done: Promise<CachePublicationFollow> };
 /** How long a delete waits for its subscription before going ahead unwatched. */
 const CACHE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
+/** How messages name the desktop platforms, whose commands share target resolution. */
+const DESKTOP_LABELS = { macos: 'macOS', windows: 'Windows' } as const;
 
 /** An instance that was over before it reported any disk snapshot state. */
 /**
@@ -420,10 +425,11 @@ export abstract class BaseCommand extends Command {
           if (explicitId) {
             await this.deleteCreatedInstance(explicitId);
           }
-          // macOS commands never create an instance on their own, so a missing one is not replaced.
+          // macOS and Windows commands never create an instance on their own, so a missing one
+          // is not replaced.
           if (
             options.createReplacement !== false &&
-            !instanceId.startsWith('macos_') &&
+            !/^(?:macos|windows)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
             if (!replaceable) {
@@ -1739,32 +1745,50 @@ export abstract class BaseCommand extends Command {
     return target;
   }
 
-  // macOS commands never create an instance on their own, so a target is an
-  // explicit id, the instance LIM_MACOS_INSTANCE_URL and LIM_MACOS_INSTANCE_TOKEN
-  // pin, or the last macOS instance created or set in this workspace.
   protected resolveMacosTarget(providedId: string | undefined): LastMacosInstance {
+    return this.resolveDesktopTarget('macos', providedId, envInstanceTarget('macos'), loadLastMacosInstance);
+  }
+
+  protected resolveWindowsTarget(providedId: string | undefined): LastWindowsInstance {
+    return this.resolveDesktopTarget(
+      'windows',
+      providedId,
+      envInstanceTarget('windows'),
+      loadLastWindowsInstance,
+    );
+  }
+
+  // macOS and Windows commands never create an instance on their own, so a target is an
+  // explicit id, the instance LIM_<PLATFORM>_INSTANCE_URL and LIM_<PLATFORM>_INSTANCE_TOKEN
+  // pin, or the last instance of that platform created or set in this workspace.
+  private resolveDesktopTarget<T extends LastMacosInstance | LastWindowsInstance>(
+    type: T['type'],
+    providedId: string | undefined,
+    envTarget: T | null,
+    loadLast: () => T | null,
+  ): T {
+    const label = DESKTOP_LABELS[type];
     const id = this._overrideInstanceId ?? providedId;
-    const envTarget = envInstanceTarget('macos');
     if (id) {
-      if (!id.startsWith('macos_')) {
-        throw new Error(`Expected a macOS instance, got ${id}`);
+      if (!id.startsWith(`${type}_`)) {
+        throw new Error(`Expected a ${label} instance, got ${id}`);
       }
       this._lastResolvedInstanceId = id;
       // A pinned instance keeps its credentials when named by id, so it stays keyless.
       if (envTarget?.id === id) return envTarget;
-      const last = loadLastMacosInstance();
+      const last = loadLast();
       if (last?.id === id && last.apiUrl && last.token) return last;
-      return { id, type: 'macos' };
+      return { id, type } as T;
     }
     if (envTarget) {
       this._lastResolvedInstanceId = envTarget.id;
       return envTarget;
     }
-    const target = loadLastMacosInstance();
+    const target = loadLast();
     if (!target) {
       throw new Error(
-        `No instance ID provided and no recent macOS instance found${this.scopeSuffix()}.\n` +
-          'Provide an instance ID, create one first with: lim macos create, or pin one with: lim macos set-instance',
+        `No instance ID provided and no recent ${label} instance found${this.scopeSuffix()}.\n` +
+          `Provide an instance ID, create one first with: lim ${type} create, or pin one with: lim ${type} set-instance`,
       );
     }
     this._lastResolvedInstanceId = target.id;
@@ -1776,28 +1800,47 @@ export abstract class BaseCommand extends Command {
     providedId: string | undefined,
   ): Promise<{ id: string; client: MacosClient }> {
     const target = this.resolveMacosTarget(providedId);
+    return { id: target.id, client: await this.connectDesktopClient(target, this.client.macosInstances) };
+  }
+
+  /** A client for the Windows instance a command targets: --id, or the last one created here. */
+  protected async resolveWindowsClient(
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: WindowsClient }> {
+    const target = this.resolveWindowsTarget(providedId);
+    return { id: target.id, client: await this.connectDesktopClient(target, this.client.windowsInstances) };
+  }
+
+  private async connectDesktopClient<C extends { disconnect(): void }>(
+    target: LastMacosInstance | LastWindowsInstance,
+    instances: {
+      get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }>;
+      createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
+    },
+  ): Promise<C> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
-      const instance = await this.client.macosInstances.get(target.id);
+      const instance = await instances.get(target.id);
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
     }
     if (!apiUrl || !token) {
+      const label = DESKTOP_LABELS[target.type];
       throw new Error(
-        `macOS instance ${target.id} is not ready yet. Check it with: lim macos get ${target.id}`,
+        `${label} instance ${target.id} is not ready yet. Check it with: lim ${target.type} get ${target.id}`,
       );
     }
-    const client = await this.client.macosInstances.createClient({ apiUrl, token, logLevel: 'warn' });
-    this.macosClients.push(client);
-    return { id: target.id, client };
+    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
+    this.desktopClients.push(client);
+    return client;
   }
 
-  /** macOS clients this command opened; their signaling sockets close when it finishes. */
-  private macosClients: MacosClient[] = [];
+  /** macOS and Windows clients this command opened; their signaling sockets close when it finishes. */
+  private desktopClients: Array<{ disconnect(): void }> = [];
 
   protected override async finally(error: Error | undefined): Promise<any> {
-    for (const client of this.macosClients.splice(0)) client.disconnect?.();
+    for (const client of this.desktopClients.splice(0)) client.disconnect?.();
     return super.finally(error);
   }
 
