@@ -58,6 +58,15 @@ Repeat `--permission` to add grants at creation. It is available on all four
 A reused instance keeps its existing role; `--permission` applies only if a new
 instance is created.
 
+`lim xcode create` also gives the sandbox an iOS folder of its own, so
+`xcrun simctl create` works inside it. The folder sits in your default folder:
+your home folder `users/<your ID>` when you are logged in or use a personal key,
+`shared` for a key that may create iOS instances anywhere, or the one folder
+your key may create them in. The sandbox is named after that folder, for example
+`shared/xcode-4f2a9c1e`, and its simulators land inside it. The CLI does this
+only when you pass no `ios:` permission and hold `all` on that folder; otherwise
+pass one yourself, for example `--permission 'ios:name/ci/*:all'`.
+
 A later `build --upload` keeps your prepared instance. The CLI reads its live
 permissions and adds create/upload/update for the exact asset name using a
 conditional update. It preserves other permissions and retries concurrent changes.

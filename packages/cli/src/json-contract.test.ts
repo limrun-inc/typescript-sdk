@@ -166,6 +166,7 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
       xcodeInstances: resource,
       gradleInstances: resource,
       assets: resource,
+      get: jest.fn().mockResolvedValue({ type: 'organization', permissions: [] }),
     },
   });
   return result;
