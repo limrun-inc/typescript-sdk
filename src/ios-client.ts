@@ -256,14 +256,15 @@ export type FocusedElement = {
 };
 
 /**
- * An iOS command the instance rejected. `message` is the server's error text; servers that predate
- * error codes leave `code` and `written` undefined.
+ * An iOS or macOS command the instance rejected. `message` is the server's error text; servers that
+ * predate error codes leave `code` and `written` undefined. macOS instances never set `written`.
  */
 export class CommandError extends Error {
   /**
    * The reason, stable to branch on: `no_focused_element`, `covered_by_keyboard`,
    * `element_not_found`, `ambiguous_selector`, `ambiguous_focus`, `no_usable_frame`, `busy`,
-   * `invalid_request`, `unavailable`, `input_failed` or `internal`. New codes may appear.
+   * `invalid_request`, `unavailable`, `input_failed` or `internal`; macOS adds `action_failed`.
+   * New codes may appear.
    */
   readonly code: string | undefined;
   /**

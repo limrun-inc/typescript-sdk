@@ -17,6 +17,13 @@ import {
 } from './daemon-client-shared';
 import { MacosInstances, type MacosInstance, type MacosInstanceCreateParams } from './macos-instances';
 import {
+  CommandError,
+  TAP_ELEMENT_TIMEOUT_MS,
+  type AccessibilityPoint,
+  type AccessibilitySelector,
+  type ElementTreeFrame,
+} from '../ios-client';
+import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
   type DestinationTcpTunnel,
@@ -194,6 +201,99 @@ export interface MacosPermissionResult {
   /** The bundle ID or executable path macOS records the permission for. */
   client: string;
   allowed: boolean;
+}
+
+/**
+ * One element of the macOS accessibility tree. Keys match the iOS element tree's where the two
+ * platforms share a concept; macOS has `actions` instead of iOS's traits and custom actions.
+ */
+export interface MacosElementTreeNode {
+  /** The role without its AX prefix, such as `Button`; what a selector's `type` matches. */
+  type: string;
+  /** The Accessibility role, such as `AXButton`. */
+  role: string;
+  subrole?: string | null;
+  role_description: string;
+  /** The description, else the title, else a static text's value, else a field's placeholder. */
+  AXLabel?: string;
+  title?: string;
+  /** Absent when the element has no value. */
+  AXValue?: string | number | boolean;
+  /** The element's accessibilityIdentifier. */
+  AXUniqueId?: string;
+  help?: string;
+  enabled: boolean;
+  /** Present only when true. */
+  focused?: boolean;
+  /** Present only when true. */
+  selected?: boolean;
+  pid: number;
+  /** The element's Accessibility actions, such as `AXPress`; custom ones by name. */
+  actions: string[];
+  /** In pixels of `screenshot()`, from the top-left corner, so its center is a valid `tap` point. */
+  frame: ElementTreeFrame;
+  AXFrame: string;
+  children?: MacosElementTreeNode[];
+  /** True when `visibleOnly` left out children of this element that lie outside the display. */
+  has_offscreen_children?: boolean;
+  /** True when the instance cut this element's children at its 4000-element limit. */
+  truncated?: boolean;
+}
+
+/**
+ * The frontmost app's application element, after any system prompt in front of it, such as a
+ * password prompt. A point read holds the one element at the point instead.
+ */
+export type MacosElementTree = MacosElementTreeNode[];
+
+/** Options of {@link MacosClient.elementTree} and its variants. */
+export interface MacosElementTreeOptions {
+  /** Skip branches whose nonempty frames fall outside the display. Full-tree reads only. Defaults to false. */
+  visibleOnly?: boolean;
+  /**
+   * Wait up to this many milliseconds, at most 30000, for the screen to settle before answering:
+   * until two reads in a row match and the screen stops animating. {@link MacosElementTreeRead.idle}
+   * says whether it settled in time.
+   */
+  waitForIdleTimeoutMs?: number;
+}
+
+/** An element tree together with what the instance reports about the screen around it. */
+export interface MacosElementTreeRead {
+  tree: MacosElementTree;
+  /** Whether the screen settled in time. Present only when `waitForIdleTimeoutMs` was set. */
+  idle?: boolean;
+}
+
+/** Where typed text would go. */
+export interface MacosFocusedElement {
+  /** The element with keyboard focus, without its children, or `null` when none has it. */
+  element: MacosElementTreeNode | null;
+}
+
+/**
+ * How {@link MacosClient.tapElement} activates the matched element. `click` (the default) scrolls
+ * the element into view when it can and clicks its center with the mouse; `ax` performs an
+ * Accessibility press without moving the mouse.
+ */
+export type MacosTapElementActivation = 'click' | 'ax';
+
+export interface MacosTapElementOptions {
+  activate?: MacosTapElementActivation;
+  /** Timeout in milliseconds, default 90 seconds, as on iOS: scrolling into view can take long. */
+  timeoutMs?: number;
+}
+
+export interface MacosTapElementResult {
+  elementLabel?: string;
+  elementType?: string;
+  /** The activation that ran. */
+  method?: MacosTapElementActivation;
+}
+
+/** The element an increment, decrement or value change went to. */
+export interface MacosElementResult {
+  elementLabel?: string;
 }
 
 export interface MacosStreamHandlers<T> {
@@ -403,6 +503,73 @@ export interface MacosClient {
 
   /** Press at `from`, move to `to` over `durationMs`, and release. */
   drag(from: MacosPoint, to: MacosPoint, options?: { durationMs?: number }): Promise<void>;
+
+  // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
+  // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
+  // `no_usable_frame`, `invalid_request`, `unavailable` or `action_failed`.
+
+  /**
+   * Get the element tree (accessibility hierarchy) of the frontmost app, after any system prompt in
+   * front of it.
+   * @param point Optional point, in screenshot pixels, to get the element at that location with its children
+   * @returns A promise that resolves to the parsed accessibility tree
+   */
+  elementTree(point?: AccessibilityPoint, options?: MacosElementTreeOptions): Promise<MacosElementTree>;
+
+  /**
+   * Get the raw element tree string returned by the instance.
+   * @param point Optional point to get the element at that specific location
+   * @returns A promise that resolves to the raw accessibility tree payload
+   */
+  elementTreeRaw(point?: AccessibilityPoint, options?: MacosElementTreeOptions): Promise<string>;
+
+  /**
+   * Get the element tree with whether the screen settled.
+   * @param point Optional point to get the element at that specific location
+   */
+  readElementTree(
+    point?: AccessibilityPoint,
+    options?: MacosElementTreeOptions,
+  ): Promise<MacosElementTreeRead>;
+
+  /** Get the element with keyboard focus, where typed text would go. */
+  focusedElement(): Promise<MacosFocusedElement>;
+
+  /**
+   * Click an accessibility element by selector
+   * @param selector The selector criteria to find the element; exactly one element must match
+   * @param options Optional activation control; the default scrolls the element into view and
+   *   clicks its center, `{ activate: 'ax' }` performs an Accessibility press instead
+   * @returns Information about the clicked element, including which method ran
+   */
+  tapElement(
+    selector: AccessibilitySelector,
+    options?: MacosTapElementOptions,
+  ): Promise<MacosTapElementResult>;
+
+  /**
+   * Increment an accessibility element (useful for sliders, steppers, etc.)
+   * @param selector The selector criteria to find the element
+   * @returns Information about the incremented element
+   */
+  incrementElement(selector: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Decrement an accessibility element (useful for sliders, steppers, etc.)
+   * @param selector The selector criteria to find the element
+   * @returns Information about the decremented element
+   */
+  decrementElement(selector: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Set an element's value directly, without key events. Much faster than
+   * typing, but the app sees no key presses; use typeText for real typing.
+   * @param text The text value to set
+   * @param selector The selector to find the element. Omit it to target the
+   *   focused element; the instance resolves focus.
+   * @returns Information about the modified element
+   */
+  setElementValue(text: string, selector?: AccessibilitySelector): Promise<MacosElementResult>;
 
   /**
    * Restore a disk snapshot into the guest and set the key the instance saves under when it
@@ -720,6 +887,9 @@ class MacosInstancesHelpers extends MacosInstances {
         warn: (...args) => log('warn', args.map(String).join(' ')),
         error: (...args) => log('error', args.map(String).join(' ')),
       },
+      // Failures carry a stable code beside their message, as iOS's do.
+      replyError: (message) =>
+        new CommandError(message.error!, (message['code'] as string | undefined) || undefined),
       handleMessage: (message: SignalingMessage) => {
         if (message.type !== 'restoreSnapshotProgress') return false;
         if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
@@ -789,6 +959,27 @@ class MacosInstancesHelpers extends MacosInstances {
         }),
         options?.timeoutMs ?? installAppTimeoutMs,
       );
+
+    const readTree = <T>(
+      point: AccessibilityPoint | undefined,
+      options: MacosElementTreeOptions = {},
+      transform: (message: SignalingMessage) => T,
+    ): Promise<T> =>
+      send(
+        'elementTree',
+        {
+          ...(point && { point: { x: point.x, y: point.y } }),
+          ...(options.visibleOnly !== undefined && { visibleOnly: options.visibleOnly }),
+          ...(options.waitForIdleTimeoutMs !== undefined && {
+            waitForIdleTimeoutMs: options.waitForIdleTimeoutMs,
+          }),
+        },
+        transform,
+        // An idle wait runs on the instance before it answers, so the request waits for it too.
+        elementTreeTimeoutMs + (options.waitForIdleTimeoutMs ?? 0),
+      );
+    const parseTree = (msg: SignalingMessage): MacosElementTree =>
+      JSON.parse((msg['json'] as string | undefined) || '[]');
 
     const filesUrl = (path: string, extra = '') =>
       `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
@@ -1186,6 +1377,58 @@ class MacosInstancesHelpers extends MacosInstances {
           ...(options?.durationMs !== undefined && { durationMs: options.durationMs }),
         });
       },
+
+      elementTree(point, options) {
+        return readTree(point, options, parseTree);
+      },
+
+      elementTreeRaw(point, options) {
+        return readTree(point, options, (msg) => (msg['json'] as string | undefined) ?? '');
+      },
+
+      readElementTree(point, options) {
+        return readTree(point, options, (msg): MacosElementTreeRead => {
+          const read: MacosElementTreeRead = { tree: parseTree(msg) };
+          if (msg['idle'] !== undefined) read.idle = msg['idle'];
+          return read;
+        });
+      },
+
+      focusedElement() {
+        return send(
+          'focusedElement',
+          {},
+          (msg): MacosFocusedElement => ({
+            element: msg['json'] ? (JSON.parse(msg['json']) as MacosElementTreeNode) : null,
+          }),
+        );
+      },
+
+      tapElement(selector, options) {
+        return send(
+          'tapElement',
+          { selector, ...(options?.activate && { activate: options.activate }) },
+          (msg): MacosTapElementResult => ({
+            ...(msg['elementLabel'] !== undefined && { elementLabel: msg['elementLabel'] }),
+            ...(msg['elementType'] !== undefined && { elementType: msg['elementType'] }),
+            ...(msg['method'] !== undefined && { method: msg['method'] }),
+          }),
+          options?.timeoutMs ?? TAP_ELEMENT_TIMEOUT_MS,
+        );
+      },
+
+      incrementElement(selector) {
+        return send('incrementElement', { selector }, elementResult);
+      },
+
+      decrementElement(selector) {
+        return send('decrementElement', { selector }, elementResult);
+      },
+
+      setElementValue(text, selector) {
+        // Without a selector the instance targets the focused element.
+        return send('setElementValue', { text, ...(selector && { selector }) }, elementResult);
+      },
     };
   }
 }
@@ -1199,6 +1442,10 @@ const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
+const elementTreeTimeoutMs = 30_000;
+
+const elementResult = (msg: SignalingMessage): MacosElementResult =>
+  msg['elementLabel'] !== undefined ? { elementLabel: msg['elementLabel'] } : {};
 
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 

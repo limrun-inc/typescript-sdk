@@ -131,6 +131,55 @@ describe('androidTools', () => {
 });
 
 describe('macosTools', () => {
+  it('sends the screenshot to the model as an image and the tree as text', async () => {
+    const client = {
+      screenshot: vi.fn(async () => Buffer.from('img')),
+      elementTreeRaw: vi.fn(async () => '[{"AXLabel":"Finder"}]'),
+    } as unknown as MacosClient;
+    const { screenshot } = macosTools(client);
+    const output = (await screenshot.execute!({}, call)) as Exclude<
+      Awaited<ReturnType<NonNullable<typeof screenshot.execute>>>,
+      AsyncIterable<unknown>
+    >;
+    const modelOutput = await screenshot.toModelOutput!({ toolCallId: 'call-1', input: {}, output });
+
+    expect(modelOutput).toEqual({
+      type: 'content',
+      value: [
+        { type: 'text', text: JSON.stringify({ elementTree: '[{"AXLabel":"Finder"}]' }) },
+        { type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: 'aW1n' } },
+      ],
+    });
+  });
+
+  it('acts on elements by selector', async () => {
+    const client = {
+      tapElement: vi.fn(async () => ({ elementLabel: 'Save', method: 'click' })),
+      incrementElement: vi.fn(async () => ({})),
+      decrementElement: vi.fn(async () => ({})),
+      setElementValue: vi.fn(async () => ({})),
+    } as unknown as MacosClient & Record<string, ReturnType<typeof vi.fn>>;
+    const result = await macosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'tapElement', selector: { AXUniqueId: 'saveButton' } },
+          { type: 'incrementElement', selector: { AXLabel: 'Volume' } },
+          { type: 'decrementElement', selector: { AXLabel: 'Volume' } },
+          { type: 'setElementValue', text: 'hi', selector: { type: 'TextField' } },
+          { type: 'setElementValue', text: 'there' },
+        ],
+      },
+      call,
+    );
+
+    expect(result).toEqual({ completed: 5 });
+    expect(client.tapElement).toHaveBeenCalledWith({ AXUniqueId: 'saveButton' });
+    expect(client.incrementElement).toHaveBeenCalledWith({ AXLabel: 'Volume' });
+    expect(client.decrementElement).toHaveBeenCalledWith({ AXLabel: 'Volume' });
+    expect(client.setElementValue).toHaveBeenNthCalledWith(1, 'hi', { type: 'TextField' });
+    expect(client.setElementValue).toHaveBeenNthCalledWith(2, 'there', undefined);
+  });
+
   it('stops a batch at the first failing action and says which one', async () => {
     const client = {
       tap: vi.fn(async () => {}),

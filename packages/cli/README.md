@@ -1094,6 +1094,19 @@ lim macos scroll down --amount 600 --coordinate 640,400
 lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
 ```
 
+Read the frontmost app's accessibility tree, and act on its elements by the same selector flags as on iOS.
+The tree starts at any system prompt in front of the app, and its frames are pixels of `lim macos screenshot`.
+A selector must match exactly one element:
+
+```bash
+lim macos element-tree --json                     # --wait-for-idle-timeout-ms 3000 waits for the screen to settle
+lim macos focused-element                         # where typed text goes
+lim macos tap-element --ax-label "Save"           # --activate ax presses it without moving the mouse
+lim macos set-text "user@example.com" --ax-unique-id emailField   # instant, no key events
+lim macos set-text "long text" --focused
+lim macos increment-element --type Slider         # Also decrement-element
+```
+
 When macOS asks for a password, such as an administrator's to install a package or the keychain's for a
 saved item, drive the guest up to the prompt and let the instance answer it. It types the guest user's name
 and password, `limrun`, presses Return, and fails when no prompt is on the screen or the prompt refuses the

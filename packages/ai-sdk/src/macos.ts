@@ -1,4 +1,4 @@
-import type { LaunchAppMode, MacosClient, MacosLaunchAppResult, MacosModifier } from '@limrun/api';
+import type { Ios, LaunchAppMode, MacosClient, MacosLaunchAppResult, MacosModifier } from '@limrun/api';
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import {
@@ -10,6 +10,7 @@ import {
   sleep,
   recordingDefinitions,
   recordingTools,
+  selector,
   tail,
   waitMs,
   type AppSummary,
@@ -25,6 +26,10 @@ type Point = { x: number; y: number };
 /** One action of the macOS performActions tool. Coordinates are pixels of the screenshot. */
 export type MacosAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' }
+  | { type: 'tapElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'incrementElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'decrementElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'setElementValue'; text: string; selector?: Ios.AccessibilitySelector }
   | { type: 'typeText'; text: string }
   | { type: 'pressKey'; key: string; modifiers?: MacosModifier[] }
   | { type: 'scroll'; dx?: number; dy?: number; at?: Point }
@@ -33,7 +38,7 @@ export type MacosAction =
 
 /** Tools from {@link macosTools}. */
 export type MacosTools = {
-  screenshot: Tool<NoInput, { screenshot: Screenshot }>;
+  screenshot: Tool<NoInput, { screenshot: Screenshot; elementTree: string }>;
   performActions: Tool<{ actions: MacosAction[] }, { completed: number }>;
   openUrl: Tool<{ url: string }, { opened: string }>;
   run: Tool<{ command: string; cwd?: string; timeoutSeconds: number }, CommandOutput>;
@@ -51,6 +56,14 @@ const y = z.number().describe('Pixels from the top edge of the screenshot.');
 
 const action: z.ZodType<MacosAction> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('click'), x, y, button: z.enum(['left', 'right']).optional() }),
+  z.object({ type: z.literal('tapElement'), selector }),
+  z.object({ type: z.literal('incrementElement'), selector }),
+  z.object({ type: z.literal('decrementElement'), selector }),
+  z.object({
+    type: z.literal('setElementValue'),
+    text: z.string().describe('Set as the value at once, without key presses.'),
+    selector: selector.optional().describe('Omit to set the value of the focused element.'),
+  }),
   z.object({
     type: z.literal('typeText'),
     text: z.string().describe('Typed with key presses on the US layout.'),
@@ -74,10 +87,18 @@ function perform(
   action: MacosAction,
   client: MacosClient,
   abortSignal: AbortSignal | undefined,
-): Promise<void> {
+): Promise<unknown> {
   switch (action.type) {
     case 'click':
       return client.tap({ x: action.x, y: action.y }, action.button && { button: action.button });
+    case 'tapElement':
+      return client.tapElement(action.selector);
+    case 'incrementElement':
+      return client.incrementElement(action.selector);
+    case 'decrementElement':
+      return client.decrementElement(action.selector);
+    case 'setElementValue':
+      return client.setElementValue(action.text, action.selector);
     case 'typeText':
       return client.typeText(action.text);
     case 'pressKey':
@@ -135,13 +156,13 @@ function shellQuote(value: string): string {
 export const macosToolDefinitions = {
   screenshot: {
     description:
-      'Take a screenshot of the Mac. macOS has no element tree here, so read positions off a fresh screenshot before clicking. Its pixels are the coordinates performActions takes.',
+      "Take a screenshot of the Mac and read the frontmost app's accessibility element tree, which starts at any system prompt in front of it. Call it before acting so actions target what is on screen, and after acting to check the result. The screenshot's pixels are the coordinates performActions takes, and each element's frame is in them. The tree may not list every visible element.",
     inputSchema: z.object({}),
     toModelOutput: screenshotOutput,
   },
   performActions: {
     description:
-      'Run a list of mouse and keyboard actions on the Mac in order. The list stops at the first action that fails. Use pressKey with modifiers for shortcuts, such as space with command for Spotlight. Add a wait before the next screenshot when the screen needs time to change.',
+      'Run a list of mouse, keyboard and element actions on the Mac in order. The list stops at the first action that fails. Prefer tapElement with a selector from the element tree over click with coordinates; a selector must match exactly one element. Use pressKey with modifiers for shortcuts, such as space with command for Spotlight. Add a wait before the next screenshot when the screen needs time to change.',
     inputSchema: z.object({ actions: z.array(action).min(1) }),
   },
   openUrl: {
@@ -208,9 +229,10 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
   return {
     screenshot: tool({
       ...d.screenshot,
-      execute: async () => ({
-        screenshot: { base64: (await client.screenshot()).toString('base64'), mediaType: 'image/jpeg' },
-      }),
+      execute: async () => {
+        const [jpeg, elementTree] = await Promise.all([client.screenshot(), client.elementTreeRaw()]);
+        return { screenshot: { base64: jpeg.toString('base64'), mediaType: 'image/jpeg' }, elementTree };
+      },
     }),
 
     performActions: tool({

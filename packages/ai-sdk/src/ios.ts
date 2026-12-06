@@ -10,6 +10,7 @@ import {
   screenshotOutput,
   recordingDefinitions,
   recordingTools,
+  selector,
   tail,
   timeoutSeconds,
   waitMs,
@@ -47,18 +48,6 @@ export type IosTools = {
   startRecording: Tool<{ quality?: 5 | 6 | 7 | 8 | 9 | 10 }, { recording: true }>;
   stopRecording: Tool<NoInput, { saved: true }>;
 };
-
-const selector = z
-  .object({
-    AXUniqueId: z.string().optional().describe('Exact accessibilityIdentifier.'),
-    AXLabel: z.string().optional().describe('Exact accessibility label.'),
-    AXLabelContains: z.string().optional().describe('Case-insensitive substring of the accessibility label.'),
-    type: z.string().optional().describe('Element type, such as Button or TextField.'),
-    title: z.string().optional().describe('Exact title.'),
-    titleContains: z.string().optional().describe('Case-insensitive substring of the title.'),
-    AXValue: z.string().optional().describe('Exact accessibility value.'),
-  })
-  .describe('Matches accessibility elements from the element tree. Every field given must match.');
 
 const touch = {
   x: z.number(),

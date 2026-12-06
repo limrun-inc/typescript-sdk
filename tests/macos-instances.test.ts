@@ -1,4 +1,4 @@
-import Limrun, { MacosEgressHeadersError, MacosSnapshotEncryptionUnsupportedError } from '@limrun/api';
+import Limrun, { Ios, MacosEgressHeadersError, MacosSnapshotEncryptionUnsupportedError } from '@limrun/api';
 import { egressHeaderRetry, egressHeadersLabelValue } from '@limrun/api/internal/egress-headers';
 import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 
@@ -82,6 +82,36 @@ describe('macOS client', () => {
   // were added; an older one answers 404 and restores over signaling only.
   let servesSnapshotRequests = false;
   const signalingUrls: string[] = [];
+
+  // Nodes in the shape limacvm reads them from a guest.
+  const saveButton = {
+    type: 'Button',
+    role: 'AXButton',
+    role_description: 'button',
+    AXLabel: 'Save',
+    title: 'Save',
+    AXUniqueId: 'saveButton',
+    enabled: true,
+    pid: 372,
+    actions: ['AXPress'],
+    frame: { x: 449, y: 227, width: 81, height: 20 },
+    AXFrame: '{{449, 227}, {81, 20}}',
+    children: [],
+  };
+  const finder = {
+    type: 'Application',
+    role: 'AXApplication',
+    role_description: 'application',
+    AXLabel: 'Finder',
+    title: 'Finder',
+    enabled: false,
+    pid: 372,
+    actions: [],
+    frame: { x: 0, y: 1116, width: 0, height: 0 },
+    AXFrame: '{{0.0, 1116.0}, {0.0, 0.0}}',
+    children: [saveButton],
+    has_offscreen_children: true,
+  };
 
   // Replies to a signaling request, as limacvm does; streams send several messages.
   const reply = (ws: import('ws').WebSocket, msg: Record<string, any>) => {
@@ -180,6 +210,34 @@ describe('macOS client', () => {
       }
       case 'appLogTail':
         return send({ type: 'appLogTailResult', id, bundleId: msg['bundleId'], logs: 'one\ntwo' });
+      case 'elementTree':
+        return send({
+          type: 'elementTreeResult',
+          id,
+          json: JSON.stringify(msg['point'] ? [saveButton] : [finder]),
+          ...(msg['waitForIdleTimeoutMs'] !== undefined && { idle: false }),
+        });
+      case 'focusedElement':
+        return send({ type: 'focusedElementResult', id, json: null });
+      case 'tapElement':
+        return msg['selector']['AXLabel'] === 'Missing' ?
+            send({
+              type: 'tapElementResult',
+              id,
+              error: 'no element matches the selector',
+              code: 'element_not_found',
+            })
+          : send({
+              type: 'tapElementResult',
+              id,
+              elementLabel: 'Save',
+              elementType: 'Button',
+              method: msg['activate'] ?? 'click',
+            });
+      case 'incrementElement':
+      case 'decrementElement':
+      case 'setElementValue':
+        return send({ type: `${msg['type']}Result`, id, elementLabel: 'Volume' });
       default:
         return send({ type: `${msg['type']}Result`, id });
     }
@@ -501,6 +559,62 @@ describe('macOS client', () => {
           ],
         },
         { type: 'setPermissions', permissions: [{ permission: 'fullDiskAccess', app: 'com.missing' }] },
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('reads the element tree and acts on elements by selector, as on iOS', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(await mac.elementTree()).toEqual([finder]);
+      expect(await mac.elementTree({ x: 490, y: 237 })).toEqual([saveButton]);
+      expect(JSON.parse(await mac.elementTreeRaw(undefined, { visibleOnly: true }))).toEqual([finder]);
+      expect(await mac.readElementTree()).toEqual({ tree: [finder] });
+      expect(await mac.readElementTree(undefined, { waitForIdleTimeoutMs: 500 })).toEqual({
+        tree: [finder],
+        idle: false,
+      });
+      expect(await mac.focusedElement()).toEqual({ element: null });
+      expect(await mac.tapElement({ AXUniqueId: 'saveButton' })).toEqual({
+        elementLabel: 'Save',
+        elementType: 'Button',
+        method: 'click',
+      });
+      expect(await mac.tapElement({ type: 'button', AXLabel: 'Save' }, { activate: 'ax' })).toEqual({
+        elementLabel: 'Save',
+        elementType: 'Button',
+        method: 'ax',
+      });
+      // A failure carries the instance's code, as an iOS one does.
+      const missing = await mac.tapElement({ AXLabel: 'Missing' }).catch((error) => error);
+      expect(missing).toBeInstanceOf(Ios.CommandError);
+      expect(missing).toMatchObject({
+        message: 'no element matches the selector',
+        code: 'element_not_found',
+      });
+      expect(await mac.incrementElement({ AXLabel: 'Volume' })).toEqual({ elementLabel: 'Volume' });
+      expect(await mac.decrementElement({ AXLabel: 'Volume' })).toEqual({ elementLabel: 'Volume' });
+      expect(await mac.setElementValue('hello', { AXUniqueId: 'name' })).toEqual({ elementLabel: 'Volume' });
+      await mac.setElementValue('hello');
+
+      expect(sent()).toEqual([
+        { type: 'elementTree' },
+        { type: 'elementTree', point: { x: 490, y: 237 } },
+        { type: 'elementTree', visibleOnly: true },
+        { type: 'elementTree' },
+        { type: 'elementTree', waitForIdleTimeoutMs: 500 },
+        { type: 'focusedElement' },
+        { type: 'tapElement', selector: { AXUniqueId: 'saveButton' } },
+        { type: 'tapElement', selector: { type: 'button', AXLabel: 'Save' }, activate: 'ax' },
+        { type: 'tapElement', selector: { AXLabel: 'Missing' } },
+        { type: 'incrementElement', selector: { AXLabel: 'Volume' } },
+        { type: 'decrementElement', selector: { AXLabel: 'Volume' } },
+        { type: 'setElementValue', text: 'hello', selector: { AXUniqueId: 'name' } },
+        { type: 'setElementValue', text: 'hello' },
       ]);
     } finally {
       mac.disconnect();
