@@ -1,5 +1,6 @@
 import { Command } from '@oclif/core';
 import Limrun, { APIError } from '@limrun/api';
+import { cliUserAgent } from '../../../lib/agent';
 import { bazelCredentials } from '../../../lib/bazel-setup';
 import { readConfig } from '../../../lib/config';
 import { readStdin } from '../../../lib/stdin';
@@ -21,12 +22,14 @@ export default class BazelCredentialsGet extends Command {
     await readStdin();
     const config = readConfig();
     if (!config.apiKey) {
-      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.');
+      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.', {
+        code: 'not_authenticated',
+      });
     }
     const client = new Limrun({
       apiKey: config.apiKey,
       baseURL: config.apiEndpoint,
-      userAgent: `lim/${VERSION}`,
+      userAgent: cliUserAgent(VERSION),
     });
     try {
       process.stdout.write(JSON.stringify(await bazelCredentials(client)));

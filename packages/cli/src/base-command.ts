@@ -61,7 +61,7 @@ import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResul
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
-import { captureTelemetry, telemetryIntentForCommand } from './lib/telemetry';
+import { cliUserAgent } from './lib/agent';
 import { projectSnapshotConfig } from './lib/snapshot-project';
 
 const VERSION = require('../package.json').version;
@@ -185,7 +185,7 @@ export abstract class BaseCommand extends Command {
         apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
         baseURL,
         stsBaseURL: stsBaseURL(),
-        userAgent: `lim/${VERSION}`,
+        userAgent: cliUserAgent(VERSION),
         ...(this.shouldSuppressInfo() ? { logLevel: 'warn' as const } : {}),
       });
     }
@@ -229,7 +229,6 @@ export abstract class BaseCommand extends Command {
    */
   private _replaceableInstanceIds = new Set<string>();
   private _createRetryCount = 0;
-  private _intentCaptured = false;
   // Server-side instances THIS invocation created, so a path that abandons one
   // (e.g. it turns out not to support RBE) can delete it instead of leaking a
   // billed instance. Only instances we created are eligible — never a user
@@ -260,15 +259,6 @@ export abstract class BaseCommand extends Command {
       enabled: flags['daemon'] !== false,
       silent: Boolean(flags['json']) || Boolean(flags['quiet']),
     });
-    this.captureCommandIntent(flags);
-  }
-
-  private captureCommandIntent(flags: Record<string, unknown>): void {
-    if (this._intentCaptured) return;
-    const intent = telemetryIntentForCommand(this.id ?? '', flags);
-    if (!intent) return;
-    this._intentCaptured = true;
-    void captureTelemetry(intent.event, intent.properties).catch(() => {});
   }
 
   protected isJsonEnabled(): boolean {
@@ -380,7 +370,9 @@ export abstract class BaseCommand extends Command {
         // Without any stored or passed credential the user never logged in;
         // "session expired" would be wrong and auto-login a surprise.
         if (!this.parsedFlags?.['api-key'] && !config.apiKey) {
-          this.error('Not authenticated. Run `lim login` first, or provide --api-key.');
+          this.error('Not authenticated. Run `lim login` first, or provide --api-key.', {
+            code: 'not_authenticated',
+          });
         }
         // An explicit key (--api-key, LIM_API_KEY) stays in use after a login,
         // so logging in cannot fix its rejection.

@@ -6,7 +6,10 @@ import SkillsInstall from './install';
 import { loadRemoteSkills, type LoadedRemoteSkills } from '../../lib/remote-skills';
 
 jest.mock('../../lib/remote-skills', () => ({ loadRemoteSkills: jest.fn() }));
-jest.mock('../../lib/telemetry', () => ({ captureTelemetry: jest.fn(), telemetryErrorCategory: jest.fn() }));
+jest.mock('../../lib/telemetry', () => ({
+  captureTelemetryInBackground: jest.fn(),
+  telemetryErrorCategory: jest.fn(),
+}));
 
 describe('skills install --ref', () => {
   let rootDir: string;

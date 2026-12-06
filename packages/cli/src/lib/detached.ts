@@ -48,6 +48,8 @@ export async function startDetached(opts: {
     // Without it Windows opens a console window for every background command.
     windowsHide: true,
     stdio: ['ignore', readyFd, logFd],
+    // The background run continues a command that already sent its telemetry.
+    env: { ...process.env, LIM_DISABLE_TELEMETRY: '1' },
   });
   fs.closeSync(logFd);
   fs.closeSync(readyFd);
