@@ -19,9 +19,10 @@ const MAX_FOLDER_LENGTH = 208;
  * Works out the default iOS folder for a sandbox the caller creates, or returns undefined when there is
  * none: the caller's default folder is unclear, or the caller cannot hand out a folder in it.
  *
- * The default folder follows the server's rule: a person's home folder `users/<id>` for a login or a
- * personal key, `shared` for a credential that may create iOS instances anywhere, and otherwise the one
- * folder it may create iOS instances in.
+ * The default folder is the person's home folder `users/<id>` when the caller holds it, the shared folder
+ * when it holds that, and otherwise the one folder it may create iOS instances in. A login names the
+ * person, and a personal key in an organization with folder scoped roles holds their home folder, so
+ * both pick it; a key that holds every iOS instance picks `shared`.
  */
 export function sandboxIosFolder(
   who: WhoAmIBody,
@@ -65,13 +66,17 @@ function heldPermissions(who: WhoAmIBody): Held[] | undefined {
 function defaultFolder(who: WhoAmIBody, held: Held[]): string | undefined {
   if (who.type === 'user') return who.user?.id ? `users/${who.user.id}` : undefined;
   const creates = held.filter((p) => grants(p, 'ios', 'create'));
-  if (creates.some((p) => p.target === '*')) return 'shared';
-  const folders = new Set(
-    creates.flatMap((p) =>
-      p.target.startsWith('name/') && p.target.endsWith('/*') ? [p.target.slice(5, -2)] : [],
+  const folders = [
+    ...new Set(
+      creates.flatMap((p) =>
+        p.target.startsWith('name/') && p.target.endsWith('/*') ? [p.target.slice(5, -2)] : [],
+      ),
     ),
-  );
-  return folders.size === 1 ? [...folders][0] : undefined;
+  ];
+  const homes = folders.filter((f) => /^users\/[^/]+$/.test(f));
+  if (homes.length === 1) return homes[0];
+  if (creates.some((p) => p.target === '*') || folders.includes('shared')) return 'shared';
+  return folders.length === 1 ? folders[0] : undefined;
 }
 
 function parse(permission: string): Held | undefined {

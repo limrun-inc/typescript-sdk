@@ -19,6 +19,16 @@ test.each([
   ],
   // It cannot name an Xcode instance there, so the sandbox stays unnamed.
   [org('ios:*:all', 'xcode:name/ci/*:all'), { permission: 'ios:name/shared/xcode-s1/*:all' }],
+  // A personal key with folder scoped roles holds the person's home and shared: the home wins.
+  [
+    org('ios:name/users/user_01abc/*:all', 'ios:name/shared/*:all', 'xcode:name/users/user_01abc/*:all'),
+    { permission: 'ios:name/users/user_01abc/xcode-s1/*:all', name: 'users/user_01abc/xcode-s1' },
+  ],
+  // Shared and another folder: shared.
+  [
+    org('ios:name/shared/*:all', 'ios:name/ci/*:all', 'xcode:*:all'),
+    { permission: 'ios:name/shared/xcode-s1/*:all', name: 'shared/xcode-s1' },
+  ],
   // One folder it may create iOS instances in.
   [
     org('ios:name/ci/acme/*:all', 'xcode:name/ci/*:all'),
