@@ -375,6 +375,15 @@ export namespace IosInstanceCreateParams {
      * instances apart. The network capture shows them, so do not put secrets here.
      */
     tunnelHeaders?: { [name: string]: string };
+
+    /**
+     * Headers every inspected tunnel request carries, read from the organization's
+     * secrets instead of given as values: header names mapped to secret TIDs or
+     * `name/<exact-name>`. The instance reads each secret with its own role's
+     * permissions when it starts and keeps the value in memory; Limrun APIs never
+     * receive it. Together with `tunnelHeaders`, at most 16.
+     */
+    tunnelHeadersFromSecret?: { [name: string]: string };
   }
 
   export namespace Spec {

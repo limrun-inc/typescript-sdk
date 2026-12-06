@@ -15,7 +15,7 @@ import {
   type BuildRunOptions,
   type LogLevel,
 } from './daemon-client-shared';
-import { MacosInstances, type MacosInstance } from './macos-instances';
+import { MacosInstances, type MacosInstance, type MacosInstanceCreateParams } from './macos-instances';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -55,6 +55,15 @@ import {
 import { LimrunError } from '../core/error';
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import {
+  EGRESS_HEADERS_LABEL,
+  egressHeadersLabelValue,
+  putEgressHeaders,
+  putEgressHeadersWithRetry,
+} from '../internal/egress-headers';
+import type { Limrun } from '../client';
+import type { Fetch } from '../internal/builtin-types';
+import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
 import { createHash } from 'crypto';
 
@@ -244,6 +253,36 @@ export interface MacosFileEntry {
   size?: number;
 }
 
+/** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
+export interface MacosEgress {
+  /** Headers the instance adds to its own requests to the named domains, with no tunnel. */
+  headers?: MacosEgressHeaders;
+}
+
+/**
+ * Domains whose requests from a macOS instance carry headers, next to `Limrun-Instance-Id`,
+ * with no tunnel, and those headers. Given in `spec.egress.headers` at create, or to
+ * {@link MacosClient.setEgressHeaders} on a running instance.
+ */
+export interface MacosEgressHeaders {
+  /** Exact names such as `api.example.com`, or `*.` wildcards that cover subdomains only. */
+  domains: string[];
+  /** Header values, by name. They stay in the instance's memory, never stored with it. */
+  values?: { [name: string]: string };
+  /**
+   * Header names mapped to secret TIDs or `name/<exact-name>`, which the instance reads with
+   * its role, so grant it `secret:<target>:read`.
+   */
+  fromSecret?: { [name: string]: string };
+}
+
+/** The egress headers the instance applied; never a secret's value. */
+export interface MacosEgressHeadersResult {
+  domains: string[];
+  values: { [name: string]: string };
+  fromSecret: { [name: string]: string };
+}
+
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
 export interface MacosSshAccess {
   /** The guest account the key logs in as. */
@@ -287,6 +326,21 @@ export interface MacosClient {
    * `startPortForward(localPort, access.port)`.
    */
   enableSsh(publicKey: string): Promise<MacosSshAccess>;
+
+  /**
+   * Set the domains whose requests from the instance carry headers, next to
+   * `Limrun-Instance-Id`, with no tunnel, and those headers: values, and secret references
+   * the instance reads with its role. Each call replaces the whole set. Values stay in the
+   * instance's memory, never stored with it, and a name may not be both a value and a
+   * secret. The guest's network answers those domains itself and decrypts their HTTPS with
+   * a certificate authority the guest trusts, so an app that pins certificates cannot reach
+   * them; a tunnel's domain takes precedence. Needs a full-control token. The first call
+   * can take over a minute while the guest trusts the inspection CA.
+   *
+   * A refused set fails with status 400, a secret that can never be read with 503, and a
+   * secret read that may pass on retry with 502.
+   */
+  setEgressHeaders(set: MacosEgressHeaders): Promise<MacosEgressHeadersResult>;
 
   /**
    * Accept TCP connections on `localPort` (on 127.0.0.1 unless `hostname` is
@@ -557,6 +611,28 @@ export interface MacosSnapshotProgress {
 }
 
 declare module './macos-instances' {
+  namespace MacosInstanceCreateParams {
+    interface Spec {
+      /**
+       * The instance's own outbound traffic settings. `egress.headers` are the domains whose
+       * requests from the instance carry headers, next to `Limrun-Instance-Id`, with no tunnel,
+       * and those headers. The API takes no such field: the SDK leaves it out of the create
+       * request, waits for the instance to be ready even when `wait` is false, and sends the
+       * headers with {@link MacosClient.setEgressHeaders}'s `PUT /egress-headers`,
+       * retrying a 502, another 5xx or a network error with backoff. `create` resolves only
+       * once the instance applied the set. If it refuses the set (400), cannot read a secret
+       * (503) or the retries run out, the instance is deleted, unless `reuseIfExists` was set,
+       * and `create` rejects with a {@link MacosEgressHeadersError}.
+       *
+       * The instance is labeled `egress-headers=<digest>` of the domains, header names and
+       * secret references, so `reuseIfExists` returns only an instance with the same egress
+       * settings, which is sent the set again. A secret is read with the instance's role, so
+       * grant it `secret:<target>:read`. `asResponse()` skips the set.
+       */
+      egress?: MacosEgress;
+    }
+  }
+
   interface MacosInstances {
     /** Create a client that works inside a running macOS instance. */
     createClient(params: MacosCreateClientParams): Promise<MacosClient>;
@@ -574,6 +650,30 @@ declare module './macos-instances' {
     listEvents(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
     /** List the instance's persisted performance captures. */
     listPerformanceCaptures(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
+  }
+}
+
+/**
+ * Setting the egress headers given in `spec.egress.headers` failed after the instance was
+ * created. `deleted` tells whether the SDK deleted it; with `reuseIfExists` it never does.
+ */
+export class MacosEgressHeadersError extends LimrunError {
+  /** The HTTP status the instance answered with, absent for a network error. */
+  readonly status: number | undefined;
+
+  constructor(
+    readonly instance: MacosInstance,
+    readonly deleted: boolean,
+    readonly cause: unknown,
+  ) {
+    super(
+      `${cause instanceof Error ? cause.message : String(cause)}\n` +
+        (deleted ?
+          `Deleted macOS instance ${instance.metadata.id}.`
+        : `macOS instance ${instance.metadata.id} is still running.`),
+    );
+    const status = (cause as { status?: unknown } | null)?.status;
+    this.status = typeof status === 'number' ? status : undefined;
   }
 }
 
@@ -785,6 +885,10 @@ class MacosInstancesHelpers extends MacosInstances {
 
       enableSsh(publicKey: string): Promise<MacosSshAccess> {
         return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
+      },
+
+      setEgressHeaders(set) {
+        return putEgressHeaders(apiUrl, token, set);
       },
 
       startPortForward(localPort, remotePort, options) {
@@ -1097,6 +1201,68 @@ const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
 
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
+
+// The API takes no egress headers, so create sends them to the ready instance itself.
+const createInstance = MacosInstances.prototype.create;
+MacosInstances.prototype.create = function (
+  this: MacosInstances,
+  params: MacosInstanceCreateParams,
+  options?: RequestOptions,
+): APIPromise<MacosInstance> {
+  if (!params.spec?.egress) return createInstance.call(this, params, options);
+  const { egress, ...spec } = params.spec;
+  const egressHeaders = egress.headers;
+  if (!egressHeaders) return createInstance.call(this, { ...params, spec }, options);
+  const request: MacosInstanceCreateParams = {
+    ...params,
+    wait: true,
+    spec,
+    metadata: {
+      ...params.metadata,
+      labels: { ...params.metadata?.labels, [EGRESS_HEADERS_LABEL]: egressHeadersLabelValue(egressHeaders) },
+    },
+  };
+  const client = this._client;
+  const fetchImpl = clientFetch(client, options);
+  return createInstance.call(this, request, options)._thenUnwrap(async (instance: MacosInstance) => {
+    try {
+      if (!instance.status.apiUrl) throw new Error('Instance not ready: apiUrl is not available');
+      await putEgressHeadersWithRetry(
+        instance.status.apiUrl,
+        instanceToken(instance),
+        egressHeaders,
+        (line) => loggerFor(client).warn(line),
+        fetchImpl,
+      );
+      return instance;
+    } catch (err) {
+      // reuseIfExists may have returned an instance that was already running; it is left as it is.
+      const deleted =
+        !params.reuseIfExists &&
+        (await this.delete(instance.metadata.id).then(
+          () => true,
+          () => false,
+        ));
+      throw new MacosEgressHeadersError(instance, deleted, err);
+    }
+  }) as unknown as APIPromise<MacosInstance>;
+};
+
+/**
+ * The fetch the client resolved for its own requests, with the caller's fetchOptions, so the
+ * requests create sends to the instance itself go through the same transport as create did:
+ * the caller's fetch, or the proxy-aware default.
+ */
+function clientFetch(client: Limrun, options?: RequestOptions): Fetch {
+  const fetch = (client as unknown as { fetch: Fetch }).fetch;
+  return (url, init) =>
+    // An undefined this, as the client calls it: some fetch implementations reject another one.
+    fetch.call(undefined, url, {
+      ...(client.fetchOptions as RequestInit),
+      ...(options?.fetchOptions as RequestInit),
+      ...init,
+    });
+}
 
 MacosInstances.prototype.listSessionArtifacts = function (
   this: MacosInstances,
