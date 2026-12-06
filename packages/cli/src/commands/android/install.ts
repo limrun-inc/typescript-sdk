@@ -101,7 +101,7 @@ export default class AndroidInstall extends BaseCommand {
       const { client, disconnect } = await getAndroidInstanceClient(this.client, resolvedInstance);
       try {
         if (assetName) await client.installAppByName(assetName);
-        else await client.sendAsset(downloadUrl!);
+        else await client.installApp(downloadUrl!);
         this.outputResult(
           { ok: true, instanceId: id, source: args.path_or_url ?? assetName, assetId },
           'App sent to instance',

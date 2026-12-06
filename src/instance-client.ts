@@ -441,15 +441,13 @@ export type InstanceClient = {
   /** The names the emulator cannot resolve. */
   getBlockedDomains: () => Promise<string[]>;
   /**
-   * Send a URL or { assetName } to the instance. Names require delegated asset read permission.
-   * The instance will download the asset
-   * and process it (currently APK install is supported). Resolves on success,
-   * rejects with an Error on failure.
+   * Download an APK from a URL, or from { assetName }, and install it. Names require delegated
+   * asset read permission. Resolves with the installed package name.
    */
-  sendAsset: (source: AssetSource, timeoutMs?: number) => Promise<void>;
+  installApp: (source: AssetSource, options?: AppInstallationOptions) => Promise<AppInstallationResult>;
 
   /** Install an APK by exact asset name using the instance role. */
-  installAppByName: (assetName: string, timeoutMs?: number) => Promise<void>;
+  installAppByName: (assetName: string, options?: AppInstallationOptions) => Promise<AppInstallationResult>;
 
   /**
    * Delta-sync a local APK to the instance and install it.
@@ -833,15 +831,14 @@ type ScreenshotErrorResponse = {
   id: string;
 };
 
-type AssetRequest = { type: 'asset'; id: string } & ({ url: string } | { assetName: string });
-
-type AssetResultResponse = {
-  type: 'assetResult';
-  result: 'success' | 'failure' | string;
-  url?: string;
-  assetName?: string;
-  id?: string;
+// The server replies flat, without a payload.
+type AppInstallationResultMessage = {
+  type: 'appInstallation';
+  id: string;
+  result: 'success' | 'failure';
   message?: string;
+  packageName?: string;
+  payload?: never;
 };
 
 type CommandError = {
@@ -911,6 +908,23 @@ type OpenUrlResultMessage = {
   id: string;
   payload?: OpenUrlResult;
   error?: CommandError;
+};
+
+export type AppInstallationOptions = {
+  /**
+   * MD5 of the APK at the URL. The instance skips the download when it already installed an APK
+   * with this checksum and the package is still there. Named assets use their stored checksum.
+   */
+  md5?: string;
+  /** Launch the app after installing it. By default it is not launched. */
+  launchMode?: LaunchAppMode;
+  /** Client-side timeout. Defaults to 120 seconds. */
+  timeoutMs?: number;
+};
+
+export type AppInstallationResult = {
+  /** Package name of the installed app. */
+  packageName: string;
 };
 
 type LaunchAppResultMessage = {
@@ -1075,6 +1089,7 @@ type KnownCommandResultMessage =
   | ScrollElementResultMessage
   | OpenUrlResultMessage
   | LaunchAppResultMessage
+  | AppInstallationResultMessage
   | TerminateAppResultMessage
   | WatchAppResultMessage
   | UnwatchAppResultMessage
@@ -1097,7 +1112,6 @@ type KnownCommandResultMessage =
 type ServerMessage =
   | ScreenshotResponse
   | ScreenshotErrorResponse
-  | AssetResultResponse
   | KnownCommandResultMessage
   | { type: string; [key: string]: unknown };
 
@@ -1112,6 +1126,9 @@ type CommandRequestMap = {
   scrollElement: AndroidElementTarget & { direction: ScrollDirection; amount?: number };
   openUrl: { url: string };
   launchApp: { packageName: string; mode?: LaunchAppMode; execId?: string };
+  appInstallation: ({ urls: string[]; md5List?: string[] } | { assetName: string }) & {
+    launchMode?: LaunchAppMode;
+  };
   terminateApp: { packageName: string };
   watchApp: { packageName: string; execId: string };
   unwatchApp: { execId: string };
@@ -1148,6 +1165,7 @@ type CommandResultMap = {
   scrollElement: ScrollResult;
   openUrl: OpenUrlResult;
   launchApp: LaunchAppResult;
+  appInstallation: { result: 'success' | 'failure'; packageName?: string };
   terminateApp: { packageName?: string };
   watchApp: { packageName?: string };
   unwatchApp: EmptyCommandResult;
@@ -1195,7 +1213,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
   let intentionalDisconnect = false;
   let lastError: string | undefined;
   const pendingRequests: Map<string, PendingRequest<unknown>> = new Map();
-  const pendingAssetRequests: Map<string, PendingRequest<void> & { url?: string }> = new Map();
   // App exit callbacks are keyed by execId. They intentionally survive transient
   // WebSocket reconnects and are one-shot once a matching appExit is processed.
   const appExitCallbacks: Map<string, LaunchAppExitCallback> = new Map();
@@ -1238,11 +1255,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       request.reject(new Error(reason));
     });
     pendingRequests.clear();
-    pendingAssetRequests.forEach((request) => {
-      clearTimeout(request.timeout);
-      request.reject(new Error(reason));
-    });
-    pendingAssetRequests.clear();
   };
 
   const cleanup = (): void => {
@@ -1336,6 +1348,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'scrollElementResult':
         case 'openUrlResult':
         case 'launchAppResult':
+        case 'appInstallation':
         case 'terminateAppResult':
         case 'watchAppResult':
         case 'unwatchAppResult':
@@ -1514,33 +1527,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             rejectPendingRequest(errorMessage.id, new Error(errorMessage.message));
             break;
           }
-          case 'assetResult': {
-            logger.debug('Received assetResult:', message);
-            let id = message.id;
-            // Old servers omit id. Only those replies may fall back to the oldest matching URL.
-            if (id === undefined && typeof message.url === 'string') {
-              id = [...pendingAssetRequests].find(([, request]) => request.url === message.url)?.[0];
-            }
-            const request = typeof id === 'string' ? pendingAssetRequests.get(id) : undefined;
-            if (!request || typeof id !== 'string') {
-              logger.warn('Received assetResult for an unknown or completed request');
-              break;
-            }
-            pendingAssetRequests.delete(id);
-            clearTimeout(request.timeout);
-            if (message.result === 'success') {
-              logger.debug('Asset result is success');
-              request.resolve();
-              break;
-            }
-            const assetErrorMessage =
-              typeof message.message === 'string' && message.message ?
-                message.message
-              : `Asset processing failed: ${JSON.stringify(message)}`;
-            logger.debug('Asset result is failure', assetErrorMessage);
-            request.reject(new Error(assetErrorMessage));
-            break;
-          }
           default: {
             if (isKnownCommandResultMessage(message)) {
               const err = extractErrorMessage(message);
@@ -1652,8 +1638,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             addCaCertificate,
             setBlockedDomains,
             getBlockedDomains,
-            sendAsset,
-            installAppByName: (assetName, timeoutMs) => sendAsset({ assetName }, timeoutMs),
+            installApp,
+            installAppByName: (assetName, installOptions) => installApp({ assetName }, installOptions),
             syncApp,
             getConnectionState,
             onConnectionStateChange,
@@ -2135,34 +2121,26 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const getBlockedDomains = (): Promise<string[]> =>
       requestBlockedDomains(androidBlockedDomainsUrl(requireAdbUrl('read blocked domains')), options.token);
 
-    const sendAsset = async (source: AssetSource, timeoutMs?: number): Promise<void> => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        return Promise.reject(new Error('WebSocket is not connected or connection is not open.'));
-      }
+    const installApp = async (
+      source: AssetSource,
+      installOptions?: AppInstallationOptions,
+    ): Promise<AppInstallationResult> => {
       const fields = assetSourceFields(source);
-      const id = crypto.randomUUID();
-      const assetRequest: AssetRequest = { type: 'asset', ...fields, id };
-      return new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          if (pendingAssetRequests.delete(id)) {
-            reject(new Error(`Request asset timed out for id: ${id}`));
-          }
-        }, timeoutMs ?? 120_000);
-        pendingAssetRequests.set(id, {
-          resolve,
-          reject,
-          timeout,
-          ...('url' in fields && { url: fields.url }),
-        });
-        ws!.send(JSON.stringify(assetRequest), (err?: Error) => {
-          if (err) {
-            clearTimeout(timeout);
-            pendingAssetRequests.delete(id);
-            logger.error('Failed to send asset request:', err);
-            reject(err);
-          }
-        });
-      });
+      const md5 = installOptions?.md5;
+      if ('assetName' in fields && md5) {
+        throw new Error('md5 applies to URLs only; a named asset uses its stored checksum.');
+      }
+      const target = 'url' in fields ? { urls: [fields.url], ...(md5 && { md5List: [md5] }) } : fields;
+      const reply = await sendRequest(
+        'appInstallation',
+        { ...target, ...(installOptions?.launchMode && { launchMode: installOptions.launchMode }) },
+        installOptions?.timeoutMs ?? 120_000,
+      );
+      if (reply.result !== 'success') throw new Error('App installation failed.');
+      if (!reply.packageName) {
+        throw new Error('The instance installed the app but did not report its package name.');
+      }
+      return { packageName: reply.packageName };
     };
 
     const syncApp: InstanceClient['syncApp'] = async (apkPath, syncOpts) => {
