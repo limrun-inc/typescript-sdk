@@ -3,6 +3,7 @@ import { APIError, createInstanceClient, Ios, type InstanceClient } from '@limru
 import { describe, expect, it, vi } from 'vitest';
 import type { MacosClient } from '@limrun/api';
 import { androidTools, iosTools, limrunTools, macosTools } from './index.js';
+import { iosToolDefinitions } from './ios.js';
 import { macosToolDefinitions } from './macos.js';
 
 vi.mock('@limrun/api', async (importOriginal) => {
@@ -56,6 +57,95 @@ describe('iosTools', () => {
     await iosTools(client).performActions.execute!({ actions }, call);
 
     expect(client.performActions).toHaveBeenCalledWith(actions);
+  });
+
+  it('runs accessibility actions between batches of the other actions, in order', async () => {
+    const order: string[] = [];
+    const row = { type: 'Cell', AXLabel: 'Invoice' };
+    const client = {
+      performActions: vi.fn(async (actions: Ios.PerformAction[]) => {
+        order.push(...actions.map((action) => action.type));
+        return { results: actions.map((action) => ({ type: action.type })) };
+      }),
+      axAction: vi.fn(async () => (order.push('elementAction'), { element: row })),
+      axCustom: vi.fn(async () => (order.push('customElementAction'), {})),
+      axScrollPage: vi.fn(async () => (order.push('scrollPage'), {})),
+      axWaitForElement: vi.fn(async () => (order.push('waitForElement'), row)),
+    } as unknown as Ios.InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+    const result = await iosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'tapElement', selector: { AXLabel: 'Inbox' } },
+          { type: 'wait', durationMs: 100 },
+          { type: 'waitForElement', selector: row, timeoutMs: 3000 },
+          { type: 'customElementAction', selector: row, name: 'Archive' },
+          { type: 'scrollPage', selector: { type: 'Table' }, direction: 'down' },
+          { type: 'elementAction', selector: row, action: 'cancel' },
+          { type: 'typeText', text: 'done' },
+        ],
+      },
+      call,
+    );
+
+    expect(order).toEqual([
+      'tapElement',
+      'wait',
+      'waitForElement',
+      'customElementAction',
+      'scrollPage',
+      'elementAction',
+      'typeText',
+    ]);
+    expect(client.performActions).toHaveBeenCalledTimes(2);
+    expect(client.axWaitForElement).toHaveBeenCalledWith(row, { timeoutMs: 3000 });
+    expect(client.axCustom).toHaveBeenCalledWith(row, 'Archive');
+    expect(client.axScrollPage).toHaveBeenCalledWith({ type: 'Table' }, 'down');
+    expect(client.axAction).toHaveBeenCalledWith(row, 'cancel');
+    expect(result).toEqual({
+      results: [
+        { type: 'tapElement' },
+        { type: 'wait' },
+        { type: 'waitForElement', elementLabel: 'Invoice', elementType: 'Cell' },
+        { type: 'customElementAction' },
+        { type: 'scrollPage' },
+        { type: 'elementAction', elementLabel: 'Invoice', elementType: 'Cell' },
+        { type: 'typeText' },
+      ],
+    });
+  });
+
+  it('says which accessibility action failed and how far the list got', async () => {
+    const client = {
+      performActions: vi.fn(async (actions: Ios.PerformAction[]) => ({
+        results: actions.map((action) => ({ type: action.type })),
+      })),
+      axCustom: vi.fn(async () => {
+        throw new Error('The element has no custom action "Pin"');
+      }),
+    } as unknown as Ios.InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+    await expect(
+      iosTools(client).performActions.execute!(
+        {
+          actions: [
+            { type: 'tapElement', selector: { AXLabel: 'Inbox' } },
+            { type: 'customElementAction', selector: { type: 'Cell' }, name: 'Pin' },
+            { type: 'typeText', text: 'never' },
+          ],
+        },
+        call,
+      ),
+    ).rejects.toThrow(
+      'Action 2 of 3 (customElementAction) failed; actions 1 to 1 ran: The element has no custom action "Pin"',
+    );
+    expect(client.performActions).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the iOS action names as an enum', () => {
+    const schema = iosToolDefinitions.performActions.inputSchema;
+    const parse = (action: string) =>
+      schema.safeParse({ actions: [{ type: 'elementAction', selector: { type: 'Cell' }, action }] }).success;
+    expect(parse('cancel')).toBe(true);
+    expect(parse('showMenu')).toBe(false);
   });
 
   it('sends the screenshot to the model as an image and the tree as text', async () => {

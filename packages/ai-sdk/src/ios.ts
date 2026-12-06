@@ -26,10 +26,23 @@ import {
 // Tool type instead of inlining its expanded shape, which projects that enable
 // exactOptionalPropertyTypes cannot assign to a ToolSet.
 
+/**
+ * The accessibility actions of the iOS performActions tool that the simulator runs one at a time,
+ * named as on macOS. The client sends them between the batches of the other actions.
+ */
+export type IosAxAction =
+  | { type: 'elementAction'; selector: Ios.AccessibilitySelector; action: Ios.AxStandardAction }
+  | { type: 'customElementAction'; selector: Ios.AccessibilitySelector; name: string }
+  | { type: 'scrollPage'; selector: Ios.AccessibilitySelector; direction: Ios.AxScrollDirection }
+  | { type: 'waitForElement'; selector: Ios.AccessibilitySelector; gone?: boolean; timeoutMs?: number };
+
+/** One action of the iOS performActions tool. */
+export type IosAction = Ios.PerformAction | IosAxAction;
+
 /** Tools from {@link iosTools}. */
 export type IosTools = {
   screenshot: Tool<NoInput, { screenshot: Screenshot; width: number; height: number; elementTree: string }>;
-  performActions: Tool<{ actions: Ios.PerformAction[] }, Ios.PerformActionsResult>;
+  performActions: Tool<{ actions: IosAction[] }, Ios.PerformActionsResult>;
   openUrl: Tool<{ url: string }, { opened: string }>;
   installApp: Tool<{ app: string; launchMode?: LaunchAppMode }, { installed: string }>;
   listApps: Tool<NoInput, { apps: AppSummary[] }>;
@@ -63,8 +76,27 @@ const usagePage = z
   .number()
   .describe('HID usage page. Page 7 is the keyboard, page 12 (0x0C) consumer controls.');
 
-// Annotated with the SDK type so a change to Ios.PerformAction fails the build here.
-const action: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
+const axStandardActions = [
+  'press',
+  'increment',
+  'decrement',
+  'cancel',
+  'scrollToVisible',
+] as const satisfies readonly Ios.AxStandardAction[];
+
+const axActionTypes = new Set<string>([
+  'elementAction',
+  'customElementAction',
+  'scrollPage',
+  'waitForElement',
+]);
+
+function isAxAction(action: IosAction): action is IosAxAction {
+  return axActionTypes.has(action.type);
+}
+
+// Annotated with the SDK types so a change to Ios.PerformAction fails the build here.
+const action: z.ZodType<IosAction> = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('tap'),
     x: z.number(),
@@ -76,6 +108,31 @@ const action: z.ZodType<Ios.PerformAction> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('incrementElement'), selector }),
   z.object({ type: z.literal('decrementElement'), selector }),
   z.object({ type: z.literal('setElementValue'), text: z.string(), selector }),
+  z.object({
+    type: z.literal('elementAction'),
+    selector,
+    action: z
+      .enum(axStandardActions)
+      .describe(
+        "press activates the element without a touch, increment and decrement step a slider, cancel is the element's escape that dismisses a sheet or goes back, scrollToVisible scrolls it on screen.",
+      ),
+  }),
+  z.object({
+    type: z.literal('customElementAction'),
+    selector,
+    name: z.string().describe("One of the element's custom_actions, such as a list row's Delete."),
+  }),
+  z.object({
+    type: z.literal('scrollPage'),
+    selector: selector.describe('The scroll view, or an element inside it.'),
+    direction: direction.describe('down reveals what is below.'),
+  }),
+  z.object({
+    type: z.literal('waitForElement'),
+    selector,
+    gone: z.boolean().optional().describe('Wait until no element matches instead.'),
+    timeoutMs: z.number().int().min(0).max(60_000).optional().describe('Defaults to 10000.'),
+  }),
   z.object({ type: z.literal('typeText'), text: z.string(), pressEnter: z.boolean().optional() }),
   z.object({ type: z.literal('pressKey'), key: z.string(), modifiers: z.array(z.string()).optional() }),
   z.object({
@@ -124,6 +181,82 @@ const privacyService = z.enum([
   'usertracking',
 ]) satisfies z.ZodType<Ios.PrivacyService>;
 
+function performAx(client: Ios.InstanceClient, action: IosAxAction): Promise<unknown> {
+  switch (action.type) {
+    case 'elementAction':
+      return client.axAction(action.selector, action.action);
+    case 'customElementAction':
+      return client.axCustom(action.selector, action.name);
+    case 'scrollPage':
+      return client.axScrollPage(action.selector, action.direction);
+    case 'waitForElement':
+      return client.axWaitForElement(action.selector, {
+        ...(action.gone && { gone: true }),
+        ...(action.timeoutMs !== undefined && { timeoutMs: action.timeoutMs }),
+      });
+    default:
+      return action satisfies never;
+  }
+}
+
+/**
+ * Runs the batch on the simulator in one call when it holds no accessibility actions. Otherwise
+ * sends the runs of other actions as batches and each accessibility action on its own, in order.
+ */
+async function performActions(
+  client: Ios.InstanceClient,
+  actions: IosAction[],
+): Promise<Ios.PerformActionsResult> {
+  if (!actions.some(isAxAction)) return client.performActions(actions as Ios.PerformAction[]);
+  const results: Ios.PerformActionResult[] = [];
+  let batch: Ios.PerformAction[] = [];
+  // Earlier actions already ran when one fails, so the error says how far the list got.
+  const fail = (error: unknown, what: string, ran: number): never => {
+    const done = ran ? `; actions 1 to ${ran} ran` : '';
+    throw new Error(`${what} failed${done}: ${(error as Error).message}`, {
+      cause: error,
+    });
+  };
+  const flush = async () => {
+    if (!batch.length) return;
+    const start = results.length;
+    const sent = batch;
+    batch = [];
+    try {
+      results.push(...(await client.performActions(sent)).results);
+    } catch (error) {
+      const what =
+        sent.length === 1 ?
+          `Action ${start + 1} of ${actions.length} (${sent[0]!.type})`
+        : `One of actions ${start + 1} to ${start + sent.length} of ${actions.length}`;
+      fail(error, what, start);
+    }
+  };
+  for (const action of actions) {
+    if (!isAxAction(action)) {
+      batch.push(action);
+      continue;
+    }
+    await flush();
+    try {
+      const outcome = await performAx(client, action);
+      const element =
+        outcome && typeof outcome === 'object' && 'element' in outcome ?
+          (outcome as Ios.AxResult).element
+        : (outcome as Ios.ElementTreeNode | null);
+      results.push({
+        type: action.type,
+        ...(element?.AXLabel && { elementLabel: element.AXLabel }),
+        ...(element?.type && { elementType: element.type }),
+      });
+    } catch (error) {
+      fail(error, `Action ${results.length + 1} of ${actions.length} (${action.type})`, results.length);
+    }
+  }
+  await flush();
+  return { results };
+}
+
 /** What the model reads and sends for each iOS tool. `limrunTools` adds an instanceId to each. */
 export const iosToolDefinitions = {
   screenshot: {
@@ -134,7 +267,7 @@ export const iosToolDefinitions = {
   },
   performActions: {
     description:
-      'Run a list of actions on the iOS simulator in order. The list stops at the first action that fails. Prefer tapElement with a selector from the element tree over tap with coordinates. Add a wait before the next screenshot when the screen needs time to change.',
+      "Run a list of actions on the iOS simulator in order. The list stops at the first action that fails. Prefer tapElement or elementAction with a selector from the element tree over tap with coordinates; a selector must match exactly one element. Use customElementAction for a row's swipe actions, such as Delete. Use waitForElement, or a wait, before the next screenshot when the screen needs time to change.",
     inputSchema: z.object({ actions: z.array(action).min(1) }),
   },
   openUrl: {
@@ -238,7 +371,7 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
 
     performActions: tool({
       ...d.performActions,
-      execute: ({ actions }) => client.performActions(actions),
+      execute: ({ actions }) => performActions(client, actions),
     }),
 
     openUrl: tool({

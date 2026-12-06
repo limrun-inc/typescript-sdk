@@ -1,6 +1,11 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../../base-command';
 import {
+  iosSelectorFlagNames,
+  iosSelectorFlags,
+  iosSelectorFromFlags,
+} from '../../../lib/ios-selector-flags';
+import {
   getIosInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
@@ -32,51 +37,16 @@ export default class IosSetText extends BaseCommand {
     focused: Flags.boolean({
       description: 'Target the currently focused element instead of matching a selector.',
       default: false,
-      exclusive: [
-        'ax-unique-id',
-        'ax-label',
-        'ax-label-contains',
-        'type',
-        'title',
-        'title-contains',
-        'ax-value',
-      ],
+      exclusive: iosSelectorFlagNames,
     }),
-    'ax-unique-id': Flags.string({
-      description: 'Match by `AXUniqueId` (accessibilityIdentifier) using an exact match.',
-    }),
-    'ax-label': Flags.string({
-      description: 'Match by `AXLabel` using an exact match.',
-    }),
-    'ax-label-contains': Flags.string({
-      description: 'Match by `AXLabelContains` using a case-insensitive contains query.',
-    }),
-    type: Flags.string({
-      description: 'Match by element type/role, such as `TextField`.',
-    }),
-    title: Flags.string({
-      description: 'Match by title using an exact match.',
-    }),
-    'title-contains': Flags.string({
-      description: 'Match by `titleContains` using a case-insensitive contains query.',
-    }),
-    'ax-value': Flags.string({
-      description: 'Match by `AXValue` using an exact match.',
-    }),
+    ...iosSelectorFlags,
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosSetText);
     this.setParsedFlags(flags);
 
-    const selector: Record<string, string> = {};
-    if (flags['ax-unique-id']) selector.AXUniqueId = flags['ax-unique-id'];
-    if (flags['ax-label']) selector.AXLabel = flags['ax-label'];
-    if (flags['ax-label-contains']) selector.AXLabelContains = flags['ax-label-contains'];
-    if (flags.type) selector.type = flags.type;
-    if (flags.title) selector.title = flags.title;
-    if (flags['title-contains']) selector.titleContains = flags['title-contains'];
-    if (flags['ax-value']) selector.AXValue = flags['ax-value'];
+    const selector = iosSelectorFromFlags(flags);
 
     if (!flags.focused && Object.keys(selector).length === 0) {
       this.error(

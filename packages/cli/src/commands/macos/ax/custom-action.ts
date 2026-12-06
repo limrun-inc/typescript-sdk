@@ -1,6 +1,7 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../../base-command';
-import { describeAxResult, macosIdFlag } from '../../../lib/macos-ax';
+import { describeAxResult } from '../../../lib/ax-result';
+import { macosIdFlag } from '../../../lib/macos-ax';
 import {
   macosSelectorFlags,
   macosSelectorFromFlags,

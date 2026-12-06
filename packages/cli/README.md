@@ -483,6 +483,13 @@ lim ios ax tree --source xcuitest                 # bars, tab bars, keyboard and
 lim ios ax tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
 lim ios ax focused                                # where typed text goes
 
+# Accessibility actions, without touches. A selector must match exactly one element.
+lim ios ax action cancel --ax-label "Settings"    # press, increment, decrement, cancel or scrollToVisible
+lim ios ax custom-action Delete --ax-label-contains "Invoice"   # one of the element's custom_actions
+lim ios ax scroll-page down --type Table          # one page of the scroll view the element is in
+lim ios ax increment --ax-label "Volume"          # Also decrement
+lim ios ax wait-for --ax-label "Welcome" --timeout 20   # --gone waits until nothing matches
+
 # Open URLs / deep links
 lim ios open-url https://example.com
 lim ios open-url myapp://settings

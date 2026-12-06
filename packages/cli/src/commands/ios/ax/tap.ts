@@ -1,6 +1,7 @@
 import { Flags } from '@oclif/core';
 import { Ios } from '@limrun/api';
 import { BaseCommand } from '../../../base-command';
+import { iosSelectorFlags, iosSelectorFromFlags } from '../../../lib/ios-selector-flags';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
@@ -25,27 +26,7 @@ export default class IosTapElement extends BaseCommand {
     id: Flags.string({
       description: 'iOS instance ID to target. Defaults to the last created iOS instance.',
     }),
-    'ax-unique-id': Flags.string({
-      description: 'Match by `AXUniqueId` (accessibilityIdentifier) using an exact match.',
-    }),
-    'ax-label': Flags.string({
-      description: 'Match by `AXLabel` using an exact match.',
-    }),
-    'ax-label-contains': Flags.string({
-      description: 'Match by `AXLabelContains` using a case-insensitive contains query.',
-    }),
-    type: Flags.string({
-      description: 'Match by element type/role, such as `Button` or `TextField`.',
-    }),
-    title: Flags.string({
-      description: 'Match by title using an exact match.',
-    }),
-    'title-contains': Flags.string({
-      description: 'Match by `titleContains` using a case-insensitive contains query.',
-    }),
-    'ax-value': Flags.string({
-      description: 'Match by `AXValue` using an exact match.',
-    }),
+    ...iosSelectorFlags,
     activate: Flags.string({
       description:
         'How to activate the element: `touch` (default) scrolls it into view and taps with a real touch; `ax` performs an accessibility press without touch events.',
@@ -68,14 +49,7 @@ export default class IosTapElement extends BaseCommand {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
 
-      const selector: Record<string, string> = {};
-      if (flags['ax-unique-id']) selector.AXUniqueId = flags['ax-unique-id'];
-      if (flags['ax-label']) selector.AXLabel = flags['ax-label'];
-      if (flags['ax-label-contains']) selector.AXLabelContains = flags['ax-label-contains'];
-      if (flags.type) selector.type = flags.type;
-      if (flags.title) selector.title = flags.title;
-      if (flags['title-contains']) selector.titleContains = flags['title-contains'];
-      if (flags['ax-value']) selector.AXValue = flags['ax-value'];
+      const selector = iosSelectorFromFlags(flags);
 
       if (Object.keys(selector).length === 0) {
         this.error(
