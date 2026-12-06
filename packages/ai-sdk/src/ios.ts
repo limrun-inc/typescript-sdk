@@ -318,8 +318,8 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
 
     discoverStoreKitConfig: tool({
       ...d.discoverStoreKitConfig,
-      execute: ({ bundleId, timeoutSeconds }) =>
-        client.discoverStoreKitConfig(bundleId, timeoutSeconds ? { timeoutSeconds } : undefined),
+      execute: ({ bundleId, timeoutSeconds }, { abortSignal }) =>
+        client.discoverStoreKitConfig(bundleId, { timeoutSeconds, signal: abortSignal }),
     }),
 
     clearStoreKitConfig: tool({
@@ -333,33 +333,10 @@ export function createIosTools(client: Ios.InstanceClient, resolveApp: ResolveAp
     simctl: tool({
       ...d.simctl,
       execute: async ({ args, timeoutSeconds }, { abortSignal }) => {
-        // simctl has commands that stream until stopped, such as log stream.
-        // A timeout or a cancelled generation stops the command on the simulator too.
-        const timeout = AbortSignal.timeout(timeoutSeconds * 1000);
-        const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
-        signal.throwIfAborted();
-        const execution = client.simctl(args);
-        const finished = execution.wait();
-        // After a stop, nobody awaits the command; its rejection must not go unhandled.
-        finished.catch(() => {});
-        let onAbort!: () => void;
-        const stopped = new Promise<never>((_, reject) => {
-          onAbort = () => {
-            execution.stop();
-            reject(
-              timeout.aborted ?
-                new Error(`simctl was stopped after ${timeoutSeconds} seconds.`)
-              : signal.reason,
-            );
-          };
-          signal.addEventListener('abort', onAbort, { once: true });
-        });
-        try {
-          const { code, stdout, stderr } = await Promise.race([finished, stopped]);
-          return { exitCode: code, stdout: tail(stdout), stderr: tail(stderr) };
-        } finally {
-          signal.removeEventListener('abort', onAbort);
-        }
+        const { code, stdout, stderr } = await client
+          .simctl(args, { timeoutMs: timeoutSeconds * 1000, signal: abortSignal })
+          .wait();
+        return { exitCode: code, stdout: tail(stdout), stderr: tail(stderr) };
       },
     }),
 

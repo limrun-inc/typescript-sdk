@@ -184,23 +184,6 @@ describe('macosTools', () => {
   });
 });
 
-describe('iosTools simctl', () => {
-  it('stops the command on the simulator when the generation is cancelled', async () => {
-    const execution = { wait: vi.fn(() => new Promise(() => {})), stop: vi.fn() };
-    const client = { simctl: vi.fn(() => execution) } as unknown as Ios.InstanceClient;
-    const controller = new AbortController();
-
-    const result = iosTools(client).simctl.execute!(
-      { args: ['spawn', 'booted', 'log', 'stream'], timeoutSeconds: 60 },
-      { ...call, abortSignal: controller.signal },
-    ) as Promise<unknown>;
-    controller.abort(new Error('cancelled'));
-
-    await expect(result).rejects.toThrow('cancelled');
-    expect(execution.stop).toHaveBeenCalled();
-  });
-});
-
 describe('limrunTools', () => {
   type Status = {
     state: string;
