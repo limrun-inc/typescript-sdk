@@ -1,13 +1,13 @@
 import { Flags } from '@oclif/core';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 
-export default class MacosFocusedElement extends BaseCommand {
+export default class MacosAxFocused extends BaseCommand {
   static summary = 'Show the element typed text would go to on a macOS instance';
   static description =
     'Read the element that has keyboard focus, without its children, or say that none has it.';
   static examples = [
-    '<%= config.bin %> macos focused-element',
-    '<%= config.bin %> macos focused-element --id <instance-ID> --json',
+    '<%= config.bin %> macos ax focused',
+    '<%= config.bin %> macos ax focused --id <instance-ID> --json',
   ];
 
   static flags = {
@@ -16,7 +16,7 @@ export default class MacosFocusedElement extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { flags } = await this.parse(MacosFocusedElement);
+    const { flags } = await this.parse(MacosAxFocused);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
       const { id, client } = await this.resolveMacosClient(flags.id);

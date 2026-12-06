@@ -77,16 +77,16 @@ The `installApp` tools take an https URL of the app archive, or the name of an a
 | `adbShell`                              | Runs an `adb shell` command line.                                  |
 | `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                  |
 
-| `macosTools(client)`                    | What it does                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------- |
-| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                |
-| `performActions`                        | Runs a batch of clicks, element actions, typing, keys, scrolls, drags, and waits. |
-| `openUrl`                               | Opens a URL in the default browser, or a deeplink in its app.                     |
-| `run`                                   | Runs a shell command line as the guest's user.                                    |
-| `installApp`                            | Installs an app from an https URL or an uploaded app name.                        |
-| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps.                                                   |
-| `appLogTail`                            | Reads an app's last log lines.                                                    |
-| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                                 |
+| `macosTools(client)`                    | What it does                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                         |
+| `performActions`                        | Runs a batch of clicks, element and menu actions, typing, keys, scrolls, drags, and waits. |
+| `openUrl`                               | Opens a URL in the default browser, or a deeplink in its app.                              |
+| `run`                                   | Runs a shell command line as the guest's user.                                             |
+| `installApp`                            | Installs an app from an https URL or an uploaded app name.                                 |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps.                                                            |
+| `appLogTail`                            | Reads an app's last log lines.                                                             |
+| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                                          |
 
 Recordings are listed by `lim.iosInstances.listRecordings(instanceId)`, and its Android and macOS equivalents, with download URLs.
 

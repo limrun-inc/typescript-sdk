@@ -1,20 +1,20 @@
 import { Flags } from '@oclif/core';
 import type { MacosTapElementActivation } from '@limrun/api';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   macosSelectorFlags,
   macosSelectorFromFlags,
   missingSelectorMessage,
-} from '../../lib/macos-selector-flags';
+} from '../../../lib/macos-selector-flags';
 
-export default class MacosTapElement extends BaseCommand {
+export default class MacosAxTap extends BaseCommand {
   static summary = 'Click a macOS element by accessibility selector';
   static description =
-    'Find one element of the frontmost app by the fields of lim macos element-tree and click it. Every selector flag given must match, and exactly one element must match them.';
+    'Find one element of the frontmost app by the fields of lim macos ax tree and click it. Every selector flag given must match, and exactly one element must match them.';
   static examples = [
-    '<%= config.bin %> macos tap-element --ax-label "Save"',
-    '<%= config.bin %> macos tap-element --ax-unique-id saveButton --id <instance-ID>',
-    '<%= config.bin %> macos tap-element --type Button --title "Continue" --activate ax',
+    '<%= config.bin %> macos ax tap --ax-label "Save"',
+    '<%= config.bin %> macos ax tap --ax-unique-id saveButton --id <instance-ID>',
+    '<%= config.bin %> macos ax tap --type Button --title "Continue" --activate ax',
   ];
 
   static flags = {
@@ -29,7 +29,7 @@ export default class MacosTapElement extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { flags } = await this.parse(MacosTapElement);
+    const { flags } = await this.parse(MacosAxTap);
     this.setParsedFlags(flags);
     const selector = macosSelectorFromFlags(flags);
     if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);

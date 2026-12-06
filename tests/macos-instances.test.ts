@@ -1,4 +1,9 @@
-import Limrun, { Ios, MacosEgressHeadersError, MacosSnapshotEncryptionUnsupportedError } from '@limrun/api';
+import Limrun, {
+  Ios,
+  MacosEgressHeadersError,
+  MacosSnapshotEncryptionUnsupportedError,
+  type MacosAxStandardAction,
+} from '@limrun/api';
 import { egressHeaderRetry, egressHeadersLabelValue } from '@limrun/api/internal/egress-headers';
 import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 
@@ -93,7 +98,7 @@ describe('macOS client', () => {
     AXUniqueId: 'saveButton',
     enabled: true,
     pid: 372,
-    actions: ['AXPress'],
+    actions: ['press', 'showMenu', 'Archive'],
     frame: { x: 449, y: 227, width: 81, height: 20 },
     AXFrame: '{{449, 227}, {81, 20}}',
     children: [],
@@ -111,6 +116,36 @@ describe('macOS client', () => {
     AXFrame: '{{0.0, 1116.0}, {0.0, 0.0}}',
     children: [saveButton],
     has_offscreen_children: true,
+  };
+
+  const fileMenu = [
+    {
+      title: 'File',
+      enabled: true,
+      children: [
+        { title: 'Export as PDF…', enabled: true, shortcut: '⌘⇧E', children: [] },
+        { title: 'Show Ruler', enabled: true, checked: true, children: [] },
+      ],
+    },
+  ];
+
+  // Replies to one axPerform action with the fields the instance sets for it.
+  const axPerformReply = (msg: Record<string, any>): Record<string, unknown> => {
+    switch (msg['action']) {
+      case 'findText':
+        return { ranges: [{ location: 4, length: 5, frame: { x: 10, y: 20, width: 30, height: 12 } }] };
+      case 'selectMenuItem':
+        return msg['path'][0] === 'Nope' ?
+            { error: 'no menu item "Nope"; titles: Apple, Finder, File', code: 'element_not_found' }
+          : { path: ['File', 'Export as PDF…'], shortcut: '⌘⇧E' };
+      case 'listMenuItems':
+        return { menu: fileMenu };
+      case 'waitForElement':
+        if (msg['timeoutMs'] === 0) return { error: 'timed out waiting', code: 'timeout' };
+        return { element: msg['gone'] ? null : { ...saveButton, children: undefined } };
+      default:
+        return { element: { ...saveButton, children: undefined } };
+    }
   };
 
   // Replies to a signaling request, as limacvm does; streams send several messages.
@@ -238,6 +273,10 @@ describe('macOS client', () => {
       case 'decrementElement':
       case 'setElementValue':
         return send({ type: `${msg['type']}Result`, id, elementLabel: 'Volume' });
+      case 'axPerform': {
+        const { id: _, type: __, ...result } = axPerformReply(msg);
+        return send({ type: 'axPerformResult', id, ...result });
+      }
       default:
         return send({ type: `${msg['type']}Result`, id });
     }
@@ -616,6 +655,114 @@ describe('macOS client', () => {
         { type: 'setElementValue', text: 'hello', selector: { AXUniqueId: 'name' } },
         { type: 'setElementValue', text: 'hello' },
       ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('performs Accessibility actions, attribute changes, text search, menus and waits over axPerform', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    const save = { AXUniqueId: 'saveButton' };
+    const window = { type: 'Window' };
+    const acted = { element: { ...saveButton, children: undefined } };
+    try {
+      expect(await mac.axShowMenu(save)).toEqual(acted);
+      expect(await mac.axAction(save, 'press')).toEqual(acted);
+      await mac.axScrollToVisible(save);
+      expect(await mac.axCustom(save, 'Archive')).toEqual(acted);
+      expect(await mac.axFocus(save)).toEqual(acted);
+      await mac.axSelect(save);
+      await mac.axSelect(save, false);
+      await mac.axExpand(save);
+      await mac.axCollapse(save);
+      await mac.axSelectText({ location: 2, length: 3 });
+      await mac.axSelectText({ location: 0, length: 0 }, save);
+      await mac.axReplaceText('hi');
+      await mac.axReplaceText('hi', save);
+      await mac.axSetFrame(window, { x: 0, y: 25, width: 800, height: 600 });
+      await mac.axSetWindowState(window, 'fullScreen');
+      expect(await mac.axFindText('hello')).toEqual([
+        { location: 4, length: 5, frame: { x: 10, y: 20, width: 30, height: 12 } },
+      ]);
+      await mac.axFindText('Hello', { selector: save, ignoreCase: true });
+      expect(await mac.axSelectMenuItem(['file', 'Export as PDF...'])).toEqual({
+        path: ['File', 'Export as PDF…'],
+        shortcut: '⌘⇧E',
+      });
+      const missing = await mac
+        .axSelectMenuItem(['Nope'], { bundleId: 'com.apple.finder' })
+        .catch((error) => error);
+      expect(missing).toBeInstanceOf(Ios.CommandError);
+      expect(missing).toMatchObject({ code: 'element_not_found' });
+      expect(await mac.axListMenuItems()).toEqual(fileMenu);
+      await mac.axListMenuItems({ path: ['File'], bundleId: 'com.apple.TextEdit' });
+      expect(await mac.axWaitForElement(save, { timeoutMs: 5000 })).toEqual(acted.element);
+      expect(await mac.axWaitForElement(save, { gone: true })).toBeNull();
+      await expect(mac.axWaitForElement(save, { timeoutMs: 0 })).rejects.toMatchObject({ code: 'timeout' });
+
+      const ax = (action: string, params: Record<string, unknown> = {}) => ({
+        type: 'axPerform',
+        action,
+        ...params,
+      });
+      expect(sent()).toEqual([
+        ax('showMenu', { selector: save }),
+        ax('press', { selector: save }),
+        ax('scrollToVisible', { selector: save }),
+        ax('custom', { selector: save, name: 'Archive' }),
+        ax('focus', { selector: save }),
+        ax('select', { selector: save }),
+        ax('select', { selector: save, selected: false }),
+        ax('expand', { selector: save }),
+        ax('collapse', { selector: save }),
+        ax('selectText', { location: 2, length: 3 }),
+        ax('selectText', { selector: save, location: 0, length: 0 }),
+        ax('replaceText', { text: 'hi' }),
+        ax('replaceText', { selector: save, text: 'hi' }),
+        ax('setFrame', { selector: window, frame: { x: 0, y: 25, width: 800, height: 600 } }),
+        ax('setWindowState', { selector: window, state: 'fullScreen' }),
+        ax('findText', { text: 'hello' }),
+        ax('findText', { selector: save, text: 'Hello', ignoreCase: true }),
+        ax('selectMenuItem', { path: ['file', 'Export as PDF...'] }),
+        ax('selectMenuItem', { path: ['Nope'], bundleId: 'com.apple.finder' }),
+        ax('listMenuItems'),
+        ax('listMenuItems', { path: ['File'], bundleId: 'com.apple.TextEdit' }),
+        ax('waitForElement', { selector: save, timeoutMs: 5000 }),
+        ax('waitForElement', { selector: save, gone: true, timeoutMs: 10000 }),
+        ax('waitForElement', { selector: save, timeoutMs: 0 }),
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('each standard Accessibility action has its own method named after it', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    const actions = [
+      'press',
+      'increment',
+      'decrement',
+      'confirm',
+      'cancel',
+      'raise',
+      'showMenu',
+      'pick',
+      'scrollToVisible',
+      'showAlternateUI',
+      'showDefaultUI',
+    ] as const satisfies readonly MacosAxStandardAction[];
+    try {
+      for (const action of actions) {
+        const method = `ax${action[0]!.toUpperCase()}${action.slice(1)}` as `ax${Capitalize<typeof action>}`;
+        await mac[method]({ AXLabel: 'Volume' });
+      }
+      expect(sent()).toEqual(
+        actions.map((action) => ({ type: 'axPerform', action, selector: { AXLabel: 'Volume' } })),
+      );
     } finally {
       mac.disconnect();
     }

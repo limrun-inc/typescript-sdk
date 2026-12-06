@@ -3,6 +3,7 @@ import { APIError, createInstanceClient, Ios, type InstanceClient } from '@limru
 import { describe, expect, it, vi } from 'vitest';
 import type { MacosClient } from '@limrun/api';
 import { androidTools, iosTools, limrunTools, macosTools } from './index.js';
+import { macosToolDefinitions } from './macos.js';
 
 vi.mock('@limrun/api', async (importOriginal) => {
   const api = await importOriginal<typeof import('@limrun/api')>();
@@ -178,6 +179,73 @@ describe('macosTools', () => {
     expect(client.decrementElement).toHaveBeenCalledWith({ AXLabel: 'Volume' });
     expect(client.setElementValue).toHaveBeenNthCalledWith(1, 'hi', { type: 'TextField' });
     expect(client.setElementValue).toHaveBeenNthCalledWith(2, 'there', undefined);
+  });
+
+  it('performs Accessibility actions, menu items and waits', async () => {
+    const methods = [
+      'axAction',
+      'axCustom',
+      'axFocus',
+      'axSelect',
+      'axExpand',
+      'axCollapse',
+      'axSelectText',
+      'axReplaceText',
+      'axSetFrame',
+      'axSetWindowState',
+      'axSelectMenuItem',
+      'axWaitForElement',
+    ];
+    const client = Object.fromEntries(
+      methods.map((name) => [name, vi.fn(async () => ({}))]),
+    ) as unknown as MacosClient & Record<string, ReturnType<typeof vi.fn>>;
+    const row = { type: 'Row' };
+    const window = { type: 'Window' };
+    const result = await macosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'elementAction', selector: row, action: 'showMenu' },
+          { type: 'customElementAction', selector: row, name: 'Archive' },
+          { type: 'focusElement', selector: row },
+          { type: 'selectElement', selector: row, selected: false },
+          { type: 'expandElement', selector: row },
+          { type: 'collapseElement', selector: row },
+          { type: 'selectText', location: 0, length: 4 },
+          { type: 'replaceSelectedText', text: 'Done', selector: row },
+          { type: 'setWindowFrame', selector: window, x: 0, y: 25, width: 800, height: 600 },
+          { type: 'setWindowState', selector: window, state: 'minimized' },
+          { type: 'selectMenuItem', path: ['File', 'Export as PDF…'], bundleId: 'com.apple.TextEdit' },
+          { type: 'waitForElement', selector: row, gone: true, timeoutMs: 3000 },
+          { type: 'waitForElement', selector: row },
+        ],
+      },
+      call,
+    );
+
+    expect(result).toEqual({ completed: 13 });
+    expect(client.axAction).toHaveBeenCalledWith(row, 'showMenu');
+    expect(client.axCustom).toHaveBeenCalledWith(row, 'Archive');
+    expect(client.axFocus).toHaveBeenCalledWith(row);
+    expect(client.axSelect).toHaveBeenCalledWith(row, false);
+    expect(client.axExpand).toHaveBeenCalledWith(row);
+    expect(client.axCollapse).toHaveBeenCalledWith(row);
+    expect(client.axSelectText).toHaveBeenCalledWith({ location: 0, length: 4 }, undefined);
+    expect(client.axReplaceText).toHaveBeenCalledWith('Done', row);
+    expect(client.axSetFrame).toHaveBeenCalledWith(window, { x: 0, y: 25, width: 800, height: 600 });
+    expect(client.axSetWindowState).toHaveBeenCalledWith(window, 'minimized');
+    expect(client.axSelectMenuItem).toHaveBeenCalledWith(['File', 'Export as PDF…'], {
+      bundleId: 'com.apple.TextEdit',
+    });
+    expect(client.axWaitForElement).toHaveBeenNthCalledWith(1, row, { gone: true, timeoutMs: 3000 });
+    expect(client.axWaitForElement).toHaveBeenNthCalledWith(2, row, {});
+  });
+
+  it('offers the standard action names as an enum', () => {
+    const schema = macosToolDefinitions.performActions.inputSchema;
+    const parse = (action: string) =>
+      schema.safeParse({ actions: [{ type: 'elementAction', selector: { type: 'Row' }, action }] }).success;
+    expect(parse('scrollToVisible')).toBe(true);
+    expect(parse('AXPress')).toBe(false);
   });
 
   it('stops a batch at the first failing action and says which one', async () => {

@@ -1,22 +1,22 @@
 import { Args, Flags } from '@oclif/core';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   macosSelectorFlagNames,
   macosSelectorFlags,
   macosSelectorFromFlags,
-} from '../../lib/macos-selector-flags';
+} from '../../../lib/macos-selector-flags';
 
-export default class MacosSetText extends BaseCommand {
+export default class MacosAxSetValue extends BaseCommand {
   static summary = 'Set text on a macOS element directly via accessibility';
   static description =
     'Set the value of a text field instantly through the accessibility API, without key events. ' +
-    'Much faster than `macos type` for long strings, but the app sees no key presses; ' +
-    'use `macos type` to simulate real typing. Target an element with selector flags, or `--focused` for ' +
+    'Much faster than `lim macos type` for long strings, but the app sees no key presses; ' +
+    'use `lim macos type` to simulate real typing. Target an element with selector flags, or `--focused` for ' +
     'whatever field currently has focus.';
   static examples = [
-    '<%= config.bin %> macos set-text "user@example.com" --ax-unique-id emailField',
-    '<%= config.bin %> macos set-text "long text to paste" --focused',
-    '<%= config.bin %> macos set-text "Hello" --ax-label "Message" --id <instance-ID>',
+    '<%= config.bin %> macos ax set-value "user@example.com" --ax-unique-id emailField',
+    '<%= config.bin %> macos ax set-value "long text to paste" --focused',
+    '<%= config.bin %> macos ax set-value "Hello" --ax-label "Message" --id <instance-ID>',
   ];
 
   static args = {
@@ -35,7 +35,7 @@ export default class MacosSetText extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { args, flags } = await this.parse(MacosSetText);
+    const { args, flags } = await this.parse(MacosAxSetValue);
     this.setParsedFlags(flags);
     const selector = macosSelectorFromFlags(flags);
     if (!flags.focused && Object.keys(selector).length === 0) {

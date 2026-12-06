@@ -1,18 +1,18 @@
 import { Flags } from '@oclif/core';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   macosSelectorFlags,
   macosSelectorFromFlags,
   missingSelectorMessage,
-} from '../../lib/macos-selector-flags';
+} from '../../../lib/macos-selector-flags';
 
-export default class MacosIncrementElement extends BaseCommand {
+export default class MacosAxIncrement extends BaseCommand {
   static summary = 'Increment a macOS slider or stepper by accessibility selector';
   static description =
-    'Find one element of the frontmost app by the fields of lim macos element-tree and perform its accessibility increment action, one step. Every selector flag given must match, and exactly one element must match them.';
+    'Find one element of the frontmost app by the fields of lim macos ax tree and perform its accessibility increment action, one step. Same as `lim macos ax action increment`. Every selector flag given must match, and exactly one element must match them.';
   static examples = [
-    '<%= config.bin %> macos increment-element --ax-label "Volume"',
-    '<%= config.bin %> macos increment-element --type Slider --id <instance-ID> --json',
+    '<%= config.bin %> macos ax increment --ax-label "Volume"',
+    '<%= config.bin %> macos ax increment --type Slider --id <instance-ID> --json',
   ];
 
   static flags = {
@@ -22,7 +22,7 @@ export default class MacosIncrementElement extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { flags } = await this.parse(MacosIncrementElement);
+    const { flags } = await this.parse(MacosAxIncrement);
     this.setParsedFlags(flags);
     const selector = macosSelectorFromFlags(flags);
     if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);

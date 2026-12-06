@@ -1,22 +1,23 @@
 import { Args, Flags } from '@oclif/core';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
-} from '../../lib/instance-client-factory';
+} from '../../../lib/instance-client-factory';
 
 export default class IosSetText extends BaseCommand {
   static summary = 'Set text on an iOS element directly via accessibility';
+  static hiddenAliases = ['ios:set-text'];
   static description =
     'Set the value of a text field instantly through the accessibility API, without typing key events. ' +
     'Much faster than `ios type` for long strings, but key-event-driven text delegates do not fire; ' +
     'use `ios type` to simulate real typing. Target an element with selector flags, or `--focused` for ' +
     'whatever field currently has focus.';
   static examples = [
-    '<%= config.bin %> ios set-text "user@example.com" --ax-unique-id email_field',
-    '<%= config.bin %> ios set-text "long text to paste" --focused',
-    '<%= config.bin %> ios set-text "Hello" --ax-label "Message" --id <instance-ID>',
+    '<%= config.bin %> ios ax set-value "user@example.com" --ax-unique-id email_field',
+    '<%= config.bin %> ios ax set-value "long text to paste" --focused',
+    '<%= config.bin %> ios ax set-value "Hello" --ax-label "Message" --id <instance-ID>',
   ];
 
   static args = {

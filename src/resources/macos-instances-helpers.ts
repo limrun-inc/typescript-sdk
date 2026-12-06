@@ -228,8 +228,31 @@ export interface MacosElementTreeNode {
   /** Present only when true. */
   selected?: boolean;
   pid: number;
-  /** The element's Accessibility actions, such as `AXPress`; custom ones by name. */
-  actions: string[];
+  /**
+   * What the element can do. Apple's standard actions use the names of {@link MacosAxStandardAction},
+   * such as `press` or `showMenu`, which {@link MacosClient.axAction} takes; an app's custom actions
+   * keep the app's name, such as `Archive`, which {@link MacosClient.axCustom} takes; any other
+   * Accessibility action keeps its raw name.
+   */
+  actions: Array<MacosAxStandardAction | (string & {})>;
+  /** A menu item's keyboard shortcut, such as `⌘⇧E`. */
+  shortcut?: string;
+  /** The URL of a link, web area or document. */
+  url?: string;
+  /** Present only when true: the document has unsaved changes. */
+  edited?: boolean;
+  /** Present only when true: a form field that must be filled in. */
+  required?: boolean;
+  /** Why the element's value is invalid, such as `true` or `spelling`; absent when it is valid. */
+  invalid?: string;
+  /** A web page element's DOM id, in Safari and other WebKit views. */
+  domId?: string;
+  /** Present only when true: a window in the Dock. */
+  minimized?: boolean;
+  /** Present only when true: a window in full screen. */
+  fullScreen?: boolean;
+  /** Whether a disclosure triangle, outline row or combo box is expanded; absent when it cannot expand. */
+  expanded?: boolean;
   /** In pixels of `screenshot()`, from the top-left corner, so its center is a valid `tap` point. */
   frame: ElementTreeFrame;
   AXFrame: string;
@@ -294,6 +317,103 @@ export interface MacosTapElementResult {
 /** The element an increment, decrement or value change went to. */
 export interface MacosElementResult {
   elementLabel?: string;
+}
+
+/**
+ * Apple's standard Accessibility actions, by the names an element tree node's `actions` lists.
+ * - `press`: click a button, menu item, checkbox or link.
+ * - `increment`, `decrement`: step a slider, stepper or other adjustable element.
+ * - `confirm`: accept, as Return does in a field or dialog.
+ * - `cancel`: dismiss, as Escape does.
+ * - `raise`: bring a window to the front.
+ * - `showMenu`: open the element's context or pop-up menu.
+ * - `pick`: choose a menu item or pop-up option.
+ * - `scrollToVisible`: scroll the element's container until the element is on screen.
+ * - `showAlternateUI`, `showDefaultUI`: show the controls an app reveals on hover, and hide them again.
+ */
+export type MacosAxStandardAction =
+  | 'press'
+  | 'increment'
+  | 'decrement'
+  | 'confirm'
+  | 'cancel'
+  | 'raise'
+  | 'showMenu'
+  | 'pick'
+  | 'scrollToVisible'
+  | 'showAlternateUI'
+  | 'showDefaultUI';
+
+/** What an Accessibility action or attribute change went to. */
+export interface MacosAxResult {
+  /** The element acted on, without its children, as the instance read it afterwards. */
+  element?: MacosElementTreeNode;
+}
+
+/** A run of text in an element's value, in UTF-16 code units as JavaScript strings count them. */
+export interface MacosAxTextRange {
+  location: number;
+  length: number;
+  /**
+   * Where the text is drawn, in pixels of `screenshot()`, when the app reports it. Set by
+   * {@link MacosClient.axFindText}; {@link MacosClient.axSelectText} ignores it.
+   */
+  frame?: ElementTreeFrame;
+}
+
+export interface MacosAxFindTextOptions {
+  /** The element whose text to search. Defaults to the focused element. */
+  selector?: AccessibilitySelector;
+  /** Match regardless of case. Defaults to false. */
+  ignoreCase?: boolean;
+}
+
+/** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
+export interface MacosAxFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** `minimized` sends the window to the Dock; `normal` restores it from the Dock or full screen. */
+export type MacosAxWindowState = 'minimized' | 'fullScreen' | 'normal';
+
+export interface MacosAxMenuOptions {
+  /** The running app whose menu bar to use. Defaults to the frontmost app. */
+  bundleId?: string;
+}
+
+export interface MacosAxListMenuItemsOptions extends MacosAxMenuOptions {
+  /** Titles of the menu to list, such as `['File']`. Defaults to the whole menu bar. */
+  path?: string[];
+}
+
+/** The menu item {@link MacosClient.axSelectMenuItem} pressed. */
+export interface MacosAxMenuSelection {
+  /** The titles as they matched, such as `['File', 'Export as PDF…']`. */
+  path: string[];
+  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
+  shortcut?: string;
+}
+
+/** One item of a menu bar. Separators are left out. */
+export interface MacosAxMenuItem {
+  title: string;
+  enabled: boolean;
+  /** Present only when true: a toggle item showing a checkmark, such as View > Show Path Bar when shown. */
+  checked?: boolean;
+  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
+  shortcut?: string;
+  /** The items of the item's submenu; empty when it has none. */
+  children: MacosAxMenuItem[];
+}
+
+export interface MacosAxWaitOptions {
+  /** Wait until no element matches, instead of until one does. Defaults to false. */
+  gone?: boolean;
+  /** How long the instance waits, in milliseconds, from 0 to 60000. Defaults to 10000. */
+  timeoutMs?: number;
 }
 
 export interface MacosStreamHandlers<T> {
@@ -506,7 +626,9 @@ export interface MacosClient {
 
   // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
   // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
-  // `no_usable_frame`, `invalid_request`, `unavailable` or `action_failed`.
+  // `no_usable_frame`, `invalid_request`, `unavailable`, `action_failed` (the element cannot do
+  // that, or does not list the action) or `timeout` (axWaitForElement). A selector must match
+  // exactly one element.
 
   /**
    * Get the element tree (accessibility hierarchy) of the frontmost app, after any system prompt in
@@ -570,6 +692,121 @@ export interface MacosClient {
    * @returns Information about the modified element
    */
   setElementValue(text: string, selector?: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Perform one of Apple's standard Accessibility actions on an element, without moving the mouse.
+   * The element's `actions` in the element tree lists the ones it supports; one it does not list
+   * fails with `action_failed`. `axPress` and its siblings each perform one of these.
+   * @param selector The selector to find the element
+   * @param action Such as `press`, `showMenu` or `raise`
+   * @returns The element acted on
+   */
+  axAction(selector: AccessibilitySelector, action: MacosAxStandardAction): Promise<MacosAxResult>;
+
+  /** Press a button, menu item, checkbox or link without moving the mouse. */
+  axPress(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Step a slider, stepper or other adjustable element up. Same as `incrementElement`, reporting the element. */
+  axIncrement(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Step a slider, stepper or other adjustable element down. Same as `decrementElement`, reporting the element. */
+  axDecrement(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Confirm an element, as Return does in a field or dialog. */
+  axConfirm(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Cancel an element, as Escape does. */
+  axCancel(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Bring a window to the front. */
+  axRaise(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Open an element's context or pop-up menu. */
+  axShowMenu(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Pick a menu item or pop-up option. */
+  axPick(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Scroll an element's container until the element is on screen. */
+  axScrollToVisible(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Show the controls an app reveals when the pointer hovers over an element. */
+  axShowAlternateUI(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Hide the controls `axShowAlternateUI` revealed. */
+  axShowDefaultUI(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Perform an app-defined Accessibility action on an element, such as a mail row's `Archive`.
+   * @param selector The selector to find the element
+   * @param name The action's name as the element's `actions` lists it
+   * @returns The element acted on
+   */
+  axCustom(selector: AccessibilitySelector, name: string): Promise<MacosAxResult>;
+
+  /** Give an element keyboard focus, so typed text goes to it. */
+  axFocus(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Select an element, such as a table or outline row or a tab.
+   * @param selected False deselects it. Defaults to true.
+   */
+  axSelect(selector: AccessibilitySelector, selected?: boolean): Promise<MacosAxResult>;
+
+  /** Expand a disclosure triangle, an outline row or a combo box. */
+  axExpand(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Collapse a disclosure triangle, an outline row or a combo box. */
+  axCollapse(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Select a range of an element's text, such as before {@link MacosClient.axReplaceText}.
+   * @param range The range, in UTF-16 code units; a zero length places the insertion point
+   * @param selector The text element. Omit it to target the focused element.
+   */
+  axSelectText(range: MacosAxTextRange, selector?: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Replace an element's selected text, or insert at its insertion point, without key events.
+   * @param text The replacement
+   * @param selector The text element. Omit it to target the focused element.
+   */
+  axReplaceText(text: string, selector?: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Move and resize a window, in pixels of `screenshot()`. */
+  axSetFrame(selector: AccessibilitySelector, frame: MacosAxFrame): Promise<MacosAxResult>;
+
+  /** Minimize a window, make it full screen, or restore it to `normal`. */
+  axSetWindowState(selector: AccessibilitySelector, state: MacosAxWindowState): Promise<MacosAxResult>;
+
+  /**
+   * Find every occurrence, up to 100, of `text` in an element's text value.
+   * @returns The ranges, with where each is drawn when the app reports it; empty when none matched
+   */
+  axFindText(text: string, options?: MacosAxFindTextOptions): Promise<MacosAxTextRange[]>;
+
+  /**
+   * Press a menu bar item of the frontmost app, or of the running app `bundleId` names, without
+   * opening its menus. Titles match exactly, then regardless of case with `...` equal to `…`. A
+   * missing title fails with `element_not_found` and lists the titles at that level; a disabled
+   * item fails with `action_failed`.
+   * @param path The titles from the menu bar down, such as `['File', 'Export as PDF…']`
+   */
+  axSelectMenuItem(path: string[], options?: MacosAxMenuOptions): Promise<MacosAxMenuSelection>;
+
+  /** List the menu bar of the frontmost app, or of `bundleId`, or the menu at `path` in it. */
+  axListMenuItems(options?: MacosAxListMenuItemsOptions): Promise<MacosAxMenuItem[]>;
+
+  /**
+   * Wait until an element matches the selector, or with `gone` until none does. The instance
+   * checks every 250 ms and fails with code `timeout` when `timeoutMs` passes first. Unlike the
+   * other element methods, more than one element may match.
+   * @returns The first element that matched, without its children, or null with `gone`
+   */
+  axWaitForElement(
+    selector: AccessibilitySelector,
+    options?: MacosAxWaitOptions,
+  ): Promise<MacosElementTreeNode | null>;
 
   /**
    * Restore a disk snapshot into the guest and set the key the instance saves under when it
@@ -980,6 +1217,20 @@ class MacosInstancesHelpers extends MacosInstances {
       );
     const parseTree = (msg: SignalingMessage): MacosElementTree =>
       JSON.parse((msg['json'] as string | undefined) || '[]');
+
+    // Every ax* method goes over the one axPerform message.
+    const sendAxPerform = <T>(
+      action: string,
+      params: Record<string, unknown>,
+      transform: (message: SignalingMessage) => T,
+      timeoutMs = axPerformTimeoutMs,
+    ): Promise<T> => send('axPerform', { action, ...params }, transform, timeoutMs);
+    const sendAxAction = (action: string, params: Record<string, unknown>) =>
+      sendAxPerform(
+        action,
+        params,
+        (msg): MacosAxResult => (msg['element'] ? { element: msg['element'] } : {}),
+      );
 
     const filesUrl = (path: string, extra = '') =>
       `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
@@ -1429,6 +1680,108 @@ class MacosInstancesHelpers extends MacosInstances {
         // Without a selector the instance targets the focused element.
         return send('setElementValue', { text, ...(selector && { selector }) }, elementResult);
       },
+
+      axAction(selector, action) {
+        return sendAxAction(action, { selector });
+      },
+      axPress: (selector) => sendAxAction('press', { selector }),
+      axIncrement: (selector) => sendAxAction('increment', { selector }),
+      axDecrement: (selector) => sendAxAction('decrement', { selector }),
+      axConfirm: (selector) => sendAxAction('confirm', { selector }),
+      axCancel: (selector) => sendAxAction('cancel', { selector }),
+      axRaise: (selector) => sendAxAction('raise', { selector }),
+      axShowMenu: (selector) => sendAxAction('showMenu', { selector }),
+      axPick: (selector) => sendAxAction('pick', { selector }),
+      axScrollToVisible: (selector) => sendAxAction('scrollToVisible', { selector }),
+      axShowAlternateUI: (selector) => sendAxAction('showAlternateUI', { selector }),
+      axShowDefaultUI: (selector) => sendAxAction('showDefaultUI', { selector }),
+
+      axCustom(selector, name) {
+        return sendAxAction('custom', { selector, name });
+      },
+
+      axFocus(selector) {
+        return sendAxAction('focus', { selector });
+      },
+
+      axSelect(selector, selected) {
+        return sendAxAction('select', { selector, ...(selected !== undefined && { selected }) });
+      },
+
+      axExpand(selector) {
+        return sendAxAction('expand', { selector });
+      },
+
+      axCollapse(selector) {
+        return sendAxAction('collapse', { selector });
+      },
+
+      axSelectText(range, selector) {
+        // Without a selector the instance targets the focused element.
+        return sendAxAction('selectText', {
+          ...(selector && { selector }),
+          location: range.location,
+          length: range.length,
+        });
+      },
+
+      axReplaceText(text, selector) {
+        return sendAxAction('replaceText', { ...(selector && { selector }), text });
+      },
+
+      axSetFrame(selector, frame) {
+        const { x, y, width, height } = frame;
+        return sendAxAction('setFrame', { selector, frame: { x, y, width, height } });
+      },
+
+      axSetWindowState(selector, state) {
+        return sendAxAction('setWindowState', { selector, state });
+      },
+
+      axFindText(text, options) {
+        return sendAxPerform(
+          'findText',
+          {
+            ...(options?.selector && { selector: options.selector }),
+            text,
+            ...(options?.ignoreCase !== undefined && { ignoreCase: options.ignoreCase }),
+          },
+          (msg) => (msg['ranges'] as MacosAxTextRange[] | undefined) ?? [],
+        );
+      },
+
+      axSelectMenuItem(path, options) {
+        return sendAxPerform(
+          'selectMenuItem',
+          { path, ...(options?.bundleId && { bundleId: options.bundleId }) },
+          (msg): MacosAxMenuSelection => ({
+            path: (msg['path'] as string[] | undefined) ?? path,
+            ...(msg['shortcut'] && { shortcut: msg['shortcut'] }),
+          }),
+        );
+      },
+
+      axListMenuItems(options) {
+        return sendAxPerform(
+          'listMenuItems',
+          {
+            ...(options?.path && { path: options.path }),
+            ...(options?.bundleId && { bundleId: options.bundleId }),
+          },
+          (msg) => (msg['menu'] as MacosAxMenuItem[] | undefined) ?? [],
+        );
+      },
+
+      axWaitForElement(selector, options) {
+        const timeoutMs = options?.timeoutMs ?? axWaitTimeoutMs;
+        return sendAxPerform(
+          'waitForElement',
+          { selector, ...(options?.gone && { gone: true }), timeoutMs },
+          (msg) => (msg['element'] as MacosElementTreeNode | null | undefined) ?? null,
+          // The instance waits before it answers, so the request waits for it too.
+          axPerformTimeoutMs + timeoutMs,
+        );
+      },
     };
   }
 }
@@ -1443,6 +1796,8 @@ const installAppTimeoutMs = 10 * 60_000;
 const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
 const elementTreeTimeoutMs = 30_000;
+const axPerformTimeoutMs = 30_000;
+const axWaitTimeoutMs = 10_000;
 
 const elementResult = (msg: SignalingMessage): MacosElementResult =>
   msg['elementLabel'] !== undefined ? { elementLabel: msg['elementLabel'] } : {};

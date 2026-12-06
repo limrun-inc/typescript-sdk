@@ -263,7 +263,8 @@ export class CommandError extends Error {
   /**
    * The reason, stable to branch on: `no_focused_element`, `covered_by_keyboard`,
    * `element_not_found`, `ambiguous_selector`, `ambiguous_focus`, `no_usable_frame`, `busy`,
-   * `invalid_request`, `unavailable`, `input_failed` or `internal`; macOS adds `action_failed`.
+   * `invalid_request`, `unavailable`, `input_failed` or `internal`; macOS adds `action_failed` and
+   * `timeout`.
    * New codes may appear.
    */
   readonly code: string | undefined;

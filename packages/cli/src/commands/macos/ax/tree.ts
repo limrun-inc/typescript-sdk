@@ -1,16 +1,16 @@
 import { Flags } from '@oclif/core';
 import type { MacosElementTreeOptions } from '@limrun/api';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 
-export default class MacosElementTree extends BaseCommand {
+export default class MacosAxTree extends BaseCommand {
   static summary = 'Get the UI element tree from a macOS instance';
   static description =
-    "Inspect the accessibility hierarchy of the frontmost app on a macOS instance, after any system prompt in front of it, such as a password prompt. Frames are pixels of lim macos screenshot, so a frame's center is a point lim macos tap takes. Use `--json` for structured output that agents can search or feed into later automation steps.";
+    "Inspect the accessibility hierarchy of the frontmost app on a macOS instance, after any system prompt in front of it, such as a password prompt. Frames are pixels of lim macos screenshot, so a frame's center is a point lim macos tap takes. Each element's `actions` lists what lim macos ax action and ax custom-action can do with it. Use `--json` for structured output that agents can search or feed into later automation steps.";
   static examples = [
-    '<%= config.bin %> macos element-tree',
-    '<%= config.bin %> macos element-tree --id <instance-ID>',
-    '<%= config.bin %> macos element-tree --json',
-    '<%= config.bin %> macos element-tree --wait-for-idle-timeout-ms 3000',
+    '<%= config.bin %> macos ax tree',
+    '<%= config.bin %> macos ax tree --id <instance-ID>',
+    '<%= config.bin %> macos ax tree --json',
+    '<%= config.bin %> macos ax tree --wait-for-idle-timeout-ms 3000',
   ];
 
   static flags = {
@@ -29,7 +29,7 @@ export default class MacosElementTree extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { flags } = await this.parse(MacosElementTree);
+    const { flags } = await this.parse(MacosAxTree);
     this.setParsedFlags(flags);
     const waitForIdleTimeoutMs = flags['wait-for-idle-timeout-ms'];
     const options: MacosElementTreeOptions = {

@@ -1,11 +1,14 @@
-import IosElementTree from './element-tree';
+import IosElementTree from './tree';
+import IosFocusedElement from './focused';
+import IosTapElement from './tap';
+import IosSetText from './set-value';
 import {
   ensureDaemonSession,
   getIosInstanceClient,
   sendSessionCommand,
-} from '../../lib/instance-client-factory';
+} from '../../../lib/instance-client-factory';
 
-jest.mock('../../lib/instance-client-factory', () => ({
+jest.mock('../../../lib/instance-client-factory', () => ({
   ensureDaemonSession: jest.fn(),
   getIosInstanceClient: jest.fn(),
   sendSessionCommand: jest.fn(),
@@ -79,4 +82,13 @@ test('falls back to the bare tree on a daemon from an older CLI', async () => {
     30_000,
   );
   expect(run.outputJson).toHaveBeenCalledWith(tree);
+});
+
+test.each([
+  [IosElementTree, 'ios:element-tree'],
+  [IosFocusedElement, 'ios:focused-element'],
+  [IosTapElement, 'ios:tap-element'],
+  [IosSetText, 'ios:set-text'],
+] as const)('%p keeps its old name as a hidden alias', (Cmd, alias) => {
+  expect(Cmd.hiddenAliases).toEqual([alias]);
 });

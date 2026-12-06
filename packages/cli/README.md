@@ -430,18 +430,18 @@ lim ios screenshot app-store.png --format png --size full # Native pixel dimensi
 
 # Tapping
 lim ios tap 100 200
-lim ios tap-element --ax-label "Submit"
-lim ios tap-element --ax-unique-id btn_ok
+lim ios ax tap --ax-label "Submit"
+lim ios ax tap --ax-unique-id btn_ok
 
 # Text input
 lim ios type "Hello World"                # real key events, text delegates fire
 lim ios type "search query" --enter
-lim ios set-text "long text" --focused    # instant, no key events
-lim ios set-text "user@example.com" --ax-unique-id email_field
+lim ios ax set-value "long text" --focused    # instant, no key events
+lim ios ax set-value "user@example.com" --ax-unique-id email_field
 lim ios press-key enter
 lim ios press-key "@"
 lim ios toggle-keyboard
-lim ios focused-element                   # a keyboard with no element: the input is under the keyboard
+lim ios ax focused                        # a keyboard with no element: the input is under the keyboard
 
 # Scrolling and swiping
 lim ios scroll down --amount 500
@@ -476,12 +476,12 @@ lim ios permission get com.example.app camera
 lim ios keychain reset
 lim ios restart-services com.apple.SpringBoard com.apple.locationd com.apple.tccd com.apple.akd
 
-# UI inspection
-lim ios element-tree
-lim ios element-tree | jq '.'
-lim ios element-tree --source xcuitest            # bars, tab bars, keyboard and alerts as containers
-lim ios element-tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
-lim ios focused-element                           # where typed text goes
+# UI inspection. The old names element-tree, focused-element, tap-element and set-text still work.
+lim ios ax tree
+lim ios ax tree | jq '.'
+lim ios ax tree --source xcuitest                 # bars, tab bars, keyboard and alerts as containers
+lim ios ax tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
+lim ios ax focused                                # where typed text goes
 
 # Open URLs / deep links
 lim ios open-url https://example.com
@@ -1094,17 +1094,48 @@ lim macos scroll down --amount 600 --coordinate 640,400
 lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
 ```
 
-Read the frontmost app's accessibility tree, and act on its elements by the same selector flags as on iOS.
-The tree starts at any system prompt in front of the app, and its frames are pixels of `lim macos screenshot`.
-A selector must match exactly one element:
+`lim macos ax` reads the frontmost app's accessibility tree and acts on its elements by the same selector
+flags as on iOS. The tree starts at any system prompt in front of the app, and its frames are pixels of
+`lim macos screenshot`. A selector must match exactly one element:
 
 ```bash
-lim macos element-tree --json                     # --wait-for-idle-timeout-ms 3000 waits for the screen to settle
-lim macos focused-element                         # where typed text goes
-lim macos tap-element --ax-label "Save"           # --activate ax presses it without moving the mouse
-lim macos set-text "user@example.com" --ax-unique-id emailField   # instant, no key events
-lim macos set-text "long text" --focused
-lim macos increment-element --type Slider         # Also decrement-element
+lim macos ax tree --json                          # --wait-for-idle-timeout-ms 3000 waits for the screen to settle
+lim macos ax focused                              # where typed text goes
+lim macos ax tap --ax-label "Save"                # --activate ax presses it without moving the mouse
+lim macos ax set-value "user@example.com" --ax-unique-id emailField   # instant, no key events
+lim macos ax set-value "long text" --focused
+lim macos ax increment --type Slider              # Also decrement
+```
+
+Each element's `actions` lists what it can do. Standard actions go through `ax action`, whose help lists all
+eleven, and an app's own actions through `ax custom-action`:
+
+```bash
+lim macos ax action showMenu --type Row --ax-label-contains "Invoice"
+lim macos ax action raise --type Window --title "Untitled"
+lim macos ax custom-action Archive --type Row --ax-label-contains "Invoice"
+lim macos ax focus --ax-unique-id emailField
+lim macos ax select --type Row --ax-label "Documents"   # --deselect clears it
+lim macos ax expand --type Row --ax-label "Documents"   # Also collapse
+```
+
+Edit text by range, in UTF-16 code units. Without selector flags these act on the focused element:
+
+```bash
+lim macos ax find-text "invoice" --ignore-case    # location, length and frame of each match
+lim macos ax select-text 12 7
+lim macos ax replace-text "receipt"
+```
+
+Arrange windows, press menu bar items without opening the menus, and wait for the screen to change:
+
+```bash
+lim macos ax window-frame 0,25,1280,775 --type Window
+lim macos ax window-state fullScreen --type Window   # minimized, fullScreen or normal
+lim macos ax menu                                 # the frontmost app's menu bar, with shortcuts
+lim macos ax menu File --list                     # one menu
+lim macos ax menu File "Export as PDF..."         # press it; --bundle-id picks another running app
+lim macos ax wait-for --type Sheet --timeout 20   # --gone waits until nothing matches
 ```
 
 When macOS asks for a password, such as an administrator's to install a package or the keychain's for a
@@ -1203,7 +1234,7 @@ Without a session, every command creates a new connection:
 ```
 lim ios screenshot screenshot.png # ~2s (connect + auth + screenshot + disconnect)
 lim ios tap 100 200             # ~2s (connect + auth + tap + disconnect)
-lim ios element-tree            # ~2s (connect + auth + fetch + disconnect)
+lim ios ax tree            # ~2s (connect + auth + fetch + disconnect)
 # Total: ~6s for 3 commands
 ```
 
@@ -1213,7 +1244,7 @@ With a session, the connection is created once and reused:
 lim session start               # ~2s (one-time connection setup)
 lim ios screenshot screenshot.png # ~50ms (reuses connection)
 lim ios tap 100 200             # ~50ms (reuses connection)
-lim ios element-tree            # ~50ms (reuses connection)
+lim ios ax tree            # ~50ms (reuses connection)
 lim session stop                # instant cleanup
 # Total: ~2.15s for 3 commands
 ```
@@ -1263,10 +1294,10 @@ lim session start
 
 # Fast interaction loop — each command takes ~50ms
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.tree'
-lim ios tap-element --ax-label "Login"
+lim ios ax tree | jq '.tree'
+lim ios ax tap --ax-label "Login"
 lim ios type "user@example.com"
-lim ios tap-element --ax-label "Submit"
+lim ios ax tap --ax-label "Submit"
 lim ios screenshot after-login.png
 
 lim session stop
@@ -1290,7 +1321,7 @@ lim ios screenshot phone.png --id ios_phone_123
 lim ios screenshot tablet.png --id ios_tablet_456
 
 lim ios tap 200 400 --id ios_phone_123
-lim ios element-tree --id ios_tablet_456 --json > tablet-tree.json
+lim ios ax tree --id ios_tablet_456 --json > tablet-tree.json
 
 # Clean up all sessions
 lim session stop --all
@@ -1346,7 +1377,7 @@ lim session start
 
 # 4. Test the built app on the simulator (~50ms per command)
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.'
+lim ios ax tree | jq '.'
 lim ios screenshot built-app.png
 
 # 5. Clean up
@@ -1606,7 +1637,7 @@ lim session start
 # Verify — each command takes ~50ms with session
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 
 # Clean up
@@ -1627,9 +1658,9 @@ lim session start
 # Agent can interact at high speed
 lim ios tap 200 400
 lim ios type "test@example.com"
-lim ios tap-element --ax-label "Sign In"
+lim ios ax tap --ax-label "Sign In"
 lim ios screenshot result.png
-lim ios element-tree --json > ui-state.json
+lim ios ax tree --json > ui-state.json
 
 # Tail logs (non-streaming works through session too)
 lim ios app-log com.example.myapp --tail 20
@@ -1652,7 +1683,7 @@ ID=$(lim ios create --attach --json | jq -r '.metadata.id')
 lim session start
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 lim session stop
 

@@ -1,20 +1,21 @@
 import { Flags } from '@oclif/core';
 import { Ios } from '@limrun/api';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
-} from '../../lib/instance-client-factory';
+} from '../../../lib/instance-client-factory';
 
 export default class IosTapElement extends BaseCommand {
   static summary = 'Tap an iOS element by accessibility selector';
+  static hiddenAliases = ['ios:tap-element'];
   static description =
     'Find an element on the current iOS screen and tap it using the native iOS accessibility selector fields.';
   static examples = [
-    '<%= config.bin %> ios tap-element --ax-label "Submit"',
-    '<%= config.bin %> ios tap-element --ax-unique-id login_button --id <instance-ID>',
-    '<%= config.bin %> ios tap-element --type Button --title "Continue"',
+    '<%= config.bin %> ios ax tap --ax-label "Submit"',
+    '<%= config.bin %> ios ax tap --ax-unique-id login_button --id <instance-ID>',
+    '<%= config.bin %> ios ax tap --type Button --title "Continue"',
   ];
 
   static args = {};
