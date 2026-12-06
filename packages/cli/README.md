@@ -329,6 +329,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Android](#android) — Create, manage, and interact with Android instances
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
+- [Windows](#windows): Create, manage and drive Windows virtual machines
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -1229,6 +1230,69 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 | `--egress-domain <domain>`                       | Domain whose requests from the instance carry the egress headers, repeatable        |
 | `--egress-header <Name: value>`                  | Header sent to the ready instance for the `--egress-domain` domains, repeatable     |
 | `--egress-header-from-secret <Name=name/secret>` | Header for the `--egress-domain` domains read from a secret, repeatable             |
+
+---
+
+### Windows
+
+A Windows instance is a full Windows virtual machine. Open its console URL to see and control the desktop.
+
+```bash
+lim windows create        # Create a Windows instance and wait until it is ready
+lim windows list          # List ready Windows instances (--all for every state)
+lim windows get [ID]      # Show an instance and its console URL
+lim windows delete [ID]   # Delete an instance and discard its disk
+```
+
+`get`, `delete` and the commands below default to the last Windows instance created in the current workspace.
+To hand one instance to an agent without an API key, pin it with
+`lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
+
+Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line,
+or a cmd one with `--shell cmd`, and prints the output once the command ends. Name an app by its executable's path,
+a packaged app's AppUserModelID, or its name:
+
+```bash
+lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
+lim windows run --shell cmd -- 'dir C:\Users'
+lim windows list-apps                               # List the guest's apps, with a PID for running ones
+lim windows launch-app 'C:\Windows\notepad.exe'
+lim windows terminate-app 'C:\Windows\notepad.exe'
+lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
+```
+
+Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
+instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that installs without a prompt.
+`--launch-mode` opens the app once installed:
+
+```bash
+lim windows install https://example.com/MyApp.msi --launch-mode ForegroundIfRunning
+```
+
+Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:
+
+```bash
+lim windows screenshot screen.jpg
+lim windows tap 640 360                    # Click (--right for a context menu)
+lim windows type "hello" --enter
+lim windows press-key r --modifier meta    # meta is the Windows key
+lim windows scroll down --amount 600 --coordinate 640,400
+lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
+```
+
+**Flags for `windows create`:**
+
+| Flag                           | Description                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `--size <value>`               | Guest vCPUs and GiB of memory: `4c11g`, `4c15g` (default), `6c23g` or `6c31g`             |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                                      |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                            |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`       | Name shown in listings and the console                                                    |
+| `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---
 

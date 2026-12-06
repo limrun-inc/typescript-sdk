@@ -4,6 +4,7 @@ import {
   type LastGradleInstance,
   type LastIosInstance,
   type LastMacosInstance,
+  type LastWindowsInstance,
   type LastXcodeInstance,
 } from './config';
 import { type InstanceType } from './instance-client-factory';
@@ -14,11 +15,12 @@ export type ManualInstanceRecord =
   | LastIosInstance
   | LastXcodeInstance
   | LastGradleInstance
-  | LastMacosInstance;
+  | LastMacosInstance
+  | LastWindowsInstance;
 
-// The instance types set-instance can pin. macOS instances take no daemon
-// session, so they sit outside InstanceType's client dispatch.
-export type ManualInstanceType = InstanceType | 'macos';
+// The instance types set-instance can pin. macOS and Windows instances take no
+// daemon session, so they sit outside InstanceType's client dispatch.
+export type ManualInstanceType = InstanceType | 'macos' | 'windows';
 
 // TID prefixes an instance of each type can carry. Xcode instances appear
 // both standalone (xcode_) and as sandboxes nested in iOS instances (sandbox_).
@@ -28,6 +30,7 @@ const ID_PREFIXES: Record<ManualInstanceType, string[]> = {
   xcode: ['xcode', 'sandbox'],
   gradle: ['gradle'],
   macos: ['macos'],
+  windows: ['windows'],
 };
 
 /**
@@ -94,6 +97,8 @@ export function buildManualInstanceRecord(input: ManualInstanceInput): ManualIns
       return { id, type: 'gradle', apiUrl: input.apiUrl, token: input.token };
     case 'macos':
       return { id, type: 'macos', apiUrl: input.apiUrl, token: input.token };
+    case 'windows':
+      return { id, type: 'windows', apiUrl: input.apiUrl, token: input.token };
   }
 }
 
@@ -112,6 +117,7 @@ export function envInstanceTarget(type: 'android'): LastAndroidInstance | null;
 export function envInstanceTarget(type: 'xcode'): LastXcodeInstance | null;
 export function envInstanceTarget(type: 'gradle'): LastGradleInstance | null;
 export function envInstanceTarget(type: 'macos'): LastMacosInstance | null;
+export function envInstanceTarget(type: 'windows'): LastWindowsInstance | null;
 export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null;
 export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null {
   const apiUrl = process.env[envVarName(type, 'URL')]?.trim();
