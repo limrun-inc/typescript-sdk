@@ -56,6 +56,7 @@ function setup(flags: Record<string, unknown>) {
     info: jest.fn(),
     output: jest.fn(),
     warn: jest.fn(),
+    logToStderr: jest.fn(),
   });
   Object.defineProperty(command, 'client', { value: { androidInstances: { create } } });
   return { command, create };
@@ -106,6 +107,44 @@ test('--perf starts a performance capture kept for --persist-ttl once the instan
   expect(command.info).toHaveBeenCalledWith('Started persisted performance capture (kept for 24h).');
 });
 
+// Lets delegatedPermissionsFromFlags see the flags, as BaseCommand.setParsedFlags does.
+function keepParsedFlags(command: object) {
+  Object.assign(command, {
+    setParsedFlags(this: { _parsedFlags?: unknown }, flags: Record<string, unknown>) {
+      this._parsedFlags = flags;
+    },
+  });
+}
+
+test('--tunnel-header-from-secret adds secret references and grants the instance read on them', async () => {
+  const { command, create } = setup({
+    tunnel: 'staging',
+    'tunnel-header-from-secret': ['Authorization=proxy-key', 'X-Team=name/team-id'],
+  });
+  keepParsedFlags(command);
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: {
+        role: { permissions: ['secret:name/proxy-key:read', 'secret:name/team-id:read'] },
+        tunnel: 'staging',
+        tunnelHeadersFromSecret: { Authorization: 'name/proxy-key', 'X-Team': 'name/team-id' },
+      },
+    }),
+  );
+});
+
+test('a header in both --tunnel-header and --tunnel-header-from-secret fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'tunnel-header': ['authorization: Bearer x'],
+    'tunnel-header-from-secret': ['Authorization=proxy-key'],
+  });
+  await expect(command.run()).rejects.toThrow(
+    'Header "Authorization" is in both --tunnel-header and --tunnel-header-from-secret.',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
 describe('--connect in the background', () => {
   beforeEach(() => jest.mocked(startDetached).mockReset());
 
@@ -133,6 +172,31 @@ describe('--connect in the background', () => {
     );
     expect(command.output).not.toHaveBeenCalledWith(expect.stringMatching(/^- kill/));
   });
+
+  test('notes a missing adb instead of warning', async () => {
+    jest
+      .mocked(startDetached)
+      .mockRejectedValue(new Error('exited during startup (code 2)\nspawn adb ENOENT'));
+    const { command } = setup({ connect: true, daemon: true });
+
+    await command.run();
+
+    expect(command.warn).not.toHaveBeenCalled();
+    expect(command.logToStderr).toHaveBeenCalledWith(expect.stringMatching(/^adb not found/));
+  });
+
+  test.each([
+    [false, 'Created instance android_test'],
+    [true, 'android_test'],
+  ])('still prints the instance when the tunnel fails, quiet=%s', async (quiet, line) => {
+    jest.mocked(startDetached).mockRejectedValue(new Error('spawn adb ENOENT'));
+    const { command } = setup({ connect: true, daemon: true });
+    command.isQuietEnabled = () => quiet;
+
+    await command.run();
+
+    expect(command.output).toHaveBeenCalledWith(line);
+  });
 });
 
 test('--connect in the foreground runs adb from --adb-path', async () => {
@@ -149,4 +213,50 @@ test('--connect in the foreground runs adb from --adb-path', async () => {
   await expect(command.run()).rejects.toThrow('tunnel not under test');
 
   expect(createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ adbPath: '/opt/adb' }));
+});
+
+describe('--connect in the foreground without adb', () => {
+  function foreground(flags: Record<string, unknown>) {
+    const missing = Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' });
+    const direct = { startAdbTunnel: jest.fn().mockRejectedValue(missing), disconnect: jest.fn() };
+    jest.mocked(createInstanceClient).mockResolvedValue(direct as never);
+    const { command, create } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
+    create.mockResolvedValue({
+      metadata: { id: 'android_test' },
+      status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
+    });
+    return { command, direct };
+  }
+
+  test('notes it, prints the instance and returns', async () => {
+    const { command, direct } = foreground({});
+
+    await command.run();
+
+    expect(command.logToStderr).toHaveBeenCalledWith(expect.stringMatching(/^adb not found/));
+    expect(command.output).toHaveBeenCalledWith('Created instance android_test');
+    expect(direct.disconnect).toHaveBeenCalled();
+  });
+
+  test('keeps waiting under --rm so Ctrl+C still deletes the instance', async () => {
+    const handlers: Record<string, () => void> = {};
+    const on = jest.spyOn(process, 'on').mockImplementation(((event: string, handler: () => void) => {
+      handlers[event] = handler;
+      return process;
+    }) as typeof process.on);
+    try {
+      const { command, direct } = foreground({ rm: true });
+      const running = command.run();
+      for (let i = 0; i < 20 && !command.info.mock.calls.some(([m]: [string]) => m.startsWith('Press')); i++)
+        await new Promise(setImmediate);
+
+      expect(command.info).toHaveBeenCalledWith('Press Ctrl+C to delete the instance.');
+      expect(direct.disconnect).not.toHaveBeenCalled();
+      handlers['SIGTERM']!();
+      await running;
+      expect(direct.disconnect).toHaveBeenCalled();
+    } finally {
+      on.mockRestore();
+    }
+  });
 });

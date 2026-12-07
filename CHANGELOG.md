@@ -1,5 +1,87 @@
 # Changelog
 
+## [0.88.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.87.0...v0.88.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823))
+
+### Features
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823)) ([4058862](https://github.com/limrun-inc/typescript-sdk/commit/4058862a66b7e9fbfe7b4170e4794a9e7dc8b9d8))
+* name a private tunnel on Xcode instances ([7be9e98](https://github.com/limrun-inc/typescript-sdk/commit/7be9e98345916636b4de54d8c742f7b322fcbaf6))
+
+
+### Bug Fixes
+
+* **cli:** note a missing adb instead of warning when create starts the ADB tunnel ([#874](https://github.com/limrun-inc/typescript-sdk/issues/874)) ([c8326ec](https://github.com/limrun-inc/typescript-sdk/commit/c8326ec82776e7fecdfbc0fbaeb23136c4d43518))
+* **cli:** trim --tunnel on create and share the creation check ([2525231](https://github.com/limrun-inc/typescript-sdk/commit/2525231afa28e868ece6e306e0716841ec44e452))
+
+
+### Chores
+
+* **cli:** note the shared creation-flag check as a follow-up ([1d563b9](https://github.com/limrun-inc/typescript-sdk/commit/1d563b9512f21ef5ad738c9b036db44dd483b40c))
+* **cli:** release 0.72.1 with SDK 0.87.0 ([#876](https://github.com/limrun-inc/typescript-sdk/issues/876)) ([d1f6e2e](https://github.com/limrun-inc/typescript-sdk/commit/d1f6e2eea40808a5aaff0e03fc570403d521239f))
+* **deps:** keep Jest 29's glob 7 at the root ([fe034d1](https://github.com/limrun-inc/typescript-sdk/commit/fe034d1237fc08956786698cf209c566bdfd1996))
+* **deps:** patch open security advisories in the lockfiles ([c18c332](https://github.com/limrun-inc/typescript-sdk/commit/c18c332fc00106b9db04c624b958bba0b1d7e391))
+
+## [0.87.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.86.0...v0.87.0) (2026-12-05)
+
+
+### Features
+
+* **cli:** revoke App Store Connect API keys with revoke-api-key ([#873](https://github.com/limrun-inc/typescript-sdk/issues/873)) ([cfd73fd](https://github.com/limrun-inc/typescript-sdk/commit/cfd73fdf74d376f2e61612b6f1883714e0fa638e))
+* **macos:** grant and revoke guest privacy permissions with setPermissions ([#869](https://github.com/limrun-inc/typescript-sdk/issues/869)) ([2d9a483](https://github.com/limrun-inc/typescript-sdk/commit/2d9a4836a32b21ffa173b592ec3a2e99ec8a9cda))
+
+
+### Bug Fixes
+
+* **cli:** reach the Apple session from agent shells; sign-in no longer creates keys ([#865](https://github.com/limrun-inc/typescript-sdk/issues/865)) ([61b20a4](https://github.com/limrun-inc/typescript-sdk/commit/61b20a43e7833a66491b7600da69bc6a34994139))
+
+
+### Chores
+
+* **cli:** release 0.72.0 with SDK 0.86.0 ([2584121](https://github.com/limrun-inc/typescript-sdk/commit/258412111298c6cf034dbe7ba27fffca106fb679))
+
+## [0.86.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.85.0...v0.86.0) (2026-12-05)
+
+
+### Features
+
+* name a private tunnel on Gradle instances ([0f38252](https://github.com/limrun-inc/typescript-sdk/commit/0f3825255234db5b7b7fad5faa4b30c9bdd53f19))
+
+
+### Bug Fixes
+
+* **cli:** reuse the last Gradle sandbox when it names the same tunnel ([977b7c0](https://github.com/limrun-inc/typescript-sdk/commit/977b7c0270bae96116ae5f51a236fb3739a7f178))
+
+
+### Chores
+
+* **cli:** release 0.71.2 with SDK 0.85.0 ([#866](https://github.com/limrun-inc/typescript-sdk/issues/866)) ([d4b75e9](https://github.com/limrun-inc/typescript-sdk/commit/d4b75e9117bf1f7581857af67817ef56aa0bd365))
+
+## [0.85.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.84.0...v0.85.0) (2026-12-04)
+
+
+### Features
+
+* **cli:** keep the Apple sign-in open for 15 minutes ([#861](https://github.com/limrun-inc/typescript-sdk/issues/861)) ([23bb918](https://github.com/limrun-inc/typescript-sdk/commit/23bb918899067eb596574e662bba3ed7947b9627))
+* **macos:** answer the guest's password prompt with acceptAuthDialog ([#864](https://github.com/limrun-inc/typescript-sdk/issues/864)) ([81e2323](https://github.com/limrun-inc/typescript-sdk/commit/81e23234430cef6afdfddc9647fc9729ff70c3d5))
+
+## [0.84.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.83.0...v0.84.0) (2026-12-04)
+
+
+### Features
+
+* **ai-sdk:** let the model create and drive devices with limrunTools ([#835](https://github.com/limrun-inc/typescript-sdk/issues/835)) ([33d0617](https://github.com/limrun-inc/typescript-sdk/commit/33d0617faabe004d58ad30b2323d016d6181d0a0))
+* **macos:** exclude paths from a disk snapshot save ([#842](https://github.com/limrun-inc/typescript-sdk/issues/842)) ([1b7fd5d](https://github.com/limrun-inc/typescript-sdk/commit/1b7fd5dd6a000bf081edf760af0c480421d806b0))
+
+
+### Chores
+
+* **cli:** release 0.71.0 with SDK 0.83.0 ([#845](https://github.com/limrun-inc/typescript-sdk/issues/845)) ([131bf66](https://github.com/limrun-inc/typescript-sdk/commit/131bf66e95c8f63f17b8f82fe6d918701965b523))
+
 ## [0.83.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.82.0...v0.83.0) (2026-12-04)
 
 

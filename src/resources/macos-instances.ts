@@ -227,16 +227,6 @@ export namespace MacosInstanceCreateParams {
     clues?: Array<Spec.Clue>;
 
     /**
-     * HTTP headers the instance adds to its own requests to the named domains, next to
-     * `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
-     * itself and decrypts their HTTPS with a certificate authority the guest trusts, so
-     * an app that pins certificates or ships its own trust store cannot reach them. A
-     * tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
-     * The headers apply before the instance becomes ready.
-     */
-    egressHeaders?: Spec.EgressHeaders;
-
-    /**
      * Maximum runtime regardless of activity. Omit to use the organization's macOS
      * default. Set to "0" to disable the hard timeout.
      */
@@ -281,22 +271,18 @@ export namespace MacosInstanceCreateParams {
      * instances apart. The network capture shows them, so do not put secrets here.
      */
     tunnelHeaders?: { [name: string]: string };
+
+    /**
+     * Headers every inspected tunnel request carries, read from the organization's
+     * secrets instead of given as values: header names mapped to secret TIDs or
+     * `name/<exact-name>`. The instance reads each secret with its own role's
+     * permissions when it starts and keeps the value in memory; Limrun APIs never
+     * receive it. Together with `tunnelHeaders`, at most 16.
+     */
+    tunnelHeadersFromSecret?: { [name: string]: string };
   }
 
   export namespace Spec {
-    export interface EgressHeaders {
-      /**
-       * One to 64 exact names such as `api.example.com`, or wildcards such as
-       * `*.example.com` that cover every subdomain but not the name itself.
-       */
-      domains: Array<string>;
-
-      /**
-       * One to 16 HTTP headers, by name, to add to those requests.
-       */
-      headers: { [name: string]: string };
-    }
-
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation';
 

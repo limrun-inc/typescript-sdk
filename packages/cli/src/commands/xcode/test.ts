@@ -44,6 +44,7 @@ export default class XcodeTest extends BaseCommand {
   static flags = {
     ...BaseCommand.permissionFlags,
     ...BaseCommand.baseFlags,
+    ...BaseCommand.tunnelFlags,
     ...secretEnvFlags,
     ...secretFileFlags,
     id: Flags.string({
@@ -102,6 +103,7 @@ export default class XcodeTest extends BaseCommand {
         'model',
         'os-version',
         'inactivity-timeout',
+        'tunnel',
         'xcode-version',
         ...Object.keys(xcodeProjectFlags),
         ...Object.keys(syncFlags),

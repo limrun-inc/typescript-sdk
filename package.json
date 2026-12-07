@@ -1,6 +1,6 @@
 {
   "name": "@limrun/api",
-  "version": "0.83.0",
+  "version": "0.88.0",
   "description": "The official TypeScript library for the Limrun API",
   "author": "Limrun <contact@limrun.com>",
   "types": "dist/index.d.ts",
@@ -80,7 +80,7 @@
     }
   },
   "resolutions": {
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1"
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10"
   },
   "exports": {
     ".": {

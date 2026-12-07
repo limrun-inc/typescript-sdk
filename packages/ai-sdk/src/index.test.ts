@@ -3,6 +3,8 @@ import { APIError, createInstanceClient, Ios, type InstanceClient } from '@limru
 import { describe, expect, it, vi } from 'vitest';
 import type { MacosClient } from '@limrun/api';
 import { androidTools, iosTools, limrunTools, macosTools } from './index.js';
+import { iosToolDefinitions } from './ios.js';
+import { macosToolDefinitions } from './macos.js';
 
 vi.mock('@limrun/api', async (importOriginal) => {
   const api = await importOriginal<typeof import('@limrun/api')>();
@@ -55,6 +57,95 @@ describe('iosTools', () => {
     await iosTools(client).performActions.execute!({ actions }, call);
 
     expect(client.performActions).toHaveBeenCalledWith(actions);
+  });
+
+  it('runs accessibility actions between batches of the other actions, in order', async () => {
+    const order: string[] = [];
+    const row = { type: 'Cell', AXLabel: 'Invoice' };
+    const client = {
+      performActions: vi.fn(async (actions: Ios.PerformAction[]) => {
+        order.push(...actions.map((action) => action.type));
+        return { results: actions.map((action) => ({ type: action.type })) };
+      }),
+      axAction: vi.fn(async () => (order.push('elementAction'), { element: row })),
+      axCustom: vi.fn(async () => (order.push('customElementAction'), {})),
+      axScrollPage: vi.fn(async () => (order.push('scrollPage'), {})),
+      axWaitForElement: vi.fn(async () => (order.push('waitForElement'), row)),
+    } as unknown as Ios.InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+    const result = await iosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'tapElement', selector: { AXLabel: 'Inbox' } },
+          { type: 'wait', durationMs: 100 },
+          { type: 'waitForElement', selector: row, timeoutMs: 3000 },
+          { type: 'customElementAction', selector: row, name: 'Archive' },
+          { type: 'scrollPage', selector: { type: 'Table' }, direction: 'down' },
+          { type: 'elementAction', selector: row, action: 'cancel' },
+          { type: 'typeText', text: 'done' },
+        ],
+      },
+      call,
+    );
+
+    expect(order).toEqual([
+      'tapElement',
+      'wait',
+      'waitForElement',
+      'customElementAction',
+      'scrollPage',
+      'elementAction',
+      'typeText',
+    ]);
+    expect(client.performActions).toHaveBeenCalledTimes(2);
+    expect(client.axWaitForElement).toHaveBeenCalledWith(row, { timeoutMs: 3000 });
+    expect(client.axCustom).toHaveBeenCalledWith(row, 'Archive');
+    expect(client.axScrollPage).toHaveBeenCalledWith({ type: 'Table' }, 'down');
+    expect(client.axAction).toHaveBeenCalledWith(row, 'cancel');
+    expect(result).toEqual({
+      results: [
+        { type: 'tapElement' },
+        { type: 'wait' },
+        { type: 'waitForElement', elementLabel: 'Invoice', elementType: 'Cell' },
+        { type: 'customElementAction' },
+        { type: 'scrollPage' },
+        { type: 'elementAction', elementLabel: 'Invoice', elementType: 'Cell' },
+        { type: 'typeText' },
+      ],
+    });
+  });
+
+  it('says which accessibility action failed and how far the list got', async () => {
+    const client = {
+      performActions: vi.fn(async (actions: Ios.PerformAction[]) => ({
+        results: actions.map((action) => ({ type: action.type })),
+      })),
+      axCustom: vi.fn(async () => {
+        throw new Error('The element has no custom action "Pin"');
+      }),
+    } as unknown as Ios.InstanceClient & Record<string, ReturnType<typeof vi.fn>>;
+    await expect(
+      iosTools(client).performActions.execute!(
+        {
+          actions: [
+            { type: 'tapElement', selector: { AXLabel: 'Inbox' } },
+            { type: 'customElementAction', selector: { type: 'Cell' }, name: 'Pin' },
+            { type: 'typeText', text: 'never' },
+          ],
+        },
+        call,
+      ),
+    ).rejects.toThrow(
+      'Action 2 of 3 (customElementAction) failed; actions 1 to 1 ran: The element has no custom action "Pin"',
+    );
+    expect(client.performActions).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the iOS action names as an enum', () => {
+    const schema = iosToolDefinitions.performActions.inputSchema;
+    const parse = (action: string) =>
+      schema.safeParse({ actions: [{ type: 'elementAction', selector: { type: 'Cell' }, action }] }).success;
+    expect(parse('cancel')).toBe(true);
+    expect(parse('showMenu')).toBe(false);
   });
 
   it('sends the screenshot to the model as an image and the tree as text', async () => {
@@ -131,6 +222,122 @@ describe('androidTools', () => {
 });
 
 describe('macosTools', () => {
+  it('sends the screenshot to the model as an image and the tree as text', async () => {
+    const client = {
+      screenshot: vi.fn(async () => Buffer.from('img')),
+      elementTreeRaw: vi.fn(async () => '[{"AXLabel":"Finder"}]'),
+    } as unknown as MacosClient;
+    const { screenshot } = macosTools(client);
+    const output = (await screenshot.execute!({}, call)) as Exclude<
+      Awaited<ReturnType<NonNullable<typeof screenshot.execute>>>,
+      AsyncIterable<unknown>
+    >;
+    const modelOutput = await screenshot.toModelOutput!({ toolCallId: 'call-1', input: {}, output });
+
+    expect(modelOutput).toEqual({
+      type: 'content',
+      value: [
+        { type: 'text', text: JSON.stringify({ elementTree: '[{"AXLabel":"Finder"}]' }) },
+        { type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: 'aW1n' } },
+      ],
+    });
+  });
+
+  it('acts on elements by selector', async () => {
+    const client = {
+      tapElement: vi.fn(async () => ({ elementLabel: 'Save', method: 'click' })),
+      incrementElement: vi.fn(async () => ({})),
+      decrementElement: vi.fn(async () => ({})),
+      setElementValue: vi.fn(async () => ({})),
+    } as unknown as MacosClient & Record<string, ReturnType<typeof vi.fn>>;
+    const result = await macosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'tapElement', selector: { AXUniqueId: 'saveButton' } },
+          { type: 'incrementElement', selector: { AXLabel: 'Volume' } },
+          { type: 'decrementElement', selector: { AXLabel: 'Volume' } },
+          { type: 'setElementValue', text: 'hi', selector: { type: 'TextField' } },
+          { type: 'setElementValue', text: 'there' },
+        ],
+      },
+      call,
+    );
+
+    expect(result).toEqual({ completed: 5 });
+    expect(client.tapElement).toHaveBeenCalledWith({ AXUniqueId: 'saveButton' });
+    expect(client.incrementElement).toHaveBeenCalledWith({ AXLabel: 'Volume' });
+    expect(client.decrementElement).toHaveBeenCalledWith({ AXLabel: 'Volume' });
+    expect(client.setElementValue).toHaveBeenNthCalledWith(1, 'hi', { type: 'TextField' });
+    expect(client.setElementValue).toHaveBeenNthCalledWith(2, 'there', undefined);
+  });
+
+  it('performs Accessibility actions, menu items and waits', async () => {
+    const methods = [
+      'axAction',
+      'axCustom',
+      'axFocus',
+      'axSelect',
+      'axExpand',
+      'axCollapse',
+      'axSelectText',
+      'axReplaceText',
+      'axSetFrame',
+      'axSetWindowState',
+      'axSelectMenuItem',
+      'axWaitForElement',
+    ];
+    const client = Object.fromEntries(
+      methods.map((name) => [name, vi.fn(async () => ({}))]),
+    ) as unknown as MacosClient & Record<string, ReturnType<typeof vi.fn>>;
+    const row = { type: 'Row' };
+    const window = { type: 'Window' };
+    const result = await macosTools(client).performActions.execute!(
+      {
+        actions: [
+          { type: 'elementAction', selector: row, action: 'showMenu' },
+          { type: 'customElementAction', selector: row, name: 'Archive' },
+          { type: 'focusElement', selector: row },
+          { type: 'selectElement', selector: row, selected: false },
+          { type: 'expandElement', selector: row },
+          { type: 'collapseElement', selector: row },
+          { type: 'selectText', location: 0, length: 4 },
+          { type: 'replaceSelectedText', text: 'Done', selector: row },
+          { type: 'setWindowFrame', selector: window, x: 0, y: 25, width: 800, height: 600 },
+          { type: 'setWindowState', selector: window, state: 'minimized' },
+          { type: 'selectMenuItem', path: ['File', 'Export as PDF…'], bundleId: 'com.apple.TextEdit' },
+          { type: 'waitForElement', selector: row, gone: true, timeoutMs: 3000 },
+          { type: 'waitForElement', selector: row },
+        ],
+      },
+      call,
+    );
+
+    expect(result).toEqual({ completed: 13 });
+    expect(client.axAction).toHaveBeenCalledWith(row, 'showMenu');
+    expect(client.axCustom).toHaveBeenCalledWith(row, 'Archive');
+    expect(client.axFocus).toHaveBeenCalledWith(row);
+    expect(client.axSelect).toHaveBeenCalledWith(row, false);
+    expect(client.axExpand).toHaveBeenCalledWith(row);
+    expect(client.axCollapse).toHaveBeenCalledWith(row);
+    expect(client.axSelectText).toHaveBeenCalledWith({ location: 0, length: 4 }, undefined);
+    expect(client.axReplaceText).toHaveBeenCalledWith('Done', row);
+    expect(client.axSetFrame).toHaveBeenCalledWith(window, { x: 0, y: 25, width: 800, height: 600 });
+    expect(client.axSetWindowState).toHaveBeenCalledWith(window, 'minimized');
+    expect(client.axSelectMenuItem).toHaveBeenCalledWith(['File', 'Export as PDF…'], {
+      bundleId: 'com.apple.TextEdit',
+    });
+    expect(client.axWaitForElement).toHaveBeenNthCalledWith(1, row, { gone: true, timeoutMs: 3000 });
+    expect(client.axWaitForElement).toHaveBeenNthCalledWith(2, row, {});
+  });
+
+  it('offers the standard action names as an enum', () => {
+    const schema = macosToolDefinitions.performActions.inputSchema;
+    const parse = (action: string) =>
+      schema.safeParse({ actions: [{ type: 'elementAction', selector: { type: 'Row' }, action }] }).success;
+    expect(parse('scrollToVisible')).toBe(true);
+    expect(parse('AXPress')).toBe(false);
+  });
+
   it('stops a batch at the first failing action and says which one', async () => {
     const client = {
       tap: vi.fn(async () => {}),

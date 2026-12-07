@@ -3,7 +3,7 @@
 // lets the model create, drive and delete any instance in the organization. Tool names
 // and inputs follow the @limrun/api client methods.
 export { androidTools, type AndroidTools } from './android.js';
-export { iosTools, type IosTools } from './ios.js';
+export { iosTools, type IosAction, type IosAxAction, type IosTools } from './ios.js';
 export {
   limrunTools,
   type LimrunTools,

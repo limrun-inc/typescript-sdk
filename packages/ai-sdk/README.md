@@ -49,20 +49,20 @@ The tool names and inputs follow the methods of the `@limrun/api` instance clien
 
 The `installApp` tools take an https URL of the app archive, or the name of an app uploaded to Limrun. A name works here only when the instance's role allows reading that app; `limrunTools` signs names with your API key instead.
 
-| `iosTools(client)`                              | What it does                                                                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `screenshot`                                    | Screenshot (sent to the model as an image) and accessibility tree.                                                                   |
-| `performActions`                                | Runs a batch of actions in the shape of `client.performActions`: taps, element actions, typing, keys, scrolling, waits, and buttons. |
-| `openUrl`                                       | Opens a URL in Safari or a deeplink in its app.                                                                                      |
-| `installApp`                                    | Installs an app from an https URL or an uploaded app name.                                                                           |
-| `listApps`, `launchApp`, `terminateApp`         | Lists, launches, or stops apps by bundle ID.                                                                                         |
-| `softReset`                                     | Resets an app's data, or reinstalls it, and relaunches it.                                                                           |
-| `setPermission`                                 | Grants or denies a privacy permission, such as camera or photos.                                                                     |
-| `appLogTail`                                    | Reads an app's last log lines.                                                                                                       |
-| `deviceInfo`                                    | Reads the simulator model, screen size, and orientation.                                                                             |
-| `discoverStoreKitConfig`, `clearStoreKitConfig` | Makes an app's in-app purchases work without a sandbox account, or undoes it.                                                        |
-| `simctl`                                        | Runs `xcrun simctl`, for appearance, location, the status bar, and more.                                                             |
-| `startRecording`, `stopRecording`               | Records the screen and saves the video to Limrun.                                                                                    |
+| `iosTools(client)`                              | What it does                                                                                                                                                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshot`                                    | Screenshot (sent to the model as an image) and accessibility tree.                                                                                                                                                                     |
+| `performActions`                                | Runs a batch of actions in the shape of `client.performActions`: taps, element actions, typing, keys, scrolling, waits, and buttons, plus the `ax*` actions `elementAction`, `customElementAction`, `scrollPage` and `waitForElement`. |
+| `openUrl`                                       | Opens a URL in Safari or a deeplink in its app.                                                                                                                                                                                        |
+| `installApp`                                    | Installs an app from an https URL or an uploaded app name.                                                                                                                                                                             |
+| `listApps`, `launchApp`, `terminateApp`         | Lists, launches, or stops apps by bundle ID.                                                                                                                                                                                           |
+| `softReset`                                     | Resets an app's data, or reinstalls it, and relaunches it.                                                                                                                                                                             |
+| `setPermission`                                 | Grants or denies a privacy permission, such as camera or photos.                                                                                                                                                                       |
+| `appLogTail`                                    | Reads an app's last log lines.                                                                                                                                                                                                         |
+| `deviceInfo`                                    | Reads the simulator model, screen size, and orientation.                                                                                                                                                                               |
+| `discoverStoreKitConfig`, `clearStoreKitConfig` | Makes an app's in-app purchases work without a sandbox account, or undoes it.                                                                                                                                                          |
+| `simctl`                                        | Runs `xcrun simctl`, for appearance, location, the status bar, and more.                                                                                                                                                               |
+| `startRecording`, `stopRecording`               | Records the screen and saves the video to Limrun.                                                                                                                                                                                      |
 
 | `androidTools(client)`                  | What it does                                                       |
 | --------------------------------------- | ------------------------------------------------------------------ |
@@ -77,16 +77,16 @@ The `installApp` tools take an https URL of the app archive, or the name of an a
 | `adbShell`                              | Runs an `adb shell` command line.                                  |
 | `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                  |
 
-| `macosTools(client)`                    | What it does                                                     |
-| --------------------------------------- | ---------------------------------------------------------------- |
-| `screenshot`                            | Screenshot, sent to the model as an image.                       |
-| `performActions`                        | Runs a batch of clicks, typing, keys, scrolls, drags, and waits. |
-| `openUrl`                               | Opens a URL in the default browser, or a deeplink in its app.    |
-| `run`                                   | Runs a shell command line as the guest's user.                   |
-| `installApp`                            | Installs an app from an https URL or an uploaded app name.       |
-| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps.                                  |
-| `appLogTail`                            | Reads an app's last log lines.                                   |
-| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                |
+| `macosTools(client)`                    | What it does                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `screenshot`                            | Screenshot (sent to the model as an image) and accessibility tree.                         |
+| `performActions`                        | Runs a batch of clicks, element and menu actions, typing, keys, scrolls, drags, and waits. |
+| `openUrl`                               | Opens a URL in the default browser, or a deeplink in its app.                              |
+| `run`                                   | Runs a shell command line as the guest's user.                                             |
+| `installApp`                            | Installs an app from an https URL or an uploaded app name.                                 |
+| `listApps`, `launchApp`, `terminateApp` | Lists, launches, or stops apps.                                                            |
+| `appLogTail`                            | Reads an app's last log lines.                                                             |
+| `startRecording`, `stopRecording`       | Records the screen and saves the video to Limrun.                                          |
 
 Recordings are listed by `lim.iosInstances.listRecordings(instanceId)`, and its Android and macOS equivalents, with download URLs.
 

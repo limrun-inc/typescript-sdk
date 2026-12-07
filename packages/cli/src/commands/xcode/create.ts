@@ -24,6 +24,7 @@ export default class XcodeCreate extends BaseCommand {
     '<%= config.bin %> xcode create --attach --simulator-id <ios-instance-ID>',
     '<%= config.bin %> xcode create --rm --jurisdiction us',
     '<%= config.bin %> xcode create --label env=dev --display-name ci-builder',
+    '<%= config.bin %> xcode create --tunnel corp-network',
     '<%= config.bin %> xcode create --snapshot-restore-keys "myapp-features,myapp-main"',
     '<%= config.bin %> xcode create --snapshot-key myapp-pr51 --snapshot-paths "Pods"',
     '<%= config.bin %> xcode create --xcode-version 27',
@@ -54,6 +55,11 @@ export default class XcodeCreate extends BaseCommand {
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is in organization settings.',
+    }),
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
+        "sandbox must attach to before it becomes ready. Builds reach the tunnel's hosts through an HTTP proxy.",
     }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
@@ -125,6 +131,8 @@ export default class XcodeCreate extends BaseCommand {
       if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
+      const tunnel = this.autoCreateTunnel();
+      if (tunnel) params.spec!.tunnel = tunnel;
 
       if (flags['display-name'] || labels) {
         params.metadata = {};

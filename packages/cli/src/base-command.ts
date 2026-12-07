@@ -146,6 +146,16 @@ export abstract class BaseCommand extends Command {
     }),
   };
 
+  /** --tunnel on the build commands that create an instance when none is targeted. */
+  static tunnelFlags = {
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, for the ' +
+        "instance this command creates. Builds reach the tunnel's hosts through an HTTP proxy. The last " +
+        'instance is reused only when it names the same tunnel. Cannot be combined with --id.',
+    }),
+  };
+
   static readOnlyFlags = {
     'api-key': BaseCommand.baseFlags['api-key'],
     json: BaseCommand.baseFlags.json,
@@ -722,12 +732,17 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  // TODO(turkenh): Share one check for whether a remembered instance matches the creation flags
+  // (--inactivity-timeout, --tunnel), and one rejection of those flags with --id or an env pin,
+  // across this resolver, resolveSimulatorBackedXcodeTargetOrCreate and resolveGradleTargetOrCreate.
+  // A new creation-time flag then changes one place instead of every resolver.
   protected async resolveXcodeTargetOrCreate(providedId: string | undefined): Promise<XcodeTarget> {
     if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'standalone';
@@ -755,7 +770,8 @@ export abstract class BaseCommand extends Command {
     const target = loadLastXcodeInstance();
     // Creation-only lifecycle settings can require a fresh instance.
     // Explicit instance IDs above keep their existing configuration.
-    if (target && !this.autoCreateInactivityTimeout()) {
+    // A remembered instance serves --tunnel only when it names the same tunnel.
+    if (target && !this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)) {
       this._lastResolvedInstanceId = target.id;
       this._replaceableInstanceIds.add(target.id);
       return target;
@@ -769,7 +785,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneXcodeInstance();
-    this.info(`No recent standalone Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent standalone Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -782,6 +802,8 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'simulator-backed';
@@ -821,7 +843,11 @@ export abstract class BaseCommand extends Command {
 
     const target = loadLastXcodeInstance();
     // A recorded target's simulator may be any device, so a requested one needs fresh instances.
-    const forceFresh = Boolean(this.autoCreateInactivityTimeout() || this.autoCreateSimulator);
+    const forceFresh = Boolean(
+      this.autoCreateInactivityTimeout() ||
+        this.autoCreateSimulator ||
+        (tunnel && target?.spec?.tunnel !== tunnel),
+    );
     // The recorded Xcode target wins even when it has no simulator yet:
     // attach one instead of abandoning it for a fresh sandbox, so a prior
     // `lim xcode sync` or `lim xcode create` keeps all commands pointed at
@@ -866,7 +892,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createSimulatorBackedXcodeInstance();
-    this.info(`No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -909,7 +939,27 @@ export abstract class BaseCommand extends Command {
 
   /** Creation-time inactivity timeout requested by commands such as xcode build. */
   private autoCreateInactivityTimeout(): string | undefined {
-    const value = this.parsedFlags?.['inactivity-timeout'];
+    return this.trimmedFlag('inactivity-timeout');
+  }
+
+  /** Creation-time private tunnel requested by commands such as xcode create and xcode build. */
+  protected autoCreateTunnel(): string | undefined {
+    return this.trimmedFlag('tunnel');
+  }
+
+  /** --tunnel for a command that creates a missing instance; one named explicitly keeps its tunnel. */
+  private creationTunnel(type: 'xcode' | 'gradle', providedId: string | undefined): string | undefined {
+    const tunnel = this.autoCreateTunnel();
+    if (tunnel && (providedId || envInstanceTarget(type))) {
+      throw new Error(
+        `--tunnel applies at instance creation and cannot be combined with --id or LIM_${type.toUpperCase()}_INSTANCE_URL.`,
+      );
+    }
+    return tunnel;
+  }
+
+  private trimmedFlag(name: string): string | undefined {
+    const value = this.parsedFlags?.[name];
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 
@@ -1664,12 +1714,14 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneXcodeInstance(): Promise<LastXcodeInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const cache = this.cacheConfigFromFlags();
     const instance = await this.client.xcodeInstances.create({
       wait: true,
       spec: {
         role: { permissions: delegatedPermissions ?? [] },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(cache ? { cache } : {}),
       },
     });
@@ -1807,15 +1859,17 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    const tunnel = this.creationTunnel('gradle', providedId);
 
     const target = this.tryResolveGradleTarget(providedId);
     // Uploads keep the selected workspace; permissions do not select an instance.
+    // A remembered instance serves --tunnel only when it names the same tunnel.
     if (
       target &&
       (this._overrideInstanceId ||
         providedId ||
         envInstanceTarget('gradle') ||
-        !this.autoCreateInactivityTimeout())
+        (!this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)))
     ) {
       return target;
     }
@@ -1828,7 +1882,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneGradleInstance();
-    this.info(`No recent gradle target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent gradle target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -1873,6 +1931,7 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneGradleInstance(): Promise<LastGradleInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const config = this.cacheConfigFromFlags('gradle');
     const request = this.gradleSnapshotRequestFromFlags(config);
     const snapshot = request ? undefined : gradleSnapshotConfig(config);
@@ -1886,6 +1945,7 @@ export abstract class BaseCommand extends Command {
           ],
         },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(snapshot ? { snapshot } : {}),
       },
     });

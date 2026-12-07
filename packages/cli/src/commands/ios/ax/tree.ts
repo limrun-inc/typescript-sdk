@@ -1,22 +1,23 @@
 import { Flags } from '@oclif/core';
 import type { Ios } from '@limrun/api';
-import { BaseCommand } from '../../base-command';
+import { BaseCommand } from '../../../base-command';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
-} from '../../lib/instance-client-factory';
+} from '../../../lib/instance-client-factory';
 
 export default class IosElementTree extends BaseCommand {
   static summary = 'Get the UI element tree from a running iOS instance';
+  static hiddenAliases = ['ios:element-tree'];
   static description =
     'Inspect the current accessibility hierarchy of a running iOS instance. Use `--json` for structured output that agents can search or feed into later automation steps. Use `--source xcuitest` for the tree XCUITest sees, where navigation bars, tab bars, the keyboard and alerts are containers with their children.';
   static examples = [
-    '<%= config.bin %> ios element-tree',
-    '<%= config.bin %> ios element-tree --id <instance-ID>',
-    '<%= config.bin %> ios element-tree --json',
-    '<%= config.bin %> ios element-tree --source xcuitest --json',
-    '<%= config.bin %> ios element-tree --wait-for-idle-timeout-ms 3000',
+    '<%= config.bin %> ios ax tree',
+    '<%= config.bin %> ios ax tree --id <instance-ID>',
+    '<%= config.bin %> ios ax tree --json',
+    '<%= config.bin %> ios ax tree --source xcuitest --json',
+    '<%= config.bin %> ios ax tree --wait-for-idle-timeout-ms 3000',
   ];
 
   static args = {};

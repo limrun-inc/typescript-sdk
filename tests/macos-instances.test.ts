@@ -1,4 +1,11 @@
-import Limrun, { MacosSnapshotEncryptionUnsupportedError } from '@limrun/api';
+import Limrun, {
+  Ios,
+  MacosEgressHeadersError,
+  MacosSnapshotEncryptionUnsupportedError,
+  type MacosAxStandardAction,
+} from '@limrun/api';
+import { egressHeaderRetry, egressHeadersLabelValue } from '@limrun/api/internal/egress-headers';
+import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 
 const instance = {
   metadata: { id: 'macos_eu_01h', organizationId: 'org', createdAt: '2026-11-23T00:00:00Z' },
@@ -81,6 +88,66 @@ describe('macOS client', () => {
   let servesSnapshotRequests = false;
   const signalingUrls: string[] = [];
 
+  // Nodes in the shape limacvm reads them from a guest.
+  const saveButton = {
+    type: 'Button',
+    role: 'AXButton',
+    role_description: 'button',
+    AXLabel: 'Save',
+    title: 'Save',
+    AXUniqueId: 'saveButton',
+    enabled: true,
+    pid: 372,
+    actions: ['press', 'showMenu', 'Archive'],
+    frame: { x: 449, y: 227, width: 81, height: 20 },
+    AXFrame: '{{449, 227}, {81, 20}}',
+    children: [],
+  };
+  const finder = {
+    type: 'Application',
+    role: 'AXApplication',
+    role_description: 'application',
+    AXLabel: 'Finder',
+    title: 'Finder',
+    enabled: false,
+    pid: 372,
+    actions: [],
+    frame: { x: 0, y: 1116, width: 0, height: 0 },
+    AXFrame: '{{0.0, 1116.0}, {0.0, 0.0}}',
+    children: [saveButton],
+    has_offscreen_children: true,
+  };
+
+  const fileMenu = [
+    {
+      title: 'File',
+      enabled: true,
+      children: [
+        { title: 'Export as PDF…', enabled: true, shortcut: '⌘⇧E', children: [] },
+        { title: 'Show Ruler', enabled: true, checked: true, children: [] },
+      ],
+    },
+  ];
+
+  // Replies to one axPerform action with the fields the instance sets for it.
+  const axPerformReply = (msg: Record<string, any>): Record<string, unknown> => {
+    switch (msg['action']) {
+      case 'findText':
+        return { ranges: [{ location: 4, length: 5, frame: { x: 10, y: 20, width: 30, height: 12 } }] };
+      case 'selectMenuItem':
+        return msg['path'][0] === 'Nope' ?
+            { error: 'no menu item "Nope"; titles: Apple, Finder, File', code: 'element_not_found' }
+          : { path: ['File', 'Export as PDF…'], shortcut: '⌘⇧E' };
+      case 'listMenuItems':
+        return { menu: fileMenu };
+      case 'waitForElement':
+        if (msg['timeoutMs'] === 0) return { error: 'timed out waiting', code: 'timeout' };
+        return { element: msg['gone'] ? null : { ...saveButton, children: undefined } };
+      default:
+        return { element: { ...saveButton, children: undefined } };
+    }
+  };
+
   // Replies to a signaling request, as limacvm does; streams send several messages.
   const reply = (ws: import('ws').WebSocket, msg: Record<string, any>) => {
     const send = (m: Record<string, unknown>) => ws.send(JSON.stringify(m));
@@ -153,8 +220,63 @@ describe('macOS client', () => {
           id,
           ...(msg['bundleId'] === 'com.missing' && { error: 'no app com.missing is installed' }),
         });
+      case 'acceptAuthDialog':
+        return send({
+          type: 'acceptAuthDialogResult',
+          id,
+          app: 'SecurityAgent',
+          message: 'Allow administrator access for a script started by bash?',
+        });
+      case 'setPermissions': {
+        const changes = msg['permissions'] as { permission: string; app: string; allowed?: boolean }[];
+        if (changes.some((c) => c.app === 'com.missing')) {
+          return send({ type: 'setPermissionsResult', id, error: 'no app com.missing is installed' });
+        }
+        return send({
+          type: 'setPermissionsResult',
+          id,
+          permissions: changes.map((c) => ({
+            permission: c.permission,
+            app: c.app,
+            client: c.app === 'Terminal' ? 'com.apple.Terminal' : c.app,
+            allowed: c.allowed ?? true,
+          })),
+        });
+      }
       case 'appLogTail':
         return send({ type: 'appLogTailResult', id, bundleId: msg['bundleId'], logs: 'one\ntwo' });
+      case 'elementTree':
+        return send({
+          type: 'elementTreeResult',
+          id,
+          json: JSON.stringify(msg['point'] ? [saveButton] : [finder]),
+          ...(msg['waitForIdleTimeoutMs'] !== undefined && { idle: false }),
+        });
+      case 'focusedElement':
+        return send({ type: 'focusedElementResult', id, json: null });
+      case 'tapElement':
+        return msg['selector']['AXLabel'] === 'Missing' ?
+            send({
+              type: 'tapElementResult',
+              id,
+              error: 'no element matches the selector',
+              code: 'element_not_found',
+            })
+          : send({
+              type: 'tapElementResult',
+              id,
+              elementLabel: 'Save',
+              elementType: 'Button',
+              method: msg['activate'] ?? 'click',
+            });
+      case 'incrementElement':
+      case 'decrementElement':
+      case 'setElementValue':
+        return send({ type: `${msg['type']}Result`, id, elementLabel: 'Volume' });
+      case 'axPerform': {
+        const { id: _, type: __, ...result } = axPerformReply(msg);
+        return send({ type: 'axPerformResult', id, ...result });
+      }
       default:
         return send({ type: `${msg['type']}Result`, id });
     }
@@ -224,6 +346,22 @@ describe('macOS client', () => {
         } else if (req.url!.startsWith('/files?')) {
           res.setHeader('Content-Type', 'video/mp4');
           res.end(Buffer.from('mp4'));
+        } else if (req.url === '/egress-headers' && req.method === 'PUT') {
+          // As limacvm answers: the set it applied, or a refusal in Vapor's error shape.
+          const set = body as Record<string, any>;
+          res.setHeader('Content-Type', 'application/json');
+          if (set['headers']?.['Authorization'] !== undefined) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: true, reason: 'Authorization is both a value and a secret' }));
+          } else {
+            res.end(
+              JSON.stringify({
+                domains: set['domains'],
+                headers: set['headers'] ?? {},
+                headersFromSecret: set['headersFromSecret'] ?? {},
+              }),
+            );
+          }
         } else if (req.url === '/trusted-cas') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ sha256: 'ab'.repeat(32) }));
@@ -401,6 +539,22 @@ describe('macOS client', () => {
       await mac.startPerformanceCapture({ ttlSeconds: 3600 });
       await mac.stopPerformanceCapture();
       expect(await mac.addCaCertificate('-----BEGIN CERTIFICATE-----')).toEqual({ sha256: 'ab'.repeat(32) });
+      expect(await mac.acceptAuthDialog()).toEqual({
+        app: 'SecurityAgent',
+        message: 'Allow administrator access for a script started by bash?',
+      });
+      expect(
+        await mac.setPermissions([
+          { permission: 'accessibility', app: 'Terminal' },
+          { permission: 'screenRecording', app: 'com.example.app', allowed: false },
+        ]),
+      ).toEqual([
+        { permission: 'accessibility', app: 'Terminal', client: 'com.apple.Terminal', allowed: true },
+        { permission: 'screenRecording', app: 'com.example.app', client: 'com.example.app', allowed: false },
+      ]);
+      await expect(
+        mac.setPermissions([{ permission: 'fullDiskAccess', app: 'com.missing' }]),
+      ).rejects.toThrow('no app com.missing is installed');
 
       expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
         ['GET', '/files?name=recording_rec-1.mp4', 'Bearer control'],
@@ -435,7 +589,180 @@ describe('macOS client', () => {
         { type: 'stopEventCapture' },
         { type: 'startPerformanceCapture', ttlSeconds: 3600 },
         { type: 'stopPerformanceCapture' },
+        { type: 'acceptAuthDialog' },
+        {
+          type: 'setPermissions',
+          permissions: [
+            { permission: 'accessibility', app: 'Terminal' },
+            { permission: 'screenRecording', app: 'com.example.app', allowed: false },
+          ],
+        },
+        { type: 'setPermissions', permissions: [{ permission: 'fullDiskAccess', app: 'com.missing' }] },
       ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('reads the element tree and acts on elements by selector, as on iOS', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(await mac.elementTree()).toEqual([finder]);
+      expect(await mac.elementTree({ x: 490, y: 237 })).toEqual([saveButton]);
+      expect(JSON.parse(await mac.elementTreeRaw(undefined, { visibleOnly: true }))).toEqual([finder]);
+      expect(await mac.readElementTree()).toEqual({ tree: [finder] });
+      expect(await mac.readElementTree(undefined, { waitForIdleTimeoutMs: 500 })).toEqual({
+        tree: [finder],
+        idle: false,
+      });
+      expect(await mac.focusedElement()).toEqual({ element: null });
+      expect(await mac.tapElement({ AXUniqueId: 'saveButton' })).toEqual({
+        elementLabel: 'Save',
+        elementType: 'Button',
+        method: 'click',
+      });
+      expect(await mac.tapElement({ type: 'button', AXLabel: 'Save' }, { activate: 'ax' })).toEqual({
+        elementLabel: 'Save',
+        elementType: 'Button',
+        method: 'ax',
+      });
+      // A failure carries the instance's code, as an iOS one does.
+      const missing = await mac.tapElement({ AXLabel: 'Missing' }).catch((error) => error);
+      expect(missing).toBeInstanceOf(Ios.CommandError);
+      expect(missing).toMatchObject({
+        message: 'no element matches the selector',
+        code: 'element_not_found',
+      });
+      expect(await mac.incrementElement({ AXLabel: 'Volume' })).toEqual({ elementLabel: 'Volume' });
+      expect(await mac.decrementElement({ AXLabel: 'Volume' })).toEqual({ elementLabel: 'Volume' });
+      expect(await mac.setElementValue('hello', { AXUniqueId: 'name' })).toEqual({ elementLabel: 'Volume' });
+      await mac.setElementValue('hello');
+
+      expect(sent()).toEqual([
+        { type: 'elementTree' },
+        { type: 'elementTree', point: { x: 490, y: 237 } },
+        { type: 'elementTree', visibleOnly: true },
+        { type: 'elementTree' },
+        { type: 'elementTree', waitForIdleTimeoutMs: 500 },
+        { type: 'focusedElement' },
+        { type: 'tapElement', selector: { AXUniqueId: 'saveButton' } },
+        { type: 'tapElement', selector: { type: 'button', AXLabel: 'Save' }, activate: 'ax' },
+        { type: 'tapElement', selector: { AXLabel: 'Missing' } },
+        { type: 'incrementElement', selector: { AXLabel: 'Volume' } },
+        { type: 'decrementElement', selector: { AXLabel: 'Volume' } },
+        { type: 'setElementValue', text: 'hello', selector: { AXUniqueId: 'name' } },
+        { type: 'setElementValue', text: 'hello' },
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('performs Accessibility actions, attribute changes, text search, menus and waits over axPerform', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    const save = { AXUniqueId: 'saveButton' };
+    const window = { type: 'Window' };
+    const acted = { element: { ...saveButton, children: undefined } };
+    try {
+      expect(await mac.axShowMenu(save)).toEqual(acted);
+      expect(await mac.axAction(save, 'press')).toEqual(acted);
+      await mac.axScrollToVisible(save);
+      expect(await mac.axCustom(save, 'Archive')).toEqual(acted);
+      expect(await mac.axFocus(save)).toEqual(acted);
+      await mac.axSelect(save);
+      await mac.axSelect(save, false);
+      await mac.axExpand(save);
+      await mac.axCollapse(save);
+      await mac.axSelectText({ location: 2, length: 3 });
+      await mac.axSelectText({ location: 0, length: 0 }, save);
+      await mac.axReplaceText('hi');
+      await mac.axReplaceText('hi', save);
+      await mac.axSetFrame(window, { x: 0, y: 25, width: 800, height: 600 });
+      await mac.axSetWindowState(window, 'fullScreen');
+      expect(await mac.axFindText('hello')).toEqual([
+        { location: 4, length: 5, frame: { x: 10, y: 20, width: 30, height: 12 } },
+      ]);
+      await mac.axFindText('Hello', { selector: save, ignoreCase: true });
+      expect(await mac.axSelectMenuItem(['file', 'Export as PDF...'])).toEqual({
+        path: ['File', 'Export as PDF…'],
+        shortcut: '⌘⇧E',
+      });
+      const missing = await mac
+        .axSelectMenuItem(['Nope'], { bundleId: 'com.apple.finder' })
+        .catch((error) => error);
+      expect(missing).toBeInstanceOf(Ios.CommandError);
+      expect(missing).toMatchObject({ code: 'element_not_found' });
+      expect(await mac.axListMenuItems()).toEqual(fileMenu);
+      await mac.axListMenuItems({ path: ['File'], bundleId: 'com.apple.TextEdit' });
+      expect(await mac.axWaitForElement(save, { timeoutMs: 5000 })).toEqual(acted.element);
+      expect(await mac.axWaitForElement(save, { gone: true })).toBeNull();
+      await expect(mac.axWaitForElement(save, { timeoutMs: 0 })).rejects.toMatchObject({ code: 'timeout' });
+
+      const ax = (action: string, params: Record<string, unknown> = {}) => ({
+        type: 'axPerform',
+        action,
+        ...params,
+      });
+      expect(sent()).toEqual([
+        ax('showMenu', { selector: save }),
+        ax('press', { selector: save }),
+        ax('scrollToVisible', { selector: save }),
+        ax('custom', { selector: save, name: 'Archive' }),
+        ax('focus', { selector: save }),
+        ax('select', { selector: save }),
+        ax('select', { selector: save, selected: false }),
+        ax('expand', { selector: save }),
+        ax('collapse', { selector: save }),
+        ax('selectText', { location: 2, length: 3 }),
+        ax('selectText', { selector: save, location: 0, length: 0 }),
+        ax('replaceText', { text: 'hi' }),
+        ax('replaceText', { selector: save, text: 'hi' }),
+        ax('setFrame', { selector: window, frame: { x: 0, y: 25, width: 800, height: 600 } }),
+        ax('setWindowState', { selector: window, state: 'fullScreen' }),
+        ax('findText', { text: 'hello' }),
+        ax('findText', { selector: save, text: 'Hello', ignoreCase: true }),
+        ax('selectMenuItem', { path: ['file', 'Export as PDF...'] }),
+        ax('selectMenuItem', { path: ['Nope'], bundleId: 'com.apple.finder' }),
+        ax('listMenuItems'),
+        ax('listMenuItems', { path: ['File'], bundleId: 'com.apple.TextEdit' }),
+        ax('waitForElement', { selector: save, timeoutMs: 5000 }),
+        ax('waitForElement', { selector: save, gone: true, timeoutMs: 10000 }),
+        ax('waitForElement', { selector: save, timeoutMs: 0 }),
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('each standard Accessibility action has its own method named after it', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    const actions = [
+      'press',
+      'increment',
+      'decrement',
+      'confirm',
+      'cancel',
+      'raise',
+      'showMenu',
+      'pick',
+      'scrollToVisible',
+      'showAlternateUI',
+      'showDefaultUI',
+    ] as const satisfies readonly MacosAxStandardAction[];
+    try {
+      for (const action of actions) {
+        const method = `ax${action[0]!.toUpperCase()}${action.slice(1)}` as `ax${Capitalize<typeof action>}`;
+        await mac[method]({ AXLabel: 'Volume' });
+      }
+      expect(sent()).toEqual(
+        actions.map((action) => ({ type: 'axPerform', action, selector: { AXLabel: 'Volume' } })),
+      );
     } finally {
       mac.disconnect();
     }
@@ -469,6 +796,57 @@ describe('macOS client', () => {
         },
         { type: 'appInstallation', assetName: 'preview/pr-1-macos' },
         { type: 'appInstallation', url: 'https://storage.example/ios.tar.gz' },
+      ]);
+    } finally {
+      mac.disconnect();
+    }
+  });
+
+  test('replaces the egress headers with PUT /egress-headers and returns the applied set', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const mac = await limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    requests.length = 0;
+    try {
+      const set = {
+        domains: ['api.example.com'],
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
+      };
+      expect(await mac.setEgressHeaders(set)).toEqual(set);
+      expect(await mac.setEgressHeaders({ domains: ['api.example.com'] })).toEqual({
+        domains: ['api.example.com'],
+        values: {},
+        fromSecret: {},
+      });
+      const refused = mac.setEgressHeaders({ domains: ['api.example.com'], values: { Authorization: 'x' } });
+      await expect(refused).rejects.toThrow(
+        'Setting the egress headers failed: 400 Authorization is both a value and a secret',
+      );
+      await expect(refused).rejects.toMatchObject({ status: 400 });
+      expect(requests).toEqual([
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          // The instance's body names the values headers and the references headersFromSecret.
+          body: {
+            domains: ['api.example.com'],
+            headers: { 'X-Run-Id': 'run-4812' },
+            headersFromSecret: { Authorization: 'name/api-key' },
+          },
+        },
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          body: { domains: ['api.example.com'] },
+        },
+        {
+          method: 'PUT',
+          path: '/egress-headers',
+          auth: 'Bearer control',
+          body: { domains: ['api.example.com'], headers: { Authorization: 'x' } },
+        },
       ]);
     } finally {
       mac.disconnect();
@@ -608,4 +986,254 @@ test('macOS snapshots are assets listed by kind, with the build they restore ont
   expect(calls[0]!.pathname).toBe('/v1/assets');
   expect(calls[0]!.searchParams.get('kindFilter')).toBe('MacOSSnapshot');
   expect(calls[0]!.searchParams.get('namePrefixFilter')).toBe('my-');
+});
+
+describe('create with spec.egress.headers', () => {
+  let server: import('http').Server;
+  let apiUrl: string;
+  // The instance's answers to PUT /egress-headers, in order; then 200 with the set.
+  let answers: Array<{ status: number; reason: string }> = [];
+  const puts: Array<{ auth?: string; body: unknown }> = [];
+  const delays = egressHeaderRetry.delaysMs;
+
+  beforeAll(async () => {
+    const http = await import('http');
+    server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        const body = JSON.parse(raw);
+        puts.push({ ...(req.headers.authorization && { auth: req.headers.authorization }), body });
+        res.setHeader('Content-Type', 'application/json');
+        const answer = answers.shift();
+        if (answer) {
+          res.statusCode = answer.status;
+          res.end(JSON.stringify({ error: true, reason: answer.reason }));
+        } else {
+          res.end(JSON.stringify({ headers: {}, headersFromSecret: {}, ...body }));
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    apiUrl = `http://127.0.0.1:${(server.address() as import('net').AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  beforeEach(() => {
+    answers = [];
+    puts.length = 0;
+    egressHeaderRetry.delaysMs = [0, 0, 0];
+  });
+  afterEach(() => (egressHeaderRetry.delaysMs = delays));
+
+  function client() {
+    const calls: Array<{ method: string; url: URL; body: any }> = [];
+    const instanceCalls: string[] = [];
+    const limrun = new Limrun({
+      apiKey: 'key',
+      baseURL: 'https://api.example.test',
+      logLevel: 'off',
+      fetch: async (input, init) => {
+        const method = init?.method ?? 'GET';
+        // The PUT goes through this fetch too; hand it on to the instance's test server.
+        if (input.toString().startsWith(apiUrl)) {
+          instanceCalls.push(`${method} ${new URL(input.toString()).pathname}`);
+          return fetch(input, init);
+        }
+        calls.push({
+          method,
+          url: new URL(input.toString()),
+          body: init?.body ? JSON.parse(init.body as string) : undefined,
+        });
+        if (method === 'DELETE') return new Response(null, { status: 204 });
+        return Response.json({ ...instance, status: { ...instance.status, apiUrl, token: 'control' } });
+      },
+    });
+    return { limrun, calls, instanceCalls };
+  }
+
+  const egressHeaders = {
+    domains: ['api.example.com'],
+    values: { 'X-Run-Id': 'run-4812' },
+    fromSecret: { Authorization: 'name/api-key' },
+  };
+  const egress = { headers: egressHeaders };
+  const wire = {
+    domains: ['api.example.com'],
+    headers: { 'X-Run-Id': 'run-4812' },
+    headersFromSecret: { Authorization: 'name/api-key' },
+  };
+
+  test('leaves the set out of the create request, waits, labels, and sends it to the ready instance', async () => {
+    const { limrun, calls } = client();
+    const created = await limrun.macosInstances.create({
+      wait: false,
+      metadata: { labels: { env: 'ci' } },
+      spec: { inactivityTimeout: '5m', egress },
+    });
+    expect(created.metadata.id).toBe('macos_eu_01h');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('true');
+    expect(calls[0]!.body).toEqual({
+      metadata: { labels: { env: 'ci', 'egress-headers': egressHeadersLabelValue(egressHeaders) } },
+      spec: { inactivityTimeout: '5m' },
+    });
+    expect(JSON.stringify(calls[0]!.body)).not.toContain('run-4812');
+    expect(puts).toEqual([{ auth: 'Bearer control', body: wire }]);
+  });
+
+  test("sends the set through the client's fetch", async () => {
+    const { limrun, instanceCalls } = client();
+    await limrun.macosInstances.create({ spec: { egress } });
+    expect(instanceCalls).toEqual(['PUT /egress-headers']);
+    expect(puts).toHaveLength(1);
+  });
+
+  test('with only fetchOptions, sends the set through the proxy-aware transport with them', async () => {
+    const seen: Array<{ call: string; referrerPolicy?: string }> = [];
+    const transport = jest.spyOn(nodeProxyTransport, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(input.toString());
+      seen.push({ call: `${init?.method} ${url.pathname}`, referrerPolicy: init?.referrerPolicy as string });
+      if (input.toString().startsWith(apiUrl)) return fetch(input, init);
+      return Response.json({ ...instance, status: { ...instance.status, apiUrl, token: 'control' } });
+    });
+    try {
+      const limrun = new Limrun({
+        apiKey: 'key',
+        baseURL: 'https://api.example.test',
+        logLevel: 'off',
+        fetchOptions: { referrerPolicy: 'no-referrer' },
+      });
+      await limrun.macosInstances.create({ spec: { egress } });
+    } finally {
+      transport.mockRestore();
+    }
+    expect(seen).toEqual([
+      { call: 'POST /v1/macos_instances', referrerPolicy: 'no-referrer' },
+      { call: 'PUT /egress-headers', referrerPolicy: 'no-referrer' },
+    ]);
+    expect(puts).toEqual([{ auth: 'Bearer control', body: wire }]);
+  });
+
+  test('leaves a create without the set alone', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ wait: false, spec: { inactivityTimeout: '5m' } });
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('false');
+    expect(calls[0]!.body).toEqual({ spec: { inactivityTimeout: '5m' } });
+    expect(puts).toEqual([]);
+  });
+
+  test('strips an egress without headers and does nothing else', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ wait: false, spec: { inactivityTimeout: '5m', egress: {} } });
+    expect(calls[0]!.url.searchParams.get('wait')).toBe('false');
+    expect(calls[0]!.body).toEqual({ spec: { inactivityTimeout: '5m' } });
+    expect(puts).toEqual([]);
+  });
+
+  test('retries a 502 and another 5xx, then resolves', async () => {
+    answers = [
+      { status: 502, reason: 'reading name/api-key timed out' },
+      { status: 500, reason: 'boom' },
+    ];
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({ spec: { egress } });
+    expect(puts).toHaveLength(3);
+    expect(calls.map((call) => call.method)).toEqual(['POST']);
+  });
+
+  test.each([
+    [400, 'X-Run-Id is both a value and a secret'],
+    [503, 'name/api-key cannot be read'],
+  ])(
+    'deletes the instance on a %i, without retrying, and rejects with its reason',
+    async (status, reason) => {
+      answers = [{ status, reason }];
+      const { limrun, calls } = client();
+      const created = limrun.macosInstances.create({ spec: { egress } });
+      await expect(created).rejects.toBeInstanceOf(MacosEgressHeadersError);
+      await expect(created).rejects.toMatchObject({
+        status,
+        deleted: true,
+        message: `Setting the egress headers failed: ${status} ${reason}\nDeleted macOS instance macos_eu_01h.`,
+      });
+      expect(puts).toHaveLength(1);
+      expect(calls.map((call) => `${call.method} ${call.url.pathname}`)).toEqual([
+        'POST /v1/macos_instances',
+        'DELETE /v1/macos_instances/macos_eu_01h',
+      ]);
+    },
+  );
+
+  test('deletes the instance once the retries run out', async () => {
+    answers = Array.from({ length: 4 }, () => ({ status: 502, reason: 'timed out' }));
+    const { limrun, calls } = client();
+    await expect(limrun.macosInstances.create({ spec: { egress } })).rejects.toMatchObject({
+      status: 502,
+      deleted: true,
+    });
+    expect(puts).toHaveLength(4);
+    expect(calls.at(-1)!.method).toBe('DELETE');
+  });
+
+  test('with reuseIfExists, labels the request, sends the set again, and keeps a refused instance', async () => {
+    const { limrun, calls } = client();
+    await limrun.macosInstances.create({
+      reuseIfExists: true,
+      metadata: { labels: { env: 'ci' } },
+      spec: { egress },
+    });
+    expect(calls[0]!.url.searchParams.get('reuseIfExists')).toBe('true');
+    expect(calls[0]!.body.metadata.labels['egress-headers']).toBe(egressHeadersLabelValue(egressHeaders));
+    expect(puts).toHaveLength(1);
+
+    answers = [{ status: 400, reason: 'refused' }];
+    await expect(
+      limrun.macosInstances.create({
+        reuseIfExists: true,
+        metadata: { labels: { env: 'ci' } },
+        spec: { egress },
+      }),
+    ).rejects.toMatchObject({
+      deleted: false,
+      message:
+        'Setting the egress headers failed: 400 refused\nmacOS instance macos_eu_01h is still running.',
+    });
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'POST']);
+  });
+});
+
+describe('the egress-headers reuse label', () => {
+  const label = (set: Parameters<typeof egressHeadersLabelValue>[0]) => egressHeadersLabelValue(set);
+
+  test('changes with the domains, the header names and the secret references', () => {
+    const base = label({ domains: ['api.example.com'], values: { 'X-Run-Id': '1' } });
+    expect(base).toMatch(/^[0-9a-f]{16}$/);
+    for (const set of [
+      { domains: ['api.example.org'], values: { 'X-Run-Id': '1' } },
+      { domains: ['api.example.com'], values: { 'X-Other': '1' } },
+      { domains: ['api.example.com'], values: { 'X-Run-Id': '1' }, fromSecret: { A: 'name/a' } },
+    ]) {
+      expect(label(set)).not.toBe(base);
+    }
+    expect(label({ domains: ['a.example'], fromSecret: { A: 'name/a' } })).not.toBe(
+      label({ domains: ['a.example'], fromSecret: { A: 'name/b' } }),
+    );
+  });
+
+  test('is the digest the Go SDK computes', () => {
+    expect(
+      label({
+        domains: ['API.example.com', '*.example.net'],
+        values: { 'X-Run-Id': '1', 'x-team': 'a' },
+        fromSecret: { Authorization: 'name/api-key&x' },
+      }),
+    ).toBe('441945f8b48e9924');
+    expect(label({ domains: ['a.example'] })).toBe('f82da00d9f4b25e2');
+  });
+
+  test('leaves out header values, and the order and case of names', () => {
+    expect(label({ domains: ['api.example.com'], values: { 'X-Run-Id': '1', 'X-Team': 'a' } })).toBe(
+      label({ domains: ['API.example.com'], values: { 'x-team': 'b', 'X-Run-Id': '2' } }),
+    );
+  });
 });

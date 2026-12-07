@@ -18,6 +18,7 @@ export default class GradleCreate extends BaseCommand {
     '<%= config.bin %> gradle create',
     '<%= config.bin %> gradle create --jurisdiction eu',
     '<%= config.bin %> gradle create --label env=dev --display-name ci-builder',
+    '<%= config.bin %> gradle create --tunnel corp-network',
     '<%= config.bin %> gradle create --snapshot-key myapp-pr51 --snapshot-restore-keys "myapp-pr51,myapp-main"',
     '<%= config.bin %> gradle create --snapshot-key myapp-main --snapshot-encryption-key "$(cat snapshot.key)"',
   ];
@@ -43,6 +44,11 @@ export default class GradleCreate extends BaseCommand {
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is 5m.',
+    }),
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
+        "instance must attach to before it becomes ready. Builds reach the tunnel's hosts through an HTTP proxy.",
     }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
@@ -78,6 +84,7 @@ export default class GradleCreate extends BaseCommand {
         ...(labels && { labels }),
       };
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
+      const tunnel = this.autoCreateTunnel();
       const params: GradleInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -94,6 +101,7 @@ export default class GradleCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(tunnel && { tunnel }),
           ...(snapshot ? { snapshot } : {}),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
