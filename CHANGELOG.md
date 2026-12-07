@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.88.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.87.0...v0.88.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823))
+
+### Features
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823)) ([4058862](https://github.com/limrun-inc/typescript-sdk/commit/4058862a66b7e9fbfe7b4170e4794a9e7dc8b9d8))
+* name a private tunnel on Xcode instances ([7be9e98](https://github.com/limrun-inc/typescript-sdk/commit/7be9e98345916636b4de54d8c742f7b322fcbaf6))
+
+
+### Bug Fixes
+
+* **cli:** note a missing adb instead of warning when create starts the ADB tunnel ([#874](https://github.com/limrun-inc/typescript-sdk/issues/874)) ([c8326ec](https://github.com/limrun-inc/typescript-sdk/commit/c8326ec82776e7fecdfbc0fbaeb23136c4d43518))
+* **cli:** trim --tunnel on create and share the creation check ([2525231](https://github.com/limrun-inc/typescript-sdk/commit/2525231afa28e868ece6e306e0716841ec44e452))
+
+
+### Chores
+
+* **cli:** note the shared creation-flag check as a follow-up ([1d563b9](https://github.com/limrun-inc/typescript-sdk/commit/1d563b9512f21ef5ad738c9b036db44dd483b40c))
+* **cli:** release 0.72.1 with SDK 0.87.0 ([#876](https://github.com/limrun-inc/typescript-sdk/issues/876)) ([d1f6e2e](https://github.com/limrun-inc/typescript-sdk/commit/d1f6e2eea40808a5aaff0e03fc570403d521239f))
+* **deps:** keep Jest 29's glob 7 at the root ([fe034d1](https://github.com/limrun-inc/typescript-sdk/commit/fe034d1237fc08956786698cf209c566bdfd1996))
+* **deps:** patch open security advisories in the lockfiles ([c18c332](https://github.com/limrun-inc/typescript-sdk/commit/c18c332fc00106b9db04c624b958bba0b1d7e391))
+
 ## [0.87.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.86.0...v0.87.0) (2026-12-05)
 
 
