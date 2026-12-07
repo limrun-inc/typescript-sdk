@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.89.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.1...v0.89.0) (2026-12-07)
+
+
+### Features
+
+* performActions with raw touches on Android ([#885](https://github.com/limrun-inc/typescript-sdk/issues/885)) ([678fc03](https://github.com/limrun-inc/typescript-sdk/commit/678fc03c3b7f2a7106b0a380da774106c7fd1a4d))
+
+
+### Chores
+
+* **cli:** release 0.73.1 with SDK 0.88.1 ([#887](https://github.com/limrun-inc/typescript-sdk/issues/887)) ([5164b7a](https://github.com/limrun-inc/typescript-sdk/commit/5164b7abeda8a390aea3f3b30c1229e2239c5667))
+
 ## [0.88.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.0...v0.88.1) (2026-12-07)
 
 
