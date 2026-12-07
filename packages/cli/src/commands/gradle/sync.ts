@@ -34,7 +34,7 @@ export default class GradleSync extends BaseCommand {
     ...BaseCommand.baseFlags,
     ...syncFlags,
     ...gradleSnapshotFlags,
-    ...BaseCommand.gradleTunnelFlags,
+    ...BaseCommand.tunnelFlags,
     id: Flags.string({
       description:
         'Gradle instance ID to sync to. Defaults to the last used instance, creating one if needed.',

@@ -146,8 +146,8 @@ export abstract class BaseCommand extends Command {
     }),
   };
 
-  /** --tunnel on the gradle commands that create an instance when none is targeted. */
-  static gradleTunnelFlags = {
+  /** --tunnel on the build commands that create an instance when none is targeted. */
+  static tunnelFlags = {
     tunnel: Flags.string({
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, for the ' +
@@ -738,6 +738,7 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    const tunnel = this.autoCreateXcodeTunnel(providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'standalone';
@@ -765,7 +766,8 @@ export abstract class BaseCommand extends Command {
     const target = loadLastXcodeInstance();
     // Creation-only lifecycle settings can require a fresh instance.
     // Explicit instance IDs above keep their existing configuration.
-    if (target && !this.autoCreateInactivityTimeout()) {
+    // A remembered instance serves --tunnel only when it names the same tunnel.
+    if (target && !this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)) {
       this._lastResolvedInstanceId = target.id;
       this._replaceableInstanceIds.add(target.id);
       return target;
@@ -779,7 +781,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneXcodeInstance();
-    this.info(`No recent standalone Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent standalone Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -792,6 +798,8 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+
+    const tunnel = this.autoCreateXcodeTunnel(providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'simulator-backed';
@@ -831,7 +839,11 @@ export abstract class BaseCommand extends Command {
 
     const target = loadLastXcodeInstance();
     // A recorded target's simulator may be any device, so a requested one needs fresh instances.
-    const forceFresh = Boolean(this.autoCreateInactivityTimeout() || this.autoCreateSimulator);
+    const forceFresh = Boolean(
+      this.autoCreateInactivityTimeout() ||
+        this.autoCreateSimulator ||
+        (tunnel && target?.spec?.tunnel !== tunnel),
+    );
     // The recorded Xcode target wins even when it has no simulator yet:
     // attach one instead of abandoning it for a fresh sandbox, so a prior
     // `lim xcode sync` or `lim xcode create` keeps all commands pointed at
@@ -922,9 +934,20 @@ export abstract class BaseCommand extends Command {
     return this.trimmedFlag('inactivity-timeout');
   }
 
-  /** Creation-time private tunnel requested by gradle commands such as gradle build. */
+  /** Creation-time private tunnel requested by build commands such as xcode build. */
   private autoCreateTunnel(): string | undefined {
     return this.trimmedFlag('tunnel');
+  }
+
+  /** --tunnel for an Xcode command; an instance it names explicitly already has its tunnel. */
+  private autoCreateXcodeTunnel(providedId: string | undefined): string | undefined {
+    const tunnel = this.autoCreateTunnel();
+    if (tunnel && (providedId || envInstanceTarget('xcode'))) {
+      throw new Error(
+        '--tunnel applies at instance creation and cannot be combined with --id or LIM_XCODE_INSTANCE_URL.',
+      );
+    }
+    return tunnel;
   }
 
   private trimmedFlag(name: string): string | undefined {
@@ -1683,12 +1706,14 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneXcodeInstance(): Promise<LastXcodeInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const cache = this.cacheConfigFromFlags();
     const instance = await this.client.xcodeInstances.create({
       wait: true,
       spec: {
         role: { permissions: delegatedPermissions ?? [] },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(cache ? { cache } : {}),
       },
     });
