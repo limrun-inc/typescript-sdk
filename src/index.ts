@@ -215,6 +215,8 @@ export {
   type SessionEventType,
   type PerformanceSample,
   type PerformanceThread,
+  type BatteryApp,
+  type BatterySample,
 } from './resources/session-artifacts';
 export { SessionStreamLostError, SessionStreamRejectedError } from './internal/session-stream';
 export {

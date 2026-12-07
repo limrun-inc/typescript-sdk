@@ -1,16 +1,22 @@
 // Hand-written: the session-artifact list endpoint is not in the generated
 // OpenAPI surface yet. Shared by the iOS and Android instance helpers.
-// SessionLogLine, SessionEvent and PerformanceSample mirror
+// SessionLogLine, SessionEvent, PerformanceSample and BatterySample mirror
 // pkg/artifacts/contract.go in the limrun repo; the runtimes emit the same JSON
 // over live SSE and into the persisted JSONL artifacts.
 
 /** The kind of a persisted session capture. */
-export type SessionArtifactKind = 'recording' | 'appLog' | 'eventLog' | 'networkLog' | 'performance';
+export type SessionArtifactKind =
+  | 'recording'
+  | 'appLog'
+  | 'eventLog'
+  | 'networkLog'
+  | 'performance'
+  | 'battery';
 
 /**
  * One persisted session capture of an instance: a video recording, an app log
- * capture, a coalesced event log, a HAR network log, or iOS app performance
- * samples. Returned by the director's
+ * capture, a coalesced event log, a HAR network log, app performance samples,
+ * or an Android battery estimate. Returned by the director's
  * GET /v1/{ios,android}_instances/{id}/session_artifacts endpoint, optionally
  * narrowed with its kind query parameter.
  */
@@ -150,4 +156,89 @@ export interface PerformanceSample {
    * up to roughly, not exactly, the app's `cpuPercent`.
    */
   topThreads?: PerformanceThread[];
+}
+
+/**
+ * An Android instance's estimated battery use over the second before `ts`, delivered live by
+ * `streamBatteryEstimate` and saved one per line in a `battery` capture. An emulator draws no battery, so nothing is measured: the instance
+ * prices the time each part was in use with the power figures of a reference phone, the way a
+ * phone fills its own battery screen. Android's battery accounting prices the screen, camera,
+ * audio and video. The instance estimates the CPU by running each thread's work as the phone's
+ * scheduler would, Wi-Fi from the bytes moved, and GPS from its time in use.
+ */
+export interface BatterySample {
+  /** Epoch milliseconds, same clock as SessionLogLine. */
+  ts: number;
+
+  /**
+   * When the estimate started, in epoch milliseconds; the used figures count from it. In a saved
+   * `battery` capture it is the capture's start instead, so the figures count from zero there.
+   */
+  startedAt: number;
+
+  /** The reference phone, such as `Pixel 7`. */
+  device: string;
+
+  /** The reference phone's battery capacity. */
+  capacityMilliampHours: number;
+
+  /** Average current over the second, the sum of `parts`. */
+  drawMilliamps: number;
+
+  /** Charge used since `startedAt`. */
+  usedMilliampHours: number;
+
+  /** `usedMilliampHours` as a share of the capacity. */
+  usedPercent: number;
+
+  /**
+   * Each part's draw in milliamps, such as `screen`, `cpu`, `wifi`, `camera`, `audio`, `video`,
+   * `gps`, `wakelock` for the awake time apps keep a phone with its screen off from sleeping, and
+   * `idle` for what the phone draws just by being on. Parts that drew nothing are left out, and
+   * `cpu` is absent on a host whose CPU speed has not been measured.
+   */
+  parts: Record<string, number>;
+
+  /**
+   * The share of the second's CPU work the reference phone could not have done in that time, so
+   * the phone would have fallen behind. Absent when the phone keeps up.
+   */
+  cpuOverloadPercent?: number;
+
+  /**
+   * True when the battery was on a charger, which a test can set with `dumpsys battery`. A phone on
+   * its charger draws from the charger, so the second used no battery. Absent off the charger.
+   */
+  onCharger?: boolean;
+
+  /**
+   * Every app that has used battery since `startedAt`, the most used first. The baseline and the
+   * system's own work are the device's, so the apps never add up to the whole.
+   */
+  apps: BatteryApp[];
+}
+
+/** One app's share of a {@link BatterySample}. Packages that share a UID share one entry. */
+export interface BatteryApp {
+  uid: number;
+
+  packages: string[];
+
+  /** Whether the app was on screen at the sample. */
+  foreground: boolean;
+
+  /** The app's average current over the second, the sum of `parts`. */
+  drawMilliamps: number;
+
+  /** Charge the app used since the estimate started. */
+  usedMilliampHours: number;
+
+  /** `usedMilliampHours` as a share of the capacity. */
+  usedPercent: number;
+
+  /** The part of `usedMilliampHours` the app used while it was not on screen. */
+  backgroundMilliampHours: number;
+
+  /** Each part's draw in milliamps, named as in {@link BatterySample.parts}, without `idle`. */
+  parts: Record<string, number>;
 }

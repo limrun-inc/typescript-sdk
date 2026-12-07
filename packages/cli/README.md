@@ -601,6 +601,29 @@ lim android create --perf --persist-ttl 24h
 lim android perf-captures
 ```
 
+`lim android perf --battery` estimates battery use instead: how much of a
+reference phone's battery the whole instance would have used, split by part
+such as screen, CPU and Wi-Fi. An emulator draws no battery, so the figures
+price the time each part was in use with the power figures the phone ships.
+The estimate runs from the instance's start, and apps see a full battery off
+its charger. Time a test spends with a charger set through `dumpsys battery`
+uses no battery.
+
+```bash
+# Read what the last 2 minutes used
+lim android perf --battery --since 2m
+
+# Stream the draw and its biggest parts once a second (Ctrl+C to stop)
+lim android perf --battery --follow
+
+# List the battery files saved beside each `lim android create --perf` capture
+lim android perf-captures --battery
+```
+
+A saved battery file counts from its capture's start, not from the instance's
+start, so its last line holds what the whole capture used, and each app's
+share.
+
 #### Video Recording
 
 On iOS, recordings include touch ripples and drag trails by default. Use
