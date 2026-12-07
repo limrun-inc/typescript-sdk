@@ -110,6 +110,7 @@ export default class XcodeBuild extends BaseCommand {
     ...secretEnvFlags,
     ...secretFileFlags,
     ...BaseCommand.permissionFlags,
+    ...BaseCommand.tunnelFlags,
     ...xcodeProjectFlags,
     ...syncFlags,
     id: Flags.string({
