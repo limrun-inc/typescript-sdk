@@ -509,7 +509,6 @@ export function startDaemonServer(): void {
           break;
 
         case 'perform-actions': {
-          if (type !== 'ios') throw new Error('perform-actions is only supported on iOS instances');
           const timeoutMs = typeof args[1] === 'number' ? args[1] : undefined;
           result = await (client as any).performActions(
             args[0],
