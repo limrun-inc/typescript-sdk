@@ -58,6 +58,9 @@
       "target": "./dist/command-index.js",
       "identifier": "COMMANDS"
     },
+    "hooks": {
+      "finally": "./dist/hooks/finally"
+    },
     "topicSeparator": " ",
     "topics": {
       "support": {

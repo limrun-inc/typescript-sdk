@@ -3,22 +3,27 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  captureTelemetry,
+  buildTelemetryRequest,
+  captureTelemetryInBackground,
   getOrCreateInstallationId,
+  telemetryDisabled,
   sanitizeTelemetryProperties,
-  telemetryIntentForCommand,
 } from './telemetry';
+import { sendTelemetryRequest } from './telemetry-send';
 
 const UUID = '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8';
 
 describe('CLI telemetry', () => {
   let tempDir: string;
   let previousDisableTelemetry: string | undefined;
+  let previousDoNotTrack: string | undefined;
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-telemetry-test-'));
     previousDisableTelemetry = process.env['LIM_DISABLE_TELEMETRY'];
+    previousDoNotTrack = process.env['DO_NOT_TRACK'];
     delete process.env['LIM_DISABLE_TELEMETRY'];
+    delete process.env['DO_NOT_TRACK'];
   });
 
   afterEach(() => {
@@ -28,6 +33,7 @@ describe('CLI telemetry', () => {
     } else {
       process.env['LIM_DISABLE_TELEMETRY'] = previousDisableTelemetry;
     }
+    if (previousDoNotTrack !== undefined) process.env['DO_NOT_TRACK'] = previousDoNotTrack;
   });
 
   it('persists one stable random installation ID', () => {
@@ -43,72 +49,44 @@ describe('CLI telemetry', () => {
     });
   });
 
-  it('is a no-op when configuration is unavailable or telemetry is disabled', async () => {
-    const fetcher = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
+  it('builds no request when configuration is unavailable or telemetry is disabled', () => {
     const filePath = path.join(tempDir, 'telemetry.json');
 
-    await expect(captureTelemetry('cli_auth_started', {}, { fetcher, filePath })).resolves.toBe(false);
+    expect(buildTelemetryRequest('cli_auth_started', {}, { filePath })).toBeUndefined();
     process.env['LIM_DISABLE_TELEMETRY'] = '1';
-    await expect(
-      captureTelemetry(
+    expect(
+      buildTelemetryRequest(
         'cli_auth_started',
         {},
-        {
-          endpoint: 'https://us.i.posthog.com',
-          projectKey: 'phc_public',
-          fetcher,
-          filePath,
-        },
+        { endpoint: 'https://us.i.posthog.com', projectKey: 'phc_public', filePath },
       ),
-    ).resolves.toBe(false);
-
-    expect(fetcher).not.toHaveBeenCalled();
+    ).toBeUndefined();
     expect(fs.existsSync(filePath)).toBe(false);
   });
+
+  const request = { url: 'https://us.i.posthog.com/capture/', body: '{}' };
 
   it('fails open on network errors', async () => {
     const fetcher = jest
       .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
       .mockRejectedValue(new Error('offline'));
 
-    await expect(
-      captureTelemetry(
-        'skills_install_started',
-        { entrypoint: 'skills_command' },
-        {
-          endpoint: 'https://us.i.posthog.com',
-          projectKey: 'phc_public',
-          fetcher,
-          installationId: UUID,
-        },
-      ),
-    ).resolves.toBe(false);
+    await expect(sendTelemetryRequest(request, { fetcher })).resolves.toBe(false);
   });
 
   it('bounds delivery even when the network call never settles', async () => {
+    // Like fetch, the request settles only when its signal aborts it.
     const fetcher = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(
-      () => new Promise<Response>(() => {}),
+      (_url, init) =>
+        new Promise<Response>(
+          (_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        ),
     );
 
-    await expect(
-      captureTelemetry(
-        'build_requested',
-        { build_system: 'xcode' },
-        {
-          endpoint: 'https://us.i.posthog.com',
-          projectKey: 'phc_public',
-          fetcher,
-          installationId: UUID,
-          timeoutMs: 5,
-        },
-      ),
-    ).resolves.toBe(false);
+    await expect(sendTelemetryRequest(request, { fetcher, timeoutMs: 5 })).resolves.toBe(false);
   });
 
-  it('redacts sensitive names and values while preserving coarse properties', async () => {
-    const fetcher = jest
-      .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
-      .mockResolvedValue(new Response(null, { status: 200 }));
+  it('redacts sensitive names and values while preserving coarse properties', () => {
     const properties = sanitizeTelemetryProperties({
       entrypoint: 'onboarding',
       skill_count: 2,
@@ -121,28 +99,19 @@ describe('CLI telemetry', () => {
 
     expect(properties).toEqual({ entrypoint: 'onboarding', skill_count: 2 });
 
-    await captureTelemetry(
-      'instance_create_requested',
-      {
-        ...properties,
-        organization_tid: 'org_123',
-      },
-      {
-        endpoint: 'https://us.i.posthog.com',
-        projectKey: 'phc_public',
-        fetcher,
-        installationId: UUID,
-      },
+    const built = buildTelemetryRequest(
+      'cli_command_completed',
+      { ...properties, organization_tid: 'org_123' },
+      { endpoint: 'https://us.i.posthog.com', projectKey: 'phc_public', installationId: UUID },
     );
 
-    const [, init] = fetcher.mock.calls[0]!;
-    const body = JSON.parse(String(init?.body)) as {
+    const body = JSON.parse(built!.body) as {
       api_key: string;
       event: string;
       properties: Record<string, unknown>;
     };
     expect(body.api_key).toBe('phc_public');
-    expect(body.event).toBe('instance_create_requested');
+    expect(body.event).toBe('cli_command_completed');
     expect(body.properties).toMatchObject({
       distinct_id: UUID,
       schema_version: 1,
@@ -178,36 +147,32 @@ describe('CLI telemetry', () => {
     });
   });
 
-  it('reduces create and build command hooks to high-level intent', () => {
-    expect(
-      telemetryIntentForCommand('ios:create', {
-        region: 'private-region-value',
-        xcode: true,
-        'reuse-if-exists': true,
-        install: ['/Users/alice/private.ipa'],
-      }),
-    ).toEqual({
-      event: 'instance_create_requested',
-      properties: {
-        platform: 'ios',
-        create_kind: 'ios_with_xcode',
-        region_selected: true,
-        reuse_requested: true,
-      },
-    });
-    expect(
-      telemetryIntentForCommand('xcode:build', {
-        id: 'sandbox_secret',
-        path: '/Users/alice/private-project',
-        detach: true,
-      }),
-    ).toEqual({
-      event: 'build_requested',
-      properties: {
-        build_system: 'xcode',
-        detached: true,
-        explicit_target: true,
-      },
-    });
+  it('honors DO_NOT_TRACK except when it says tracking is allowed', () => {
+    expect(telemetryDisabled({ DO_NOT_TRACK: '1' })).toBe(true);
+    expect(telemetryDisabled({ DO_NOT_TRACK: 'true' })).toBe(true);
+    expect(telemetryDisabled({ DO_NOT_TRACK: '0' })).toBe(false);
+    expect(telemetryDisabled({ DO_NOT_TRACK: 'false' })).toBe(false);
+    expect(telemetryDisabled({})).toBe(false);
+  });
+
+  it('sends from a detached process that carries the prepared request', () => {
+    const previousKey = process.env['LIM_POSTHOG_PROJECT_KEY'];
+    process.env['LIM_POSTHOG_PROJECT_KEY'] = 'phc_public';
+    const child = { on: jest.fn(), unref: jest.fn() };
+    const spawner = jest.fn(() => child);
+    try {
+      captureTelemetryInBackground('cli_command_completed', { operation: 'ios tap' }, spawner as never);
+      expect(spawner).toHaveBeenCalledTimes(1);
+      const [, , options] = spawner.mock.calls[0] as unknown as [string, string[], any];
+      const request = JSON.parse(options.env.LIM_TELEMETRY_REQUEST);
+      expect(JSON.parse(request.body)).toMatchObject({
+        event: 'cli_command_completed',
+        properties: { operation: 'ios tap' },
+      });
+      expect(child.unref).toHaveBeenCalled();
+    } finally {
+      if (previousKey === undefined) delete process.env['LIM_POSTHOG_PROJECT_KEY'];
+      else process.env['LIM_POSTHOG_PROJECT_KEY'] = previousKey;
+    }
   });
 });

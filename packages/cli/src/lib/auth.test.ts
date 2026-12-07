@@ -52,9 +52,7 @@ describe('CLI browser authentication telemetry', () => {
           organizationId: 'org_123',
         }),
       );
-    const telemetry = jest
-      .fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>()
-      .mockResolvedValue(true);
+    const telemetry = jest.fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>();
     const configWriter = jest.fn();
 
     await loginWithOptions({
@@ -87,9 +85,7 @@ describe('CLI browser authentication telemetry', () => {
     const fetcher = jest
       .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
       .mockResolvedValue(jsonResponse(500, { message: 'database down' }));
-    const telemetry = jest
-      .fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>()
-      .mockResolvedValue(true);
+    const telemetry = jest.fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>();
 
     await expect(
       loginWithOptions({
