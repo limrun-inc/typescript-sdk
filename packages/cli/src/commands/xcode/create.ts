@@ -131,7 +131,8 @@ export default class XcodeCreate extends BaseCommand {
       if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
-      if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      const tunnel = this.autoCreateTunnel();
+      if (tunnel) params.spec!.tunnel = tunnel;
 
       if (flags['display-name'] || labels) {
         params.metadata = {};

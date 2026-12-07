@@ -84,6 +84,7 @@ export default class GradleCreate extends BaseCommand {
         ...(labels && { labels }),
       };
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
+      const tunnel = this.autoCreateTunnel();
       const params: GradleInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -100,7 +101,7 @@ export default class GradleCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
-          ...(flags.tunnel && { tunnel: flags.tunnel }),
+          ...(tunnel && { tunnel }),
           ...(snapshot ? { snapshot } : {}),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),

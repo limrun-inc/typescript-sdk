@@ -738,7 +738,7 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
-    const tunnel = this.autoCreateXcodeTunnel(providedId);
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'standalone';
@@ -799,7 +799,7 @@ export abstract class BaseCommand extends Command {
       );
     }
 
-    const tunnel = this.autoCreateXcodeTunnel(providedId);
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'simulator-backed';
@@ -888,7 +888,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createSimulatorBackedXcodeInstance();
-    this.info(`No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -934,17 +938,17 @@ export abstract class BaseCommand extends Command {
     return this.trimmedFlag('inactivity-timeout');
   }
 
-  /** Creation-time private tunnel requested by build commands such as xcode build. */
-  private autoCreateTunnel(): string | undefined {
+  /** Creation-time private tunnel requested by commands such as xcode create and xcode build. */
+  protected autoCreateTunnel(): string | undefined {
     return this.trimmedFlag('tunnel');
   }
 
-  /** --tunnel for an Xcode command; an instance it names explicitly already has its tunnel. */
-  private autoCreateXcodeTunnel(providedId: string | undefined): string | undefined {
+  /** --tunnel for a command that creates a missing instance; one named explicitly keeps its tunnel. */
+  private creationTunnel(type: 'xcode' | 'gradle', providedId: string | undefined): string | undefined {
     const tunnel = this.autoCreateTunnel();
-    if (tunnel && (providedId || envInstanceTarget('xcode'))) {
+    if (tunnel && (providedId || envInstanceTarget(type))) {
       throw new Error(
-        '--tunnel applies at instance creation and cannot be combined with --id or LIM_XCODE_INSTANCE_URL.',
+        `--tunnel applies at instance creation and cannot be combined with --id or LIM_${type.toUpperCase()}_INSTANCE_URL.`,
       );
     }
     return tunnel;
@@ -1851,12 +1855,7 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
-    const tunnel = this.autoCreateTunnel();
-    if (tunnel && (providedId || envInstanceTarget('gradle'))) {
-      throw new Error(
-        '--tunnel applies at instance creation and cannot be combined with --id or LIM_GRADLE_INSTANCE_URL.',
-      );
-    }
+    const tunnel = this.creationTunnel('gradle', providedId);
 
     const target = this.tryResolveGradleTarget(providedId);
     // Uploads keep the selected workspace; permissions do not select an instance.
