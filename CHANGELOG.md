@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.88.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.0...v0.88.1) (2026-12-07)
+
+
+### Features
+
+* **cli:** lim run ios|macos [--id], with a macOS flow ([#801](https://github.com/limrun-inc/typescript-sdk/issues/801)) ([f7aaeae](https://github.com/limrun-inc/typescript-sdk/commit/f7aaeaed47fad26b005e1c7c2acfc82bd55e887b))
+* **macos:** read and act on a Mac's element tree ([#879](https://github.com/limrun-inc/typescript-sdk/issues/879)) ([2339db1](https://github.com/limrun-inc/typescript-sdk/commit/2339db1890a3c04870bf656f254c7ec9f7dcb3e3))
+
+
+### Chores
+
+* **cli:** release 0.73.0 with SDK 0.88.0 ([431f5d9](https://github.com/limrun-inc/typescript-sdk/commit/431f5d9a845d3d4dade637e3d617c6ac2115b280))
+* release 0.88.1 ([#886](https://github.com/limrun-inc/typescript-sdk/issues/886)) ([84b8e0d](https://github.com/limrun-inc/typescript-sdk/commit/84b8e0d859377d6ce39c124ed83ba35889e95deb))
+
 ## [0.88.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.87.0...v0.88.0) (2026-12-07)
 
 
