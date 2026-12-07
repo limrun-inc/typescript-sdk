@@ -871,9 +871,11 @@ lim xcode build . --tunnel corp-network
 `lim xcode create`, `build`, `test`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes
 ready once the tunnel attaches, and `build`, `test`, `sync`, and `run` reuse the last sandbox only when it
 names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy that
-`HTTPS_PROXY` names, which git, Swift package dependencies cloned over Git, CocoaPods, and curl use. Swift
-package binary targets and registries download through URLSession, which ignores that variable on macOS,
-so they do not reach the tunnel. A proxy that your build sets itself takes precedence.
+`HTTP_PROXY` and `HTTPS_PROXY` name, which git over HTTP(S), Swift packages cloned that way, CocoaPods, and
+curl use. Swift package binary targets and registries download through URLSession, which ignores those
+variables on macOS, so they do not reach the tunnel; neither do git over SSH, other raw TCP, or the
+tunnel's `localhost` routes. The simulator that `--ios` attaches is not on the tunnel. A proxy that your
+build sets itself takes precedence.
 
 ### Disk snapshots
 
