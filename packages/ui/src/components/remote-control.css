@@ -376,6 +376,17 @@
     visibility: visible;
   }
 }
+.rc-foldable .rc-duo-physical span {
+  border-color: #1c1e21;
+  background: linear-gradient(90deg, #222428, #565a60 40%, #2b2e32);
+}
+.rc-foldable-camera {
+  position: absolute;
+  border-radius: 50%;
+  background: #030407;
+  transform: translate(-50%, 0);
+  pointer-events: none;
+}
 .rc-duo .rc-duo-physical {
   position: absolute;
   z-index: 2;

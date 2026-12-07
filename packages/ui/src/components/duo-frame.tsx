@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createDuoModel } from './duo-model';
+import { createFoldableModel } from './foldable-model';
 import type { RemoteControlModel } from './remote-control';
 import { createDeviceStage, useStageView, type StageLighting } from './device-stage';
 import { duoFoldAngle } from './duo-fold-timing';
@@ -18,6 +19,8 @@ import {
 } from '../core/duo';
 
 export interface DuoFrameProps {
+  /** The Android foldable streams one display at a time on one track, already rotated. */
+  variant?: 'iphone-duo' | 'android-foldable';
   watchOnly?: boolean;
   /** The prepared Duo appearance to draw over the built-in body. */
   model?: RemoteControlModel;
@@ -35,6 +38,8 @@ export interface DuoFrameProps {
 }
 
 type View = 'front' | 'book' | 'table' | 'back';
+
+const TURNS: Record<DuoOrientation, number> = { portrait: 0, 'landscape-left': 1, pud: 2, 'landscape-right': 3 };
 
 const LIGHTING: StageLighting = {
   environment: 0.4,
@@ -108,7 +113,12 @@ export default function DuoFrame(props: DuoFrameProps) {
     }
 
     let disposed = false;
-    const model = createDuoModel(outerTexture, innerTexture, stage.environment);
+    const foldable =
+      props.variant === 'android-foldable' ?
+        createFoldableModel(outerTexture, innerTexture, stage.environment)
+      : undefined;
+    const model = foldable ?? createDuoModel(outerTexture, innerTexture, stage.environment);
+    if (foldable) for (const texture of [outerTexture, innerTexture]) texture.center.set(0.5, 0.5);
     const { device } = model;
     // A load that outlives this effect, for a frame since rebuilt or gone, reports nothing.
     if (props.model)
@@ -326,6 +336,17 @@ export default function DuoFrame(props: DuoFrameProps) {
         : duoFoldAngle(foldFrom, foldTarget, (time - foldStartedAt) / 1000);
       if (Math.abs(renderedAngle - angleRef.current) < 0.001) renderedAngle = angleRef.current;
       model.setAngle(renderedAngle);
+      if (foldable) {
+        const { displays, orientation } = latest.current.state;
+        foldable.setActiveDisplays(
+          displays.some((d) => d.id === 'outer' && d.active),
+          displays.some((d) => d.id === 'inner' && d.active),
+        );
+        // Android rotates the stream itself; turn it back onto the native panel.
+        const rotation = (-(TURNS[orientation] ?? 0) * Math.PI) / 2;
+        outerTexture.rotation = rotation;
+        innerTexture.rotation = rotation;
+      }
       // Closed view presents the cover; intermediate poses retain depth and true occlusion.
       const closed = 1 - THREE.MathUtils.smoothstep(renderedAngle, 15, 110);
       const baseYaw = (closed * Math.PI) / 2 + (viewRef.current === 'back' ? Math.PI : 0);
@@ -409,7 +430,7 @@ export default function DuoFrame(props: DuoFrameProps) {
       innerTexture.dispose();
       stage.dispose();
     };
-  }, [props.outer, props.inner, props.model]);
+  }, [props.outer, props.inner, props.model, props.variant]);
 
   return (
     <div className="rc-duo">
@@ -419,7 +440,11 @@ export default function DuoFrame(props: DuoFrameProps) {
         data-position-locked={positionLocked}
         tabIndex={0}
         role="application"
-        aria-label="iPhone Duo simulator. Touch the screen to control iOS. Drag the frame or background to rotate when position is unlocked."
+        aria-label={
+          props.variant === 'android-foldable' ?
+            'Android foldable emulator. Touch the screen to control Android. Drag the frame or background to rotate when position is unlocked.'
+          : 'iPhone Duo simulator. Touch the screen to control iOS. Drag the frame or background to rotate when position is unlocked.'
+        }
         onKeyDown={props.onKeyDown}
         onKeyUp={props.onKeyUp}
       >
@@ -487,7 +512,7 @@ export default function DuoFrame(props: DuoFrameProps) {
           aria-pressed={positionLocked}
           title={
             positionLocked ?
-              'Position is locked. Screen touches still control iOS.'
+              'Position is locked. Screen touches still control the device.'
             : 'Drag the frame or background to rotate. Alt-drag rotates from the screen.'
           }
           onClick={() => setPositionLocked(!positionLocked)}
