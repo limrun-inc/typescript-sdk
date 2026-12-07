@@ -156,6 +156,34 @@ export type InstanceClient = {
    */
   openUrl: (url: string) => Promise<OpenUrlResult>;
   /**
+   * Run a sequence of actions in order inside the instance, without a client
+   * round trip between steps. On the first failing action the batch stops and
+   * this method rejects with that action's error message. On success it
+   * resolves with one result per submitted action.
+   *
+   * Besides the single-action commands (`tap`, `setText`, `pressKey`,
+   * `scrollScreen`, `scrollElement`, `openUrl`) this accepts:
+   * - `wait` for delays between actions,
+   * - raw touches (`touchDown`/`touchMove`/`touchUp`) for drags, swipes,
+   *   long presses and two-finger gestures such as pinch.
+   *
+   * A touch left down at the end of a batch stays down for the next batch from
+   * the same connection, and is cancelled when that connection closes or a
+   * later action in its batch fails. Taps, scrolls and a `setText` that taps
+   * its target are refused while a touch is down.
+   *
+   * The default timeout grows with the batch (sum of `wait` durations, plus 2s
+   * per action, plus a 30s base). Pass `options.timeoutMs` to override.
+   *
+   * @param actions The actions to run in order.
+   * @param options.timeoutMs Custom client-side timeout in milliseconds.
+   * @throws If any action fails. Later actions do not run.
+   */
+  performActions: (
+    actions: PerformAction[],
+    options?: { timeoutMs?: number },
+  ) => Promise<PerformActionsResult>;
+  /**
    * Launch an installed app by package name.
    *
    * Pass `onExit` to be notified when the app shuts down. The callback receives
@@ -677,6 +705,54 @@ export type OpenUrlResult = {
   url: string;
 };
 
+/**
+ * One raw touch step in a {@link InstanceClient.performActions} batch, in
+ * device pixels like {@link InstanceClient.tap}. Add `x2` and `y2` for a second
+ * finger and keep the finger count the same from `touchDown` to `touchUp`.
+ */
+export type TouchPoint = {
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+};
+
+/**
+ * A single action in a {@link InstanceClient.performActions} batch. The `type`
+ * names the matching single-action command and takes the same fields.
+ *
+ * Touch steps are deliberately unpaired so callers can build their own
+ * gestures: a long press is `touchDown`, `wait`, `touchUp`; a drag adds
+ * `touchMove` steps with `wait`s between them.
+ */
+export type PerformAction =
+  | ({ type: 'tap' } & AndroidElementTarget)
+  | ({ type: 'setText'; text: string } & AndroidElementTarget)
+  | { type: 'pressKey'; key: string; modifiers?: string[] }
+  | { type: 'scrollScreen'; direction: ScrollDirection; amount?: number }
+  | ({ type: 'scrollElement'; direction: ScrollDirection; amount?: number } & AndroidElementTarget)
+  | { type: 'openUrl'; url: string }
+  | { type: 'wait'; durationMs: number }
+  | ({ type: 'touchDown' } & TouchPoint)
+  | ({ type: 'touchMove' } & TouchPoint)
+  | ({ type: 'touchUp' } & TouchPoint);
+
+/**
+ * The result of one action in a {@link InstanceClient.performActions} batch.
+ * `payload` holds what the matching single-action command returns, such as
+ * the tapped point for `tap`. `error` is set on the action that failed.
+ */
+export type PerformActionResult = {
+  type: PerformAction['type'];
+  payload?: Record<string, unknown>;
+  error?: { code?: string; message?: string; retriable?: boolean };
+};
+
+/** One result per submitted action, in order. */
+export type PerformActionsResult = {
+  results: PerformActionResult[];
+};
+
 export type LaunchAppMode = 'ForegroundIfRunning' | 'RelaunchIfRunning';
 
 /**
@@ -906,6 +982,13 @@ type ScrollElementResultMessage = {
   error?: CommandError;
 };
 
+type PerformActionsResultMessage = {
+  type: 'performActionsResult';
+  id: string;
+  payload?: PerformActionsResult;
+  error?: CommandError;
+};
+
 type OpenUrlResultMessage = {
   type: 'openUrlResult';
   id: string;
@@ -1065,6 +1148,7 @@ type StopPerformanceCaptureResultMessage = {
 };
 
 type KnownCommandResultMessage =
+  | PerformActionsResultMessage
   | ScreenshotResultMessage
   | GetElementTreeResultMessage
   | FindElementResultMessage
@@ -1111,6 +1195,7 @@ type CommandRequestMap = {
   scrollScreen: { direction: ScrollDirection; amount?: number };
   scrollElement: AndroidElementTarget & { direction: ScrollDirection; amount?: number };
   openUrl: { url: string };
+  performActions: { actions: PerformAction[] };
   launchApp: { packageName: string; mode?: LaunchAppMode; execId?: string };
   terminateApp: { packageName: string };
   watchApp: { packageName: string; execId: string };
@@ -1147,6 +1232,7 @@ type CommandResultMap = {
   scrollScreen: ScrollResult;
   scrollElement: ScrollResult;
   openUrl: OpenUrlResult;
+  performActions: PerformActionsResult;
   launchApp: LaunchAppResult;
   terminateApp: { packageName?: string };
   watchApp: { packageName?: string };
@@ -1335,6 +1421,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'scrollScreenResult':
         case 'scrollElementResult':
         case 'openUrlResult':
+        case 'performActionsResult':
         case 'launchAppResult':
         case 'terminateAppResult':
         case 'watchAppResult':
@@ -1617,6 +1704,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             scrollScreen,
             scrollElement,
             openUrl,
+            performActions,
             launchApp,
             terminateApp,
             listApps,
@@ -1743,6 +1831,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return {
         url: typeof result.url === 'string' ? result.url : url,
       };
+    };
+
+    const performActions = async (
+      actions: PerformAction[],
+      options?: { timeoutMs?: number },
+    ): Promise<PerformActionsResult> => {
+      // Waits make the batch arbitrarily long, so the timeout grows with it.
+      const waitMs = actions.reduce((acc, a) => acc + (a.type === 'wait' ? Math.max(0, a.durationMs) : 0), 0);
+      const timeoutMs = options?.timeoutMs ?? 30_000 + waitMs + actions.length * 2_000;
+      const result = await sendRequest('performActions', { actions }, timeoutMs);
+      return { results: result.results ?? [] };
     };
 
     /**

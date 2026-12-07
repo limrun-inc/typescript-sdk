@@ -784,6 +784,13 @@ lim android press-key enter
 lim android scroll down --amount 500
 lim android scroll down --resource-id com.example:id/list --amount 500
 
+# Batch actions and raw touches: a drag, then a long press
+lim android perform --action type=touchDown,x=540,y=1600 --action type=wait,durationMs=100 \
+  --action type=touchMove,x=540,y=600 --action type=touchUp,x=540,y=600
+lim android perform --action type=touchDown,x=540,y=1200 --action type=wait,durationMs=800 \
+  --action type=touchUp,x=540,y=1200
+lim android perform --file ./actions.yaml
+
 # UI inspection
 lim android element-tree
 
