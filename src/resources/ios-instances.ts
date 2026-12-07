@@ -4,6 +4,7 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import type { IosInstanceSnapshot, IosSnapshotConfig } from '../ios-snapshot';
 
 export class IosInstances extends APIResource {
   /**
@@ -11,7 +12,22 @@ export class IosInstances extends APIResource {
    */
   create(params: IosInstanceCreateParams, options?: RequestOptions): APIPromise<IosInstance> {
     const { reuseIfExists, wait, ...body } = params;
-    return this._client.post('/v1/ios_instances', { query: { reuseIfExists, wait }, body, ...options });
+    let request: typeof body = body;
+    if (body.spec?.snapshot !== undefined) {
+      const { snapshot, deviceState, ...spec } = body.spec;
+      if (deviceState !== undefined) {
+        throw new Error('Use either spec.snapshot or the legacy spec.deviceState, not both.');
+      }
+      // The wire field keeps its original name so new clients work with every server.
+      request = { ...body, spec: { ...spec, deviceState: snapshot } };
+    }
+    return this._client
+      .post<IosInstance>('/v1/ios_instances', { query: { reuseIfExists, wait }, body: request, ...options })
+      ._thenUnwrap((instance) =>
+        instance.status?.deviceState ?
+          { ...instance, status: { ...instance.status, snapshot: instance.status.deviceState } }
+        : instance,
+      );
   }
 
   /**
@@ -147,10 +163,13 @@ export namespace IosInstance {
     targetHttpPortUrlPrefix?: string;
 
     /**
-     * How the restore of `spec.deviceState` went. Present only on the create
-     * response; get and list do not carry it.
+     * How the restore of `spec.snapshot` went and what the save will do. Present only
+     * on the create response; get and list do not carry it.
      */
-    deviceState?: Status.DeviceState;
+    snapshot?: IosInstanceSnapshot;
+
+    /** @deprecated Use snapshot instead. */
+    deviceState?: IosInstanceSnapshot;
 
     /**
      * Machine-readable reason for instance termination. Present when state is
@@ -170,48 +189,8 @@ export namespace IosInstance {
   }
 
   export namespace Status {
-    export interface DeviceState {
-      restore: DeviceState.Restore;
-      save: DeviceState.Save;
-    }
-
-    export namespace DeviceState {
-      export interface Restore {
-        /**
-         * `restored` applied the saved state. `empty` found nothing under the key, so the
-         * simulator starts clean and the save creates the snapshot. `failed` leaves the
-         * instance ready with saving disabled, because the restore may have left partial
-         * state. `pending` has not finished; in client mode it stays pending until the
-         * caller reports the restore done.
-         */
-        phase: 'pending' | 'restored' | 'empty' | 'failed';
-
-        /**
-         * Client restore mode only: pass it to the simulator's `importDeviceState`
-         * command. An empty string means nothing is saved. It is a presigned URL, so
-         * do not log it.
-         */
-        downloadUrl?: string;
-
-        reason?: string;
-
-        message?: string;
-      }
-
-      export interface Save {
-        /**
-         * `idle` saves when the instance is deleted. `disabled` means no key is set or the
-         * restore did not succeed. The other phases appear while the instance is deleted.
-         */
-        phase: 'disabled' | 'idle' | 'requested' | 'saved' | 'skipped' | 'failed' | 'timed_out';
-
-        reason?: string;
-
-        message?: string;
-
-        sizeBytes?: number;
-      }
-    }
+    /** @deprecated Use IosInstanceSnapshot instead. */
+    export type DeviceState = IosInstanceSnapshot;
   }
 }
 
@@ -276,12 +255,13 @@ export namespace IosInstanceCreateParams {
     clues?: Array<Spec.Clue>;
 
     /**
-     * Restores the simulator snapshot saved under this key and saves back to it when
-     * the instance is deleted. A snapshot holds installed user apps, their data, app
-     * group containers, the keychain and supported privacy permissions. Keys are shared
-     * by the whole organization and the last save wins.
+     * Simulator snapshot to restore at creation and save at termination. Omitted means
+     * the simulator starts clean and saves nothing.
      */
-    deviceState?: Spec.DeviceState;
+    snapshot?: IosSnapshotConfig;
+
+    /** @deprecated Use snapshot instead. */
+    deviceState?: IosSnapshotConfig;
 
     /**
      * Keeps this app in the foreground after it is first observed there. This does not
@@ -387,21 +367,8 @@ export namespace IosInstanceCreateParams {
   }
 
   export namespace Spec {
-    export interface DeviceState {
-      /**
-       * Snapshot key, up to 128 characters: a letter or digit, followed by letters,
-       * digits or `._-@:+`. A new key starts clean and the first save creates it.
-       */
-      key: string;
-
-      /**
-       * `server` (the default) restores before the instance becomes ready. `client`
-       * returns `status.deviceState.restore.downloadUrl` and leaves the restore to the
-       * caller, who must then call `POST /v1/ios_instances/{id}/device_state/ready`
-       * before the instance can save.
-       */
-      restoreMode?: 'server' | 'client';
-    }
+    /** @deprecated Use IosSnapshotConfig instead. */
+    export type DeviceState = IosSnapshotConfig;
 
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation' | 'OSVersion';

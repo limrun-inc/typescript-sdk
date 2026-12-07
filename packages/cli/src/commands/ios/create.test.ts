@@ -97,11 +97,11 @@ test('--snapshot-key restores and saves the simulator under that key', async () 
   create.mockResolvedValue({
     metadata: { id: 'ios_test' },
     spec: { region: 'eu-north1' },
-    status: { state: 'ready', deviceState: { restore: { phase: 'restored' }, save: { phase: 'idle' } } },
+    status: { state: 'ready', snapshot: { restore: { phase: 'restored' }, save: { phase: 'idle' } } },
   });
   await command.run();
   expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ spec: { role: { permissions: [] }, deviceState: { key: 'myapp-main' } } }),
+    expect.objectContaining({ spec: { role: { permissions: [] }, snapshot: { key: 'myapp-main' } } }),
   );
   expect(command.info).toHaveBeenCalledWith('  Simulator snapshot myapp-main: restored');
 });
@@ -114,7 +114,7 @@ test('warns when the simulator snapshot cannot save', async () => {
     spec: { region: 'eu-north1' },
     status: {
       state: 'ready',
-      deviceState: {
+      snapshot: {
         restore: { phase: 'failed', message: 'iOS version mismatch' },
         save: { phase: 'disabled' },
       },
@@ -125,10 +125,10 @@ test('warns when the simulator snapshot cannot save', async () => {
   expect(command.warn).toHaveBeenCalledWith(expect.stringContaining('previous snapshot stays'));
 });
 
-test('omits deviceState without --snapshot-key', async () => {
+test('omits the snapshot without --snapshot-key', async () => {
   const { command, create } = setup({});
   await command.run();
-  expect(create.mock.calls[0][0].spec).not.toHaveProperty('deviceState');
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('snapshot');
 });
 
 test('--xcode-snapshot-key needs --xcode', async () => {
@@ -161,7 +161,7 @@ test('--xcode-snapshot-key sets the Xcode sandbox snapshot, not the simulator on
   Object.assign(command.client, { xcodeInstances: { create: xcodeCreate } });
   command.client.iosInstances.delete = jest.fn();
   await expect(command.run()).rejects.toThrow('stop after the Xcode create request');
-  expect(create.mock.calls[0][0].spec).not.toHaveProperty('deviceState');
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('snapshot');
   expect(xcodeCreate.mock.calls[0][0].spec.cache).toEqual({ key: 'build-main' });
 });
 

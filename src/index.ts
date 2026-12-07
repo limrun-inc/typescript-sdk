@@ -276,6 +276,14 @@ export {
   type XcodeSnapshotFollowTarget,
 } from './xcode-snapshot';
 export {
+  type IosSnapshotConfig,
+  type IosInstanceSnapshot,
+  type IosSnapshotRestoreStatus,
+  type IosSnapshotSaveStatus,
+  type IosSnapshotRestorePhase,
+  type IosSnapshotSavePhase,
+} from './ios-snapshot';
+export {
   followGradleSnapshot,
   isGradleRestoreTerminal,
   isGradleSaveTerminal,
