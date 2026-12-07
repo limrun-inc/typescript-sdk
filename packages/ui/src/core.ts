@@ -11,6 +11,7 @@ export type {
   RemoteControlConnectionState,
   ImperativeKeyboardEvent,
   ScreenshotData,
+  ScreenshotOptions,
   MicrophoneState,
   CameraStreamStats,
 } from './core/stream-types';

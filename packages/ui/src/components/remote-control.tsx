@@ -11,6 +11,7 @@ import {
 import { MACBOOK, MACBOOK_EXTRA_HEIGHT, MACBOOK_SCREEN_RAISE, MACBOOK_WIDTH } from './macbook-geometry';
 import type {
   ScreenshotData,
+  ScreenshotOptions,
   ImperativeKeyboardEvent,
   RemoteControlConnectionState,
   MicrophoneState,
@@ -342,7 +343,7 @@ export interface RemoteControlHandle {
   sendKeyEvent: (event: ImperativeKeyboardEvent) => void;
   // Enters text into the focused input, as a paste does. Any character works, whatever the keyboard layout.
   sendText: (text: string) => void;
-  screenshot: (display?: 'outer' | 'inner') => Promise<ScreenshotData>;
+  screenshot: (display?: 'outer' | 'inner', options?: ScreenshotOptions) => Promise<ScreenshotData>;
   terminateApp: (bundleId: string) => Promise<void>;
   reconnect: () => void;
 
@@ -2396,8 +2397,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       openUrl: (url) => clientRef.current?.openUrl(url),
       sendKeyEvent: (event) => clientRef.current?.sendKeyEvent(event),
       sendText: (text) => clientRef.current?.sendText(text),
-      screenshot: (display) =>
-        clientRef.current?.screenshot(display) ?? Promise.reject(new Error('Simulator disconnected')),
+      screenshot: (display, options) =>
+        clientRef.current?.screenshot(display, options) ??
+        Promise.reject(new Error('Simulator disconnected')),
       terminateApp: (bundleId) =>
         clientRef.current?.terminateApp(bundleId) ?? Promise.reject(new Error('Simulator disconnected')),
       reconnect: () => clientRef.current?.reconnect(),

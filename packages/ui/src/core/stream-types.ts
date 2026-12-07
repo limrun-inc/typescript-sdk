@@ -58,6 +58,17 @@ export interface ScreenshotData {
   dataUri: string;
 }
 
+/**
+ * Screenshot encoding, as the SDK's `ScreenshotOptions` names it. iOS simulators honor both
+ * fields. Android devices always return a full-size PNG and macOS machines a full-size JPEG.
+ */
+export interface ScreenshotOptions {
+  /** Image encoding. Defaults to jpeg. */
+  format?: 'jpeg' | 'png';
+  /** scaled uses tap-point dimensions; full keeps every native pixel. Defaults to scaled. */
+  size?: 'scaled' | 'full';
+}
+
 export interface ImperativeKeyboardEvent {
   type: 'keydown' | 'keyup';
   code: string; // e.g., "KeyA", "Enter", "ShiftLeft"
