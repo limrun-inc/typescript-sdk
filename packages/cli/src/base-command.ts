@@ -732,6 +732,10 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  // TODO(turkenh): Share one check for whether a remembered instance matches the creation flags
+  // (--inactivity-timeout, --tunnel), and one rejection of those flags with --id or an env pin,
+  // across this resolver, resolveSimulatorBackedXcodeTargetOrCreate and resolveGradleTargetOrCreate.
+  // A new creation-time flag then changes one place instead of every resolver.
   protected async resolveXcodeTargetOrCreate(providedId: string | undefined): Promise<XcodeTarget> {
     if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
