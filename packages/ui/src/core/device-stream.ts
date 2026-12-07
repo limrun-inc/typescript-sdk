@@ -1235,6 +1235,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       }
 
       const isDuo = deviceModel === 'iphone-duo' || foldSupported;
+      // An Android foldable shows one display at a time on the primary track.
+      const displayStreams = isDuo && platform === 'ios';
       setDetectedDuo(isDuo);
       // Keep browser LAN and VPN addresses out of signaling and connectivity checks.
       const peerConnection = new RTCPeerConnection({ ...rtcConfig, iceTransportPolicy: 'relay' });
@@ -1245,7 +1247,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       // Carries the device's speaker output, which flows only while `speakerMuted` is false.
       peerConnection.addTransceiver('audio', { direction: 'recvonly' });
       const videoTransceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
-      const duoTransceiver = isDuo ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
+      const duoTransceiver =
+        displayStreams ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
 
       // iOS always supports camera/mic injection; Android servers
       // advertise it through `cameraSupported` (Android 15 and newer).
@@ -1610,7 +1613,12 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               setDuoState(message.state);
               setDuoError(undefined);
             } else if (message.id === 'duo-capabilities')
-              setDuoError(message.error || 'This instance does not support native iPhone Duo displays.');
+              setDuoError(
+                message.error ||
+                  (platform === 'ios' ?
+                    'This instance does not support native iPhone Duo displays.'
+                  : 'This instance does not support fold control.'),
+              );
             const request = currentDuoRequests.get(message.id);
             if (request) {
               clearTimeout(request.timer);
@@ -1837,7 +1845,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
           ws.send(
             JSON.stringify({
               type: 'offer',
-              ...(isDuo ? { displayStreams: true } : {}),
+              ...(displayStreams ? { displayStreams: true } : {}),
               speakerAudio: true,
               ...(latencyTrace ? { latencyTraceVersion: 1 } : {}),
               sdp: offer.sdp,
