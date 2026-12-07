@@ -1,7 +1,7 @@
-import IosFocusedElement from './focused-element';
-import { ensureDaemonSession, sendSessionCommand } from '../../lib/instance-client-factory';
+import IosFocusedElement from './focused';
+import { ensureDaemonSession, sendSessionCommand } from '../../../lib/instance-client-factory';
 
-jest.mock('../../lib/instance-client-factory', () => ({
+jest.mock('../../../lib/instance-client-factory', () => ({
   ensureDaemonSession: jest.fn(),
   getIosInstanceClient: jest.fn(),
   sendSessionCommand: jest.fn(),

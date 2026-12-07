@@ -98,6 +98,19 @@ export const launchMode = z
   .optional()
   .describe('ForegroundIfRunning (default) brings a running app forward; RelaunchIfRunning restarts it.');
 
+/** The accessibility selector iOS and macOS element actions take. */
+export const selector = z
+  .object({
+    AXUniqueId: z.string().optional().describe('Exact accessibilityIdentifier.'),
+    AXLabel: z.string().optional().describe('Exact accessibility label.'),
+    AXLabelContains: z.string().optional().describe('Case-insensitive substring of the accessibility label.'),
+    type: z.string().optional().describe('Element type, such as Button or TextField.'),
+    title: z.string().optional().describe('Exact title.'),
+    titleContains: z.string().optional().describe('Case-insensitive substring of the title.'),
+    AXValue: z.string().optional().describe('Exact accessibility value.'),
+  })
+  .describe('Matches accessibility elements from the element tree. Every field given must match.');
+
 export const direction = z.enum(['up', 'down', 'left', 'right']);
 
 export const appInput = z
