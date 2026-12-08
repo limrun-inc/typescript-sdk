@@ -1285,7 +1285,7 @@ lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 
 | Flag                           | Description                                                                               |
 | ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `--size <value>`               | Guest vCPUs and GiB of memory: `4c11g`, `4c15g` (default), `6c23g` or `6c31g`             |
+| `--size <value>`               | Guest vCPUs and GiB of memory: `4c15g`, the one size for now                              |
 | `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                                      |
 | `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                            |
 | `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
