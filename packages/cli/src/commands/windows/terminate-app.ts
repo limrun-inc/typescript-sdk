@@ -14,7 +14,10 @@ export default class WindowsTerminateApp extends BaseCommand {
   ];
 
   static args = {
-    app: Args.string({ description: "Executable path or packaged app's AppUserModelID", required: true }),
+    app: Args.string({
+      description: "Executable path, packaged app's AppUserModelID, or app name",
+      required: true,
+    }),
   };
 
   static flags = {
