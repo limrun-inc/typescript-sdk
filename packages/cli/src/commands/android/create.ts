@@ -44,6 +44,7 @@ export default class AndroidCreate extends BaseCommand {
     '<%= config.bin %> android create --rm --install ./app.apk',
     '<%= config.bin %> android create --install-url https://example.t3.storage.dev/app.apk?...',
     '<%= config.bin %> android create --os-version 15 --model tablet',
+    '<%= config.bin %> android create --model foldable',
     '<%= config.bin %> android create --jurisdiction us --label env=dev',
     '<%= config.bin %> android create --tunnel staging',
     "<%= config.bin %> android create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
@@ -93,8 +94,8 @@ export default class AndroidCreate extends BaseCommand {
       options: ['14', '15'],
     }),
     model: Flags.string({
-      description: 'Android device model to create',
-      options: ['phone', 'tablet'],
+      description: 'Android device model to create. foldable runs Android 15.',
+      options: ['phone', 'tablet', 'foldable'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({

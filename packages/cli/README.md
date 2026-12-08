@@ -751,12 +751,12 @@ lim android create --jurisdiction us --display-name "CI Test" --label env=ci --r
 
 **Android-specific flags:**
 
-| Flag                     | Description                                     |
-| ------------------------ | ----------------------------------------------- |
-| `--os-version <version>` | Android OS major version (`14` or `15`)         |
-| `--model <model>`        | Android device model (`phone` or `tablet`)      |
-| `--[no-]connect`         | Start an ADB tunnel immediately (default: true) |
-| `--adb-path <path>`      | Path to `adb` binary (default: `adb`)           |
+| Flag                     | Description                                            |
+| ------------------------ | ------------------------------------------------------ |
+| `--os-version <version>` | Android OS major version (`14` or `15`)                |
+| `--model <model>`        | Android device model (`phone`, `tablet` or `foldable`) |
+| `--[no-]connect`         | Start an ADB tunnel immediately (default: true)        |
+| `--adb-path <path>`      | Path to `adb` binary (default: `adb`)                  |
 
 `lim android create` always prints a Console URL such as `https://console.limrun.com/stream/android_...` that you can open in the browser for live viewing. For automation, `--no-connect` is usually the safest default.
 

@@ -266,9 +266,10 @@ export namespace AndroidInstanceCreateParams {
     jurisdiction?: 'us' | 'eu' | 'as';
 
     /**
-     * The Android device model. Default is phone.
+     * The Android device model. Default is phone. foldable is a book-style foldable whose
+     * inner screen folds to a smaller cover screen; it runs Android 15.
      */
-    model?: 'phone' | 'tablet';
+    model?: 'phone' | 'tablet' | 'foldable';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on
