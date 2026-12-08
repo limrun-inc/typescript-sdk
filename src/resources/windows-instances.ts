@@ -237,9 +237,9 @@ export namespace WindowsInstanceCreateParams {
 
     /**
      * The guest's size, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and
-     * 15 GiB. Defaults to 4c15g.
+     * 15 GiB, the one size Windows offers for now. Defaults to 4c15g.
      */
-    size?: '4c11g' | '4c15g' | '6c23g' | '6c31g';
+    size?: '4c15g';
   }
 
   export namespace Spec {
