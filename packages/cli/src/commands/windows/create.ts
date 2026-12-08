@@ -14,7 +14,7 @@ export default class WindowsCreate extends BaseCommand {
   static examples = [
     '<%= config.bin %> windows create',
     '<%= config.bin %> windows create --no-open',
-    '<%= config.bin %> windows create --size 6c23g --jurisdiction eu',
+    '<%= config.bin %> windows create --jurisdiction eu',
     '<%= config.bin %> windows create --label env=dev --display-name review-pc --inactivity-timeout 30m',
     '<%= config.bin %> windows create --name team/preview --reuse-if-exists',
   ];
@@ -23,8 +23,8 @@ export default class WindowsCreate extends BaseCommand {
     ...BaseCommand.baseFlags,
     size: Flags.string({
       description:
-        'Size of the guest, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and 15 GiB. Default: 4c15g',
-      options: ['4c11g', '4c15g', '6c23g', '6c31g'],
+        'Size of the guest, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and 15 GiB, the one size for now. Default: 4c15g',
+      options: ['4c15g'],
     }),
     name: Flags.string({
       description:
