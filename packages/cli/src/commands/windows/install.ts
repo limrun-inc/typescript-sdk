@@ -35,7 +35,7 @@ export default class WindowsInstall extends BaseCommand {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsInstall);
     this.setParsedFlags(flags);
-    if (!/^https?:\/\//.test(args.url)) {
+    if (!/^https?:\/\//i.test(args.url)) {
       this.error(
         `Expected the http or https URL of an .msi or .exe installer, got ${args.url}. ` +
           'Windows instances do not install local files or assets: host the installer where the instance can download it and pass that URL.',

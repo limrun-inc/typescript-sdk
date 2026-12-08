@@ -46,6 +46,15 @@ test('joins the words after -- into one command line for the chosen shell', asyn
 });
 
 test.each([
+  ['powershell', ['Get-ChildItem', 'C:\\Program Files', "it's"], "Get-ChildItem 'C:\\Program Files' 'it''s'"],
+  ['cmd', ['dir', 'C:\\Program Files', 'say "hi"'], 'dir "C:\\Program Files" "say ""hi"""'],
+])('quotes arguments with spaces or quotes for %s', async (shell, words, commandLine) => {
+  const { command, client } = setup(['--', ...words], { shell });
+  await command.run();
+  expect(client.exec).toHaveBeenCalledWith(commandLine, { shell });
+});
+
+test.each([
   [3, 3],
   [256, 1],
   [3221225477, 5],

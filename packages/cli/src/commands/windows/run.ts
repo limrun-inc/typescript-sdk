@@ -49,7 +49,13 @@ export default class WindowsRun extends BaseCommand {
 
     await this.withAuth(async () => {
       const { client } = await this.resolveWindowsClient(flags.id);
-      const result = await client.exec(commandArgs.join(' '), {
+      // One argument is the whole command line; several are quoted for the guest's shell, as
+      // lim macos run quotes them, so an argument with spaces stays one argument.
+      const commandLine =
+        commandArgs.length === 1 ?
+          commandArgs[0]!
+        : commandArgs.map((arg) => quoteArgument(arg, flags.shell)).join(' ');
+      const result = await client.exec(commandLine, {
         shell: flags.shell as 'powershell' | 'cmd',
         ...(flags.timeout !== undefined && { timeoutSeconds: flags.timeout }),
       });
@@ -68,4 +74,11 @@ export default class WindowsRun extends BaseCommand {
       this.error(`Command failed with exit code ${result.exitCode}.`, { exit });
     });
   }
+}
+
+// quoteArgument leaves a plain word as it is and quotes anything else for the shell: PowerShell
+// takes single quotes, with a quote doubled inside them; cmd takes double quotes, likewise.
+function quoteArgument(value: string, shell: string): string {
+  if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
+  return shell === 'cmd' ? `"${value.split('"').join('""')}"` : `'${value.split("'").join("''")}'`;
 }

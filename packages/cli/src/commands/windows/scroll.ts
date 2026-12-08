@@ -23,7 +23,12 @@ export default class WindowsScroll extends BaseCommand {
   static flags = {
     ...BaseCommand.baseFlags,
     id: Flags.string({ description: 'Windows instance ID. Defaults to the last created Windows instance.' }),
-    amount: Flags.integer({ description: 'Distance in pixels.', default: 300, min: 1 }),
+    amount: Flags.integer({
+      description: 'Distance in pixels, sent as whole 50 px wheel notches, at most 5000.',
+      default: 300,
+      min: 1,
+      max: 5000,
+    }),
     coordinate: Flags.string({ description: 'Point to scroll over, as "x,y" in screenshot pixels.' }),
   };
 
