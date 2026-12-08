@@ -44,17 +44,21 @@ export default class WindowsRun extends BaseCommand {
     if (commandArgs.length === 0) {
       this.error('A command is required after `--`.');
     }
+    // Several words become one command line joined by spaces. A word with spaces or quotes would
+    // not survive that, and quoting it for PowerShell or cmd changes what it means, so such a
+    // command goes as one argument, quoted for the guest's shell by the user.
+    if (commandArgs.length > 1 && commandArgs.some((arg) => /[\s"']/.test(arg))) {
+      this.error(
+        'An argument has spaces or quotes. Pass the whole command as one argument, for example: ' +
+          `lim windows run -- 'Get-ChildItem "C:\\Program Files"'`,
+      );
+    }
     const { flags } = await this.parse(WindowsRun, this.argv.slice(0, delimiter));
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
       const { client } = await this.resolveWindowsClient(flags.id);
-      // One argument is the whole command line; several are quoted for the guest's shell, as
-      // lim macos run quotes them, so an argument with spaces stays one argument.
-      const commandLine =
-        commandArgs.length === 1 ?
-          commandArgs[0]!
-        : commandArgs.map((arg) => quoteArgument(arg, flags.shell)).join(' ');
+      const commandLine = commandArgs.join(' ');
       const result = await client.exec(commandLine, {
         shell: flags.shell as 'powershell' | 'cmd',
         ...(flags.timeout !== undefined && { timeoutSeconds: flags.timeout }),
@@ -74,11 +78,4 @@ export default class WindowsRun extends BaseCommand {
       this.error(`Command failed with exit code ${result.exitCode}.`, { exit });
     });
   }
-}
-
-// quoteArgument leaves a plain word as it is and quotes anything else for the shell: PowerShell
-// takes single quotes, with a quote doubled inside them; cmd takes double quotes, likewise.
-function quoteArgument(value: string, shell: string): string {
-  if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
-  return shell === 'cmd' ? `"${value.split('"').join('""')}"` : `'${value.split("'").join("''")}'`;
 }

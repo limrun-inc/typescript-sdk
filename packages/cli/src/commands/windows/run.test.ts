@@ -45,13 +45,16 @@ test('joins the words after -- into one command line for the chosen shell', asyn
   expect(process.stdout.write).toHaveBeenCalledWith('out\r\n');
 });
 
-test.each([
-  ['powershell', ['Get-ChildItem', 'C:\\Program Files', "it's"], "Get-ChildItem 'C:\\Program Files' 'it''s'"],
-  ['cmd', ['dir', 'C:\\Program Files', 'say "hi"'], 'dir "C:\\Program Files" "say ""hi"""'],
-])('quotes arguments with spaces or quotes for %s', async (shell, words, commandLine) => {
-  const { command, client } = setup(['--', ...words], { shell });
+test('passes one argument as the whole command line', async () => {
+  const { command, client } = setup(['--', 'Get-ChildItem "C:\\Program Files"']);
   await command.run();
-  expect(client.exec).toHaveBeenCalledWith(commandLine, { shell });
+  expect(client.exec).toHaveBeenCalledWith('Get-ChildItem "C:\\Program Files"', { shell: 'powershell' });
+});
+
+test('refuses several words when one has spaces, since joining would split it', async () => {
+  const { command, client } = setup(['--', 'Get-ChildItem', 'C:\\Program Files']);
+  await expect(command.run()).rejects.toThrow(/Pass the whole command as one argument/);
+  expect(client.exec).not.toHaveBeenCalled();
 });
 
 test.each([
