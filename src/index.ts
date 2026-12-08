@@ -226,6 +226,20 @@ export {
   type PullResult,
   MacosSnapshotEncryptionUnsupportedError,
 } from './resources/macos-instances-helpers';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+} from './resources/windows-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,

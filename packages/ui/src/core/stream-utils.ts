@@ -68,7 +68,7 @@ export const safeInvoke = <Args extends unknown[]>(
   }
 };
 
-export type DevicePlatform = 'ios' | 'android' | 'macos';
+export type DevicePlatform = 'ios' | 'android' | 'macos' | 'windows';
 
 export const detectPlatform = (url: string): DevicePlatform => {
   if (url.includes('/android_')) {
@@ -77,9 +77,19 @@ export const detectPlatform = (url: string): DevicePlatform => {
   if (url.includes('/macos_')) {
     return 'macos';
   }
+  if (url.includes('/windows_')) {
+    return 'windows';
+  }
   // Default to iOS if no Android pattern is found
   return 'ios';
 };
+
+/**
+ * A desktop guest takes a desktop pointer, wheel scrolling and keys by macOS virtual key code. A
+ * Windows instance speaks the macOS instance's input protocol and maps those keys to a PC keyboard.
+ */
+export const isDesktopPlatform = (platform: DevicePlatform): platform is 'macos' | 'windows' =>
+  platform === 'macos' || platform === 'windows';
 
 // The endpoint may already carry query parameters, and the token may contain URL syntax.
 export const withAuthenticationToken = (url: string, token: string): string => {
