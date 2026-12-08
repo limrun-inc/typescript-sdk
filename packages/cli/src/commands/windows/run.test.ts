@@ -51,8 +51,11 @@ test('passes one argument as the whole command line', async () => {
   expect(client.exec).toHaveBeenCalledWith('Get-ChildItem "C:\\Program Files"', { shell: 'powershell' });
 });
 
-test('refuses several words when one has spaces, since joining would split it', async () => {
-  const { command, client } = setup(['--', 'Get-ChildItem', 'C:\\Program Files']);
+test.each([
+  ['has spaces', ['Get-ChildItem', 'C:\\Program Files']],
+  ['is empty', ['Write-Output', '', 'x']],
+])('refuses several words when one %s, since joining would change it', async (_, words) => {
+  const { command, client } = setup(['--', ...words]);
   await expect(command.run()).rejects.toThrow(/Pass the whole command as one argument/);
   expect(client.exec).not.toHaveBeenCalled();
 });
