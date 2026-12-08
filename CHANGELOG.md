@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.90.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.89.0...v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **windows:** Windows instances in the SDK and RemoteControl ([19d8ea3](https://github.com/limrun-inc/typescript-sdk/commit/19d8ea38a9318cecb8603b973e37e0757ad2e2e9))
+
+
+### Chores
+
+* **cli:** release 0.74.0 with SDK 0.89.0 ([#889](https://github.com/limrun-inc/typescript-sdk/issues/889)) ([01f3b3f](https://github.com/limrun-inc/typescript-sdk/commit/01f3b3fb79b9f78f2fe08d2b0d7fa5f955761ffe))
+
+
+### Documentation
+
+* add a cover image to the README ([#858](https://github.com/limrun-inc/typescript-sdk/issues/858)) ([cf2729f](https://github.com/limrun-inc/typescript-sdk/commit/cf2729fce86af9812a0097216ecd84bd63016464))
+
 ## [0.89.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.1...v0.89.0) (2026-12-07)
 
 
