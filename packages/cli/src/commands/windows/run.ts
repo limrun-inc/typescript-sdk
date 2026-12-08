@@ -44,12 +44,12 @@ export default class WindowsRun extends BaseCommand {
     if (commandArgs.length === 0) {
       this.error('A command is required after `--`.');
     }
-    // Several words become one command line joined by spaces. A word with spaces or quotes would
-    // not survive that, and quoting it for PowerShell or cmd changes what it means, so such a
-    // command goes as one argument, quoted for the guest's shell by the user.
-    if (commandArgs.length > 1 && commandArgs.some((arg) => /[\s"']/.test(arg))) {
+    // Several words become one command line joined by spaces. A word that is empty or has spaces
+    // or quotes would not survive that, and quoting it for PowerShell or cmd changes what it means,
+    // so such a command goes as one argument, quoted for the guest's shell by the user.
+    if (commandArgs.length > 1 && commandArgs.some((arg) => arg === '' || /[\s"']/.test(arg))) {
       this.error(
-        'An argument has spaces or quotes. Pass the whole command as one argument, for example: ' +
+        'An argument is empty or has spaces or quotes. Pass the whole command as one argument, for example: ' +
           `lim windows run -- 'Get-ChildItem "C:\\Program Files"'`,
       );
     }
