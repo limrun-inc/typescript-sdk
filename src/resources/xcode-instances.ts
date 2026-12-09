@@ -228,7 +228,7 @@ export namespace XcodeInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on

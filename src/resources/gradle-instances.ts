@@ -263,7 +263,7 @@ export namespace GradleInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * Disk snapshot to restore after assignment and save at termination. Omitted means an

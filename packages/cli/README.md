@@ -400,7 +400,7 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 | `--model <value>`                 | Simulator model: `iphone`, `iphone-se`, `iphone-17e`, `iphone-16-pro-max`, `ipad-pro-13`, `iphone-duo`, `ipad`, `watch`                                                                           |
 | `--os-version <26\|27>`           | iOS major version. iPhone and iPad run both; iPhone SE, iPhone 17e, iPhone Duo, iPhone 16 Pro Max, and iPad Pro 13-inch `27`; Watch `26`. Default: `26`, or `27` on the models that run only `27` |
 | `--xcode`                         | Create an Xcode build sandbox and attach the simulator to it                                                                                                                                      |
-| `--jurisdiction <us\|eu\|as>`     | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
+| `--jurisdiction <us\|eu>`         | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
 | `--region <value>`                | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction`                                                                     |
 | `--display-name <value>`          | Human-readable name                                                                                                                                                                               |
 | `--label <key=value>`             | Labels (repeatable). Used for filtering and reuse                                                                                                                                                 |
@@ -1215,7 +1215,7 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 | Flag                                             | Description                                                                         |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us`, `eu` or `as`                                |
+| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us` or `eu`                                      |
 | `--inactivity-timeout <value>`                   | Delete after this long without input or API calls (e.g. `30m`)                      |
 | `--hard-timeout <value>`                         | Delete after this long regardless of activity (e.g. `3h`)                           |
 | `--display-name <value>`                         | Name shown in listings and the console                                              |
