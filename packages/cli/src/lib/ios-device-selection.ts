@@ -85,7 +85,9 @@ export const IOS_MODEL_DEVICES: Record<IosModel, IosModelDevice> = {
 
 /** iOS models and major versions the --model and --os-version flags accept. */
 export const IOS_MODELS = Object.keys(IOS_MODEL_DEVICES) as IosModel[];
-export const IOS_OS_VERSIONS = ['18', '26', '27'];
+// iPhone also runs 17, as an iPhone 15 Pro, for organizations with dedicated iOS 17 capacity. The
+// model table leaves it out, so simctl shows iOS 17 for none of the shared device types.
+export const IOS_OS_VERSIONS = ['17', '18', '26', '27'];
 
 /** Maps the --os-version and --model flag values to the spec fields that select the simulator. */
 export function iosDeviceSelection(osVersion?: string, model?: string): IosDeviceSelection {
