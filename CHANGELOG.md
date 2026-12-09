@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.90.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.0...v0.90.1) (2026-12-09)
+
+
+### Features
+
+* **cli:** add lim ios simctl --compat and lim ios xctest ([#838](https://github.com/limrun-inc/typescript-sdk/issues/838)) ([b806ef8](https://github.com/limrun-inc/typescript-sdk/commit/b806ef86060fe45ceacc88366b4773a67f99ea42))
+* **cli:** give a new Xcode sandbox an iOS folder by default ([#878](https://github.com/limrun-inc/typescript-sdk/issues/878)) ([5c6e308](https://github.com/limrun-inc/typescript-sdk/commit/5c6e3081b1c6489b9619ac3bd0437dbe61883ba9))
+
+
+### Chores
+
+* release @limrun/ui 0.23.0 ([e5f2f4c](https://github.com/limrun-inc/typescript-sdk/commit/e5f2f4c3dd847b4233d245489ddc08a29a5393a8))
+* release 0.90.1 ([#896](https://github.com/limrun-inc/typescript-sdk/issues/896)) ([3ca112b](https://github.com/limrun-inc/typescript-sdk/commit/3ca112bbb6dd8a29419225f3038aea887eabaf74))
+
 ## [0.90.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.89.0...v0.90.0) (2026-12-08)
 
 
