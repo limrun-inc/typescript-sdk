@@ -10,9 +10,9 @@ import type {
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import {
-  appInput,
+  appDefinitions,
   appSource,
-  appSummaries,
+  appTools,
   launchMode,
   screenshotOutput,
   sleep,
@@ -319,19 +319,6 @@ export const macosToolDefinitions = {
       timeoutSeconds: z.number().int().min(1).max(3600).default(300),
     }),
   },
-  installApp: {
-    description: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
-    inputSchema: z.object({
-      app: appInput,
-      launchMode: launchMode.describe(
-        'Open the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
-      ),
-    }),
-  },
-  listApps: {
-    description: 'List the apps the guest user can open, with the pid of each running one.',
-    inputSchema: z.object({}),
-  },
   launchApp: {
     description: 'Launch an app and bring it to the front.',
     inputSchema: z.object({
@@ -341,15 +328,13 @@ export const macosToolDefinitions = {
       mode: launchMode,
     }),
   },
-  terminateApp: {
-    description: 'Stop every process of an app by bundle ID.',
-    inputSchema: z.object({ bundleId: z.string() }),
-  },
-  appLogTail: {
-    description:
+  ...appDefinitions({
+    installApp: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
+    listApps: 'List the apps the guest user can open, with the pid of each running one.',
+    terminateApp: 'Stop every process of an app by bundle ID.',
+    appLogTail:
       "Read the last lines of an app's log: its stdout and stderr when launchApp started it, and its unified log messages from the past hour.",
-    inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
-  },
+  }),
   ...recordingDefinitions,
 } satisfies Record<keyof MacosTools, ToolDefinition>;
 
@@ -409,40 +394,12 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
         runCommand(client, command, { ...(cwd && { cwd }), timeoutSeconds }, abortSignal),
     }),
 
-    installApp: tool({
-      ...d.installApp,
-      execute: async ({ app, launchMode }) => {
-        const { source, md5 } = await resolveApp(app);
-        const { bundleId } = await client.installApp(source, {
-          ...(md5 && { md5 }),
-          ...(launchMode && { launchMode }),
-        });
-        return { installed: bundleId };
-      },
-    }),
-
-    listApps: tool({
-      ...d.listApps,
-      execute: async () => appSummaries(await client.listApps()),
-    }),
-
     launchApp: tool({
       ...d.launchApp,
       execute: ({ app, mode }) => client.launchApp(app, mode && { mode }),
     }),
 
-    terminateApp: tool({
-      ...d.terminateApp,
-      execute: async ({ bundleId }) => {
-        await client.terminateApp(bundleId);
-        return { terminated: bundleId };
-      },
-    }),
-
-    appLogTail: tool({
-      ...d.appLogTail,
-      execute: async ({ bundleId, lines }) => ({ logs: tail(await client.appLogTail(bundleId, lines)) }),
-    }),
+    ...appTools(client, resolveApp, d),
 
     ...recordingTools(
       (options) => client.startRecording(options),
