@@ -66,6 +66,14 @@ import {
   MacosInstancesItems,
 } from './resources/macos-instances';
 import {
+  WindowsInstance,
+  WindowsInstanceUpdateParams,
+  WindowsInstanceCreateParams,
+  WindowsInstanceListParams,
+  WindowsInstances,
+  WindowsInstancesItems,
+} from './resources/windows-instances';
+import {
   IosInstance,
   IosInstanceUpdateParams,
   IosInstanceCreateParams,
@@ -965,6 +973,7 @@ export class Limrun {
   gradleInstances: API.GradleInstances = new API.GradleInstances(this);
   supportTickets: API.SupportTickets = new API.SupportTickets(this);
   macosInstances: API.MacosInstances = new API.MacosInstances(this);
+  windowsInstances: API.WindowsInstances = new API.WindowsInstances(this);
   analytics: API.Analytics = new API.Analytics(this);
   accessTokens: API.AccessTokens = new API.AccessTokens(this);
   /** @deprecated Use accessTokens. */
@@ -977,6 +986,7 @@ Limrun.IosInstances = IosInstances;
 Limrun.XcodeInstances = XcodeInstances;
 Limrun.GradleInstances = GradleInstances;
 Limrun.MacosInstances = MacosInstances;
+Limrun.WindowsInstances = WindowsInstances;
 Limrun.Analytics = Analytics;
 Limrun.AccessTokens = AccessTokens;
 Limrun.ScopedTokens = ScopedTokens;
@@ -1060,6 +1070,15 @@ export declare namespace Limrun {
     type MacosInstanceUpdateParams as MacosInstanceUpdateParams,
     type MacosInstanceCreateParams as MacosInstanceCreateParams,
     type MacosInstanceListParams as MacosInstanceListParams,
+  };
+
+  export {
+    WindowsInstances as WindowsInstances,
+    type WindowsInstance as WindowsInstance,
+    type WindowsInstancesItems as WindowsInstancesItems,
+    type WindowsInstanceUpdateParams as WindowsInstanceUpdateParams,
+    type WindowsInstanceCreateParams as WindowsInstanceCreateParams,
+    type WindowsInstanceListParams as WindowsInstanceListParams,
   };
 
   export {

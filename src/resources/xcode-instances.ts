@@ -74,6 +74,12 @@ export namespace XcodeInstance {
 
     labels?: { [key: string]: string };
 
+    /**
+     * Immutable name that works like a folder path. Absent for an instance created
+     * before names existed.
+     */
+    name?: string;
+
     terminatedAt?: string;
 
     /**
@@ -176,6 +182,13 @@ export namespace XcodeInstanceCreateParams {
     displayName?: string;
 
     labels?: { [key: string]: string };
+
+    /**
+     * Immutable name that works like a folder path, for example u/u123/preview. A
+     * permission can target the name or a folder it lies in. Without one, the
+     * instance is named after its ID inside the caller's default folder.
+     */
+    name?: string;
   }
 
   export interface Spec {
@@ -215,7 +228,7 @@ export namespace XcodeInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on

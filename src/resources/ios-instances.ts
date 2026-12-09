@@ -313,7 +313,7 @@ export namespace IosInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * The Apple Simulator model. iphone-se is an iPhone SE (3rd generation) and

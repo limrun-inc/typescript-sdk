@@ -4,6 +4,7 @@ import type { CameraCaptureInfo } from './camera';
 import type { DuoState } from './duo';
 import type { PlaybackStats } from './playback-stats';
 import type { CameraStreamStats, MicrophoneState, RemoteControlConnectionState } from './stream-types';
+import type { DevicePlatform } from './stream-utils';
 
 export type StreamDisplay = 'primary' | 'inner';
 
@@ -67,9 +68,9 @@ export type DeviceStreamOptions = DeviceStreamLiveOptions & {
   watchOnly?: boolean;
   sessionId?: string;
   /** Required with proxy transports; direct instance URLs can supply the platform implicitly. */
-  platform?: 'ios' | 'android' | 'macos';
+  platform?: DevicePlatform;
   deviceModel?: 'iphone-duo';
 } & (
     | { url: string; token: string; transport?: never }
-    | { transport: DeviceStreamTransport; platform: 'ios' | 'android' | 'macos'; url?: never; token?: never }
+    | { transport: DeviceStreamTransport; platform: DevicePlatform; url?: never; token?: never }
   );

@@ -1,8 +1,10 @@
 import Limrun, {
   createInstanceClient,
   Ios,
+  streamBatteryEstimate,
   streamPerformance,
   type AdbShellResult,
+  type BatteryStreamHandlers,
   type InstanceClient,
   type PerformanceStreamHandlers,
 } from '@limrun/api';
@@ -248,4 +250,12 @@ export function streamAndroidPerformance(
   handlers: PerformanceStreamHandlers,
 ): () => void {
   return streamPerformance({ ...connection, ...handlers });
+}
+
+/** Tails an Android instance's battery estimate over SSE alone. */
+export function streamAndroidBatteryEstimate(
+  connection: AndroidConnection,
+  handlers: BatteryStreamHandlers,
+): () => void {
+  return streamBatteryEstimate({ ...connection, ...handlers });
 }

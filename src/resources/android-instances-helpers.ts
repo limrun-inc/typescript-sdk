@@ -49,4 +49,13 @@ export class AndroidInstances extends GeneratedAndroidInstances {
   listPerformanceCaptures(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]> {
     return this.listSessionArtifacts(id, 'performance', options);
   }
+
+  /**
+   * List the instance's persisted battery captures: JSONL files of
+   * `BatterySample`s, saved beside each performance capture on an image
+   * with a battery estimate.
+   */
+  listBatteryCaptures(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]> {
+    return this.listSessionArtifacts(id, 'battery', options);
+  }
 }

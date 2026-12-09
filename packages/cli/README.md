@@ -58,6 +58,15 @@ Repeat `--permission` to add grants at creation. It is available on all four
 A reused instance keeps its existing role; `--permission` applies only if a new
 instance is created.
 
+`lim xcode create` also gives the sandbox an iOS folder of its own, so
+`xcrun simctl create` works inside it. The folder sits in your home folder
+`users/<your ID>` when your login or key holds it, otherwise in `shared` when
+it holds that or every iOS instance, otherwise in the one folder your key may
+create iOS instances in. The sandbox is named after that folder, for example
+`shared/xcode-4f2a9c1e`, and its simulators land inside it. The CLI does this
+only when you pass no `ios:` permission and hold `all` on that folder; otherwise
+pass one yourself, for example `--permission 'ios:name/ci/*:all'`.
+
 A later `build --upload` keeps your prepared instance. The CLI reads its live
 permissions and adds create/upload/update for the exact asset name using a
 conditional update. It preserves other permissions and retries concurrent changes.
@@ -320,6 +329,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Android](#android) — Create, manage, and interact with Android instances
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
+- [Windows](#windows): Create, manage and drive Windows virtual machines
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -391,7 +401,7 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 | `--model <value>`                 | Simulator model: `iphone`, `iphone-se`, `iphone-17e`, `iphone-16-pro-max`, `ipad-pro-13`, `iphone-duo`, `ipad`, `watch`                                                                           |
 | `--os-version <26\|27>`           | iOS major version. iPhone and iPad run both; iPhone SE, iPhone 17e, iPhone Duo, iPhone 16 Pro Max, and iPad Pro 13-inch `27`; Watch `26`. Default: `26`, or `27` on the models that run only `27` |
 | `--xcode`                         | Create an Xcode build sandbox and attach the simulator to it                                                                                                                                      |
-| `--jurisdiction <us\|eu\|as>`     | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
+| `--jurisdiction <us\|eu>`         | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
 | `--region <value>`                | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction`                                                                     |
 | `--display-name <value>`          | Human-readable name                                                                                                                                                                               |
 | `--label <key=value>`             | Labels (repeatable). Used for filtering and reuse                                                                                                                                                 |
@@ -505,6 +515,23 @@ lim ios delete-file Documents/photo.jpeg --bundle-id com.example.app --container
 lim ios lsof
 ```
 
+#### simctl and XCTest for tools that expect a local simulator
+
+`lim ios simctl --compat` acts as a local `xcrun simctl`, so tools that drive simctl themselves can use Limrun simulators. Like a local simctl, it sees only its own devices: the instances its `create` made, labeled `simctl-owner=<owner>`. `LIM_SIMCTL_OWNER` names the owner and defaults to an ID made once for this machine. `list`, `delete all` and `booted` never reach your other instances. Instances listed with their credentials in the file `LIM_SIMCTL_DEVICES_FILE` names (`{"devices": [{"id", "apiUrl", "token", "name"}]}`) are devices too, driven with their own token for as long as the file lists them and never deleted; an Xcode sandbox gives its attached simulator this way. Each device's UDID comes from its instance ID, and `delete` removes the instance. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
+
+```bash
+lim ios simctl --compat -- list devices --json
+UDID=$(lim ios simctl --compat -- create "CI iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-0)
+lim ios simctl --compat -- install "$UDID" ./MyApp.app
+lim ios simctl --compat -- launch "$UDID" com.example.app
+lim ios simctl --compat -- io "$UDID" screenshot screen.png
+
+xcodebuild build-for-testing -scheme MyApp -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData
+lim ios xctest DerivedData/Build/Products --udid "$UDID" --only-testing MyAppTests
+```
+
+Subcommands that need a local simulator, such as `erase`, `clone`, `spawn` and `io recordVideo`, exit with status 2. The runtime of a device shows once its simulator has reported its OS version; before then it is listed under the requested major version.
+
 #### Debugging with LLDB
 
 Attach LLDB to a running app. LLDB runs next to the simulator, so this works from any machine, including Linux. The app must be a debug build: Xcode adds the `get-task-allow` entitlement LLDB needs to those.
@@ -607,6 +634,29 @@ lim android perf --app com.example.myapp --since 2m
 lim android create --perf --persist-ttl 24h
 lim android perf-captures
 ```
+
+`lim android perf --battery` estimates battery use instead: how much of a
+reference phone's battery the whole instance would have used, split by part
+such as screen, CPU and Wi-Fi. An emulator draws no battery, so the figures
+price the time each part was in use with the power figures the phone ships.
+The estimate runs from the instance's start, and apps see a full battery off
+its charger. Time a test spends with a charger set through `dumpsys battery`
+uses no battery.
+
+```bash
+# Read what the last 2 minutes used
+lim android perf --battery --since 2m
+
+# Stream the draw and its biggest parts once a second (Ctrl+C to stop)
+lim android perf --battery --follow
+
+# List the battery files saved beside each `lim android create --perf` capture
+lim android perf-captures --battery
+```
+
+A saved battery file counts from its capture's start, not from the instance's
+start, so its last line holds what the whole capture used, and each app's
+share.
 
 #### Video Recording
 
@@ -783,6 +833,13 @@ lim android press-key enter
 # Scrolling
 lim android scroll down --amount 500
 lim android scroll down --resource-id com.example:id/list --amount 500
+
+# Batch actions and raw touches: a drag, then a long press
+lim android perform --action type=touchDown,x=540,y=1600 --action type=wait,durationMs=100 \
+  --action type=touchMove,x=540,y=600 --action type=touchUp,x=540,y=600
+lim android perform --action type=touchDown,x=540,y=1200 --action type=wait,durationMs=800 \
+  --action type=touchUp,x=540,y=1200
+lim android perform --file ./actions.yaml
 
 # UI inspection
 lim android element-tree
@@ -1182,7 +1239,7 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 | Flag                                             | Description                                                                         |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us`, `eu` or `as`                                |
+| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us` or `eu`                                      |
 | `--inactivity-timeout <value>`                   | Delete after this long without input or API calls (e.g. `30m`)                      |
 | `--hard-timeout <value>`                         | Delete after this long regardless of activity (e.g. `3h`)                           |
 | `--display-name <value>`                         | Name shown in listings and the console                                              |
@@ -1196,6 +1253,69 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 | `--egress-domain <domain>`                       | Domain whose requests from the instance carry the egress headers, repeatable        |
 | `--egress-header <Name: value>`                  | Header sent to the ready instance for the `--egress-domain` domains, repeatable     |
 | `--egress-header-from-secret <Name=name/secret>` | Header for the `--egress-domain` domains read from a secret, repeatable             |
+
+---
+
+### Windows
+
+A Windows instance is a full Windows virtual machine. Open its console URL to see and control the desktop.
+
+```bash
+lim windows create        # Create a Windows instance and wait until it is ready
+lim windows list          # List ready Windows instances (--all for every state)
+lim windows get [ID]      # Show an instance and its console URL
+lim windows delete [ID]   # Delete an instance and discard its disk
+```
+
+`get`, `delete` and the commands below default to the last Windows instance created in the current workspace.
+To hand one instance to an agent without an API key, pin it with
+`lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
+
+Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line,
+or a cmd one with `--shell cmd`, and prints the output once the command ends. Name an app by its executable's path,
+a packaged app's AppUserModelID, or its name:
+
+```bash
+lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
+lim windows run --shell cmd -- 'dir C:\Users'
+lim windows list-apps                               # List the guest's apps, with a PID for running ones
+lim windows launch-app 'C:\Windows\notepad.exe'
+lim windows terminate-app 'C:\Windows\notepad.exe'
+lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
+```
+
+Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
+instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that installs without a prompt.
+`--launch-mode` opens the app once installed:
+
+```bash
+lim windows install https://example.com/MyApp.msi --launch-mode ForegroundIfRunning
+```
+
+Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:
+
+```bash
+lim windows screenshot screen.jpg
+lim windows tap 640 360                    # Click (--right for a context menu)
+lim windows type "hello" --enter
+lim windows press-key r --modifier meta    # meta is the Windows key
+lim windows scroll down --amount 600 --coordinate 640,400
+lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
+```
+
+**Flags for `windows create`:**
+
+| Flag                           | Description                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `--size <value>`               | Guest vCPUs and GiB of memory: `4c15g`, the one size for now                              |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us` or `eu`                                            |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                            |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`       | Name shown in listings and the console                                                    |
+| `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---
 

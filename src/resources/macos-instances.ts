@@ -244,7 +244,7 @@ export namespace MacosInstanceCreateParams {
      * is a hard constraint: the request never overflows to a region outside the
      * jurisdiction and fails when no region in the jurisdiction has capacity.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * @deprecated A region is only a preference, not a hard pin; use jurisdiction to

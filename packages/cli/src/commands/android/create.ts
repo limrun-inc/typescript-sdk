@@ -86,7 +86,7 @@ export default class AndroidCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the instance must be created in. Unlike --region, this is a hard constraint: creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'os-version': Flags.string({
       description: 'Android OS major version to create (14 or 15)',
@@ -172,7 +172,7 @@ export default class AndroidCreate extends BaseCommand {
     }),
     perf: Flags.boolean({
       description:
-        'Save the CPU and memory of the apps you install, sampled once a second, from the moment the instance is ready. List results with `lim android perf-captures`; read live figures any time with `lim android perf`.',
+        'Save the CPU and memory of the apps you install, sampled once a second, from the moment the instance is ready, and the battery estimate beside them. List results with `lim android perf-captures`, or `lim android perf-captures --battery` for the battery files; read live figures any time with `lim android perf`.',
       default: false,
     }),
     'persist-ttl': Flags.string({
@@ -261,7 +261,7 @@ export default class AndroidCreate extends BaseCommand {
       }
 
       if (flags.region) params.spec!.region = flags.region;
-      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
       Object.assign(
         params.spec!,
         androidDeviceSelection(flags['os-version'], flags.model as AndroidModel | undefined),

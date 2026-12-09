@@ -1,3 +1,5 @@
+![Limrun TypeScript SDK](https://raw.githubusercontent.com/limrun-inc/typescript-sdk/main/.github/cover.png)
+
 # Limrun TypeScript API Library
 
 [![NPM version](<https://img.shields.io/npm/v/@limrun/api.svg?label=npm%20(stable)>)](https://npmjs.org/package/@limrun/api) ![npm bundle size](https://img.shields.io/bundlephobia/minzip/@limrun/api)
