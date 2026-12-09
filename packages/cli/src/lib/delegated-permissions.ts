@@ -1,10 +1,24 @@
 import { parseSecretEnv, parseSecretFiles, secretReadPermissions } from './secret-env';
+import { parseHeaderSecrets } from './tunnel-headers';
 /** Resolve creation-time grants before sending the instance request. */
 export function delegatedPermissionsFromFlags(flags: Record<string, unknown>): string[] | undefined {
   const explicit = flags['permission'] as string[] | undefined;
   const secrets = [
     ...secretReadPermissions(parseSecretEnv(flags['env-from-secret'] as string[] | undefined)),
     ...secretReadPermissions(parseSecretFiles(flags['file-from-secret'] as string[] | undefined)),
+    // The instance reads header secrets with its own role.
+    ...secretReadPermissions(
+      parseHeaderSecrets(
+        flags['tunnel-header-from-secret'] as string[] | undefined,
+        '--tunnel-header-from-secret',
+      ),
+    ),
+    ...secretReadPermissions(
+      parseHeaderSecrets(
+        flags['egress-header-from-secret'] as string[] | undefined,
+        '--egress-header-from-secret',
+      ),
+    ),
   ];
   const provided =
     explicit === undefined && secrets.length === 0 ? undefined : [...(explicit ?? []), ...secrets];

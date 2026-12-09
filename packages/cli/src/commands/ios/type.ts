@@ -11,7 +11,7 @@ export default class IosType extends BaseCommand {
   static description =
     'Type text into the currently focused input field as real key events, so the app sees genuine keystrokes ' +
     'and text delegates fire. Fails when no field is focused. For fast text entry without key events, use ' +
-    '`ios set-text`. Use `--enter` to submit the field after typing. Use `--no-require-focus` to type blind ' +
+    '`ios ax set-value`. Use `--enter` to submit the field after typing. Use `--no-require-focus` to type blind ' +
     'when the field was focused by other means (e.g. a coordinate tap) and the accessibility focus scan is unreliable.';
   static examples = [
     '<%= config.bin %> ios type "Hello World"',

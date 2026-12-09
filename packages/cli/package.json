@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.70.0",
+  "version": "0.75.0",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.82.0",
+    "@limrun/api": "0.91.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",
@@ -85,7 +85,10 @@
         "description": "Build Android projects on cloud Gradle sandboxes: create, list, get, delete, sync, build, run, pull-file, logs, use, tools, attach-emulator, detach-emulator"
       },
       "macos": {
-        "description": "Execute any task on remote macOS virtual machines: create, list, get, delete, run (exec), ssh, sync, ls, push-file, pull, delete-file, forward, tunnel, list-apps, launch-app, terminate-app, app-log, screenshot, tap, type, press-key, scroll, drag (swipe), record, speaker, perf, ca, snapshot, recordings, app-logs, events, perf-captures"
+        "description": "Execute any task on remote macOS virtual machines: create, list, get, delete, run (exec), ssh, sync, ls, push-file, pull, delete-file, forward, tunnel, list-apps, launch-app, terminate-app, app-log, screenshot, tap, type, press-key, scroll, drag (swipe), ax, record, speaker, perf, ca, snapshot, recordings, app-logs, events, perf-captures"
+      },
+      "macos:ax": {
+        "description": "Read and drive the frontmost app through the macOS Accessibility API, by element selectors from its tree: tree, focused, tap, set-value, increment, decrement, action, custom-action, focus, select, expand, collapse, select-text, replace-text, find-text, window-frame, window-state, menu, wait-for"
       },
       "macos:ca": {
         "description": "Trust CA certificates on a running macOS instance: add"
@@ -96,8 +99,17 @@
       "macos:tunnel": {
         "description": "Let a macOS instance reach destinations on this machine: status, stop"
       },
+      "windows": {
+        "description": "Execute any task on remote Windows virtual machines: create, list, get, delete, set-instance, run (exec), list-apps, launch-app, terminate-app, install, screenshot, tap, type, press-key, scroll, drag (swipe), ca"
+      },
+      "windows:ca": {
+        "description": "Trust CA certificates on a running Windows instance: add"
+      },
       "ios": {
-        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, tap-element, element-tree, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
+        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
+      },
+      "ios:ax": {
+        "description": "Read and act on the simulator's accessibility element tree: tree, focused, tap, set-value, increment, decrement, action, custom-action, scroll-page, wait-for"
       },
       "ios:blocklist": {
         "description": "Block domains on a running iOS instance: add, remove, list, clear"
@@ -161,9 +173,9 @@
   ],
   "resolutions": {
     "@limrun/api/undici": "7.30.1",
-    "**/@oclif/core/minimatch": "11.0.1",
-    "**/@jest/reporters/glob": "14.0.2",
-    "**/jest-config/glob": "14.0.2",
-    "**/jest-runtime/glob": "14.0.2"
+    "**/@oclif/core/minimatch": "11.0.10",
+    "**/@jest/reporters/glob": "14.0.8",
+    "**/jest-config/glob": "14.0.8",
+    "**/jest-runtime/glob": "14.0.8"
   }
 }

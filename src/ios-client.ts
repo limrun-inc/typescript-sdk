@@ -14,6 +14,8 @@ import {
 } from './destination-tunnel-dialer';
 import { type SyncFolderResult, type FolderSyncOptions, syncFolder } from './folder-sync';
 import { createIgnoreFn } from './folder-sync-ignore';
+import { runXctestStream, type IosXctestEvent, type RunXctestRequest } from './internal/xctest-run';
+export type { IosXctestEvent, RunXctestRequest } from './internal/xctest-run';
 import { prepareAppBundlePath, watchAppArchive } from './app-archive';
 import { downloadFileToLocalPath } from './internal/download-file';
 import { sleep } from './internal/utils/sleep';
@@ -256,14 +258,16 @@ export type FocusedElement = {
 };
 
 /**
- * An iOS command the instance rejected. `message` is the server's error text; servers that predate
- * error codes leave `code` and `written` undefined.
+ * An iOS or macOS command the instance rejected. `message` is the server's error text; servers that
+ * predate error codes leave `code` and `written` undefined. macOS instances never set `written`.
  */
 export class CommandError extends Error {
   /**
    * The reason, stable to branch on: `no_focused_element`, `covered_by_keyboard`,
    * `element_not_found`, `ambiguous_selector`, `ambiguous_focus`, `no_usable_frame`, `busy`,
-   * `invalid_request`, `unavailable`, `input_failed` or `internal`. New codes may appear.
+   * `invalid_request`, `unavailable`, `input_failed`, `internal`, `action_failed` (the element
+   * lacks the action, such as an unknown custom action) or `timeout` (axWaitForElement).
+   * New codes may appear.
    */
   readonly code: string | undefined;
   /**
@@ -371,6 +375,31 @@ export type TypeTextOptions = {
 
 export type ElementResult = {
   elementLabel?: string;
+};
+
+/**
+ * The accessibility actions {@link InstanceClient.axAction} performs, with the names macOS uses.
+ * - `press`: activate the element without a touch.
+ * - `increment`, `decrement`: step a slider, stepper or other adjustable element.
+ * - `cancel`: the element's escape, which dismisses a sheet or modal or goes back.
+ * - `scrollToVisible`: scroll the element's scroll view until the element is on screen.
+ */
+export type AxStandardAction = 'press' | 'increment' | 'decrement' | 'cancel' | 'scrollToVisible';
+
+/** Which way {@link InstanceClient.axScrollPage} scrolls: `down` reveals what is below. */
+export type AxScrollDirection = 'up' | 'down' | 'left' | 'right';
+
+/** What an `ax*` action went to. */
+export type AxResult = {
+  /** The element acted on, without its children, as it was before the action. */
+  element?: ElementTreeNode;
+};
+
+export type AxWaitOptions = {
+  /** Wait until no element matches, instead of until one does. Defaults to false. */
+  gone?: boolean;
+  /** How long the simulator waits, in milliseconds, from 0 to 60000. Defaults to 10000. */
+  timeoutMs?: number;
 };
 
 export type InstalledApp = {
@@ -997,6 +1026,60 @@ export type InstanceClient = {
    */
   setElementValue: (text: string, selector?: AccessibilitySelector) => Promise<ElementResult>;
 
+  // The ax* methods match the macOS client's of the same names. A selector must match exactly one
+  // element; a failure rejects with a CommandError whose code is, among others, `element_not_found`,
+  // `ambiguous_selector`, `action_failed` or, for axWaitForElement, `timeout`.
+
+  /**
+   * Perform an accessibility action on an element, without a touch. `axPress` and its siblings
+   * each perform one of these.
+   * @param selector The selector to find the element
+   * @param action Such as `press` or `cancel`
+   * @returns The element acted on
+   */
+  axAction: (selector: AccessibilitySelector, action: AxStandardAction) => Promise<AxResult>;
+
+  /** Activate an element without a touch, like VoiceOver's double tap. */
+  axPress: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Step a slider, stepper or other adjustable element up, reporting the element. */
+  axIncrement: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Step a slider, stepper or other adjustable element down, reporting the element. */
+  axDecrement: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Perform an element's escape: dismiss the sheet or modal it is in, or go back. */
+  axCancel: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Scroll an element's scroll view until the element is on screen. */
+  axScrollToVisible: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /**
+   * Perform one of an element's custom actions, such as a list row's swipe action `Delete` or
+   * `Archive`. An unknown name fails with `action_failed`.
+   * @param selector The selector to find the element
+   * @param name The action's name as the element's `custom_actions` lists it
+   */
+  axCustom: (selector: AccessibilitySelector, name: string) => Promise<AxResult>;
+
+  /**
+   * Scroll the scroll view an element is in by one page. iOS only.
+   * @param selector The selector to find the element, the scroll view or one inside it
+   * @param direction `down` reveals what is below
+   */
+  axScrollPage: (selector: AccessibilitySelector, direction: AxScrollDirection) => Promise<AxResult>;
+
+  /**
+   * Wait until an element matches the selector, or with `gone` until none does. The simulator fails
+   * with code `timeout` when `timeoutMs` passes first. Unlike the other element methods, more than
+   * one element may match.
+   * @returns The first element that matched, without its children, or null with `gone`
+   */
+  axWaitForElement: (
+    selector: AccessibilitySelector,
+    options?: AxWaitOptions,
+  ) => Promise<ElementTreeNode | null>;
+
   /**
    * Type text into the focused field as real key events, so the app's text
    * delegates fire. Fails when no field is focused unless
@@ -1378,6 +1461,36 @@ export type InstanceClient = {
       onSyncComplete?: FolderSyncOptions['onSyncComplete'];
     },
   ) => Promise<SyncFolderResult>;
+
+  /**
+   * Sync the output of `xcodebuild build-for-testing` (the products folder that holds the
+   * `.xctestrun`, the test bundles and their host apps) to the simulator without installing
+   * anything, so runXctest can run it. Later syncs of the same folder send only what changed.
+   * @param localProductsPath The local products folder, such as `Build/Products`
+   * @param opts.rootName Name of the folder on the simulator. Defaults to a name derived from the
+   * local path, so the same folder always syncs to the same place.
+   * @param opts.basisCacheDir Directory for the client-side folder-sync cache.
+   * @returns The root to pass to runXctest and the bytes sent.
+   */
+  syncTestProducts: (
+    localProductsPath: string,
+    opts?: { rootName?: string; basisCacheDir?: string },
+  ) => Promise<{ root: string; bytesSent: number }>;
+
+  /**
+   * Run the tests of a products tree that syncTestProducts synced, on this simulator. Yields each
+   * finished case, then the summary. When the iteration ends without a summary, the run died
+   * partway. Breaking out of the loop or aborting `opts.signal` cancels the run.
+   *
+   * @example
+   * ```typescript
+   * const { root } = await client.syncTestProducts('./Build/Products');
+   * for await (const event of client.runXctest({ root, onlyTesting: ['AppTests'] })) {
+   *   if (event.type === 'case') console.log(event.testClass, event.method, event.passed);
+   * }
+   * ```
+   */
+  runXctest: (request: RunXctestRequest, opts?: { signal?: AbortSignal }) => AsyncGenerator<IosXctestEvent>;
 
   /**
    * Register a StoreKit local-test configuration for an app on the
@@ -2682,6 +2795,34 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       });
     };
 
+    // Every ax* method goes over the one axPerform message.
+    const sendAxPerform = <T>(
+      action: string,
+      params: Record<string, unknown>,
+      transform: (message: ServerResponse) => T,
+      timeoutMs = 30_000,
+    ): Promise<T> => sendRequest<T>('axPerform', { action, ...params }, transform, timeoutMs);
+    const sendAxAction = (action: string, params: Record<string, unknown>): Promise<AxResult> =>
+      sendAxPerform(action, params, (msg): AxResult => {
+        const element = (msg as Record<string, unknown>)['element'] as ElementTreeNode | null | undefined;
+        return element ? { element } : {};
+      });
+    const axAction = (selector: AccessibilitySelector, action: AxStandardAction) =>
+      sendAxAction(action, { selector });
+    const axWaitForElement = (
+      selector: AccessibilitySelector,
+      options?: AxWaitOptions,
+    ): Promise<ElementTreeNode | null> => {
+      const timeoutMs = options?.timeoutMs ?? 10_000;
+      return sendAxPerform(
+        'waitForElement',
+        { selector, ...(options?.gone && { gone: true }), timeoutMs },
+        (msg) => ((msg as Record<string, unknown>)['element'] as ElementTreeNode | null | undefined) ?? null,
+        // The simulator waits before it answers, so the request waits for it too.
+        30_000 + timeoutMs,
+      );
+    };
+
     const typeText = (text: string, pressEnter?: boolean, options?: TypeTextOptions): Promise<void> => {
       // Sent only when false so legacy payloads stay byte-identical.
       const requireFocus = options?.requireFocus === false ? false : undefined;
@@ -3228,6 +3369,33 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
     };
 
+    const syncTestProducts: InstanceClient['syncTestProducts'] = async (localProductsPath, opts) => {
+      const resolvedPath = path.resolve(localProductsPath);
+      const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+      if (!stat?.isDirectory()) {
+        throw new Error(`Test products must be a folder: ${resolvedPath}`);
+      }
+      const hash = crypto.createHash('sha1').update(resolvedPath).digest('hex').slice(0, 12);
+      const root = opts?.rootName ?? `xctest-${hash}`;
+      const result = await syncFolder(resolvedPath, {
+        apiUrl: options.apiUrl,
+        token: options.token,
+        udid: `xctest-${hash}`,
+        rootName: root,
+        // Test bundles and their host apps, not one app: the run installs what the manifest names.
+        install: false,
+        launchMode: 'None',
+        watch: false,
+        ignoreFn: () => false,
+        basisCacheDir: opts?.basisCacheDir ?? path.join(os.tmpdir(), `limsync-cache-xctest-${hash}`),
+        log: (level, msg) => logger[level](msg),
+      });
+      return { root, bytesSent: result.bytesSent ?? 0 };
+    };
+
+    const runXctest: InstanceClient['runXctest'] = (request, opts) =>
+      runXctestStream(options.apiUrl, options.token, request, opts?.signal);
+
     const lsof = (): Promise<LsofEntry[]> => {
       return sendRequest<LsofEntry[]>('listOpenFiles', { kind: 'unix' });
     };
@@ -3769,6 +3937,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       incrementElement,
       decrementElement,
       setElementValue,
+      axAction,
+      axPress: (selector) => axAction(selector, 'press'),
+      axIncrement: (selector) => axAction(selector, 'increment'),
+      axDecrement: (selector) => axAction(selector, 'decrement'),
+      axCancel: (selector) => axAction(selector, 'cancel'),
+      axScrollToVisible: (selector) => axAction(selector, 'scrollToVisible'),
+      axCustom: (selector, name) => sendAxAction('custom', { selector, name }),
+      axScrollPage: (selector, direction) => sendAxAction('scrollPage', { selector, direction }),
+      axWaitForElement,
       typeText,
       pressKey,
       toggleKeyboard,
@@ -3817,6 +3994,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       microphoneStatus,
       keepAlive,
       syncApp,
+      syncTestProducts,
+      runXctest,
       setStoreKitConfig,
       addCaCertificate,
       setBlockedDomains,

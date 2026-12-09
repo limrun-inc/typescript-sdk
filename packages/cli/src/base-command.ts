@@ -26,11 +26,13 @@ import {
   loadGradleInstanceCache,
   loadLastGradleInstance,
   loadLastMacosInstance,
+  loadLastWindowsInstance,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
   type LastGradleInstance,
   type LastMacosInstance,
+  type LastWindowsInstance,
 } from './lib/config';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
@@ -42,6 +44,7 @@ import { deleteCreatedInstance } from './lib/instance-cleanup';
 import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
+import type { WindowsClient } from '@limrun/api/resources/windows-instances-helpers';
 import {
   gradleSnapshotConfig,
   gradleSnapshotPermissions,
@@ -68,7 +71,7 @@ const VERSION = require('../package.json').version;
 // Full instance-id shape only: prefix_region_suffix with a long TypeID suffix.
 // TypeIDs are lowercase, so no /i flag; this avoids matching bare prefix words
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
-const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos)_[a-z0-9]+_[a-z0-9]{20,}\b/;
+const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos|windows)_[a-z0-9]+_[a-z0-9]{20,}\b/;
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 /** The products whose disk snapshots these helpers follow. */
@@ -85,6 +88,8 @@ type CachePublicationFollow =
 type CachePublicationWatch = { opened: Promise<void>; done: Promise<CachePublicationFollow> };
 /** How long a delete waits for its subscription before going ahead unwatched. */
 const CACHE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
+/** How messages name the desktop platforms, whose commands share target resolution. */
+const DESKTOP_LABELS = { macos: 'macOS', windows: 'Windows' } as const;
 
 /** An instance that was over before it reported any disk snapshot state. */
 /**
@@ -143,6 +148,16 @@ export abstract class BaseCommand extends Command {
       description:
         'Asset permission to add to a newly created instance, repeatable. Upload destinations add their required permissions automatically.',
       multiple: true,
+    }),
+  };
+
+  /** --tunnel on the build commands that create an instance when none is targeted. */
+  static tunnelFlags = {
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, for the ' +
+        "instance this command creates. Builds reach the tunnel's hosts through an HTTP proxy. The last " +
+        'instance is reused only when it names the same tunnel. Cannot be combined with --id.',
     }),
   };
 
@@ -410,10 +425,11 @@ export abstract class BaseCommand extends Command {
           if (explicitId) {
             await this.deleteCreatedInstance(explicitId);
           }
-          // macOS commands never create an instance on their own, so a missing one is not replaced.
+          // macOS and Windows commands never create an instance on their own, so a missing one
+          // is not replaced.
           if (
             options.createReplacement !== false &&
-            !instanceId.startsWith('macos_') &&
+            !/^(?:macos|windows)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
             if (!replaceable) {
@@ -722,12 +738,17 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  // TODO(turkenh): Share one check for whether a remembered instance matches the creation flags
+  // (--inactivity-timeout, --tunnel), and one rejection of those flags with --id or an env pin,
+  // across this resolver, resolveSimulatorBackedXcodeTargetOrCreate and resolveGradleTargetOrCreate.
+  // A new creation-time flag then changes one place instead of every resolver.
   protected async resolveXcodeTargetOrCreate(providedId: string | undefined): Promise<XcodeTarget> {
     if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'standalone';
@@ -755,7 +776,8 @@ export abstract class BaseCommand extends Command {
     const target = loadLastXcodeInstance();
     // Creation-only lifecycle settings can require a fresh instance.
     // Explicit instance IDs above keep their existing configuration.
-    if (target && !this.autoCreateInactivityTimeout()) {
+    // A remembered instance serves --tunnel only when it names the same tunnel.
+    if (target && !this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)) {
       this._lastResolvedInstanceId = target.id;
       this._replaceableInstanceIds.add(target.id);
       return target;
@@ -769,7 +791,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneXcodeInstance();
-    this.info(`No recent standalone Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent standalone Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -782,6 +808,8 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+
+    const tunnel = this.creationTunnel('xcode', providedId);
 
     this._lastResolvedExpectedType = 'xcode';
     this._xcodeReplacementIntent = 'simulator-backed';
@@ -821,7 +849,11 @@ export abstract class BaseCommand extends Command {
 
     const target = loadLastXcodeInstance();
     // A recorded target's simulator may be any device, so a requested one needs fresh instances.
-    const forceFresh = Boolean(this.autoCreateInactivityTimeout() || this.autoCreateSimulator);
+    const forceFresh = Boolean(
+      this.autoCreateInactivityTimeout() ||
+        this.autoCreateSimulator ||
+        (tunnel && target?.spec?.tunnel !== tunnel),
+    );
     // The recorded Xcode target wins even when it has no simulator yet:
     // attach one instead of abandoning it for a fresh sandbox, so a prior
     // `lim xcode sync` or `lim xcode create` keeps all commands pointed at
@@ -866,7 +898,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createSimulatorBackedXcodeInstance();
-    this.info(`No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent simulator-backed Xcode target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -909,7 +945,27 @@ export abstract class BaseCommand extends Command {
 
   /** Creation-time inactivity timeout requested by commands such as xcode build. */
   private autoCreateInactivityTimeout(): string | undefined {
-    const value = this.parsedFlags?.['inactivity-timeout'];
+    return this.trimmedFlag('inactivity-timeout');
+  }
+
+  /** Creation-time private tunnel requested by commands such as xcode create and xcode build. */
+  protected autoCreateTunnel(): string | undefined {
+    return this.trimmedFlag('tunnel');
+  }
+
+  /** --tunnel for a command that creates a missing instance; one named explicitly keeps its tunnel. */
+  private creationTunnel(type: 'xcode' | 'gradle', providedId: string | undefined): string | undefined {
+    const tunnel = this.autoCreateTunnel();
+    if (tunnel && (providedId || envInstanceTarget(type))) {
+      throw new Error(
+        `--tunnel applies at instance creation and cannot be combined with --id or LIM_${type.toUpperCase()}_INSTANCE_URL.`,
+      );
+    }
+    return tunnel;
+  }
+
+  private trimmedFlag(name: string): string | undefined {
+    const value = this.parsedFlags?.[name];
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 
@@ -1664,12 +1720,14 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneXcodeInstance(): Promise<LastXcodeInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const cache = this.cacheConfigFromFlags();
     const instance = await this.client.xcodeInstances.create({
       wait: true,
       spec: {
         role: { permissions: delegatedPermissions ?? [] },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(cache ? { cache } : {}),
       },
     });
@@ -1687,32 +1745,50 @@ export abstract class BaseCommand extends Command {
     return target;
   }
 
-  // macOS commands never create an instance on their own, so a target is an
-  // explicit id, the instance LIM_MACOS_INSTANCE_URL and LIM_MACOS_INSTANCE_TOKEN
-  // pin, or the last macOS instance created or set in this workspace.
   protected resolveMacosTarget(providedId: string | undefined): LastMacosInstance {
+    return this.resolveDesktopTarget('macos', providedId, envInstanceTarget('macos'), loadLastMacosInstance);
+  }
+
+  protected resolveWindowsTarget(providedId: string | undefined): LastWindowsInstance {
+    return this.resolveDesktopTarget(
+      'windows',
+      providedId,
+      envInstanceTarget('windows'),
+      loadLastWindowsInstance,
+    );
+  }
+
+  // macOS and Windows commands never create an instance on their own, so a target is an
+  // explicit id, the instance LIM_<PLATFORM>_INSTANCE_URL and LIM_<PLATFORM>_INSTANCE_TOKEN
+  // pin, or the last instance of that platform created or set in this workspace.
+  private resolveDesktopTarget<T extends LastMacosInstance | LastWindowsInstance>(
+    type: T['type'],
+    providedId: string | undefined,
+    envTarget: T | null,
+    loadLast: () => T | null,
+  ): T {
+    const label = DESKTOP_LABELS[type];
     const id = this._overrideInstanceId ?? providedId;
-    const envTarget = envInstanceTarget('macos');
     if (id) {
-      if (!id.startsWith('macos_')) {
-        throw new Error(`Expected a macOS instance, got ${id}`);
+      if (!id.startsWith(`${type}_`)) {
+        throw new Error(`Expected a ${label} instance, got ${id}`);
       }
       this._lastResolvedInstanceId = id;
       // A pinned instance keeps its credentials when named by id, so it stays keyless.
       if (envTarget?.id === id) return envTarget;
-      const last = loadLastMacosInstance();
+      const last = loadLast();
       if (last?.id === id && last.apiUrl && last.token) return last;
-      return { id, type: 'macos' };
+      return { id, type } as T;
     }
     if (envTarget) {
       this._lastResolvedInstanceId = envTarget.id;
       return envTarget;
     }
-    const target = loadLastMacosInstance();
+    const target = loadLast();
     if (!target) {
       throw new Error(
-        `No instance ID provided and no recent macOS instance found${this.scopeSuffix()}.\n` +
-          'Provide an instance ID, create one first with: lim macos create, or pin one with: lim macos set-instance',
+        `No instance ID provided and no recent ${label} instance found${this.scopeSuffix()}.\n` +
+          `Provide an instance ID, create one first with: lim ${type} create, or pin one with: lim ${type} set-instance`,
       );
     }
     this._lastResolvedInstanceId = target.id;
@@ -1724,28 +1800,47 @@ export abstract class BaseCommand extends Command {
     providedId: string | undefined,
   ): Promise<{ id: string; client: MacosClient }> {
     const target = this.resolveMacosTarget(providedId);
+    return { id: target.id, client: await this.connectDesktopClient(target, this.client.macosInstances) };
+  }
+
+  /** A client for the Windows instance a command targets: --id, or the last one created here. */
+  protected async resolveWindowsClient(
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: WindowsClient }> {
+    const target = this.resolveWindowsTarget(providedId);
+    return { id: target.id, client: await this.connectDesktopClient(target, this.client.windowsInstances) };
+  }
+
+  private async connectDesktopClient<C extends { disconnect(): void }>(
+    target: LastMacosInstance | LastWindowsInstance,
+    instances: {
+      get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }>;
+      createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
+    },
+  ): Promise<C> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
-      const instance = await this.client.macosInstances.get(target.id);
+      const instance = await instances.get(target.id);
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
     }
     if (!apiUrl || !token) {
+      const label = DESKTOP_LABELS[target.type];
       throw new Error(
-        `macOS instance ${target.id} is not ready yet. Check it with: lim macos get ${target.id}`,
+        `${label} instance ${target.id} is not ready yet. Check it with: lim ${target.type} get ${target.id}`,
       );
     }
-    const client = await this.client.macosInstances.createClient({ apiUrl, token, logLevel: 'warn' });
-    this.macosClients.push(client);
-    return { id: target.id, client };
+    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
+    this.desktopClients.push(client);
+    return client;
   }
 
-  /** macOS clients this command opened; their signaling sockets close when it finishes. */
-  private macosClients: MacosClient[] = [];
+  /** macOS and Windows clients this command opened; their signaling sockets close when it finishes. */
+  private desktopClients: Array<{ disconnect(): void }> = [];
 
   protected override async finally(error: Error | undefined): Promise<any> {
-    for (const client of this.macosClients.splice(0)) client.disconnect?.();
+    for (const client of this.desktopClients.splice(0)) client.disconnect?.();
     return super.finally(error);
   }
 
@@ -1807,15 +1902,17 @@ export abstract class BaseCommand extends Command {
         '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
       );
     }
+    const tunnel = this.creationTunnel('gradle', providedId);
 
     const target = this.tryResolveGradleTarget(providedId);
     // Uploads keep the selected workspace; permissions do not select an instance.
+    // A remembered instance serves --tunnel only when it names the same tunnel.
     if (
       target &&
       (this._overrideInstanceId ||
         providedId ||
         envInstanceTarget('gradle') ||
-        !this.autoCreateInactivityTimeout())
+        (!this.autoCreateInactivityTimeout() && (!tunnel || target.spec?.tunnel === tunnel)))
     ) {
       return target;
     }
@@ -1828,7 +1925,11 @@ export abstract class BaseCommand extends Command {
     }
 
     const replacement = await this.createStandaloneGradleInstance();
-    this.info(`No recent gradle target found. Created instance ${replacement.id}.`);
+    this.info(
+      target ?
+        `Created instance ${replacement.id}.`
+      : `No recent gradle target found. Created instance ${replacement.id}.`,
+    );
     this._lastResolvedInstanceId = replacement.id;
     return replacement;
   }
@@ -1873,6 +1974,7 @@ export abstract class BaseCommand extends Command {
   private async createStandaloneGradleInstance(): Promise<LastGradleInstance> {
     const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
     const inactivityTimeout = this.autoCreateInactivityTimeout();
+    const tunnel = this.autoCreateTunnel();
     const config = this.cacheConfigFromFlags('gradle');
     const request = this.gradleSnapshotRequestFromFlags(config);
     const snapshot = request ? undefined : gradleSnapshotConfig(config);
@@ -1886,6 +1988,7 @@ export abstract class BaseCommand extends Command {
           ],
         },
         ...(inactivityTimeout && { inactivityTimeout }),
+        ...(tunnel && { tunnel }),
         ...(snapshot ? { snapshot } : {}),
       },
     });

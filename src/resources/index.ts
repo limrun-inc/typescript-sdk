@@ -52,6 +52,14 @@ export {
   type MacosInstancesItems,
 } from './macos-instances';
 export {
+  WindowsInstances,
+  type WindowsInstance,
+  type WindowsInstanceUpdateParams,
+  type WindowsInstanceCreateParams,
+  type WindowsInstanceListParams,
+  type WindowsInstancesItems,
+} from './windows-instances';
+export {
   type IosInstance,
   type IosInstanceUpdateParams,
   type IosInstanceCreateParams,
@@ -132,6 +140,10 @@ export {
   type MacosPoint,
   type MacosModifier,
   type MacosSshAccess,
+  type MacosEgress,
+  type MacosEgressHeaders,
+  type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
   type MacosSyncOptions,
@@ -140,6 +152,22 @@ export {
   type PullResult,
   MacosSnapshotEncryptionUnsupportedError,
 } from './macos-instances-helpers';
+// Side-effect import, as for macOS: grafts createClient onto WindowsInstances.
+import './windows-instances-helpers';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+} from './windows-instances-helpers';
 
 export {
   AccessTokens,

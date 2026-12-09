@@ -26,6 +26,7 @@ import {
   debugWarn,
   safeInvoke,
   detectPlatform,
+  isDesktopPlatform,
   cancelSpeakerRetry,
   playSpeaker,
   withAuthenticationToken,
@@ -1382,8 +1383,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         // channel. The fetcher's send function reuses this WS; it stops
         // sending if the WS dies. start() is called lazily based on the
         // inspectMode option or updateOptions().
-        // No accessibility tree is served for a macOS guest yet.
-        if (!currentAxFetcher && platform !== 'macos') {
+        // No accessibility tree is served for a desktop guest yet.
+        if (!currentAxFetcher && !isDesktopPlatform(platform)) {
           currentAxFetcher = new AxFetcher({
             platform,
             baseIntervalMs: axPollIntervalMs,
@@ -2091,11 +2092,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         return;
       }
 
-      // A macOS guest takes keys by macOS virtual key code, and a modifier is a
+      // A desktop guest takes keys by macOS virtual key code, and a modifier is a
       // key of its own: the event's modifier flags are pressed before the key
       // goes down and released after it comes up, so { code: 'KeyC', metaKey }
       // is Cmd+C.
-      if (platform === 'macos') {
+      if (isDesktopPlatform(platform)) {
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
           debugWarn(`Unknown event.code for imperative command: ${event.code}`);

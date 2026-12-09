@@ -24,10 +24,12 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-export type SampleKind = 'swift' | 'expo56' | 'bazel';
+export type SampleKind = 'swift' | 'expo56' | 'bazel' | 'macos';
+export type SamplePlatform = 'ios' | 'macos';
 
 export interface SampleApp {
   kind: SampleKind;
+  platform: SamplePlatform;
   displayName: string;
   repo: string;
   dir: string;
@@ -36,21 +38,31 @@ export interface SampleApp {
 export const SAMPLE_APPS: Record<SampleKind, SampleApp> = {
   swift: {
     kind: 'swift',
+    platform: 'ios',
     displayName: 'Swift (native iOS)',
     repo: 'https://github.com/limrun-inc/sample-native-app',
     dir: 'sample-native-app',
   },
   expo56: {
     kind: 'expo56',
+    platform: 'ios',
     displayName: 'Expo 56 (React Native)',
     repo: 'https://github.com/limrun-inc/sample-expo56-app',
     dir: 'sample-expo56-app',
   },
   bazel: {
     kind: 'bazel',
+    platform: 'ios',
     displayName: 'Bazel (native iOS)',
     repo: 'https://github.com/limrun-inc/sample-native-bazel-app',
     dir: 'sample-native-bazel-app',
+  },
+  macos: {
+    kind: 'macos',
+    platform: 'macos',
+    displayName: 'SwiftUI (native macOS)',
+    repo: 'https://github.com/limrun-inc/sample-macos-app',
+    dir: 'sample-macos-app',
   },
 };
 

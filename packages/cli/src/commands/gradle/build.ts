@@ -68,6 +68,7 @@ export default class GradleBuild extends BaseCommand {
     ...secretFileFlags,
     ...gradleSnapshotFlags,
     ...BaseCommand.permissionFlags,
+    ...BaseCommand.tunnelFlags,
     'additional-file': syncFlags['additional-file'],
     id: Flags.string({
       description: 'Gradle instance ID to build on. Defaults to the last used or a newly created one.',

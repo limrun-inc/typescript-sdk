@@ -58,6 +58,15 @@ Repeat `--permission` to add grants at creation. It is available on all four
 A reused instance keeps its existing role; `--permission` applies only if a new
 instance is created.
 
+`lim xcode create` also gives the sandbox an iOS folder of its own, so
+`xcrun simctl create` works inside it. The folder sits in your home folder
+`users/<your ID>` when your login or key holds it, otherwise in `shared` when
+it holds that or every iOS instance, otherwise in the one folder your key may
+create iOS instances in. The sandbox is named after that folder, for example
+`shared/xcode-4f2a9c1e`, and its simulators land inside it. The CLI does this
+only when you pass no `ios:` permission and hold `all` on that folder; otherwise
+pass one yourself, for example `--permission 'ios:name/ci/*:all'`.
+
 A later `build --upload` keeps your prepared instance. The CLI reads its live
 permissions and adds create/upload/update for the exact asset name using a
 conditional update. It preserves other permissions and retries concurrent changes.
@@ -146,10 +155,26 @@ lim android play auth
 ```
 
 Apple sign-in prompts for your Apple Account password and verification code in
-the terminal. It creates or reuses an App Store Connect API key with the `ADMIN`
-role for signing and uploads. You must be an administrator of the Apple team.
-Use `--team-id` to select a team, or choose one at the prompt. The Apple password
-is never saved.
+the terminal and changes nothing in your account. The Apple password is never
+saved. After you sign in, a background `lim` process keeps the Apple session open for
+15 minutes, so other `lim ios apple` commands run without asking again, from
+any shell your user opens on that computer, including an agent's non-interactive
+shell. The session stays in that process's memory and is never saved. Commands
+reach it through a socket in a folder only your user can open: the per-user
+temporary folder on macOS, `/run/user/<uid>` on Linux, or `/tmp/lim-apple-<uid>`
+when neither exists. On Windows they use a named pipe. Pass `--account` with another Apple Account to
+sign in again as that account.
+
+Builds sign and upload with an App Store Connect API key saved in your
+organization's Limrun secrets. Create one with:
+
+```bash
+lim ios apple create-api-key --team-id <team> --nickname "Lim CLI" --role ADMIN
+```
+
+It saves the key as the secret `<team>/APP_STORE_CONNECT_API_KEY`, which builds
+for that team find themselves, and prints the secret name. Pass `--secret-name`
+to save it under another name. You must be an administrator of the Apple team.
 
 Google sign-in uses the bundled Limrun Desktop OAuth client. Run the command on
 the same computer as your browser. The signed-in account needs publishing access
@@ -163,8 +188,9 @@ need secret write permission. Apple keys are named
 the key ID; values go directly to Google Secret Manager. Anyone allowed to read a
 store secret can sign or publish with it, so keep store logins in a personal
 organization or restrict who can read them. Remove a login with
-`lim secret delete <name>`, and revoke the Apple API key or Google OAuth grant
-with the provider to revoke it everywhere.
+`lim secret delete <name>`. To revoke it everywhere, revoke the Apple API key
+with `lim ios apple revoke-api-key --id <key ID>`, or remove the Google OAuth
+grant in your Google Account.
 
 Builds use saved credentials when explicit credentials are absent:
 
@@ -303,6 +329,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Android](#android) — Create, manage, and interact with Android instances
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
+- [Windows](#windows): Create, manage and drive Windows virtual machines
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -374,7 +401,7 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 | `--model <value>`                 | Simulator model: `iphone`, `iphone-se`, `iphone-17e`, `iphone-16-pro-max`, `ipad-pro-13`, `iphone-duo`, `ipad`, `watch`                                                                           |
 | `--os-version <26\|27>`           | iOS major version. iPhone and iPad run both; iPhone SE, iPhone 17e, iPhone Duo, iPhone 16 Pro Max, and iPad Pro 13-inch `27`; Watch `26`. Default: `26`, or `27` on the models that run only `27` |
 | `--xcode`                         | Create an Xcode build sandbox and attach the simulator to it                                                                                                                                      |
-| `--jurisdiction <us\|eu\|as>`     | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
+| `--jurisdiction <us\|eu>`         | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
 | `--region <value>`                | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction`                                                                     |
 | `--display-name <value>`          | Human-readable name                                                                                                                                                                               |
 | `--label <key=value>`             | Labels (repeatable). Used for filtering and reuse                                                                                                                                                 |
@@ -413,18 +440,18 @@ lim ios screenshot app-store.png --format png --size full # Native pixel dimensi
 
 # Tapping
 lim ios tap 100 200
-lim ios tap-element --ax-label "Submit"
-lim ios tap-element --ax-unique-id btn_ok
+lim ios ax tap --ax-label "Submit"
+lim ios ax tap --ax-unique-id btn_ok
 
 # Text input
 lim ios type "Hello World"                # real key events, text delegates fire
 lim ios type "search query" --enter
-lim ios set-text "long text" --focused    # instant, no key events
-lim ios set-text "user@example.com" --ax-unique-id email_field
+lim ios ax set-value "long text" --focused    # instant, no key events
+lim ios ax set-value "user@example.com" --ax-unique-id email_field
 lim ios press-key enter
 lim ios press-key "@"
 lim ios toggle-keyboard
-lim ios focused-element                   # a keyboard with no element: the input is under the keyboard
+lim ios ax focused                        # a keyboard with no element: the input is under the keyboard
 
 # Scrolling and swiping
 lim ios scroll down --amount 500
@@ -459,12 +486,19 @@ lim ios permission get com.example.app camera
 lim ios keychain reset
 lim ios restart-services com.apple.SpringBoard com.apple.locationd com.apple.tccd com.apple.akd
 
-# UI inspection
-lim ios element-tree
-lim ios element-tree | jq '.'
-lim ios element-tree --source xcuitest            # bars, tab bars, keyboard and alerts as containers
-lim ios element-tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
-lim ios focused-element                           # where typed text goes
+# UI inspection. The old names element-tree, focused-element, tap-element and set-text still work.
+lim ios ax tree
+lim ios ax tree | jq '.'
+lim ios ax tree --source xcuitest                 # bars, tab bars, keyboard and alerts as containers
+lim ios ax tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
+lim ios ax focused                                # where typed text goes
+
+# Accessibility actions, without touches. A selector must match exactly one element.
+lim ios ax action cancel --ax-label "Settings"    # press, increment, decrement, cancel or scrollToVisible
+lim ios ax custom-action Delete --ax-label-contains "Invoice"   # one of the element's custom_actions
+lim ios ax scroll-page down --type Table          # one page of the scroll view the element is in
+lim ios ax increment --ax-label "Volume"          # Also decrement
+lim ios ax wait-for --ax-label "Welcome" --timeout 20   # --gone waits until nothing matches
 
 # Open URLs / deep links
 lim ios open-url https://example.com
@@ -480,6 +514,23 @@ lim ios pull-file Documents/photo.jpeg ./photo.jpeg --bundle-id com.example.app 
 lim ios delete-file Documents/photo.jpeg --bundle-id com.example.app --container-type data
 lim ios lsof
 ```
+
+#### simctl and XCTest for tools that expect a local simulator
+
+`lim ios simctl --compat` acts as a local `xcrun simctl`, so tools that drive simctl themselves can use Limrun simulators. Like a local simctl, it sees only its own devices: the instances its `create` made, labeled `simctl-owner=<owner>`. `LIM_SIMCTL_OWNER` names the owner and defaults to an ID made once for this machine. `list`, `delete all` and `booted` never reach your other instances. Instances listed with their credentials in the file `LIM_SIMCTL_DEVICES_FILE` names (`{"devices": [{"id", "apiUrl", "token", "name"}]}`) are devices too, driven with their own token for as long as the file lists them and never deleted; an Xcode sandbox gives its attached simulator this way. Each device's UDID comes from its instance ID, and `delete` removes the instance. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
+
+```bash
+lim ios simctl --compat -- list devices --json
+UDID=$(lim ios simctl --compat -- create "CI iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-0)
+lim ios simctl --compat -- install "$UDID" ./MyApp.app
+lim ios simctl --compat -- launch "$UDID" com.example.app
+lim ios simctl --compat -- io "$UDID" screenshot screen.png
+
+xcodebuild build-for-testing -scheme MyApp -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData
+lim ios xctest DerivedData/Build/Products --udid "$UDID" --only-testing MyAppTests
+```
+
+Subcommands that need a local simulator, such as `erase`, `clone`, `spawn` and `io recordVideo`, exit with status 2. The runtime of a device shows once its simulator has reported its OS version; before then it is listed under the requested major version.
 
 #### Debugging with LLDB
 
@@ -583,6 +634,29 @@ lim android perf --app com.example.myapp --since 2m
 lim android create --perf --persist-ttl 24h
 lim android perf-captures
 ```
+
+`lim android perf --battery` estimates battery use instead: how much of a
+reference phone's battery the whole instance would have used, split by part
+such as screen, CPU and Wi-Fi. An emulator draws no battery, so the figures
+price the time each part was in use with the power figures the phone ships.
+The estimate runs from the instance's start, and apps see a full battery off
+its charger. Time a test spends with a charger set through `dumpsys battery`
+uses no battery.
+
+```bash
+# Read what the last 2 minutes used
+lim android perf --battery --since 2m
+
+# Stream the draw and its biggest parts once a second (Ctrl+C to stop)
+lim android perf --battery --follow
+
+# List the battery files saved beside each `lim android create --perf` capture
+lim android perf-captures --battery
+```
+
+A saved battery file counts from its capture's start, not from the instance's
+start, so its last line holds what the whole capture used, and each app's
+share.
 
 #### Video Recording
 
@@ -760,6 +834,13 @@ lim android press-key enter
 lim android scroll down --amount 500
 lim android scroll down --resource-id com.example:id/list --amount 500
 
+# Batch actions and raw touches: a drag, then a long press
+lim android perform --action type=touchDown,x=540,y=1600 --action type=wait,durationMs=100 \
+  --action type=touchMove,x=540,y=600 --action type=touchUp,x=540,y=600
+lim android perform --action type=touchDown,x=540,y=1200 --action type=wait,durationMs=800 \
+  --action type=touchUp,x=540,y=1200
+lim android perform --file ./actions.yaml
+
 # UI inspection
 lim android element-tree
 
@@ -843,6 +924,22 @@ lim xcode build ./MyMacApp --sdk macosx --hot-reload
 It applies to Debug builds for the iOS simulator and for macOS. Code that already ran, such as app
 startup, and closures created before a reload keep their old behavior until the app restarts. React
 Native and Expo projects are built normally, because Fast Refresh already shows their JavaScript edits.
+
+Reach private hosts, such as an internal Git server or package mirror, through a private tunnel that
+`lim tunnel run` serves from your network:
+
+```bash
+lim xcode build . --tunnel corp-network
+```
+
+`lim xcode create`, `build`, `test`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes
+ready once the tunnel attaches, and `build`, `test`, `sync`, and `run` reuse the last sandbox only when it
+names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy that
+`HTTP_PROXY` and `HTTPS_PROXY` name, which git over HTTP(S), Swift packages cloned that way, CocoaPods, and
+curl use. Swift package binary targets and registries download through URLSession, which ignores those
+variables on macOS, so they do not reach the tunnel; neither do git over SSH, other raw TCP, or the
+tunnel's `localhost` routes. The simulator that `--ios` attaches is not on the tunnel. A proxy that your
+build sets itself takes precedence.
 
 ### Disk snapshots
 
@@ -1020,12 +1117,20 @@ lim macos ca add ./proxy-ca.pem
 Without a tunnel, the instance can add headers to its own requests to the domains you name, next to
 `Limrun-Instance-Id`. A domain is an exact name or a `*.` wildcard, which covers its subdomains but not the
 name itself. The guest's network decrypts their HTTPS with a certificate authority the guest trusts, so an app
-that pins certificates cannot reach them, and a tunnel's domain takes precedence. Pass both flags, up to 64
-domains and 16 headers:
+that pins certificates cannot reach them, and a tunnel's domain takes precedence. Up to 64 domains:
 
 ```bash
 lim macos create --egress-domain api.example.com --egress-domain "*.example.net" --egress-header "X-Run-Id: run-4812"
+lim macos create --egress-domain api.example.com --egress-header-from-secret "Authorization=name/api-key"
 ```
+
+The CLI sends the domains and headers to the instance once it is ready, before it returns, and nothing about
+them goes into the create request. Header values stay in the instance's memory. `--egress-header-from-secret`
+names an organization secret, which the instance reads itself; the CLI grants its role read on the secret. If
+the instance refuses the set, the CLI deletes it, unless `--reuse-if-exists` returned it. The instance is
+labeled `egress-headers=<digest>` of the domains, header names and secrets, so `--reuse-if-exists` returns
+only one with the same egress settings, and sends it the headers again. `--tunnel-header-from-secret` reads
+tunnel headers from secrets the same way on iOS, Android and macOS.
 
 Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
 alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
@@ -1053,6 +1158,71 @@ lim macos scroll down --amount 600 --coordinate 640,400
 lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
 ```
 
+`lim macos ax` reads the frontmost app's accessibility tree and acts on its elements by the same selector
+flags as on iOS. The tree starts at any system prompt in front of the app, and its frames are pixels of
+`lim macos screenshot`. A selector must match exactly one element:
+
+```bash
+lim macos ax tree --json                          # --wait-for-idle-timeout-ms 3000 waits for the screen to settle
+lim macos ax focused                              # where typed text goes
+lim macos ax tap --ax-label "Save"                # --activate ax presses it without moving the mouse
+lim macos ax set-value "user@example.com" --ax-unique-id emailField   # instant, no key events
+lim macos ax set-value "long text" --focused
+lim macos ax increment --type Slider              # Also decrement
+```
+
+Each element's `actions` lists what it can do. Standard actions go through `ax action`, whose help lists all
+eleven, and an app's own actions through `ax custom-action`:
+
+```bash
+lim macos ax action showMenu --type Row --ax-label-contains "Invoice"
+lim macos ax action raise --type Window --title "Untitled"
+lim macos ax custom-action Archive --type Row --ax-label-contains "Invoice"
+lim macos ax focus --ax-unique-id emailField
+lim macos ax select --type Row --ax-label "Documents"   # --deselect clears it
+lim macos ax expand --type Row --ax-label "Documents"   # Also collapse
+```
+
+Edit text by range, in UTF-16 code units. Without selector flags these act on the focused element:
+
+```bash
+lim macos ax find-text "invoice" --ignore-case    # location, length and frame of each match
+lim macos ax select-text 12 7
+lim macos ax replace-text "receipt"
+```
+
+Arrange windows, press menu bar items without opening the menus, and wait for the screen to change:
+
+```bash
+lim macos ax window-frame 0,25,1280,775 --type Window
+lim macos ax window-state fullScreen --type Window   # minimized, fullScreen or normal
+lim macos ax menu                                 # the frontmost app's menu bar, with shortcuts
+lim macos ax menu File --list                     # one menu
+lim macos ax menu File "Export as PDF..."         # press it; --bundle-id picks another running app
+lim macos ax wait-for --type Sheet --timeout 20   # --gone waits until nothing matches
+```
+
+When macOS asks for a password, such as an administrator's to install a package or the keychain's for a
+saved item, drive the guest up to the prompt and let the instance answer it. It types the guest user's name
+and password, `limrun`, presses Return, and fails when no prompt is on the screen or the prompt refuses the
+password:
+
+```bash
+lim macos accept-auth-dialog
+```
+
+Grant an app privacy permissions instead of switching them on in System Settings, or revoke them. Name the
+app by its bundle ID, its name, its `.app` bundle path, or an executable's absolute path. The permissions are
+`accessibility`, `screen-recording`, `input-monitoring`, `post-events`, `full-disk-access`, `developer-tools`
+and `remote-desktop`, or `all` for every one. Camera, microphone and other permissions macOS keeps per user
+are not covered; answer their prompts on the screen:
+
+```bash
+lim macos grant com.example.App accessibility screen-recording
+lim macos grant /usr/local/bin/agent all
+lim macos revoke com.example.App screen-recording
+```
+
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
 `--snapshot-key` names the asset the instance saves under when it terminates, and restores from
 once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
@@ -1067,21 +1237,85 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 **Flags for `macos create`:**
 
-| Flag                            | Description                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`        | Create only in this jurisdiction: `us`, `eu` or `as`                                |
-| `--inactivity-timeout <value>`  | Delete after this long without input or API calls (e.g. `30m`)                      |
-| `--hard-timeout <value>`        | Delete after this long regardless of activity (e.g. `3h`)                           |
-| `--display-name <value>`        | Name shown in listings and the console                                              |
-| `--label <key=value>`           | Metadata label, repeatable                                                          |
-| `--reuse-if-exists`             | Return a running instance whose labels exactly match `--label` instead of a new one |
-| `--record`                      | Start a persisted screen recording once the instance is ready                       |
-| `--app-logs <bundle-id>`        | Start a persisted capture of this app's log                                         |
-| `--events`                      | Start a persisted capture of the clicks, scrolls and keys it receives               |
-| `--perf`                        | Save the running apps' CPU and memory, sampled once a second                        |
-| `--persist-ttl <value>`         | How long those captures are kept (default `72h`)                                    |
-| `--egress-domain <domain>`      | Domain whose requests get the `--egress-header` headers, repeatable                 |
-| `--egress-header <Name: value>` | Header added to requests to the `--egress-domain` domains, repeatable               |
+| Flag                                             | Description                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us` or `eu`                                      |
+| `--inactivity-timeout <value>`                   | Delete after this long without input or API calls (e.g. `30m`)                      |
+| `--hard-timeout <value>`                         | Delete after this long regardless of activity (e.g. `3h`)                           |
+| `--display-name <value>`                         | Name shown in listings and the console                                              |
+| `--label <key=value>`                            | Metadata label, repeatable                                                          |
+| `--reuse-if-exists`                              | Return a running instance whose labels exactly match `--label` instead of a new one |
+| `--record`                                       | Start a persisted screen recording once the instance is ready                       |
+| `--app-logs <bundle-id>`                         | Start a persisted capture of this app's log                                         |
+| `--events`                                       | Start a persisted capture of the clicks, scrolls and keys it receives               |
+| `--perf`                                         | Save the running apps' CPU and memory, sampled once a second                        |
+| `--persist-ttl <value>`                          | How long those captures are kept (default `72h`)                                    |
+| `--egress-domain <domain>`                       | Domain whose requests from the instance carry the egress headers, repeatable        |
+| `--egress-header <Name: value>`                  | Header sent to the ready instance for the `--egress-domain` domains, repeatable     |
+| `--egress-header-from-secret <Name=name/secret>` | Header for the `--egress-domain` domains read from a secret, repeatable             |
+
+---
+
+### Windows
+
+A Windows instance is a full Windows virtual machine. Open its console URL to see and control the desktop.
+
+```bash
+lim windows create        # Create a Windows instance and wait until it is ready
+lim windows list          # List ready Windows instances (--all for every state)
+lim windows get [ID]      # Show an instance and its console URL
+lim windows delete [ID]   # Delete an instance and discard its disk
+```
+
+`get`, `delete` and the commands below default to the last Windows instance created in the current workspace.
+To hand one instance to an agent without an API key, pin it with
+`lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
+
+Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line,
+or a cmd one with `--shell cmd`, and prints the output once the command ends. Name an app by its executable's path,
+a packaged app's AppUserModelID, or its name:
+
+```bash
+lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
+lim windows run --shell cmd -- 'dir C:\Users'
+lim windows list-apps                               # List the guest's apps, with a PID for running ones
+lim windows launch-app 'C:\Windows\notepad.exe'
+lim windows terminate-app 'C:\Windows\notepad.exe'
+lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
+```
+
+Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
+instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that installs without a prompt.
+`--launch-mode` opens the app once installed:
+
+```bash
+lim windows install https://example.com/MyApp.msi --launch-mode ForegroundIfRunning
+```
+
+Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:
+
+```bash
+lim windows screenshot screen.jpg
+lim windows tap 640 360                    # Click (--right for a context menu)
+lim windows type "hello" --enter
+lim windows press-key r --modifier meta    # meta is the Windows key
+lim windows scroll down --amount 600 --coordinate 640,400
+lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
+```
+
+**Flags for `windows create`:**
+
+| Flag                           | Description                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `--size <value>`               | Guest vCPUs and GiB of memory: `4c15g`, the one size for now                              |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us` or `eu`                                            |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                            |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`       | Name shown in listings and the console                                                    |
+| `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---
 
@@ -1127,7 +1361,7 @@ Without a session, every command creates a new connection:
 ```
 lim ios screenshot screenshot.png # ~2s (connect + auth + screenshot + disconnect)
 lim ios tap 100 200             # ~2s (connect + auth + tap + disconnect)
-lim ios element-tree            # ~2s (connect + auth + fetch + disconnect)
+lim ios ax tree            # ~2s (connect + auth + fetch + disconnect)
 # Total: ~6s for 3 commands
 ```
 
@@ -1137,7 +1371,7 @@ With a session, the connection is created once and reused:
 lim session start               # ~2s (one-time connection setup)
 lim ios screenshot screenshot.png # ~50ms (reuses connection)
 lim ios tap 100 200             # ~50ms (reuses connection)
-lim ios element-tree            # ~50ms (reuses connection)
+lim ios ax tree            # ~50ms (reuses connection)
 lim session stop                # instant cleanup
 # Total: ~2.15s for 3 commands
 ```
@@ -1187,10 +1421,10 @@ lim session start
 
 # Fast interaction loop — each command takes ~50ms
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.tree'
-lim ios tap-element --ax-label "Login"
+lim ios ax tree | jq '.tree'
+lim ios ax tap --ax-label "Login"
 lim ios type "user@example.com"
-lim ios tap-element --ax-label "Submit"
+lim ios ax tap --ax-label "Submit"
 lim ios screenshot after-login.png
 
 lim session stop
@@ -1214,7 +1448,7 @@ lim ios screenshot phone.png --id ios_phone_123
 lim ios screenshot tablet.png --id ios_tablet_456
 
 lim ios tap 200 400 --id ios_phone_123
-lim ios element-tree --id ios_tablet_456 --json > tablet-tree.json
+lim ios ax tree --id ios_tablet_456 --json > tablet-tree.json
 
 # Clean up all sessions
 lim session stop --all
@@ -1270,7 +1504,7 @@ lim session start
 
 # 4. Test the built app on the simulator (~50ms per command)
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.'
+lim ios ax tree | jq '.'
 lim ios screenshot built-app.png
 
 # 5. Clean up
@@ -1530,7 +1764,7 @@ lim session start
 # Verify — each command takes ~50ms with session
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 
 # Clean up
@@ -1551,9 +1785,9 @@ lim session start
 # Agent can interact at high speed
 lim ios tap 200 400
 lim ios type "test@example.com"
-lim ios tap-element --ax-label "Sign In"
+lim ios ax tap --ax-label "Sign In"
 lim ios screenshot result.png
-lim ios element-tree --json > ui-state.json
+lim ios ax tree --json > ui-state.json
 
 # Tail logs (non-streaming works through session too)
 lim ios app-log com.example.myapp --tail 20
@@ -1576,7 +1810,7 @@ ID=$(lim ios create --attach --json | jq -r '.metadata.id')
 lim session start
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 lim session stop
 
@@ -1724,6 +1958,19 @@ lim gradle build . --env APP_ENV=staging
 to add files outside the source tree. Repeat the flag for multiple files. Remote
 paths starting with `~/` target the sandbox home used by builds and tool commands;
 other paths are relative to the workspace.
+
+Reach private hosts, such as an internal Maven repository or Gradle build cache, through a private tunnel
+that `lim tunnel run` serves from your network:
+
+```bash
+lim gradle build . --tunnel corp-network
+```
+
+`lim gradle create`, `build`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes ready once
+the tunnel attaches, and `build`, `sync`, and `run` reuse the last sandbox only when it names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy: Gradle and its
+wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
+that your build sets itself takes precedence.
+
 Create a secret container, then save its value:
 
 ```bash

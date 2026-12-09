@@ -1,3 +1,4 @@
+// @vitest-environment node
 import forge from 'node-forge';
 import { describe, expect, test } from 'vitest';
 import { normalizeCertificateSerial, parseProvisioningProfileBase64 } from './profiles';

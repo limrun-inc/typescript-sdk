@@ -1,3 +1,5 @@
+![Limrun TypeScript SDK](https://raw.githubusercontent.com/limrun-inc/typescript-sdk/main/.github/cover.png)
+
 # Limrun TypeScript API Library
 
 [![NPM version](<https://img.shields.io/npm/v/@limrun/api.svg?label=npm%20(stable)>)](https://npmjs.org/package/@limrun/api) ![npm bundle size](https://img.shields.io/bundlephobia/minzip/@limrun/api)
@@ -251,6 +253,43 @@ await guest.enableSsh(publicKey);
 const tunnel = await guest.startPortForward(2222, 22); // then: ssh -p 2222 limrun@localhost
 await guest.tap({ x: 640, y: 360 });
 await guest.typeText('hello');
+```
+
+A macOS instance can add headers to its own requests to the domains you name, next to
+`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egress.headers`: the API takes no such field, so the
+SDK leaves it out of the create request, waits for the instance to be ready even with `wait: false`, sends
+the set to the instance, and resolves only once it is applied. Header values stay in the instance's memory;
+a secret is read with the instance's role:
+
+```ts
+const mac = await client.macosInstances.create({
+  spec: {
+    role: { permissions: ['secret:name/api-key:read'] },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
+    },
+  },
+});
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the set, cannot read a secret, or
+the retries run out, the SDK deletes the instance, unless `reuseIfExists` was set, and `create` rejects with
+a `MacosEgressHeadersError`. The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `reuseIfExists` returns only an instance with the same egress settings.
+
+To change the set on a running instance, send the whole set again. Each call replaces it:
+
+```ts
+const guest = await client.macosInstances.createClient({ instance: mac });
+await guest.setEgressHeaders({
+  domains: ['api.example.com'],
+  values: { 'X-Run-Id': 'run-4813' },
+  fromSecret: { Authorization: 'name/api-key' },
+});
 ```
 
 A disk snapshot keeps the guest's changes between instances. It is an asset of kind

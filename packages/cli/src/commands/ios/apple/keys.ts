@@ -81,7 +81,9 @@ const listApiKeys = appleAction({
 });
 
 const createApiKey = appleAction({
-  summary: 'Create API key',
+  summary: "Create an App Store Connect API key and save it in your organization's Limrun secrets",
+  description:
+    'Creates the key and saves its private half, which Apple serves only once, with the team issuer ID and vendor number, as a Limrun secret. Returns the secret name; pass it to xcode build with --asc-key-secret, or let builds for the team find <team>/APP_STORE_CONNECT_API_KEY, the default name. Refuses a secret name that is already taken, before creating anything. The private key is never written to this computer. Cloud signing needs an ADMIN key.',
   appStoreConnect: true,
   flags: {
     'all-apps-visible': Flags.boolean({
@@ -91,62 +93,117 @@ const createApiKey = appleAction({
     }),
     nickname: Flags.string({ description: 'API key display name.', required: true }),
     role: Flags.string({
-      description: 'Role for the API key. Repeat for several roles.',
+      description: 'Role for the API key. Repeat for several roles. Defaults to APP_MANAGER.',
       options: ['ADMIN', 'APP_MANAGER', 'CUSTOMER_SUPPORT', 'DEVELOPER', 'FINANCE', 'MARKETING', 'SALES'],
       multiple: true,
     }),
-  },
-  run: async (context, flags) =>
-    apple.createAppStoreConnectApiKey({
-      relay: context.relay,
-      nickname: flags.nickname,
-      allAppsVisible: flags['all-apps-visible'],
-      roles: flags.role as apple.AppStoreConnectApiKeyRole[] | undefined,
-    }),
-});
-
-const downloadApiKey = appleAction({
-  summary: 'Download API key',
-  appStoreConnect: true,
-  flags: {
-    id: Flags.string({ description: 'Opaque Apple record ID.', required: true }),
-    output: Flags.string({ description: 'Destination .p8 file. Must not exist.', required: true }),
-  },
-  run: async (context, flags) =>
-    savePrivateFile(
-      flags.output,
-      async () =>
-        (await apple.downloadAppStoreConnectApiKeyPrivateKey({ relay: context.relay, keyId: flags.id }))
-          .privateKeyPem,
-      { oneTimeDownload: true },
-    ),
-});
-
-const ensureApiKey = appleAction({
-  summary: "Ensure an App Store Connect API key, saved in your organization's Limrun secrets",
-  appStoreConnect: true,
-  flags: {
-    nickname: Flags.string({ description: 'API key display name.', required: true }),
-    role: Flags.string({
-      description: 'Role for the API key. Repeat for several roles.',
-      options: ['ADMIN', 'APP_MANAGER', 'CUSTOMER_SUPPORT', 'DEVELOPER', 'FINANCE', 'MARKETING', 'SALES'],
-      multiple: true,
+    'secret-name': Flags.string({
+      description: 'Limrun secret to save the key as. Defaults to <team>/APP_STORE_CONNECT_API_KEY.',
     }),
   },
   run: async (context, flags) => {
-    const result = await apple.ensureAppStoreConnectApiKeySecret({
-      relay: context.relay,
-      teamId: context.team!.teamId,
-      providerId: context.team!.providerId,
-      secretStore: context.store,
-      nickname: flags.nickname,
-      roles: flags.role as apple.AppStoreConnectApiKeyRole[] | undefined,
+    const teamId = context.team!.teamId;
+    const secret = flags['secret-name'] ?? apple.appStoreConnectApiKeySecretName(teamId);
+    if ((await context.store.list()).some((item) => item.name === secret)) {
+      throw new Error(
+        `The secret ${secret} already exists. Pass --secret-name, or delete it with lim secret delete ${secret}.`,
+      );
+    }
+    const roles = (flags.role ?? ['APP_MANAGER']) as apple.AppStoreConnectApiKeyRole[];
+    // Listing first primes the session's CSRF context, which Apple requires on the creation POST.
+    await apple.listAppStoreConnectApiKeys({ relay: context.relay });
+    const keyId = (
+      await apple.createAppStoreConnectApiKey({
+        relay: context.relay,
+        nickname: flags.nickname,
+        allAppsVisible: flags['all-apps-visible'],
+        roles,
+      })
+    ).id!;
+    try {
+      const downloaded = await apple.downloadAppStoreConnectApiKeyPrivateKey({ relay: context.relay, keyId });
+      const vendorNumber = await apple
+        .listAppStoreConnectVendorNumbers({ relay: context.relay, providerId: context.team!.providerId })
+        .then((numbers) => numbers[0])
+        // The vendor number only serves sales reports and needs finance access; never block the key on it.
+        .catch(() => undefined);
+      const data: apple.AppStoreConnectApiKeySecretData = {
+        privateKeyP8Base64: Buffer.from(downloaded.privateKeyPem).toString('base64'),
+        keyId,
+        issuerId: downloaded.issuerId,
+        vendorNumber,
+        roles: roles.join(','),
+        nickname: flags.nickname,
+        teamID: teamId,
+      };
+      // Never replace a secret someone saved under this name since the check above.
+      const saved = await context.store.create(
+        apple.APP_STORE_CONNECT_API_KEY_SECRET_TYPE,
+        secret,
+        Object.fromEntries(Object.entries(data).filter(([, value]) => value)) as Record<string, string>,
+        // Apple key IDs are unique, so a retry recognizes the empty secret it made itself.
+        { ownField: 'keyId' },
+      );
+      if (!saved.created)
+        throw new Error(`the secret ${secret} was saved by someone else meanwhile and is kept`);
+      return { keyId, secret, issuerId: downloaded.issuerId };
+    } catch (error) {
+      throw new Error(
+        `Created App Store Connect API key ${keyId}, but saving it failed: ${
+          error instanceof Error ? error.message : String(error)
+        }. Apple serves its private key only once, so revoke it with lim ios apple revoke-api-key --id ${keyId} and create a new one.`,
+      );
+    }
+  },
+});
+
+type AppStoreConnectResponse = {
+  data?: { id?: string; attributes?: Record<string, unknown> };
+  errors?: { detail?: string; title?: string; code?: string }[];
+};
+
+/** The same test apple-auth applies to a stored key: inactive, or carrying either revocation date. */
+function apiKeyRevoked(attributes: Record<string, unknown> | undefined): boolean {
+  if (attributes?.isActive === false) return true;
+  const revokingDate = attributes?.revokingDate ?? attributes?.revocationDate;
+  return typeof revokingDate === 'string' && revokingDate !== '';
+}
+
+const revokeApiKey = appleAction({
+  summary: 'Revoke an App Store Connect API key',
+  description:
+    'Revokes the key at Apple, the same way the App Store Connect website does, so nothing can sign requests with it again. This cannot be undone. A Limrun secret holding the key stays; delete it with lim secret delete.',
+  appStoreConnect: true,
+  flags: {
+    id: Flags.string({
+      description: 'API key ID, such as one list-api-keys or create-api-key returned.',
+      required: true,
+    }),
+  },
+  run: async (context, flags) => {
+    const teamId = context.team!.teamId;
+    // Listing first also primes the session's CSRF context, which Apple requires on the change below.
+    const key = (await apple.listAppStoreConnectApiKeys({ relay: context.relay })).find(
+      (item) => item.id === flags.id,
+    );
+    if (!key) throw new Error(`Team ${teamId} has no App Store Connect API key ${flags.id}.`);
+    if (apiKeyRevoked(key.attributes)) return { keyId: flags.id, revoked: true, alreadyRevoked: true };
+    const response = await context.relay.request<AppStoreConnectResponse>('appstoreconnect', {
+      method: 'PATCH',
+      path: `/iris/v1/apiKeys/${encodeURIComponent(flags.id)}`,
+      payload: { data: { type: 'apiKeys', id: flags.id, attributes: { isActive: false } } },
     });
-    return {
-      keyId: result.keyId,
-      created: result.created,
-      secret: apple.appStoreConnectApiKeySecretName(context.team!.teamId),
-    };
+    const errors = response.body?.errors ?? [];
+    if (errors.length || response.status < 200 || response.status >= 300) {
+      const detail = errors
+        .map((error) => error.detail ?? error.title ?? error.code)
+        .filter(Boolean)
+        .join('; ');
+      throw new Error(
+        `Revoking App Store Connect API key ${flags.id} failed: ${detail || `HTTP ${response.status}`}`,
+      );
+    }
+    return { keyId: flags.id, revoked: true, alreadyRevoked: false };
   },
 });
 
@@ -158,6 +215,5 @@ export const COMMANDS = {
   'ios:apple:revoke-developer-key': revokeDeveloperKey,
   'ios:apple:list-api-keys': listApiKeys,
   'ios:apple:create-api-key': createApiKey,
-  'ios:apple:download-api-key': downloadApiKey,
-  'ios:apple:ensure-api-key': ensureApiKey,
+  'ios:apple:revoke-api-key': revokeApiKey,
 };
