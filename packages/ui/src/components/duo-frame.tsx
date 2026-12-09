@@ -233,7 +233,8 @@ export default function DuoFrame(props: DuoFrameProps) {
         return;
       }
       if (drag.pointer !== event.pointerId || drag.button) return;
-      if (drag.screenId) {
+      // An Android foldable streams both panels as display 0, so test for a screen, not a truthy id.
+      if (drag.screenId !== undefined) {
         const hit = pick(event);
         if (hit && 'screenId' in hit && hit.screenId === drag.screenId) {
           drag.x = hit.x;
@@ -252,7 +253,7 @@ export default function DuoFrame(props: DuoFrameProps) {
       if (drag.button) {
         buttons.release();
         model.highlightButton();
-      } else if (drag.screenId) latest.current.touch(1, drag.screenId, drag.x, drag.y);
+      } else if (drag.screenId !== undefined) latest.current.touch(1, drag.screenId, drag.x, drag.y);
       drag = undefined;
       if (event) move(event);
     };
