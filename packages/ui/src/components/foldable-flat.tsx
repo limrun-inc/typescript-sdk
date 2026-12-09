@@ -76,13 +76,7 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
     ),
   );
 
-  // The inner screen's halves keep their hinge corners inside the leaves' rounded hinge corners.
-  const hingeSide = hingeCorner - (height - innerHeight) / 2;
-  const screenPath =
-    inner ?
-      outlinePath(screenWidth / 2, screenHeight, screenCorner, hingeSide, 0, 0, scale) +
-      outlinePath(screenWidth / 2, screenHeight, hingeSide, screenCorner, (screenWidth / 2) * scale, 0, scale)
-    : outlinePath(screenWidth, screenHeight, screenCorner, screenCorner, 0, 0, scale);
+  const screenPath = outlinePath(screenWidth, screenHeight, screenCorner, screenCorner, 0, 0, scale);
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -165,7 +159,7 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
               viewBox={'0 0 ' + bodyWidth + ' ' + bodyHeight}
               aria-hidden="true"
             >
-              {/* Each leaf rounds its hinge corners, so the open phone shows the hinge in a dip. */}
+              {/* The leaves' small hinge corners leave a notch in the rim where the hinge cap shows. */}
               {inner && (
                 <rect
                   x={width / 2 - hingeCorner}
@@ -184,29 +178,20 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
               ).map((leaf) => (
                 <g key={leaf.x}>
                   <path d={outlinePath(width / 2, height, leaf.left, leaf.right, leaf.x)} fill="#2b2e32" />
+                  {/* The black glass runs right up to the hinge line, so the open bezel has no seam. */}
                   <path
                     d={outlinePath(
-                      width / 2 - 1.4,
+                      width / 2 - (inner ? 0.7 : 1.4),
                       height - 1.4,
                       leaf.left - 0.7,
                       leaf.right - 0.7,
-                      leaf.x + 0.7,
+                      leaf.x + (inner && leaf.x > 0 ? 0 : 0.7),
                       0.7,
                     )}
                     fill="#040506"
                   />
                 </g>
               ))}
-              {inner && (
-                <line
-                  x1={width / 2}
-                  y1="0.7"
-                  x2={width / 2}
-                  y2={height - 0.7}
-                  stroke="#1b1d20"
-                  strokeWidth="0.3"
-                />
-              )}
             </svg>
           )}
           <div

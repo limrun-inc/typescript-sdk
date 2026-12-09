@@ -85,7 +85,8 @@ export const DUO_DIMENSIONS = { width: 164.6, height: 117.8, depth: 5.2 } as con
 /**
  * The book-style Android foldable, open, in millimetres, after the Pixel 11 Pro Fold. Its screens
  * keep the panels' physical sizes: inner 2076x2152 at 372 ppi, cover 1080x2342 at 399 ppi. Corner
- * sizes are for `foldableOutline`; the hinge corners round each leaf's hinge edge.
+ * sizes are for `foldableOutline`. The hinge corners stay smaller than the bezel, so the open phone
+ * shows only a small notch in the rim and one unbroken inner screen.
  */
 export const FOLDABLE_DIMENSIONS = {
   width: 150.4,
@@ -96,7 +97,7 @@ export const FOLDABLE_DIMENSIONS = {
   coverWidth: 68.8,
   coverHeight: 149.1,
   corner: 14,
-  hingeCorner: 9,
+  hingeCorner: 3,
   innerScreenCorner: 9.7,
   coverCorner: 10.5,
 } as const;
