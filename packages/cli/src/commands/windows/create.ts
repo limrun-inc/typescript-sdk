@@ -37,7 +37,7 @@ export default class WindowsCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the instance must be created in. Creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'hard-timeout': Flags.string({
       description: "Hard timeout (e.g. 1m, 10m, 3h). Default: the organization's Windows default",
@@ -80,7 +80,7 @@ export default class WindowsCreate extends BaseCommand {
           // A Windows instance reads no assets, so its role delegates nothing.
           role: { permissions: [] },
           ...(flags.size && { size: flags.size as NonNullable<WindowsInstanceCreateParams.Spec['size']> }),
-          ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' }),
+          ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
         },
