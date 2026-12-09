@@ -29,7 +29,12 @@ import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/bloc
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
 import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
-import type { PerformanceSample, SessionLogLine, SessionEvent } from './resources/session-artifacts';
+import type {
+  BatterySample,
+  PerformanceSample,
+  SessionLogLine,
+  SessionEvent,
+} from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
 
 export { type PersistOption } from './internal/persist-option';
@@ -385,9 +390,13 @@ export type InstanceClient = {
    * terminates, kept for `ttlSeconds` (server default 72h); list it with
    * `androidInstances.listPerformanceCaptures`. One performance capture runs
    * at a time; the server rejects a second start.
+   *
+   * On an image with a battery estimate it also saves the
+   * {@link BatterySample}s, counted from the capture's start, as a separate
+   * file; list it with `androidInstances.listBatteryCaptures`.
    */
   startPerformanceCapture: (options?: { ttlSeconds?: number }) => Promise<void>;
-  /** Stop the active performance capture and upload it. */
+  /** Stop the active performance capture, and its battery capture, and upload them. */
   stopPerformanceCapture: () => Promise<void>;
   /**
    * Tail the live app log stream fed by {@link startAppLogCapture}. On
@@ -420,6 +429,11 @@ export type InstanceClient = {
    * window loses the samples in between.
    */
   streamPerformance: (handlers: PerformanceStreamHandlers) => () => void;
+  /**
+   * Tail the instance's {@link BatterySample}s; see {@link streamBatteryEstimate}, which starts
+   * the estimate. Same reconnect and lifecycle semantics as {@link streamPerformance}.
+   */
+  streamBatteryEstimate: (handlers: BatteryStreamHandlers) => () => void;
   /** Send an application-level keepAlive message on the control websocket. */
   keepAlive: () => void;
   /**
@@ -552,6 +566,39 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
     token: options.token,
     onEntry: options.onSample,
     onReplayed: options.onReplayed,
+    onError: options.onError,
+  });
+}
+
+export type BatteryStreamOptions = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+  onSample: (sample: BatterySample) => void;
+  /**
+   * Called at most once, when the stream closes for good: at once with a
+   * SessionStreamRejectedError (status 404 when the instance is gone or its Android image has no
+   * battery estimate), or after the give-up window when it stays unreachable.
+   */
+  onError?: ((error: Error) => void) | undefined;
+};
+
+/** What a battery stream reports to, without the instance's address. */
+export type BatteryStreamHandlers = Omit<BatteryStreamOptions, 'apiUrl' | 'token'>;
+
+/**
+ * Tails an Android instance's battery estimate with only its apiUrl and token: how much of a
+ * reference phone's battery the instance's activity would use, one {@link BatterySample} a second.
+ *
+ * The estimate runs from the instance's start until it is deleted, so a call replays up to ten
+ * minutes of samples before sending new ones. Call the returned function to stop listening.
+ */
+export function streamBatteryEstimate(options: BatteryStreamOptions): () => void {
+  return streamSessionEntries<BatterySample>({
+    url: `${options.apiUrl}/session/battery/events`,
+    token: options.token,
+    onEntry: options.onSample,
     onError: options.onError,
   });
 }
@@ -1731,6 +1778,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             streamEventCapture,
             streamPerformance: (handlers: PerformanceStreamHandlers) =>
               streamPerformance({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
+            streamBatteryEstimate: (handlers: BatteryStreamHandlers) =>
+              streamBatteryEstimate({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
             keepAlive,
             disconnect,
             startAdbTunnel,

@@ -8,6 +8,7 @@ import {
   getAndroidInstanceClient,
   getIosInstanceClient,
   sendSessionCommand,
+  streamAndroidBatteryEstimate,
   streamAndroidPerformance,
   streamIosPerformance,
 } from './lib/instance-client-factory';
@@ -38,6 +39,7 @@ jest.mock('./lib/instance-client-factory', () => ({
   sendSessionCommand: jest.fn(),
   streamIosPerformance: jest.fn(),
   streamAndroidPerformance: jest.fn(),
+  streamAndroidBatteryEstimate: jest.fn(),
 }));
 jest.mock('./lib/daemon', () => ({
   ...jest.requireActual('./lib/daemon'),
@@ -1054,6 +1056,59 @@ describe('android perf', () => {
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
     await expect(run).rejects.toThrow('runtime from before app performance');
     expect(stdout).toBe('');
+  });
+
+  describe('--battery', () => {
+    const battery = (ts: number, drawMilliamps: number, usedMilliampHours: number) => ({
+      ts,
+      startedAt: NOW - 120_000,
+      device: 'Pixel 7',
+      capacityMilliampHours: 4356,
+      drawMilliamps,
+      usedMilliampHours,
+      usedPercent: (usedMilliampHours / 4356) * 100,
+      parts: { screen: drawMilliamps - 48.9, idle: 48.9 },
+    });
+    beforeEach(() => {
+      jest.mocked(streamAndroidBatteryEstimate).mockImplementation((_connection, handlers) => {
+        emit = handlers.onSample as (sample: unknown) => void;
+        fail = handlers.onError!;
+        return stop;
+      });
+    });
+
+    test('reports the battery the replayed samples used, and the total since the start', async () => {
+      const run = command('android/perf', {}, { battery: true }).run();
+      await jest.advanceTimersByTimeAsync(0);
+      emit(battery(NOW - 2000, 360, 11.8));
+      emit(battery(NOW - 1000, 360, 11.9));
+      emit(battery(NOW, 720, 12.1));
+      await jest.advanceTimersByTimeAsync(700);
+      await run;
+      expect(JSON.parse(stdout)).toEqual({
+        device: 'Pixel 7',
+        capacityMilliampHours: 4356,
+        seconds: 3,
+        // Two seconds at 360 mA and one at 720 mA.
+        usedMilliampHours: 0.4,
+        usedPercent: 0.009,
+        drawMilliamps: 480,
+        percentPerHour: 11,
+        parts: { screen: 431.1, idle: 48.9 },
+        sinceStart: { seconds: 120, usedMilliampHours: 12.1, usedPercent: (12.1 / 4356) * 100 },
+      });
+      expect(stop).toHaveBeenCalled();
+      // Apps are not listed, so the performance stream stays closed.
+      expect(streamAndroidPerformance).not.toHaveBeenCalled();
+    });
+
+    test('explains a 404 from an instance whose image has no battery estimate', async () => {
+      const run = command('android/perf', {}, { battery: true }).run();
+      await jest.advanceTimersByTimeAsync(0);
+      fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+      await expect(run).rejects.toThrow('has no battery estimate');
+      expect(stdout).toBe('');
+    });
   });
 });
 
