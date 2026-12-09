@@ -18,12 +18,12 @@ const {
 } = FOLDABLE_DIMENSIONS;
 const half = width / 2;
 const pivot = 0.2;
-const crease = 0.05;
 const edge = 0.9;
-// Each leaf's glass stops at the frame rim on the outer edges and runs up to the hinge.
-const glassWidth = half - 0.9;
+// Each leaf's glass stops at the frame rim on the outer edges and runs a hair past the hinge, so
+// the open phone shows one unbroken bezel.
+const glassWidth = half - 0.65;
 const glassHeight = height - 1.4;
-const glassX = 0.1 + glassWidth / 2;
+const glassX = glassWidth / 2 - 0.05;
 // The back glass keeps a metal rim on the hinge side too.
 const backWidth = half - 1.7;
 const backX = 0.9 + backWidth / 2;
@@ -240,8 +240,8 @@ export function createFoldableModel(
       outline(
         glassWidth,
         glassHeight,
-        side === -1 ? outerRadius - 0.7 : hingeRadius - 0.5,
-        side === 1 ? outerRadius - 0.7 : hingeRadius - 0.5,
+        side === -1 ? outerRadius - 0.7 : hingeRadius - 0.7,
+        side === 1 ? outerRadius - 0.7 : hingeRadius - 0.7,
       ),
       blackGlass,
       false,
@@ -277,18 +277,17 @@ export function createFoldableModel(
     }
   }
 
-  // The flexible panel stops just short of the hinge line on each leaf, leaving a faint crease.
+  // The flexible panel is one screen: each leaf carries half of it, square at the hinge line, so
+  // the halves meet without a seam when the phone lies flat.
   const innerPanel = (side: -1 | 1) => {
-    const w = innerWidth / 2 - crease;
-    // The hinge corners stay inside the leaves' own rounded hinge corners.
-    const hingeSide = hingeRadius - (height - innerHeight) / 2;
+    const w = innerWidth / 2;
     const shape = outline(
       w,
       innerHeight,
-      side === -1 ? innerScreenRadius : hingeSide,
-      side === 1 ? innerScreenRadius : hingeSide,
+      side === -1 ? innerScreenRadius : 0,
+      side === 1 ? innerScreenRadius : 0,
     );
-    const x = (side * (innerWidth / 2 + crease)) / 2;
+    const x = (side * innerWidth) / 4;
     const panel = mesh(panelGeometry(shape, w, innerHeight, x, innerWidth), innerMaterial);
     panel.name = `inner-display-${side === -1 ? 0 : 1}`;
     panel.position.set(x, 0, 0.03);
