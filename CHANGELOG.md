@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.91.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.1...v0.91.0) (2026-12-09)
+
+
+### Features
+
+* Android battery estimate in `lim android perf --battery` and saved battery captures ([#882](https://github.com/limrun-inc/typescript-sdk/issues/882)) ([6e3e56f](https://github.com/limrun-inc/typescript-sdk/commit/6e3e56f78ff4404b35085c0cc135bd10e7f672ba))
+
+
+### Bug Fixes
+
+* **cli:** lim windows create, list, get, delete and guest commands; release 0.75.0 ([6fed1fd](https://github.com/limrun-inc/typescript-sdk/commit/6fed1fd7075717ef57bd6f257e783a0bcc228e6c))
+* **cli:** offer lim windows create in one size, 4c15g ([d0ef972](https://github.com/limrun-inc/typescript-sdk/commit/d0ef972e9d6d54bdd219f626d2f14cf151c2629c))
+* **cli:** offer lim windows create in the us and eu jurisdictions only ([e2175f5](https://github.com/limrun-inc/typescript-sdk/commit/e2175f566aa388107632f07d222841dfc65478c2))
+* **cli:** quote lim windows run arguments and tighten scroll, install and terminate-app ([4afecdb](https://github.com/limrun-inc/typescript-sdk/commit/4afecdb6c69d8279988c8e3a70a5213c8302d09a))
+* **cli:** refuse a split lim windows run command instead of quoting it ([df46c56](https://github.com/limrun-inc/typescript-sdk/commit/df46c56e01a03f24d14d80fdf17e20623c1e11ae))
+* **cli:** refuse an empty word in a split lim windows run command ([20429a3](https://github.com/limrun-inc/typescript-sdk/commit/20429a368804acf266def87b6e760116591d4ce0))
+* **windows:** offer Windows instances in one size, 4c15g ([01ac42e](https://github.com/limrun-inc/typescript-sdk/commit/01ac42e112f357784e90ed71630b07deb6b94a4e))
+
+
+### Chores
+
+* **cli:** release 0.74.1 with SDK 0.90.1 ([#897](https://github.com/limrun-inc/typescript-sdk/issues/897)) ([c2a0d4b](https://github.com/limrun-inc/typescript-sdk/commit/c2a0d4bc078560c03af491777e0a376983eca9ab))
+
 ## [0.90.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.0...v0.90.1) (2026-12-09)
 
 
