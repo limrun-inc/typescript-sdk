@@ -50,7 +50,7 @@ function hingeRecession(dy: number) {
 }
 
 /**
- * An original book-style Android foldable after the Pixel 11 Pro Fold in Obsidian, with the Duo
+ * An original book-style Android foldable after the Pixel 11 Pro Fold in Porcelain, with the Duo
  * model's interface. Its inner panel is native landscape, and the panel that is folded away goes
  * dark because both share one stream. It carries no logo or name.
  */
@@ -72,43 +72,58 @@ export function createFoldableModel(
   let hoveredButton: DuoButton | undefined;
   let pressedButton = false;
 
-  // Satin dark aluminium for the frame, hinge cover and camera island.
+  // The Duo's finishes: polished rails that catch the studio, warm ceramic back glass and near-black
+  // glass that reflects it, so both 3D devices read as the same family.
   const frame = new THREE.MeshPhysicalMaterial({
-    color: 0x2b2e32,
+    color: 0xdfe1e3,
     metalness: 1,
-    roughness: 0.3,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.18,
+    roughness: 0.07,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
   });
   const hinge = frame.clone();
+  hinge.roughness = 0.12;
   hinge.side = THREE.DoubleSide;
-  const islandMetal = new THREE.MeshPhysicalMaterial({ color: 0x2c2e33, metalness: 0.9, roughness: 0.42 });
   polishSilver(frame, environment);
   polishSilver(hinge, environment);
-  polishSilver(islandMetal, environment);
-  frame.envMapIntensity = 0.65;
-  hinge.envMapIntensity = 0.65;
-  islandMetal.envMapIntensity = 0.7;
-  // Frosted back glass, and gloss black glass on the screens and camera visors.
-  const backGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x353b3f,
-    roughness: 0.55,
-    envMap: environment ?? null,
-    envMapIntensity: 0.18,
+  const ceramic = new THREE.MeshPhysicalMaterial({
+    color: 0xefece6,
+    metalness: 0.04,
+    roughness: 0.26,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.1,
   });
+  // The island is glossier than the back, so it reads as its own raised piece.
+  const islandCeramic = new THREE.MeshPhysicalMaterial({
+    color: 0xe4e1da,
+    metalness: 0.04,
+    roughness: 0.12,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+  });
+  // Graphite lens rings stand out against the light ceramic and still catch the studio.
+  const ringMetal = new THREE.MeshPhysicalMaterial({
+    color: 0x4a4d52,
+    metalness: 1,
+    roughness: 0.14,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+  });
+  polishSilver(ringMetal, environment);
+  const islandSeam = new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.5 });
   const blackGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x040506,
-    roughness: 0.06,
+    color: 0x030405,
+    roughness: 0.08,
     clearcoat: 1,
     clearcoatRoughness: 0.03,
+  });
+  // Cover glass, and a screen that is off: they face the bright studio head-on, so they reflect
+  // only a faint sheen.
+  const offGlass = new THREE.MeshPhysicalMaterial({
+    color: 0x010102,
+    roughness: 0.1,
     envMap: environment ?? null,
     envMapIntensity: 0.12,
-  });
-  const visorGlass = new THREE.MeshStandardMaterial({
-    color: 0x000000,
-    roughness: 0.05,
-    envMap: environment ?? null,
-    envMapIntensity: 0.06,
   });
   // Screens reflect the studio additively, so the stream stays legible under a faint sheen.
   const sheen = new THREE.MeshStandardMaterial({
@@ -121,33 +136,40 @@ export function createFoldableModel(
     depthWrite: false,
   });
   const dark = new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.3 });
-  const seam = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
-  const ring = new THREE.MeshStandardMaterial({ color: 0x55595f, metalness: 0.9, roughness: 0.3 });
-  const lens = new THREE.MeshPhysicalMaterial({
-    color: 0x3b3470,
-    metalness: 0.6,
-    roughness: 0.12,
-    clearcoat: 1,
+  const antenna = new THREE.MeshStandardMaterial({ color: 0xa9aaa6, roughness: 0.55 });
+  const gasket = new THREE.MeshBasicMaterial({ color: 0x080a0c });
+  const lensGlass = new THREE.MeshPhysicalMaterial({
+    color: 0x03060d,
     envMap: environment ?? null,
-    envMapIntensity: 0.3,
+    envMapIntensity: 0.05,
+    metalness: 1,
+    roughness: 0.22,
   });
-  const glint = new THREE.MeshBasicMaterial({ color: 0x9c8fd6 });
-  const flash = new THREE.MeshStandardMaterial({ color: 0xe8e1cc, roughness: 0.35, emissive: 0x3a352a });
+  const optic = new THREE.MeshPhysicalMaterial({
+    color: 0x102137,
+    envMap: environment ?? null,
+    envMapIntensity: 0.04,
+    metalness: 1,
+    roughness: 0.3,
+  });
+  const flash = new THREE.MeshStandardMaterial({ color: 0xefead4, roughness: 0.35 });
   const outerMaterial = new THREE.MeshBasicMaterial({ map: outerTexture, toneMapped: false });
   const innerMaterial = new THREE.MeshBasicMaterial({ map: innerTexture, toneMapped: false });
   resources.push(
     frame,
     hinge,
-    islandMetal,
-    backGlass,
+    ceramic,
+    islandCeramic,
+    ringMetal,
+    islandSeam,
     blackGlass,
-    visorGlass,
+    offGlass,
     sheen,
     dark,
-    seam,
-    ring,
-    lens,
-    glint,
+    antenna,
+    gasket,
+    lensGlass,
+    optic,
     flash,
     outerMaterial,
     innerMaterial,
@@ -226,18 +248,18 @@ export function createFoldableModel(
     );
     front.position.set(side * glassX, 0, 0.005);
     part.add(front);
-    // The leaf with the cover wears gloss glass on its back; the other one frosted glass.
-    const back = face(
-      outline(
-        backWidth,
-        glassHeight,
-        side === -1 ? outerRadius - 0.7 : hingeRadius - 0.8,
-        side === 1 ? outerRadius - 0.7 : hingeRadius - 0.8,
-      ),
-      side === -1 ? blackGlass : backGlass,
-      true,
+    // The leaf with the cover wears black cover glass on its back, the other one ceramic glass.
+    // Each is a thin plate whose bevel catches a highlight along the rail, as on the Duo.
+    const back = slab(
+      backWidth,
+      glassHeight,
+      0.3,
+      side === -1 ? outerRadius - 0.7 : hingeRadius - 0.8,
+      side === 1 ? outerRadius - 0.7 : hingeRadius - 0.8,
+      side === -1 ? offGlass : ceramic,
+      0.12,
     );
-    back.position.set(side * backX, 0, -depth - 0.005);
+    back.position.set(side * backX, 0, -depth - 0.15);
     part.add(back);
 
     // Antenna seams cross the outer edge, and the top and bottom near each outer corner.
@@ -249,7 +271,7 @@ export function createFoldableModel(
     ];
     // Seams sit a hair proud of the flat sides and stop where the rounded edges begin.
     for (const [x, y, w, h] of seams) {
-      const line = mesh(new THREE.BoxGeometry(w, h, depth - 2 * edge - 0.1), seam, false);
+      const line = mesh(new THREE.BoxGeometry(w, h, depth - 2 * edge - 0.1), antenna, false);
       line.position.set(x, y, -depth / 2);
       part.add(line);
     }
@@ -287,41 +309,47 @@ export function createFoldableModel(
   const cover = mesh(panelGeometry(coverShape, coverWidth, coverHeight), outerMaterial);
   cover.name = 'cover-display';
   cover.rotation.y = Math.PI;
-  cover.position.set(-backX, 0, -depth - 0.03);
+  cover.position.set(-backX, 0, -depth - 0.18);
   cover.userData['display'] = 'outer';
   left.add(cover);
   const coverGlare = mesh(new THREE.ShapeGeometry(coverShape, 10), sheen, false);
   coverGlare.rotation.y = Math.PI;
-  coverGlare.position.set(-backX, 0, -depth - 0.06);
+  coverGlare.position.set(-backX, 0, -depth - 0.21);
   left.add(coverGlare);
-  disc(left, 1.3, dark, -backX, coverHeight / 2 - 4.8, -depth - 0.045);
+  disc(left, 1.3, dark, -backX, coverHeight / 2 - 4.8, -depth - 0.2);
 
-  // A raised satin island at the outer top corner of the back, holding two gloss black visors.
-  const plinth = slab(island.width, island.height, island.rise, 11, 11, islandMetal, 0.6);
+  // A raised ceramic island at the outer top corner of the back. Each lens stands proud in a
+  // polished ring over dark glass, built the way the Duo builds its cameras.
+  const plinth = slab(island.width, island.height, island.rise, 11, 11, islandCeramic, 0.7);
   plinth.position.set(island.x, island.y, -depth - island.rise);
   right.add(plinth);
-  const top = -depth - island.rise - 0.01;
-  const visorHeight = 16.5;
-  for (const sign of [1, -1]) {
-    const visor = face(outline(38, visorHeight, 8, 8), visorGlass, true);
-    visor.position.set(island.x, island.y + (sign * (visorHeight + 2)) / 2, top);
-    right.add(visor);
-  }
-  // From behind, the outer edge is on the left: +x here is the viewer's left.
-  const camera = (x: number, y: number, radius: number) => {
-    disc(right, radius + 0.7, ring, x, y, top - 0.01);
-    disc(right, radius, dark, x, y, top - 0.02);
-    disc(right, radius * 0.72, lens, x, y, top - 0.03);
-    disc(right, radius * 0.3, dark, x, y, top - 0.04);
-    disc(right, radius * 0.14, glint, x + radius * 0.2, y + radius * 0.25, top - 0.05);
+  // A fine seam where the island meets the back glass outlines it from straight behind.
+  const seamLine = slab(island.width + 0.7, island.height + 0.7, 0.3, 11.35, 11.35, islandSeam, 0.1);
+  seamLine.position.set(island.x, island.y, -depth - 0.3);
+  right.add(seamLine);
+  const top = -depth - island.rise;
+  const lensRing = (x: number, y: number, radius: number) => {
+    const ring = mesh(new THREE.CylinderGeometry(radius + 1.3, radius + 1.3, 1.3, 64), ringMetal);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, y, top - 0.6);
+    right.add(ring);
+    const face = top - 1.26;
+    disc(right, radius + 0.4, gasket, x, y, face);
+    disc(right, radius, lensGlass, x, y, face - 0.02);
+    disc(right, radius * 0.4, optic, x, y, face - 0.04);
+    disc(right, radius * 0.28, lensGlass, x, y, face - 0.06);
+    const reflection = disc(right, radius * 0.12, optic, x - radius * 0.16, y + radius * 0.18, face - 0.08);
+    reflection.scale.y = 0.55;
   };
-  const upper = island.y + (visorHeight + 2) / 2;
-  const lower = island.y - (visorHeight + 2) / 2;
-  disc(right, 3.2, ring, island.x + 11.8, upper, top - 0.01);
-  disc(right, 2.6, flash, island.x + 11.8, upper, top - 0.02);
-  camera(island.x - 10.9, upper, 2.2);
-  camera(island.x + 11.8, lower, 3.2);
-  camera(island.x - 2.5, lower, 1.2);
+  // From behind, the outer edge is on the left: +x here is the viewer's left.
+  const cellX = 9.6;
+  const cellY = 8.6;
+  lensRing(island.x + cellX, island.y + cellY, 6);
+  lensRing(island.x - cellX, island.y + cellY, 5);
+  lensRing(island.x + cellX, island.y - cellY, 5);
+  disc(right, 3, ringMetal, island.x - cellX, island.y - cellY, top - 0.02);
+  disc(right, 2.5, flash, island.x - cellX, island.y - cellY, top - 0.05);
+  disc(right, 0.7, gasket, island.x - cellX - 6, island.y - cellY, top - 0.02);
 
   // A USB-C port, a microphone and a speaker grille on the bottom edge of the leaf in the hand.
   const bottom = (geometry: THREE.BufferGeometry, x: number) => {
@@ -433,8 +461,8 @@ export function createFoldableModel(
     setAngle,
     /** Only the shown screen carries the stream; the other one is off glass. */
     setActiveDisplays: (outer: boolean, inner: boolean) => {
-      cover.material = outer ? outerMaterial : dark;
-      for (const panel of innerPanels) panel.material = inner ? innerMaterial : dark;
+      cover.material = outer ? outerMaterial : offGlass;
+      for (const panel of innerPanels) panel.material = inner ? innerMaterial : offGlass;
     },
     buttonAnchors: () =>
       [...buttonBases].map(([button, base]) => ({
