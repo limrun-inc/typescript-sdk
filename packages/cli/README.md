@@ -505,6 +505,23 @@ lim ios delete-file Documents/photo.jpeg --bundle-id com.example.app --container
 lim ios lsof
 ```
 
+#### simctl and XCTest for tools that expect a local simulator
+
+`lim ios simctl --compat` acts as a local `xcrun simctl`, so tools that drive simctl themselves can use Limrun simulators. Like a local simctl, it sees only its own devices: the instances its `create` made, labeled `simctl-owner=<owner>`. `LIM_SIMCTL_OWNER` names the owner and defaults to an ID made once for this machine. `list`, `delete all` and `booted` never reach your other instances. Instances listed with their credentials in the file `LIM_SIMCTL_DEVICES_FILE` names (`{"devices": [{"id", "apiUrl", "token", "name"}]}`) are devices too, driven with their own token for as long as the file lists them and never deleted; an Xcode sandbox gives its attached simulator this way. Each device's UDID comes from its instance ID, and `delete` removes the instance. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
+
+```bash
+lim ios simctl --compat -- list devices --json
+UDID=$(lim ios simctl --compat -- create "CI iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-0)
+lim ios simctl --compat -- install "$UDID" ./MyApp.app
+lim ios simctl --compat -- launch "$UDID" com.example.app
+lim ios simctl --compat -- io "$UDID" screenshot screen.png
+
+xcodebuild build-for-testing -scheme MyApp -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData
+lim ios xctest DerivedData/Build/Products --udid "$UDID" --only-testing MyAppTests
+```
+
+Subcommands that need a local simulator, such as `erase`, `clone`, `spawn` and `io recordVideo`, exit with status 2. The runtime of a device shows once its simulator has reported its OS version; before then it is listed under the requested major version.
+
 #### Debugging with LLDB
 
 Attach LLDB to a running app. LLDB runs next to the simulator, so this works from any machine, including Linux. The app must be a debug build: Xcode adds the `get-task-allow` entitlement LLDB needs to those.
