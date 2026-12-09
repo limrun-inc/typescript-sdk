@@ -71,7 +71,7 @@ export default class IosCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the instance must be created in. Unlike --region, this is a hard constraint: creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
@@ -306,7 +306,7 @@ export default class IosCreate extends BaseCommand {
       }
 
       if (flags.region) params.spec!.region = flags.region;
-      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
       Object.assign(params.spec!, iosDeviceSelection(flags['os-version'], flags.model));
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
@@ -414,7 +414,7 @@ export default class IosCreate extends BaseCommand {
               role: { permissions: delegatedPermissions ?? [] },
               ...(cache ? { cache } : {}),
               ...(flags.region ? { region: flags.region } : {}),
-              ...(flags.jurisdiction ? { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' } : {}),
+              ...(flags.jurisdiction ? { jurisdiction: flags.jurisdiction as 'us' | 'eu' } : {}),
               ...(flags['hard-timeout'] ? { hardTimeout: flags['hard-timeout'] } : {}),
               ...(flags['inactivity-timeout'] ? { inactivityTimeout: flags['inactivity-timeout'] } : {}),
             },
