@@ -1,6 +1,6 @@
 {
   "name": "@limrun/ai-sdk",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Vercel AI SDK tools that let agents create and drive Limrun iOS simulators, Android emulators, and macOS virtual machines.",
   "type": "module",
   "main": "./dist/index.js",
