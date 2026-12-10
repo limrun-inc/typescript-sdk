@@ -47,11 +47,11 @@ export default class IosPerfMemory extends BaseCommand {
             report.leakCount === undefined ?
               'see the report below'
             : `${report.leakCount} (${formatBinaryBytes(report.leakedBytes ?? 0)})`;
+          const footprint = formatBinaryBytes(report.footprintBytes);
+          const peak = formatBinaryBytes(report.peakFootprintBytes);
           process.stdout.write(
             `${report.bundleId} (pid ${report.pid})\n` +
-              `Footprint  ${formatBinaryBytes(report.footprintBytes)} (peak ${formatBinaryBytes(
-                report.peakFootprintBytes,
-              )})\n` +
+              `Footprint  ${footprint} (peak ${peak})\n` +
               `Leaks      ${leaks}\n` +
               `\n== Leaks ==\n${report.leaks}` +
               `\n== Heap by class ==\n${report.heap}` +
@@ -59,10 +59,8 @@ export default class IosPerfMemory extends BaseCommand {
           );
         } catch (err) {
           if (err instanceof Ios.AppProfilingUnavailableError) {
-            // The router answers 404 for a deleted instance, and a runtime for an operation it lacks.
-            // The API tells which: a deleted instance throws NotFoundError here, which withAuth reports.
-            await this.client.iosInstances.get(resolvedInstance.id);
-            this.error(
+            await this.explainIosRuntime404(
+              resolvedInstance,
               'This instance runs a runtime from before memory reports. Create a new instance to profile its apps.',
             );
           }

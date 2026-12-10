@@ -345,6 +345,20 @@ export abstract class BaseCommand extends Command {
     };
   }
 
+  /**
+   * Explains a 404 from an iOS instance's runtime. The router answers 404 both for a deleted
+   * instance and for an operation the runtime predates, and only the API tells them apart. Get
+   * still serves a deleted instance's record, so its state decides. A target pinned through the
+   * environment or `set-instance` has no record to ask about, so its 404 means an older runtime.
+   */
+  protected async explainIosRuntime404(target: LastIosInstance, olderRuntime: string): Promise<never> {
+    if (envInstanceTarget('ios')?.id !== target.id && !target.id.startsWith('ios_local_')) {
+      const { status } = await this.client.iosInstances.get(target.id);
+      if (status.state === 'terminating' || status.state === 'terminated') throw this.notFound(target.id);
+    }
+    this.error(olderRuntime);
+  }
+
   protected async detachDevice<T>(
     target: LastXcodeInstance | LastGradleInstance,
     detach: () => Promise<T>,
