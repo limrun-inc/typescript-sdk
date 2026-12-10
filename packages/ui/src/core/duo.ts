@@ -26,6 +26,13 @@ export function getDuoDisplay(state: DuoState | null | undefined): DuoDisplay | 
   return state?.displays.find((display) => display.id === (state.angleDegrees < 90 ? 'outer' : 'inner'));
 }
 
+/** The panel an Android foldable shows: the one reported on, else the one the hinge angle implies. */
+export function foldableDisplayId(state: DuoState): DuoDisplay['id'] {
+  return (
+    state.displays.find((display) => display.active)?.id ?? (state.angleDegrees < 90 ? 'outer' : 'inner')
+  );
+}
+
 /** Quarter turns of a native display, independent of the surrounding device frame. */
 export function duoDisplayTurns(orientation: number | undefined): 0 | 1 | 2 | 3 {
   return (

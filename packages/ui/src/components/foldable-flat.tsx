@@ -4,6 +4,7 @@ import {
   DuoButtonSender,
   DuoTouchController,
   FOLDABLE_DIMENSIONS,
+  foldableDisplayId,
   foldableOutline,
   type DuoButton,
   type DuoOrientation,
@@ -55,8 +56,7 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
   if (!touch.current) touch.current = new DuoTouchController((...args) => latest.current.touch(...args));
   const hardware = useRef<DuoButtonSender | null>(null);
 
-  const shown = props.state.displays.find((display) => display.active);
-  const inner = shown ? shown.id === 'inner' : props.state.angleDegrees >= 90;
+  const inner = foldableDisplayId(props.state) === 'inner';
   const turns = BODY_TURNS[props.state.orientation] ?? 0;
   const screenWidth = inner ? innerWidth : coverWidth;
   const screenHeight = inner ? innerHeight : coverHeight;
@@ -156,7 +156,9 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
   useEffect(() => {
     touch.current?.setDisplay({ screenId: 0, orientation: 1 }, turns);
     if (!touch.current?.active) pointer.current = undefined;
-  }, [turns, inner]);
+  }, [turns]);
+  // Both panels are screen 0, so the controller cannot see a panel switch; end the touch here.
+  useEffect(() => releaseTouch(), [inner]);
 
   const point = (event: React.PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

@@ -13,6 +13,7 @@ import {
   duoPointerMode,
   DuoButtonSender,
   DUO_BUTTONS,
+  foldableDisplayId,
   type DuoButton,
   type DuoState,
   type DuoOrientation,
@@ -39,7 +40,12 @@ export interface DuoFrameProps {
 
 type View = 'front' | 'book' | 'table' | 'back';
 
-const TURNS: Record<DuoOrientation, number> = { portrait: 0, 'landscape-left': 1, pud: 2, 'landscape-right': 3 };
+const TURNS: Record<DuoOrientation, number> = {
+  portrait: 0,
+  'landscape-left': 1,
+  pud: 2,
+  'landscape-right': 3,
+};
 
 const LIGHTING: StageLighting = {
   environment: 0.4,
@@ -191,6 +197,8 @@ export default function DuoFrame(props: DuoFrameProps) {
         (d) => d.id === intersection.object.userData['display'],
       );
       if (!display) return undefined;
+      // The foldable streams only the shown panel, so the dark one is part of the body.
+      if (foldable && display.id !== foldableDisplayId(latest.current.state)) return undefined;
       return { screenId: display.screenId, ...panelTouch(intersection.uv.x, intersection.uv.y) };
     };
     const down = (event: PointerEvent) => {
@@ -340,11 +348,9 @@ export default function DuoFrame(props: DuoFrameProps) {
       if (Math.abs(renderedAngle - angleRef.current) < 0.001) renderedAngle = angleRef.current;
       model.setAngle(renderedAngle);
       if (foldable) {
-        const { displays, orientation } = latest.current.state;
-        foldable.setActiveDisplays(
-          displays.some((d) => d.id === 'outer' && d.active),
-          displays.some((d) => d.id === 'inner' && d.active),
-        );
+        const { orientation } = latest.current.state;
+        const shown = foldableDisplayId(latest.current.state);
+        foldable.setActiveDisplays(shown === 'outer', shown === 'inner');
         // Android rotates the stream itself; turn it back onto the native panel.
         const rotation = (-(TURNS[orientation] ?? 0) * Math.PI) / 2;
         outerTexture.rotation = rotation;

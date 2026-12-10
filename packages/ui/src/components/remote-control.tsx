@@ -2668,7 +2668,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           />
         )}
         {isDuo && duoState && (
-          <Suspense fallback={<div>{platform === 'android' ? 'Loading foldable…' : 'Loading iPhone Duo…'}</div>}>
+          <Suspense
+            fallback={<div>{platform === 'android' ? 'Loading foldable…' : 'Loading iPhone Duo…'}</div>}
+          >
             <DuoView
               variant={platform === 'android' ? 'android-foldable' : 'iphone-duo'}
               watchOnly={watchOnly}
