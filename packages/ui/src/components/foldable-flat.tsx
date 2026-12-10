@@ -4,7 +4,7 @@ import {
   DuoButtonSender,
   DuoTouchController,
   FOLDABLE_DIMENSIONS,
-  foldableDisplayId,
+  foldableShownDisplays,
   foldableOutline,
   type DuoButton,
   type DuoOrientation,
@@ -56,7 +56,9 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
   if (!touch.current) touch.current = new DuoTouchController((...args) => latest.current.touch(...args));
   const hardware = useRef<DuoButtonSender | null>(null);
 
-  const inner = foldableDisplayId(props.state) === 'inner';
+  // One panel fits the flat view; while both are on, the hinge angle picks it.
+  const shown = foldableShownDisplays(props.state);
+  const inner = shown.length === 1 ? shown[0] === 'inner' : props.state.angleDegrees >= 90;
   const turns = BODY_TURNS[props.state.orientation] ?? 0;
   const screenWidth = inner ? innerWidth : coverWidth;
   const screenHeight = inner ? innerHeight : coverHeight;

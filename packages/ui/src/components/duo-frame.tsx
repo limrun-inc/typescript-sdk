@@ -13,8 +13,9 @@ import {
   duoPointerMode,
   DuoButtonSender,
   DUO_BUTTONS,
-  foldableDisplayId,
+  foldableShownDisplays,
   type DuoButton,
+  type DuoDisplay,
   type DuoState,
   type DuoOrientation,
 } from '../core/duo';
@@ -154,6 +155,9 @@ export default function DuoFrame(props: DuoFrameProps) {
           pointer: number;
           button?: DuoButton;
           screenId?: number;
+          display?: DuoDisplay['id'];
+          /** The touch ended because its panel went dark; the pointer does nothing until release. */
+          lifted?: boolean;
           x: number;
           y: number;
           clientX: number;
@@ -198,8 +202,12 @@ export default function DuoFrame(props: DuoFrameProps) {
       );
       if (!display) return undefined;
       // The foldable streams only the shown panel, so the dark one is part of the body.
-      if (foldable && display.id !== foldableDisplayId(latest.current.state)) return undefined;
-      return { screenId: display.screenId, ...panelTouch(intersection.uv.x, intersection.uv.y) };
+      if (foldable && !foldableShownDisplays(latest.current.state).includes(display.id)) return undefined;
+      return {
+        screenId: display.screenId,
+        display: display.id,
+        ...panelTouch(intersection.uv.x, intersection.uv.y),
+      };
     };
     const down = (event: PointerEvent) => {
       invalidate();
@@ -242,11 +250,12 @@ export default function DuoFrame(props: DuoFrameProps) {
         model.highlightButton(button);
         return;
       }
-      if (drag.pointer !== event.pointerId || drag.button) return;
+      if (drag.pointer !== event.pointerId || drag.button || drag.lifted) return;
       // An Android foldable streams both panels as display 0, so test for a screen, not a truthy id.
       if (drag.screenId !== undefined) {
         const hit = pick(event);
-        if (hit && 'screenId' in hit && hit.screenId === drag.screenId) {
+        // Panels sharing screen 0 differ by display, so a move onto the other one is not this touch.
+        if (hit && 'screenId' in hit && hit.screenId === drag.screenId && hit.display === drag.display) {
           drag.x = hit.x;
           drag.y = hit.y;
           latest.current.touch(2, hit.screenId, hit.x, hit.y);
@@ -349,8 +358,13 @@ export default function DuoFrame(props: DuoFrameProps) {
       model.setAngle(renderedAngle);
       if (foldable) {
         const { orientation } = latest.current.state;
-        const shown = foldableDisplayId(latest.current.state);
-        foldable.setActiveDisplays(shown === 'outer', shown === 'inner');
+        const shown = foldableShownDisplays(latest.current.state);
+        foldable.setActiveDisplays(shown.includes('outer'), shown.includes('inner'));
+        // Both panels are screen 0, so a panel going dark under a held touch must lift it here.
+        if (drag?.display && !shown.includes(drag.display)) {
+          latest.current.touch(1, drag.screenId ?? 0, drag.x, drag.y);
+          drag = { ...drag, screenId: undefined, display: undefined, lifted: true };
+        }
         // Android rotates the stream itself; turn it back onto the native panel.
         const rotation = (-(TURNS[orientation] ?? 0) * Math.PI) / 2;
         outerTexture.rotation = rotation;
