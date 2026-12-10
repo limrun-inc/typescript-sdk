@@ -90,11 +90,11 @@ export default class AndroidCreate extends BaseCommand {
       options: ['us', 'eu'],
     }),
     'os-version': Flags.string({
-      description: 'Android OS major version to create (14 or 15)',
-      options: ['14', '15'],
+      description: 'Android OS major version to create (14 to 17)',
+      options: ['14', '15', '16', '17'],
     }),
     model: Flags.string({
-      description: 'Android device model to create. foldable runs Android 15.',
+      description: 'Android device model to create',
       options: ['phone', 'tablet', 'foldable'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
