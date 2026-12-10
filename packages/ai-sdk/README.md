@@ -32,7 +32,7 @@ try {
     model: 'anthropic/claude-sonnet-5.5',
     tools: iosTools(client),
     stopWhen: isStepCount(20),
-    prompt: 'Open https://lim.run in Safari and tell me what the page heading says.',
+    prompt: 'Open https://limrun.com in Safari and tell me what the page heading says.',
   });
   console.log(text);
 } finally {
