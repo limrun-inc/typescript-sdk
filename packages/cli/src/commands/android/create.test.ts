@@ -39,7 +39,7 @@ test('Android 15 tablet selection maps to separate OS and model fields', () => {
 
 test('Android create exposes supported OS versions and models', () => {
   expect(AndroidCreate.flags['os-version'].options).toEqual(['14', '15']);
-  expect(AndroidCreate.flags.model.options).toEqual(['phone', 'tablet']);
+  expect(AndroidCreate.flags.model.options).toEqual(['phone', 'tablet', 'foldable']);
 });
 
 function setup(flags: Record<string, unknown>) {
