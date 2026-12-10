@@ -10,7 +10,7 @@ export const syncFlags = {
   }),
   ignore: Flags.string({
     description:
-      'Regular expression to exclude matching relative paths, including .env and .xcconfig files that Xcode sync normally force-includes. If the same path also matches --include, --include wins. Match an excluded parent directory to prune its whole subtree. Repeat for multiple patterns.',
+      "Unanchored regular expression, not a gitignore pattern (escape dots: '^\\.next/'), to exclude matching relative paths, including .env and .xcconfig files that Xcode sync normally force-includes. If the same path also matches --include, --include wins. Match an excluded parent directory to prune its whole subtree. Repeat for multiple patterns.",
     multiple: true,
     multipleNonGreedy: true,
   }),
