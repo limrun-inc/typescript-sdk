@@ -197,6 +197,17 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
   const log = options.log;
   // Dedupe by .gitignore rule so a single bad rule doesn't spam the log per matched file.
   const warnedRules = new Set<string>();
+  // The --ignore predicate hides which pattern matched, so only its first tracked drop is reported.
+  let warnedAdditional = false;
+  const warn = (msg: string) => {
+    if (log) {
+      log('warn', msg);
+    } else {
+      console.warn('[FolderSync]', msg);
+    }
+  };
+  const isTracked = (p: string) =>
+    !!trackedSets && (trackedSets.tracked.has(p) || trackedSets.prefixes.has(p));
 
   return (relativePath: string) => {
     const normalized = normalizeRelativePath(relativePath);
@@ -213,8 +224,17 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
     }
     // 2. User include.
     if (options.include?.(normalized)) return false;
-    // 3. User ignore.
-    if (options.additional?.(normalized)) return true;
+    // 3. User ignore. A regex like `.build` also matches `android/build.gradle.kts`,
+    // so dropping a tracked path is reported.
+    if (options.additional?.(normalized)) {
+      if (!warnedAdditional && isTracked(withoutTrailingSlash)) {
+        warnedAdditional = true;
+        warn(
+          `--ignore is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. --ignore takes an unanchored regular expression, so '.' matches any character: write '^\\.next/' rather than '.next'. Later tracked paths dropped by --ignore are not reported.`,
+        );
+      }
+      return true;
+    }
     // 4. Built-in excludes.
     if (
       withoutTrailingSlash === '.git' ||
@@ -245,19 +265,13 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
     // 7. The .gitignore chain.
     const decision = gitignoreDecision(normalized);
     if (decision?.ignored) {
-      if (
-        trackedSets &&
-        (trackedSets.tracked.has(withoutTrailingSlash) || trackedSets.prefixes.has(withoutTrailingSlash))
-      ) {
+      if (isTracked(withoutTrailingSlash)) {
         const rule = decision.rule ?? '<unknown>';
         if (!warnedRules.has(rule)) {
           warnedRules.add(rule);
-          const msg = `.gitignore rule '${rule}' is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. Remove or scope the rule, or pass --include, if you need it synced.`;
-          if (log) {
-            log('warn', msg);
-          } else {
-            console.warn('[FolderSync]', msg);
-          }
+          warn(
+            `.gitignore rule '${rule}' is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. Remove or scope the rule, or pass --include, if you need it synced.`,
+          );
         }
       }
       return true;

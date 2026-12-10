@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { createIgnoreFn, type IgnoreFn } from '@limrun/api/folder-sync-ignore';
 
 // Precedence table mirroring the Go harness parity test
@@ -176,5 +177,42 @@ describe('createIgnoreFn without xcodeDefaults (app-install legacy mode)', () =>
     ['Pods/Manifest.lock', false, 'default junk excludes are off without xcodeDefaults'],
   ])('ignore(%s) = %s  // %s', (rel, want) => {
     expect(ignore(rel)).toBe(want);
+  });
+});
+
+// An unanchored --ignore regex like '.build' also matches 'android/build.gradle.kts'
+// ('.' matches '/'), which broke a monorepo gradle build without any message.
+describe('createIgnoreFn --ignore dropping tracked files', () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folder-sync-ignore-tracked-'));
+    fs.mkdirSync(path.join(dir, 'android', 'app'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'android', 'build.gradle.kts'), '');
+    fs.writeFileSync(path.join(dir, 'android', 'app', 'build.gradle.kts'), '');
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '.'], { cwd: dir });
+  });
+
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('warns once about the first tracked path an --ignore regex drops', async () => {
+    const warnings: string[] = [];
+    const ignore = await createIgnoreFn(dir, {
+      basisCacheDir: path.join(os.tmpdir(), 'some-other-place'),
+      additional: (rel) => /.build/.test(rel),
+      log: (level, msg) => {
+        if (level === 'warn') warnings.push(msg);
+      },
+    });
+
+    expect(ignore('.build/out.o')).toBe(true);
+    expect(warnings).toEqual([]);
+    expect(ignore('android/build.gradle.kts')).toBe(true);
+    expect(ignore('android/app/build.gradle.kts')).toBe(true);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("'android/build.gradle.kts', which is tracked in git");
   });
 });

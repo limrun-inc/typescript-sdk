@@ -249,24 +249,26 @@ class GradleInstancesHelpers extends GradleInstances {
       },
       async sync(localCodePath: string, opts?: GradleSyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
-        const userIgnore = opts?.ignore;
+        const include = opts?.include;
+        const ignoreFn = await createIgnoreFn(localCodePath, {
+          basisCacheDir,
+          log,
+          xcodeDefaults: false,
+          // Honor nested module .gitignore files (app/.gitignore's /build,
+          // etc.); gradleDefaultIgnore only covers root-level build/.gradle/
+          // .kotlin, so without this a locally-built project would sync its
+          // nested build/ artifact trees.
+          nestedGitignore: true,
+          ...(opts?.ignore ? { additional: opts.ignore } : {}),
+          ...(include ? { include } : {}),
+        });
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
           udid: cacheKey,
           install: false,
-          ignoreFn: await createIgnoreFn(localCodePath, {
-            basisCacheDir,
-            log,
-            xcodeDefaults: false,
-            // Honor nested module .gitignore files (app/.gitignore's /build,
-            // etc.); gradleDefaultIgnore only covers root-level build/.gradle/
-            // .kotlin, so without this a locally-built project would sync its
-            // nested build/ artifact trees.
-            nestedGitignore: true,
-            additional: userIgnore ? (p) => gradleDefaultIgnore(p) || userIgnore(p) : gradleDefaultIgnore,
-            ...(opts?.include ? { include: opts.include } : {}),
-          }),
+          // The gradle defaults stay out of `additional`, whose tracked-file warning names --ignore.
+          ignoreFn: (p) => (gradleDefaultIgnore(p) && !include?.(p)) || ignoreFn(p),
           basisCacheDir,
           watch: opts?.watch ?? false,
           launchMode: 'ForegroundIfRunning',
