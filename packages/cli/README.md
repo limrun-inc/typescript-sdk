@@ -803,7 +803,7 @@ lim android create --jurisdiction us --display-name "CI Test" --label env=ci --r
 
 | Flag                     | Description                                            |
 | ------------------------ | ------------------------------------------------------ |
-| `--os-version <version>` | Android OS major version (`14` or `15`)                |
+| `--os-version <version>` | Android OS major version (`14` to `17`)                |
 | `--model <model>`        | Android device model (`phone`, `tablet` or `foldable`) |
 | `--[no-]connect`         | Start an ADB tunnel immediately (default: true)        |
 | `--adb-path <path>`      | Path to `adb` binary (default: `adb`)                  |
