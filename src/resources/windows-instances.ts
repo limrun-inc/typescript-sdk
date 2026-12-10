@@ -234,12 +234,6 @@ export namespace WindowsInstanceCreateParams {
       /** Asset permissions delegated by the creator. An empty array grants nothing. */
       permissions: Array<string>;
     };
-
-    /**
-     * The guest's size, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and
-     * 15 GiB, the one size Windows offers for now. Defaults to 4c15g.
-     */
-    size?: '4c15g';
   }
 
   export namespace Spec {
