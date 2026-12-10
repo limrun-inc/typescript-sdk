@@ -37,7 +37,7 @@ test('Windows instances use their own routes, query params and conditional updat
     wait: true,
     reuseIfExists: true,
     metadata: { name: 'u/u1/win', labels: { env: 'test' } },
-    spec: { size: '4c15g', inactivityTimeout: '5m', jurisdiction: 'eu' },
+    spec: { inactivityTimeout: '5m', jurisdiction: 'eu' },
   });
 
   const listed = [];
@@ -65,7 +65,7 @@ test('Windows instances use their own routes, query params and conditional updat
   expect(calls[0]!.url.searchParams.get('reuseIfExists')).toBe('true');
   expect(calls[0]!.body).toEqual({
     metadata: { name: 'u/u1/win', labels: { env: 'test' } },
-    spec: { size: '4c15g', inactivityTimeout: '5m', jurisdiction: 'eu' },
+    spec: { inactivityTimeout: '5m', jurisdiction: 'eu' },
   });
   expect(calls[1]!.url.searchParams.get('state')).toBe('ready');
   expect(calls[1]!.url.searchParams.get('labelSelector')).toBe('env=test');

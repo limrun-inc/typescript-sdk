@@ -21,11 +21,6 @@ export default class WindowsCreate extends BaseCommand {
 
   static flags = {
     ...BaseCommand.baseFlags,
-    size: Flags.string({
-      description:
-        'Size of the guest, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and 15 GiB, the one size for now. Default: 4c15g',
-      options: ['4c15g'],
-    }),
     name: Flags.string({
       description:
         'Immutable name that works like a folder path, for example team/preview. A permission can target the ' +
@@ -79,7 +74,6 @@ export default class WindowsCreate extends BaseCommand {
         spec: {
           // A Windows instance reads no assets, so its role delegates nothing.
           role: { permissions: [] },
-          ...(flags.size && { size: flags.size as NonNullable<WindowsInstanceCreateParams.Spec['size']> }),
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
