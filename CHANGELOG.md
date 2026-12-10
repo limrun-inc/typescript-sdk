@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.92.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.91.0...v0.92.0) (2026-12-10)
+
+
+### Features
+
+* **ai-sdk:** let limrunTools give the model tools for chosen platforms only ([#854](https://github.com/limrun-inc/typescript-sdk/issues/854)) ([9d31032](https://github.com/limrun-inc/typescript-sdk/commit/9d31032cfc7fe1756c17a425989566faab11be56))
+* **cli:** create Android 16 and 17 instances, and foldables on 14 to 17 ([#906](https://github.com/limrun-inc/typescript-sdk/issues/906)) ([3cce24d](https://github.com/limrun-inc/typescript-sdk/commit/3cce24df39be0441622fd0cd2f53ec24335ecdda))
+* foldable Android model ([#895](https://github.com/limrun-inc/typescript-sdk/issues/895)) ([f0c0f8e](https://github.com/limrun-inc/typescript-sdk/commit/f0c0f8ebdb93057b98e10272aa3b50c9f2bc0efb))
+* **ios:** sample an app's call stacks and report its memory ([7395487](https://github.com/limrun-inc/typescript-sdk/commit/73954877e8d57974936bf9c422c84bde2f2ecab3))
+
+
+### Bug Fixes
+
+* **ai-sdk:** accept only @limrun/api versions before 0.92.0 ([#859](https://github.com/limrun-inc/typescript-sdk/issues/859)) ([b51ebb9](https://github.com/limrun-inc/typescript-sdk/commit/b51ebb99d5113007de2d33a066a65bcd2d7ec5a0))
+* **ai-sdk:** build against @limrun/api 0.91 and require 0.88.1 ([#903](https://github.com/limrun-inc/typescript-sdk/issues/903)) ([c8837fc](https://github.com/limrun-inc/typescript-sdk/commit/c8837fc13dc25b6cfa9eee6a7d87864318ce0ed2))
+* **cli:** accept --os-version 17 for iPhone ([9500b0d](https://github.com/limrun-inc/typescript-sdk/commit/9500b0d36e9b39e82cbb653d8e4a6dc2a0f5d4fa))
+* **cli:** describe iOS 17 as open to every organization ([2741b57](https://github.com/limrun-inc/typescript-sdk/commit/2741b57c700ab7eec7abc29713231f3ad165f54a))
+* leave a Windows guest's size to the API, as for a Mac ([2ee4f69](https://github.com/limrun-inc/typescript-sdk/commit/2ee4f69b373dc671676c3d2405de46d5e5b8bb6d))
+
+
+### Chores
+
+* **cli:** release 0.75.0 with SDK 0.91.0 ([#901](https://github.com/limrun-inc/typescript-sdk/issues/901)) ([eb7bf8f](https://github.com/limrun-inc/typescript-sdk/commit/eb7bf8f17b850143135e38dad610c3e43b9df605))
+* **cli:** release 0.75.1 ([1681752](https://github.com/limrun-inc/typescript-sdk/commit/16817525e01328310b2fe739af1aa6f6f0614cc5))
+
+
+### Refactors
+
+* **ai-sdk:** share the iOS and macOS app tools ([#851](https://github.com/limrun-inc/typescript-sdk/issues/851)) ([3ce0218](https://github.com/limrun-inc/typescript-sdk/commit/3ce02182b26336da0029d37a1b88340fdd32aa3e))
+
 ## [0.91.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.1...v0.91.0) (2026-12-09)
 
 
