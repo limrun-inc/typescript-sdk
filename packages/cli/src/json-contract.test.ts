@@ -16,6 +16,7 @@ import { SessionStreamRejectedError, Ios } from '@limrun/api';
 import * as daemon from './lib/daemon';
 import { loadXcodeVersionPreference } from './lib/config';
 import { streamBuildCommand } from './lib/build-command-helpers';
+import { syntheticInstanceId } from './lib/set-instance';
 
 jest.mock('@limrun/api', () => ({ ...jest.requireActual('@limrun/api'), createInstanceClient: jest.fn() }));
 
@@ -1373,18 +1374,54 @@ describe('ios perf-stacks and perf-memory', () => {
     expect(cleanup).toHaveBeenCalledTimes(2);
   });
 
-  test('refuse a duration the instance would refuse, before connecting', async () => {
-    await expect(command('ios/perf-stacks', {}, { duration: '31s' }).run()).rejects.toThrow('at most 30s');
-    expect(getIosInstanceClient).not.toHaveBeenCalled();
-  });
+  test.each(['31s', '10', '1m'])(
+    'refuse duration %s before connecting, naming what works',
+    async (duration) => {
+      await expect(command('ios/perf-stacks', {}, { duration }).run()).rejects.toThrow(
+        '--duration must be a duration like 5s or 10s, at most 30s.',
+      );
+      expect(getIosInstanceClient).not.toHaveBeenCalled();
+    },
+  );
 
-  test.each([
+  const profilers = [
     ['ios/perf-stacks', 'sampleStacks', { duration: '5s' }, 'runtime from before stack samples'],
     ['ios/perf-memory', 'memoryReport', {}, 'runtime from before memory reports'],
-  ])('%s explains a 404 from an instance whose runtime predates it', async (name, method, flags, message) => {
-    client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
-    await expect(command(name, {}, flags).run()).rejects.toThrow(message);
-    expect(stdout).toBe('');
-    expect(cleanup).toHaveBeenCalled();
-  });
+  ] as const;
+
+  test.each(profilers)(
+    '%s explains a 404 from an instance whose runtime predates it',
+    async (name, method, flags, message) => {
+      client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      await expect(command(name, {}, flags).run()).rejects.toThrow(message);
+      expect(stdout).toBe('');
+      expect(cleanup).toHaveBeenCalled();
+    },
+  );
+
+  test.each(['terminating', 'terminated'])(
+    'report a 404 from a %s instance as gone, not as an older runtime',
+    async (state) => {
+      client.sampleStacks!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      const cmd = command('ios/perf-stacks', {}, { duration: '5s' });
+      // Get serves a deleted instance's record with its final state rather than a 404.
+      cmd.client.iosInstances.get.mockResolvedValue({ ...instance, status: { ...instance.status, state } });
+      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} was not found`);
+    },
+  );
+
+  test.each(profilers)(
+    '%s takes a 404 from a target pinned without an API record as an older runtime',
+    async (name, method, flags, message) => {
+      client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      const cmd = command(name, {}, flags);
+      cmd.resolveIosInstance = () => ({
+        ...target,
+        id: syntheticInstanceId('ios', target.apiUrl),
+        type: 'ios',
+      });
+      await expect(cmd.run()).rejects.toThrow(message);
+      expect(cmd.client.iosInstances.get).not.toHaveBeenCalled();
+    },
+  );
 });

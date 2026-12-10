@@ -38,9 +38,14 @@ export default class IosPerfStacks extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(IosPerfStacks);
     this.setParsedFlags(flags);
-    const durationSeconds = parseDurationSeconds(flags.duration);
-    if (durationSeconds > MAX_SECONDS) {
-      this.error(`--duration can be at most ${MAX_SECONDS}s.`);
+    let durationSeconds = 0;
+    try {
+      durationSeconds = parseDurationSeconds(flags.duration);
+    } catch {
+      // The parser's own examples (72h, 90m) are far past what one sample allows.
+    }
+    if (durationSeconds < 1 || durationSeconds > MAX_SECONDS) {
+      this.error(`--duration must be a duration like 5s or 10s, at most ${MAX_SECONDS}s.`);
     }
 
     // A replacement has no apps to sample, so a deleted instance is reported, not replaced.
@@ -58,10 +63,8 @@ export default class IosPerfStacks extends BaseCommand {
           process.stdout.write(sample.report);
         } catch (err) {
           if (err instanceof Ios.AppProfilingUnavailableError) {
-            // The router answers 404 for a deleted instance, and a runtime for an operation it lacks.
-            // The API tells which: a deleted instance throws NotFoundError here, which withAuth reports.
-            await this.client.iosInstances.get(resolvedInstance.id);
-            this.error(
+            await this.explainIosRuntime404(
+              resolvedInstance,
               'This instance runs a runtime from before stack samples. Create a new instance to profile its apps.',
             );
           }
