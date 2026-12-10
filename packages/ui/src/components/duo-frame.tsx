@@ -110,6 +110,8 @@ export default function DuoFrame(props: DuoFrameProps) {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.minFilter = THREE.LinearFilter;
       texture.magFilter = THREE.LinearFilter;
+      // A VideoTexture uploads on the next new frame, and a still Android screen sends none.
+      if (texture.image.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) texture.needsUpdate = true;
     }
 
     let disposed = false;

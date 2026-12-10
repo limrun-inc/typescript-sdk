@@ -77,6 +77,11 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
   );
 
   const screenPath = outlinePath(screenWidth, screenHeight, screenCorner, screenCorner, 0, 0, scale);
+  const screenStyle: React.CSSProperties = {
+    width: (turns % 2 ? screenHeight : screenWidth) * scale,
+    height: (turns % 2 ? screenWidth : screenHeight) * scale,
+    transform: 'translate(-50%, -50%) rotate(' + -turns * 90 + 'deg)',
+  };
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -88,18 +93,34 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
 
   // Both screens share the one stream, so the flat view plays it in its own element.
   const source = props.inner ?? props.outer;
+  // A new element shows nothing until the next frame, and a still Android screen sends none.
+  // The source's last frame stands in until this element decodes one of its own.
+  const still = useRef<HTMLCanvasElement>(null);
+  const [holding, setHolding] = useState(false);
   useEffect(() => {
     const target = video.current;
     if (!target || !source) return;
     const sync = () => {
-      if (target.srcObject !== source.srcObject) target.srcObject = source.srcObject;
+      if (target.srcObject !== source.srcObject) {
+        target.srcObject = source.srcObject;
+        const canvas = still.current;
+        if (canvas && source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          canvas.width = source.videoWidth;
+          canvas.height = source.videoHeight;
+          canvas.getContext('2d')?.drawImage(source, 0, 0);
+          setHolding(true);
+        }
+      }
       void target.play().catch(() => undefined);
       source.pause();
     };
+    const release = () => setHolding(false);
     sync();
     source.addEventListener('loadedmetadata', sync);
+    target.addEventListener('loadeddata', release);
     return () => {
       source.removeEventListener('loadedmetadata', sync);
+      target.removeEventListener('loadeddata', release);
       target.pause();
       target.srcObject = null;
       void source.play().catch(() => undefined);
@@ -227,17 +248,8 @@ export function FoldableFlat(props: DuoFrameProps & { showFrame?: boolean }) {
             onPointerCancel={releaseTouch}
             onLostPointerCapture={releaseTouch}
           >
-            <video
-              ref={video}
-              autoPlay
-              muted
-              playsInline
-              style={{
-                width: (turns % 2 ? screenHeight : screenWidth) * scale,
-                height: (turns % 2 ? screenWidth : screenHeight) * scale,
-                transform: 'translate(-50%, -50%) rotate(' + -turns * 90 + 'deg)',
-              }}
-            />
+            <video ref={video} autoPlay muted playsInline style={screenStyle} />
+            <canvas ref={still} style={{ ...screenStyle, display: holding ? undefined : 'none' }} />
             {showFrame && (
               <span
                 className="rc-foldable-camera"
