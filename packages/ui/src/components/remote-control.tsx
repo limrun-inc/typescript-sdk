@@ -33,7 +33,7 @@ import React, {
 } from 'react';
 import './remote-control.css';
 
-import { type DuoState, type DuoOrientation } from '../core/duo';
+import { flatDisplayTouch, type DuoButton, type DuoState, type DuoOrientation } from '../core/duo';
 const DuoView = lazy(() => import('./duo-view'));
 // three.js loads only when a viewer picks the 3D MacBook.
 const MacbookFrame = lazy(() => import('./macbook-frame'));
@@ -375,6 +375,19 @@ const motionActionToString = (action: number): string => {
     ([key, value]) => key.startsWith('ACTION_') && value === action,
   );
   return match?.[0] ?? String(action);
+};
+
+// The Android foldable's hardware keys and the stream rotation for each fold orientation.
+const ANDROID_FOLD_KEYS: Record<DuoButton, number> = {
+  side: ANDROID_KEYS.KEYCODE_POWER,
+  volumeUp: ANDROID_KEYS.KEYCODE_VOLUME_UP,
+  volumeDown: ANDROID_KEYS.KEYCODE_VOLUME_DOWN,
+};
+const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
+  portrait: 0,
+  'landscape-left': 1,
+  pud: 2,
+  'landscape-right': 3,
 };
 
 export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo';
@@ -2645,7 +2658,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         )}
         {macbookVisible && <DeviceModeToggle view={macbookView} label="MacBook rendering" />}
         <audio ref={audioRef} muted hidden />
-        {isDuo && (
+        {isDuo && platform === 'ios' && (
           <video
             ref={innerVideoRef}
             autoPlay
@@ -2655,25 +2668,55 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           />
         )}
         {isDuo && duoState && (
-          <Suspense fallback={<div>Loading iPhone Duo…</div>}>
+          <Suspense
+            fallback={<div>{platform === 'android' ? 'Loading foldable…' : 'Loading iPhone Duo…'}</div>}
+          >
             <DuoView
+              variant={platform === 'android' ? 'android-foldable' : 'iphone-duo'}
               watchOnly={watchOnly}
               showFrame={showFrame}
-              model={duoModelUrl ?? platformAssets?.model}
+              model={platform === 'android' ? undefined : duoModelUrl ?? platformAssets?.model}
               outer={videoRef.current}
-              inner={innerVideoRef.current}
+              inner={platform === 'android' ? videoRef.current : innerVideoRef.current}
               state={duoState}
               setAngle={(angleDegrees) => sendDuoControl('setHingeAngle', { angleDegrees })}
               setOrientation={(orientation: DuoOrientation) =>
                 sendDuoControl('setDuoOrientation', { orientation })
               }
-              button={(button, down) =>
-                sendDuoControl('performActions', {
-                  actions: [{ type: down ? 'buttonDown' : 'buttonUp', button }],
-                })
-              }
+              button={async (button, down) => {
+                if (platform !== 'android') {
+                  return sendDuoControl('performActions', {
+                    actions: [{ type: down ? 'buttonDown' : 'buttonUp', button }],
+                  });
+                }
+                clientRef.current?.sendControl(
+                  createInjectKeycodeMessage(
+                    down ? ANDROID_KEYS.ACTION_DOWN : ANDROID_KEYS.ACTION_UP,
+                    ANDROID_FOLD_KEYS[button],
+                    0,
+                    ANDROID_KEYS.META_NONE,
+                  ),
+                );
+              }}
               touch={(action, screenId, x, y) => {
-                clientRef.current?.sendDisplayTouch(action, screenId, x, y);
+                if (platform !== 'android') {
+                  clientRef.current?.sendDisplayTouch(action, screenId, x, y);
+                  return;
+                }
+                // Android streams the rotated display, so turn native panel points the same way.
+                const video = videoRef.current;
+                if (!video?.videoWidth || !video.videoHeight) return;
+                const turns = ANDROID_FOLD_TURNS[duoState.orientation] ?? 0;
+                const point = flatDisplayTouch(x, y, turns);
+                clientRef.current?.sendTouch(
+                  action === 0 ? 'begin'
+                  : action === 1 ? 'end'
+                  : 'move',
+                  point.x * video.videoWidth,
+                  point.y * video.videoHeight,
+                  video.videoWidth,
+                  video.videoHeight,
+                );
               }}
               onKeyDown={handleKeyboard}
               onKeyUp={handleKeyboard}
