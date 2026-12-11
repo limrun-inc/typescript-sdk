@@ -20,14 +20,15 @@ export default class IosDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const resolvedInstance = this.resolveIosInstance(args.id);
+      const resolvedInstance = this.resolveIosInstance(requestedId);
       const id = resolvedInstance.id;
       try {
         await this.client.iosInstances.delete(id);

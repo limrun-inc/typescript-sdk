@@ -17,20 +17,21 @@ export default class WindowsGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsGet);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
-    if (!args.id && !envInstanceTarget('windows') && !loadLastWindowsInstance()) {
+    if (!requestedId && !envInstanceTarget('windows') && !loadLastWindowsInstance()) {
       this.info('No recent Windows instance found. Listing Windows instances instead.');
       await this.runListFallback('windows:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const instance = await this.client.windowsInstances.get(this.resolveWindowsTarget(args.id).id);
+      const instance = await this.client.windowsInstances.get(this.resolveWindowsTarget(requestedId).id);
       if (flags.json) {
         this.outputJson(instance);
         return;

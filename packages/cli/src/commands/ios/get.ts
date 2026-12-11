@@ -16,20 +16,21 @@ export default class IosGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosGet);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastIosInstance()) {
+    if (!requestedId && !loadLastIosInstance()) {
       this.info('No recent iOS instance found. Listing iOS instances instead.');
       await this.runListFallback('ios:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const resolvedInstance = this.resolveIosInstance(args.id);
+      const resolvedInstance = this.resolveIosInstance(requestedId);
       const instance = await this.client.iosInstances.get(resolvedInstance.id);
       if (flags.json) {
         this.outputJson(instance);

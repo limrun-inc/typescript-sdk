@@ -24,15 +24,17 @@ export default class XcodeDelete extends BaseCommand {
 
   static flags = {
     ...BaseCommand.baseFlags,
+    id: BaseCommand.instanceIdFlag,
     'wait-snapshot': waitSnapshotFlag,
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(XcodeDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const resolvedInstance = await this.resolveXcodeTarget(args.id);
+      const resolvedInstance = await this.resolveXcodeTarget(requestedId);
       const id = resolvedInstance.id;
       // Subscribed, and subscribed *before* the delete, so a publication that is over in
       // seconds is still seen. The stream takes a moment to open and an instance with nothing

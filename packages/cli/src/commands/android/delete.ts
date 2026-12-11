@@ -20,14 +20,15 @@ export default class AndroidDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AndroidDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const resolvedInstance = this.resolveAndroidInstance(args.id);
+      const resolvedInstance = this.resolveAndroidInstance(requestedId);
       const id = resolvedInstance.id;
       try {
         await this.client.androidInstances.delete(id);

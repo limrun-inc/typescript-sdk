@@ -22,14 +22,19 @@ export default class MacosDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags, 'wait-snapshot': waitSnapshotFlag };
+  static flags = {
+    ...BaseCommand.baseFlags,
+    id: BaseCommand.instanceIdFlag,
+    'wait-snapshot': waitSnapshotFlag,
+  };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const id = this.resolveMacosTarget(args.id).id;
+      const id = this.resolveMacosTarget(requestedId).id;
       try {
         await this.client.macosInstances.delete(id);
       } catch (err) {

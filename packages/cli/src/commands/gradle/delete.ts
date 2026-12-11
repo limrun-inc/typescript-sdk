@@ -21,14 +21,19 @@ export default class GradleDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags, 'wait-snapshot': waitSnapshotFlag };
+  static flags = {
+    ...BaseCommand.baseFlags,
+    id: BaseCommand.instanceIdFlag,
+    'wait-snapshot': waitSnapshotFlag,
+  };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(GradleDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const id = this.resolveGradleTarget(args.id).id;
+      const id = this.resolveGradleTarget(requestedId).id;
       // Subscribed before the delete, so a save that is over in seconds is still seen.
       const following = flags['wait-snapshot'] ? this.startCachePublicationFollow(id, 'gradle') : undefined;
       await following?.opened;

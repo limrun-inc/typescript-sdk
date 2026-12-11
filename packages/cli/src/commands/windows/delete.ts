@@ -15,14 +15,15 @@ export default class WindowsDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsDelete);
+    const requestedId = args.id ?? flags.id;
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const id = this.resolveWindowsTarget(args.id).id;
+      const id = this.resolveWindowsTarget(requestedId).id;
       try {
         await this.client.windowsInstances.delete(id);
       } catch (err) {
