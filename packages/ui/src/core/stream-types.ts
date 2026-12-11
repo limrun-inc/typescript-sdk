@@ -67,6 +67,22 @@ export interface ImperativeKeyboardEvent {
   metaKey?: boolean;
 }
 
+/**
+ * An iOS simulator that the user of a macOS instance booted inside it, with `xcrun simctl`,
+ * Xcode or Simulator.app. Reported through `onSimulatorsChange`.
+ */
+export interface GuestSimulator {
+  udid: string;
+  /** The device's name, as `xcrun simctl list` shows it. */
+  name: string;
+  /** e.g. `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`. */
+  deviceType: string;
+  /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
+  runtime: string;
+  /** A simulator streams once it is booted. */
+  state: 'booting' | 'booted';
+}
+
 export type RemoteControlConnectionState =
   | 'connecting'
   | 'connected'

@@ -1,13 +1,24 @@
 import { expect, test } from 'vitest';
 import { CONTROL_MSG_TYPE, MAC_INPUT_ACTION } from './constants';
 import { macKeyCodeFor } from './mac-keys';
-import { detectPlatform } from './stream-utils';
+import { detectPlatform, guestSimulatorStreamUrl } from './stream-utils';
 import { createMacKeyMessage, createMacScrollMessage, createMouseControlMessage } from './webrtc-messages';
 
 test('detects a macOS instance by its ID prefix', () => {
   expect(detectPlatform('wss://node.example/v1/macos_eu_01h/endpointWebSocket')).toBe('macos');
   expect(detectPlatform('wss://node.example/v1/android_eu_01h/endpointWebSocket')).toBe('android');
   expect(detectPlatform('wss://node.example/v1/ios_eu_01h/endpointWebSocket')).toBe('ios');
+});
+
+test('streams a simulator inside a macOS instance as an iOS device', () => {
+  const url = guestSimulatorStreamUrl(
+    'wss://node.example/v1/macos_eu_01h/endpointWebSocket',
+    'A1B2C3D4-0000-4000-8000-000000000001',
+  );
+  expect(url).toBe(
+    'wss://node.example/v1/macos_eu_01h/api/simulators/A1B2C3D4-0000-4000-8000-000000000001/signaling',
+  );
+  expect(detectPlatform(url)).toBe('ios');
 });
 
 test('encodes a desktop pointer event with its button mask', () => {

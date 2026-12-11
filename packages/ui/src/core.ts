@@ -13,7 +13,9 @@ export type {
   ScreenshotData,
   MicrophoneState,
   CameraStreamStats,
+  GuestSimulator,
 } from './core/stream-types';
+export { guestSimulatorStreamUrl } from './core/stream-utils';
 export type {
   PlaybackStats,
   PlaybackVideoStats,

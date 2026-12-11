@@ -458,6 +458,22 @@ export interface MacosFileEntry {
   size?: number;
 }
 
+/**
+ * An iOS simulator booted inside the instance, with `xcrun simctl`, Xcode or Simulator.app. Stream
+ * it into `RemoteControl` from `@limrun/ui` at {@link MacosClient.simulatorStreamUrl}.
+ */
+export interface MacosSimulator {
+  udid: string;
+  /** The device's name, as `xcrun simctl list` shows it. */
+  name: string;
+  /** e.g. `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`. */
+  deviceType: string;
+  /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
+  runtime: string;
+  /** A simulator streams once it is booted. */
+  state: 'booting' | 'booted';
+}
+
 /** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
 export interface MacosEgress {
   /** Headers the instance adds to its own requests to the named domains, with no tunnel. */
@@ -608,6 +624,22 @@ export interface MacosClient {
 
   /** Press at `from`, move to `to` over `durationMs`, and release. */
   drag(from: MacosPoint, to: MacosPoint, options?: { durationMs?: number }): Promise<void>;
+
+  /** The iOS simulators booted or booting inside the instance. Needs a full-control token. */
+  listSimulators(): Promise<MacosSimulator[]>;
+
+  /**
+   * Register a callback for the simulators booted inside the instance. It fires with the current
+   * list once the instance reports it and again whenever a simulator boots or shuts down. Returns
+   * a function that unregisters it. Needs a full-control token.
+   */
+  onSimulatorsChange(callback: (simulators: MacosSimulator[]) => void): () => void;
+
+  /**
+   * The URL `RemoteControl` from `@limrun/ui` streams a booted simulator from, with this
+   * instance's token. The instance starts the stream on the first connection.
+   */
+  simulatorStreamUrl(udid: string): string;
 
   // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
   // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
@@ -1072,10 +1104,18 @@ class MacosInstancesHelpers extends MacosInstances {
   override async createClient(params: MacosCreateClientParams): Promise<MacosClient> {
     // Restores in progress by request ID; the instance sends progress before the result.
     const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
+    const simulatorListeners = new Set<(simulators: MacosSimulator[]) => void>();
+    let simulators: MacosSimulator[] | undefined;
     const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
       params,
       '[MacosInstance]',
       (message) => {
+        if (message.type === 'simulatorsChanged') {
+          if (!Array.isArray(message['simulators'])) return true;
+          simulators = message['simulators'] as MacosSimulator[];
+          for (const listener of simulatorListeners) listener(simulators);
+          return true;
+        }
         if (message.type !== 'restoreSnapshotProgress') return false;
         if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
         return true;
@@ -1260,6 +1300,28 @@ class MacosInstancesHelpers extends MacosInstances {
         if (!remotePath) throw new Error('remotePath must not be empty');
         const target = await pullTarget(remotePath, localPath);
         return pullToLocalPath(filesUrl(remotePath, pullQuery()), token, remotePath, target);
+      },
+
+      async listSimulators() {
+        const response = await nodeProxyTransport.fetch(`${apiUrl}/simulators`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await checked(response as unknown as Response, 'Listing of simulators');
+        return (await response.json()) as MacosSimulator[];
+      },
+
+      onSimulatorsChange(callback) {
+        simulatorListeners.add(callback);
+        if (simulators) callback(simulators);
+        return () => {
+          simulatorListeners.delete(callback);
+        };
+      },
+
+      simulatorStreamUrl(udid) {
+        const url = new URL(`${apiUrl}/simulators/${encodeURIComponent(udid)}/signaling`);
+        url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+        return url.toString();
       },
 
       async listFiles(path) {

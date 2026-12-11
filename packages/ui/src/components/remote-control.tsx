@@ -16,9 +16,15 @@ import type {
   RemoteControlConnectionState,
   MicrophoneState,
   CameraStreamStats,
+  GuestSimulator,
 } from '../core/stream-types';
-export type { RemoteControlConnectionState, MicrophoneState, CameraStreamStats } from '../core/stream-types';
-export { withAuthenticationToken } from '../core/stream-utils';
+export type {
+  RemoteControlConnectionState,
+  MicrophoneState,
+  CameraStreamStats,
+  GuestSimulator,
+} from '../core/stream-types';
+export { withAuthenticationToken, guestSimulatorStreamUrl } from '../core/stream-utils';
 import React, {
   useCallback,
   useEffect,
@@ -280,6 +286,14 @@ export interface RemoteControlProps {
    * Android instances have no camera-injector path and stay silent.
    */
   onCameraDemandChange?: (active: boolean, granted?: boolean, camera?: CameraCaptureInfo) => void;
+
+  /**
+   * macOS instances only: fires with the iOS simulators booted inside the instance when the
+   * component connects, and again whenever one boots or shuts down. Each one streams into its
+   * own `RemoteControl` at `guestSimulatorStreamUrl(url, simulator.udid)` with the same token,
+   * which needs full control of the instance.
+   */
+  onSimulatorsChange?: (simulators: GuestSimulator[]) => void;
 
   /**
    * Periodically (~1Hz) fires with a snapshot of the outbound
@@ -592,6 +606,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       androidElementTreeOptions,
       onCameraDemandChange,
       onCameraStats,
+      onSimulatorsChange,
       onTrace,
       microphoneEnabled = false,
       onMicrophoneStateChange,
@@ -1990,6 +2005,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onCameraDemandChange,
       onCameraStats,
       onMicrophoneStateChange,
+      onSimulatorsChange,
       onTrace,
       onTerminated,
       onConnectionStateChange,
@@ -2002,6 +2018,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onCameraDemandChange,
       onCameraStats,
       onMicrophoneStateChange,
+      onSimulatorsChange,
       onTrace,
       onTerminated,
       onConnectionStateChange,
@@ -2062,6 +2079,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraDemandChange: (...args) => callbacksRef.current.onCameraDemandChange?.(...args),
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
+        onSimulatorsChange: (...args) => callbacksRef.current.onSimulatorsChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),

@@ -1098,6 +1098,23 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         return;
       }
       currentWs = ws;
+      // A macOS instance reports its guest's simulators as soon as the socket opens, before the
+      // session's handlers below attach.
+      ws.addEventListener('message', (event) => {
+        if (!isCurrentAttempt() || currentWs !== ws || typeof event.data !== 'string') return;
+        let message: { type?: unknown; simulators?: unknown };
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (message.type !== 'simulatorsChanged') return;
+        if (!Array.isArray(message.simulators)) {
+          debugWarn('Received invalid simulatorsChanged message:', message);
+          return;
+        }
+        safeInvoke('onSimulatorsChange', options.onSimulatorsChange, message.simulators);
+      });
 
       // Wait for WebSocket to connect
       await new Promise<void>((resolve, reject) => {
@@ -1788,6 +1805,9 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
             }
             break;
           }
+          case 'simulatorsChanged':
+            // Taken by the socket's own listener, which hears it before this handler attaches.
+            break;
           case 'terminateAppResult':
             if (typeof message.id !== 'string') {
               debugWarn('Received invalid terminateApp result message:', message);
