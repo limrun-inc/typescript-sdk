@@ -446,6 +446,9 @@ const ANDROID_TABLET_VIDEO_HEIGHT = 1200;
 // Upper bound for the one-shot HTTP probe that disambiguates a terminated
 // instance (endpoint 404s) from a transient connection drop.
 
+// Left and right Command on a Mac keyboard.
+const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')!];
+
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
@@ -778,6 +781,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const heldMacKeysRef = useRef(new Set<number>());
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
+    // Whether a macOS guest's V is part of a Command-V, whose keys go out as a paste.
+    const macPasteKeyRef = useRef(false);
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
@@ -1865,14 +1870,50 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       }
 
       // A desktop guest gets every key as pressed, modifiers included, so its own
-      // shortcuts work: Cmd+V pastes the guest's clipboard. The guest repeats a
-      // held key itself, so the browser's repeats are dropped.
+      // shortcuts work. The guest repeats a held key itself, so the browser's repeats
+      // are dropped.
       if (desktop) {
         if (event.type === 'keydown' && event.repeat) return;
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
           debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
+        }
+        // Command-V on a macOS guest pastes what the viewer copied on their own computer: the
+        // browser's text goes to the guest's clipboard first, then Command-V goes as typed.
+        // limacvm leaves the clipboard alone for text it has already set, so a copy made inside
+        // the guest since still pastes there.
+        if (event.code === 'KeyV' && event.type === 'keyup' && macPasteKeyRef.current) {
+          macPasteKeyRef.current = false;
+          return;
+        }
+        if (event.code === 'KeyV' && event.type === 'keydown') {
+          macPasteKeyRef.current = platform === 'macos' && event.metaKey && !event.ctrlKey && !event.altKey;
+          if (macPasteKeyRef.current) {
+            // Command may be up by the time the browser hands over its clipboard, as after
+            // it asked to read it, so it is pressed again when it is.
+            const pressV = () => {
+              const commandHeld = MAC_COMMAND_KEYS.some((code) => heldMacKeysRef.current.has(code));
+              const keys = commandHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
+              for (const code of keys)
+                sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
+              for (const code of keys.reverse())
+                sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
+            };
+            Promise.resolve()
+              .then(() => navigator.clipboard.readText())
+              .then((text) => {
+                // limacvm takes at most 1 MiB, and UTF-8 is never shorter than the string.
+                if (text && text.length <= 1 << 20) {
+                  sendBinaryControlMessage(createSetClipboardMessage(text, false));
+                }
+              })
+              .catch((err) =>
+                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err),
+              )
+              .finally(pressV);
+            return;
+          }
         }
         if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
         else heldMacKeysRef.current.delete(keyCode);
