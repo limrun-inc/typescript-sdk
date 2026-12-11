@@ -71,7 +71,7 @@ export const safeInvoke = <Args extends unknown[]>(
 export type DevicePlatform = 'ios' | 'android' | 'macos' | 'windows';
 
 export const detectPlatform = (url: string): DevicePlatform => {
-  // A simulator inside a macOS instance; see guestSimulatorStreamUrl.
+  // A simulator inside a macOS instance; see guestSimulatorConnection.
   if (url.includes('/macos_') && url.includes('/simulators/')) {
     return 'ios';
   }
@@ -86,18 +86,6 @@ export const detectPlatform = (url: string): DevicePlatform => {
   }
   // Default to iOS if no Android pattern is found
   return 'ios';
-};
-
-/**
- * The stream URL of an iOS simulator booted inside a macOS instance, for `RemoteControl` with the
- * instance's token. `endpointUrl` is the macOS instance's `endpointWebSocketUrl`.
- */
-export const guestSimulatorStreamUrl = (endpointUrl: string, udid: string): string => {
-  const url = new URL(endpointUrl);
-  url.pathname =
-    url.pathname.replace(/\/endpointWebSocket\/?$/, '') +
-    `/api/simulators/${encodeURIComponent(udid)}/signaling`;
-  return url.toString();
 };
 
 /**

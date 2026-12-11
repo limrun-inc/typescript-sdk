@@ -15,7 +15,12 @@ export type {
   CameraStreamStats,
   GuestSimulator,
 } from './core/stream-types';
-export { guestSimulatorStreamUrl } from './core/stream-utils';
+export {
+  watchGuestSimulators,
+  guestSimulatorConnection,
+  type WatchGuestSimulatorsOptions,
+  type GuestSimulatorConnection,
+} from './core/guest-simulators';
 export type {
   PlaybackStats,
   PlaybackVideoStats,

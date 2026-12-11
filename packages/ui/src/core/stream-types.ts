@@ -69,7 +69,7 @@ export interface ImperativeKeyboardEvent {
 
 /**
  * An iOS simulator that the user of a macOS instance booted inside it, with `xcrun simctl`,
- * Xcode or Simulator.app. Reported through `onSimulatorsChange`.
+ * Xcode or Simulator.app. Reported by `watchGuestSimulators` and `useGuestSimulators`.
  */
 export interface GuestSimulator {
   udid: string;
