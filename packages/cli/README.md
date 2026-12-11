@@ -1733,7 +1733,7 @@ The human summary and JSON `source.commit` field report the resolved commit. Sav
 | ----------- | ------------------------- | -------------------------------------------------------------------------- |
 | Claude Code | `.claude/skills/<skill>/` | `$CLAUDE_CONFIG_DIR/skills/<skill>/` (default `~/.claude/skills/<skill>/`) |
 | Cursor      | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
-| Codex       | `.codex/skills/<skill>/`  | `$CODEX_HOME/skills/<skill>/` (default `~/.codex/skills/<skill>/`)         |
+| Codex       | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
 
 **Behavior:**
 
