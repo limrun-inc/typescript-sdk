@@ -33,8 +33,8 @@ export default class MacosAxCustomAction extends BaseCommand {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosAxCustomAction);
     this.setParsedFlags(flags);
-    const selector = selectorFromFlags(flags);
-    if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+    const selector = selectorFromFlags('macos', flags);
+    if (Object.keys(selector).length === 0) this.error(missingSelectorMessage('macos'));
 
     await this.withAuth(async () => {
       const { client } = await this.resolveMacosClient(flags.id);

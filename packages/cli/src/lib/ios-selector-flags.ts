@@ -30,9 +30,9 @@ export const iosSelectorFlags = {
 export const iosSelectorFlagNames = Object.keys(iosSelectorFlags);
 
 /** The selector the given flags describe; empty when none was given. The keys are the macOS ones. */
-export const iosSelectorFromFlags: (
-  flags: Parameters<typeof selectorFromFlags>[0],
-) => Ios.AccessibilitySelector = selectorFromFlags;
+export function iosSelectorFromFlags(flags: object): Ios.AccessibilitySelector {
+  return selectorFromFlags('macos', flags);
+}
 
 export const missingIosSelectorMessage =
   'Provide at least one iOS selector flag such as --ax-label, --ax-unique-id, --type, or --title.';

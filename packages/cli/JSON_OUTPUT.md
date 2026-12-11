@@ -61,7 +61,7 @@ Instance responses include access credentials. Store them with the same care as 
 
 ## Device actions and files
 
-Existing JSON-enabled device commands keep their existing response shapes. In particular, element trees, selectors, device info, app lists, microphone operations, proxy operations, and file operations retain their API/SDK fields.
+Existing JSON-enabled device commands keep their existing response shapes. In particular, element trees, selectors, device info, app lists, microphone operations, proxy operations, and file operations retain their API/SDK fields. Windows element-tree nodes carry UI Automation's property names, such as `ControlType`, `Name`, `AutomationId` and `ClassName`, with Limrun's `actions`, `frame` and `children`.
 
 | Commands                                        | JSON result                                                                                                                                                                                                              |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
