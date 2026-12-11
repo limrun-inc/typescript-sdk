@@ -74,9 +74,9 @@ export interface DesktopAxTextRange {
   frame?: ElementTreeFrame;
 }
 
-export interface DesktopAxFindTextOptions {
+export interface DesktopAxFindTextOptions<Selector = AccessibilitySelector> {
   /** The element whose text to search. Defaults to the focused element. */
-  selector?: AccessibilitySelector;
+  selector?: Selector;
   /** Match regardless of case. Defaults to false. */
   ignoreCase?: boolean;
 }
@@ -128,10 +128,11 @@ export interface DesktopAxWaitOptions {
 
 /**
  * The element commands macOS and Windows instances answer alike, over one set of signaling
- * messages. `Node` is the platform's element tree node, `Action` the actions `axAction` takes, and
- * `WindowState` the states `axSetWindowState` takes. Each client documents them for its platform.
+ * messages. `Node` is the platform's element tree node, `Selector` the platform's selector keys,
+ * `Action` the actions `axAction` takes, and `WindowState` the states `axSetWindowState` takes. Each
+ * client documents them for its platform.
  */
-export interface DesktopAccessibility<Node, Action extends string, WindowState extends string> {
+export interface DesktopAccessibility<Node, Selector, Action extends string, WindowState extends string> {
   elementTree(point?: AccessibilityPoint, options?: DesktopElementTreeOptions): Promise<Node[]>;
   elementTreeRaw(point?: AccessibilityPoint, options?: DesktopElementTreeOptions): Promise<string>;
   readElementTree(
@@ -139,32 +140,29 @@ export interface DesktopAccessibility<Node, Action extends string, WindowState e
     options?: DesktopElementTreeOptions,
   ): Promise<DesktopElementTreeRead<Node>>;
   focusedElement(): Promise<DesktopFocusedElement<Node>>;
-  tapElement(
-    selector: AccessibilitySelector,
-    options?: DesktopTapElementOptions,
-  ): Promise<DesktopTapElementResult>;
-  incrementElement(selector: AccessibilitySelector): Promise<DesktopElementResult>;
-  decrementElement(selector: AccessibilitySelector): Promise<DesktopElementResult>;
-  setElementValue(text: string, selector?: AccessibilitySelector): Promise<DesktopElementResult>;
-  axAction(selector: AccessibilitySelector, action: Action): Promise<DesktopAxResult<Node>>;
-  axPress(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axIncrement(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axDecrement(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axRaise(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axShowMenu(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axScrollToVisible(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axFocus(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axSelect(selector: AccessibilitySelector, selected?: boolean): Promise<DesktopAxResult<Node>>;
-  axExpand(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axCollapse(selector: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axSelectText(range: DesktopAxTextRange, selector?: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axReplaceText(text: string, selector?: AccessibilitySelector): Promise<DesktopAxResult<Node>>;
-  axSetFrame(selector: AccessibilitySelector, frame: DesktopAxFrame): Promise<DesktopAxResult<Node>>;
-  axSetWindowState(selector: AccessibilitySelector, state: WindowState): Promise<DesktopAxResult<Node>>;
-  axFindText(text: string, options?: DesktopAxFindTextOptions): Promise<DesktopAxTextRange[]>;
+  tapElement(selector: Selector, options?: DesktopTapElementOptions): Promise<DesktopTapElementResult>;
+  incrementElement(selector: Selector): Promise<DesktopElementResult>;
+  decrementElement(selector: Selector): Promise<DesktopElementResult>;
+  setElementValue(text: string, selector?: Selector): Promise<DesktopElementResult>;
+  axAction(selector: Selector, action: Action): Promise<DesktopAxResult<Node>>;
+  axPress(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axIncrement(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axDecrement(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axRaise(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axShowMenu(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axScrollToVisible(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axFocus(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axSelect(selector: Selector, selected?: boolean): Promise<DesktopAxResult<Node>>;
+  axExpand(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axCollapse(selector: Selector): Promise<DesktopAxResult<Node>>;
+  axSelectText(range: DesktopAxTextRange, selector?: Selector): Promise<DesktopAxResult<Node>>;
+  axReplaceText(text: string, selector?: Selector): Promise<DesktopAxResult<Node>>;
+  axSetFrame(selector: Selector, frame: DesktopAxFrame): Promise<DesktopAxResult<Node>>;
+  axSetWindowState(selector: Selector, state: WindowState): Promise<DesktopAxResult<Node>>;
+  axFindText(text: string, options?: DesktopAxFindTextOptions<Selector>): Promise<DesktopAxTextRange[]>;
   axSelectMenuItem(path: string[], options?: DesktopAxMenuOptions): Promise<DesktopAxMenuSelection>;
   axListMenuItems(options?: DesktopAxListMenuItemsOptions): Promise<DesktopAxMenuItem[]>;
-  axWaitForElement(selector: AccessibilitySelector, options?: DesktopAxWaitOptions): Promise<Node | null>;
+  axWaitForElement(selector: Selector, options?: DesktopAxWaitOptions): Promise<Node | null>;
 }
 
 const elementTreeTimeoutMs = 30_000;
@@ -175,10 +173,10 @@ const axWaitTimeoutMs = 10_000;
  * Builds the element commands over a client's `send`. `sendAxAction` sends any other axPerform
  * action that takes a selector and answers an element, for a platform's own actions.
  */
-export function desktopAccessibility<Node, Action extends string, WindowState extends string>(
+export function desktopAccessibility<Node, Selector, Action extends string, WindowState extends string>(
   send: DesktopSend,
 ): {
-  methods: DesktopAccessibility<Node, Action, WindowState>;
+  methods: DesktopAccessibility<Node, Selector, Action, WindowState>;
   sendAxAction: (action: string, params: Record<string, unknown>) => Promise<DesktopAxResult<Node>>;
 } {
   const readTree = <T>(
@@ -218,7 +216,7 @@ export function desktopAccessibility<Node, Action extends string, WindowState ex
       (msg): DesktopAxResult<Node> => (msg['element'] ? { element: msg['element'] } : {}),
     );
 
-  const methods: DesktopAccessibility<Node, Action, WindowState> = {
+  const methods: DesktopAccessibility<Node, Selector, Action, WindowState> = {
     elementTree(point, options) {
       return readTree(point, options, parseTree);
     },

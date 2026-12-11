@@ -85,33 +85,29 @@ describe('Windows client', () => {
 
   // Notepad as the instance's UI Automation tree has it.
   const editor = {
-    type: 'Document',
-    role: 'Document',
-    role_description: 'document',
-    AXLabel: 'Text Editor',
-    AXUniqueId: '15',
-    className: 'Edit',
-    enabled: true,
-    focused: true,
-    pid: 4140,
+    ControlType: 'Document',
+    LocalizedControlType: 'document',
+    Name: 'Text Editor',
+    AutomationId: '15',
+    ClassName: 'Edit',
+    Value: '',
+    IsEnabled: true,
+    HasKeyboardFocus: true,
+    ProcessId: 4140,
     actions: ['setValue'],
     frame: { x: 58, y: 101, width: 684, height: 400 },
-    AXFrame: '{{58.0, 101.0}, {684.0, 400.0}}',
     children: [],
   };
   const notepad = {
-    type: 'Window',
-    role: 'Window',
-    role_description: 'window',
-    title: 'Untitled - Notepad',
-    AXLabel: 'Untitled - Notepad',
-    className: 'Notepad',
-    maximized: true,
-    enabled: true,
-    pid: 4140,
+    ControlType: 'Window',
+    LocalizedControlType: 'window',
+    Name: 'Untitled - Notepad',
+    ClassName: 'Notepad',
+    WindowVisualState: 'Maximized',
+    IsEnabled: true,
+    ProcessId: 4140,
     actions: ['raise', 'setWindowState'],
     frame: { x: 0, y: 0, width: 1280, height: 760 },
-    AXFrame: '{{0.0, 0.0}, {1280.0, 760.0}}',
     children: [editor],
   };
 
@@ -322,14 +318,16 @@ describe('Windows client', () => {
     try {
       expect(await win.elementTree(undefined, { visibleOnly: true })).toEqual([notepad]);
       expect(await win.focusedElement()).toEqual({ element: editor });
-      expect(await win.axSetWindowState({ titleContains: 'Notepad' }, 'maximized')).toEqual({
+      expect(
+        await win.axSetWindowState({ ControlType: 'Window', NameContains: 'Notepad' }, 'maximized'),
+      ).toEqual({
         element: editor,
       });
       expect(await win.axFindText('from')).toEqual([{ location: 6, length: 4 }]);
       expect(await win.axListMenuItems({ bundleId: 'C:\\Windows\\notepad.exe', path: ['Format'] })).toEqual([
         { title: 'Word Wrap', enabled: true, checked: true, children: [] },
       ]);
-      await win.axShowMenu({ AXUniqueId: '15' });
+      await win.axShowMenu({ AutomationId: '15' });
 
       expect(sent()).toEqual([
         { type: 'elementTree', visibleOnly: true },
@@ -337,7 +335,7 @@ describe('Windows client', () => {
         {
           type: 'axPerform',
           action: 'setWindowState',
-          selector: { titleContains: 'Notepad' },
+          selector: { ControlType: 'Window', NameContains: 'Notepad' },
           state: 'maximized',
         },
         { type: 'axPerform', action: 'findText', text: 'from' },
@@ -347,7 +345,7 @@ describe('Windows client', () => {
           path: ['Format'],
           bundleId: 'C:\\Windows\\notepad.exe',
         },
-        { type: 'axPerform', action: 'showMenu', selector: { AXUniqueId: '15' } },
+        { type: 'axPerform', action: 'showMenu', selector: { AutomationId: '15' } },
       ]);
     } finally {
       win.disconnect();

@@ -1112,6 +1112,7 @@ class MacosInstancesHelpers extends MacosInstances {
 
     const { methods: accessibility, sendAxAction } = desktopAccessibility<
       MacosElementTreeNode,
+      AccessibilitySelector,
       MacosAxStandardAction,
       MacosAxWindowState
     >(send);
