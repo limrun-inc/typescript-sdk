@@ -22,8 +22,11 @@ export default class MacosTap extends BaseCommand {
     const { args, flags } = await this.parse(MacosTap);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
-      await client.tap({ x: args.x, y: args.y }, flags.right ? { button: 'right' } : undefined);
+      const point = { x: args.x, y: args.y };
+      const options = flags.right ? { button: 'right' as const } : undefined;
+      const { id } = await this.runMacosCommand(flags.id, 'tap', [point, options], (client) =>
+        client.tap(point, options),
+      );
       this.outputResult(
         { ok: true, instanceId: id, x: args.x, y: args.y, button: flags.right ? 'right' : 'left' },
         `Clicked at (${args.x}, ${args.y})`,

@@ -37,8 +37,10 @@ export default class MacosScroll extends BaseCommand {
       : args.direction === 'right' ? { dx: amount }
       : { dx: -amount };
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
-      await client.scroll({ ...delta, ...(at && { at: { x: at[0], y: at[1] } }) });
+      const options = { ...delta, ...(at && { at: { x: at[0], y: at[1] } }) };
+      const { id } = await this.runMacosCommand(flags.id, 'scroll', [options], (client) =>
+        client.scroll(options),
+      );
       this.outputResult(
         { ok: true, instanceId: id, direction: args.direction, amount },
         `Scrolled ${args.direction} ${amount}px`,

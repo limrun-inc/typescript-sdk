@@ -4,6 +4,7 @@ import MacosType from './type';
 import MacosPressKey from './press-key';
 import MacosScroll from './scroll';
 import MacosDrag from './drag';
+import { stubRunMacosCommand } from '../../lib/macos-command-stub';
 
 type Command = { run(): Promise<void> };
 
@@ -19,16 +20,16 @@ function setup<T extends Command>(
     scroll: jest.fn().mockResolvedValue(undefined),
     drag: jest.fn().mockResolvedValue(undefined),
   };
-  const resolveMacosClient = jest.fn(async () => ({ id: 'macos_test', client }));
+  const runMacosCommand = stubRunMacosCommand(client);
   const outputResult = jest.fn();
   const command: T = Object.assign(Object.create(Cmd.prototype), {
     parse: async () => ({ args, flags }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
-    resolveMacosClient,
+    runMacosCommand,
     outputResult,
   });
-  return { command, client, resolveMacosClient, outputResult };
+  return { command, client, runMacosCommand, outputResult };
 }
 
 test('tap clicks with the left button at the point', async () => {
@@ -116,9 +117,9 @@ test('drag presses, moves over the duration and releases', async () => {
 });
 
 test('drag rejects a malformed point before reaching the instance', async () => {
-  const { command, resolveMacosClient } = setup(MacosDrag, {}, { from: '200', to: '600,300', duration: 300 });
+  const { command, runMacosCommand } = setup(MacosDrag, {}, { from: '200', to: '600,300', duration: 300 });
   await expect(command.run()).rejects.toThrow(/--from/);
-  expect(resolveMacosClient).not.toHaveBeenCalled();
+  expect(runMacosCommand).not.toHaveBeenCalled();
 });
 
 test('swipe is the iOS name for drag', () => {

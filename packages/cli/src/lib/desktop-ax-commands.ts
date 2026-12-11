@@ -72,8 +72,15 @@ export function axTreeCommand(platform: DesktopPlatform): typeof BaseCommand {
       };
 
       await this.withAuth(async () => {
-        const { client } = await this.resolvePlatformClient(platform, flags.id);
-        const read = await client.readElementTree(undefined, options);
+        const { result: read } = await this.runPlatformCommand(
+          platform,
+          flags.id,
+          'read-element-tree',
+          [undefined, options],
+          async (client) => client.readElementTree(undefined, options),
+          // The instance waits up to waitForIdleTimeoutMs for the screen to settle before it answers.
+          (waitForIdleTimeoutMs ?? 0) + 30_000,
+        );
         if (read.idle === false) {
           this.warn(
             `The screen was still changing after ${waitForIdleTimeoutMs} ms; the tree may be mid-change.`,
@@ -108,8 +115,13 @@ export function axFocusedCommand(platform: DesktopPlatform): typeof BaseCommand 
       const { flags } = await this.parse(AxFocused);
       this.setParsedFlags(flags);
       await this.withAuth(async () => {
-        const { id, client } = await this.resolvePlatformClient(platform, flags.id);
-        const focus = await client.focusedElement();
+        const { id, result: focus } = await this.runPlatformCommand(
+          platform,
+          flags.id,
+          'focused-element',
+          [],
+          async (client) => client.focusedElement(),
+        );
         this.outputResult(
           { instanceId: id, ...focus },
           focus.element ? JSON.stringify(focus.element, null, 2) : 'No element has focus.',
@@ -147,10 +159,13 @@ export function axTapCommand(platform: DesktopPlatform): typeof BaseCommand {
       if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
 
       await this.withAuth(async () => {
-        const { client } = await this.resolvePlatformClient(platform, flags.id);
-        const result = await client.tapElement(
-          selector,
-          flags.activate ? { activate: flags.activate as 'click' | 'ax' } : undefined,
+        const options = flags.activate ? { activate: flags.activate as 'click' | 'ax' } : undefined;
+        const { result } = await this.runPlatformCommand(
+          platform,
+          flags.id,
+          'tap-element',
+          [selector, options],
+          async (client) => client.tapElement(selector, options),
         );
         this.outputResult(result, 'Element tapped');
       });
@@ -198,8 +213,14 @@ export function axSetValueCommand(platform: DesktopPlatform): typeof BaseCommand
       }
 
       await this.withAuth(async () => {
-        const { client } = await this.resolvePlatformClient(platform, flags.id);
-        const result = await client.setElementValue(args.text, flags.focused ? undefined : selector);
+        const target = flags.focused ? undefined : selector;
+        const { result } = await this.runPlatformCommand(
+          platform,
+          flags.id,
+          'set-text',
+          [args.text, target],
+          async (client) => client.setElementValue(args.text, target),
+        );
         this.outputResult(result, 'Text set');
       });
     }

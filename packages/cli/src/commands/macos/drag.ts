@@ -1,4 +1,5 @@
 import { Flags } from '@oclif/core';
+import type { MacosPoint } from '@limrun/api/resources/macos-instances-helpers';
 import { BaseCommand } from '../../base-command';
 import { parsePointFlag } from '../../lib/parse-point';
 
@@ -26,8 +27,19 @@ export default class MacosDrag extends BaseCommand {
     const from = parsePointFlag(flags.from, '--from');
     const to = parsePointFlag(flags.to, '--to');
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
-      await client.drag({ x: from[0], y: from[1] }, { x: to[0], y: to[1] }, { durationMs: flags.duration });
+      const dragArgs: [MacosPoint, MacosPoint, { durationMs?: number }] = [
+        { x: from[0], y: from[1] },
+        { x: to[0], y: to[1] },
+        { durationMs: flags.duration },
+      ];
+      const { id } = await this.runMacosCommand(
+        flags.id,
+        'drag',
+        dragArgs,
+        (client) => client.drag(...dragArgs),
+        // The drag itself runs for durationMs before the instance answers.
+        (flags.duration ?? 0) + 30_000,
+      );
       this.outputResult(
         { ok: true, instanceId: id, from, to, durationMs: flags.duration },
         `Dragged from (${from.join(', ')}) to (${to.join(', ')})`,

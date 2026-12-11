@@ -62,14 +62,21 @@ export default class MacosInstall extends BaseCommand {
         const asset = await uploadMacApp(this.client, source!, flags['asset-ttl'], (line) => this.info(line));
         download = { url: asset.signedDownloadUrl, ...(asset.md5 && { md5: asset.md5 }) };
       }
-      const { client } = await this.resolveMacosClient(flags.id);
       const md5 = flags.md5 ?? download.md5;
-      const result = await client.installApp(download.url, {
+      const options = {
         ...(md5 && { md5 }),
         ...(flags['launch-mode'] && {
           launchMode: flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning',
         }),
-      });
+      };
+      const { result } = await this.runMacosCommand(
+        flags.id,
+        'install-app',
+        [download.url, options],
+        (client) => client.installApp(download.url, options),
+        // The instance downloads the whole archive first; the SDK allows it 10 minutes.
+        10 * 60_000 + 30_000,
+      );
       this.outputResult(result, `Installed ${result.bundleId}`);
     });
   }

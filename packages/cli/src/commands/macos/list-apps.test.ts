@@ -1,4 +1,5 @@
 import MacosListApps from './list-apps';
+import { stubRunMacosCommand } from '../../lib/macos-command-stub';
 
 const apps = [
   { bundleId: 'com.apple.TextEdit', name: 'TextEdit', installType: 'system', pid: 7, icon: 'aWNvbg==' },
@@ -7,24 +8,24 @@ const apps = [
 
 function setup(flags: Record<string, unknown>) {
   const client = { listApps: jest.fn().mockResolvedValue(apps) };
-  const resolveMacosClient = jest.fn(async () => ({ id: 'macos_test', client }));
+  const runMacosCommand = stubRunMacosCommand(client);
   const outputJson = jest.fn();
   const outputTable = jest.fn();
   const command = Object.assign(Object.create(MacosListApps.prototype), {
     parse: async () => ({ args: {}, flags }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
-    resolveMacosClient,
+    runMacosCommand,
     outputJson,
     outputTable,
   }) as { run(): Promise<void> };
-  return { command, resolveMacosClient, outputJson, outputTable };
+  return { command, runMacosCommand, outputJson, outputTable };
 }
 
 test('lists apps as a table, with a pid only for running ones', async () => {
-  const { command, resolveMacosClient, outputTable } = setup({ id: 'macos_1' });
+  const { command, runMacosCommand, outputTable } = setup({ id: 'macos_1' });
   await command.run();
-  expect(resolveMacosClient).toHaveBeenCalledWith('macos_1');
+  expect(runMacosCommand.mock.calls[0][0]).toBe('macos_1');
   expect(outputTable).toHaveBeenCalledWith(
     ['Bundle ID', 'Name', 'Install Type', 'PID'],
     [

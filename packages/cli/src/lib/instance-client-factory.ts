@@ -11,7 +11,12 @@ import Limrun, {
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
 import { spawnSessionDaemon } from './daemon';
-import { saveInstanceCache, type LastAndroidInstance, type LastIosInstance } from './config';
+import {
+  saveInstanceCache,
+  type LastAndroidInstance,
+  type LastIosInstance,
+  type LastMacosInstance,
+} from './config';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
 
@@ -60,7 +65,7 @@ type SpawnFn = typeof spawnSessionDaemon;
  * next command auto-starts), or the daemon failed to start.
  */
 export async function ensureDaemonSession(
-  target: LastAndroidInstance | LastIosInstance,
+  target: LastAndroidInstance | LastIosInstance | LastMacosInstance,
   spawnFn: SpawnFn = spawnSessionDaemon,
 ): Promise<boolean> {
   if (isSessionActive(target.id)) return true;
