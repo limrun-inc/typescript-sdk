@@ -374,8 +374,6 @@ export default function MacbookFrame(props: MacbookFrameProps) {
       invalidate();
       if (!drag) {
         const point = latest.current.watchOnly ? undefined : screenPoint(event);
-        // The guest draws its own cursor on the screen.
-        renderer.domElement.style.cursor = point ? 'none' : '';
         if (point) latest.current.pointer('move', point.x, point.y, 0);
         return;
       }
