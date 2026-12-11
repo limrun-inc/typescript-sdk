@@ -2,42 +2,12 @@ import { expect, test } from 'vitest';
 import { CONTROL_MSG_TYPE, MAC_INPUT_ACTION } from './constants';
 import { macKeyCodeFor } from './mac-keys';
 import { detectPlatform } from './stream-utils';
-import { guestSimulatorConnection } from './guest-simulators';
 import { createMacKeyMessage, createMacScrollMessage, createMouseControlMessage } from './webrtc-messages';
 
 test('detects a macOS instance by its ID prefix', () => {
   expect(detectPlatform('wss://node.example/v1/macos_eu_01h/endpointWebSocket')).toBe('macos');
   expect(detectPlatform('wss://node.example/v1/android_eu_01h/endpointWebSocket')).toBe('android');
   expect(detectPlatform('wss://node.example/v1/ios_eu_01h/endpointWebSocket')).toBe('ios');
-});
-
-test('streams a simulator inside a macOS instance as an iOS device', () => {
-  const simulator = guestSimulatorConnection('https://node.example/v1/macos_eu_01h/api/', {
-    udid: 'A1B2C3D4-0000-4000-8000-000000000001',
-    deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
-  });
-  expect(simulator.url).toBe(
-    'wss://node.example/v1/macos_eu_01h/api/simulators/A1B2C3D4-0000-4000-8000-000000000001/signaling',
-  );
-  expect(simulator.apiUrl).toBe(
-    'https://node.example/v1/macos_eu_01h/api/simulators/A1B2C3D4-0000-4000-8000-000000000001',
-  );
-  expect(detectPlatform(simulator.url)).toBe('ios');
-});
-
-test('frames a simulator only in a frame of its shape', () => {
-  const frame = (deviceType: string) => {
-    const { deviceModel, framed } = guestSimulatorConnection('https://node.example/api', {
-      udid: 'u',
-      deviceType: `com.apple.CoreSimulator.SimDeviceType.${deviceType}`,
-    });
-    return { deviceModel, framed };
-  };
-  expect(frame('iPhone-16-Pro')).toEqual({ deviceModel: undefined, framed: true });
-  expect(frame('iPhone-SE-3rd-generation')).toEqual({ deviceModel: 'iphone-se', framed: true });
-  expect(frame('iPhone-17e')).toEqual({ deviceModel: 'iphone-17e', framed: true });
-  expect(frame('iPhone-17-Pro-Max')).toEqual({ deviceModel: undefined, framed: false });
-  expect(frame('iPad-Air-11-inch-M3')).toEqual({ deviceModel: undefined, framed: false });
 });
 
 test('encodes a desktop pointer event with its button mask', () => {

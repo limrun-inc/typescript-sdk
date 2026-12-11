@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { watchGuestSimulators } from './guest-simulators';
-import type { GuestSimulator } from './stream-types';
+import { detectPlatform } from './stream-utils';
 
 class FakeSocket extends EventTarget {
   static sockets: FakeSocket[] = [];
@@ -21,12 +21,12 @@ class FakeSocket extends EventTarget {
   }
 }
 
-const iphone: GuestSimulator = {
+const iphone = {
   udid: 'A1B2C3D4-0000-4000-8000-000000000001',
   name: 'iPhone 17 Pro',
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
   runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
-  state: 'booted',
+  state: 'booted' as const,
 };
 
 let probeStatus = 200;
@@ -65,7 +65,15 @@ test('reports each list the instance sends and reconnects after a drop', async (
   FakeSocket.sockets[0]!.receive({ type: 'simulatorsChanged', simulators: [iphone] });
   FakeSocket.sockets[0]!.receive({ type: 'sessionReady' });
   expect(onChange).toHaveBeenCalledTimes(1);
-  expect(onChange).toHaveBeenLastCalledWith([iphone]);
+  expect(onChange).toHaveBeenLastCalledWith([
+    {
+      ...iphone,
+      url: 'wss://node.example/v1/macos_eu_01h/api/simulators/A1B2C3D4-0000-4000-8000-000000000001/signaling',
+      apiUrl: 'https://node.example/v1/macos_eu_01h/api/simulators/A1B2C3D4-0000-4000-8000-000000000001',
+      framed: true,
+    },
+  ]);
+  expect(detectPlatform(onChange.mock.lastCall![0][0].url)).toBe('ios');
 
   FakeSocket.sockets[0]!.drop();
   await vi.runAllTimersAsync();
@@ -93,4 +101,35 @@ test('stops when the instance is gone', async () => {
   await vi.runAllTimersAsync();
   expect(FakeSocket.sockets).toHaveLength(1);
   expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'the macOS instance is gone' }));
+});
+
+test('frames a simulator only in a frame of its shape', () => {
+  const { onChange } = watch();
+  const types = [
+    'iPhone-16-Pro',
+    'iPhone-SE-3rd-generation',
+    'iPhone-17e',
+    'iPhone-17-Pro-Max',
+    'iPad-Air-11-inch-M3',
+  ];
+  FakeSocket.sockets[0]!.receive({
+    type: 'simulatorsChanged',
+    simulators: types.map((type) => ({
+      ...iphone,
+      deviceType: `com.apple.CoreSimulator.SimDeviceType.${type}`,
+    })),
+  });
+  const frames = onChange.mock.lastCall![0].map(
+    ({ deviceModel, framed }: { deviceModel?: string; framed: boolean }) => ({
+      deviceModel,
+      framed,
+    }),
+  );
+  expect(frames).toEqual([
+    { deviceModel: undefined, framed: true },
+    { deviceModel: 'iphone-se', framed: true },
+    { deviceModel: 'iphone-17e', framed: true },
+    { deviceModel: undefined, framed: false },
+    { deviceModel: undefined, framed: false },
+  ]);
 });

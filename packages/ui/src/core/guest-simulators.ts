@@ -1,6 +1,9 @@
 import type { GuestSimulator } from './stream-types';
 import { safeInvoke, withAuthenticationToken } from './stream-utils';
 
+/** A simulator as the instance reports it, before the fields `RemoteControl` needs. */
+type ReportedSimulator = Pick<GuestSimulator, 'udid' | 'name' | 'deviceType' | 'runtime' | 'state'>;
+
 /** Options of {@link watchGuestSimulators}. */
 export interface WatchGuestSimulatorsOptions {
   /** The macOS instance's `apiUrl`. */
@@ -11,24 +14,6 @@ export interface WatchGuestSimulatorsOptions {
   onChange: (simulators: GuestSimulator[]) => void;
   /** Fires when the watch stops for good: the instance is gone or refuses the token. */
   onError?: (error: Error) => void;
-}
-
-/**
- * A booted simulator inside a macOS instance, in the shape an iOS instance gives: mount
- * `RemoteControl` with `url`, `deviceModel` and the macOS instance's token, as for an iOS instance.
- */
-export interface GuestSimulatorConnection {
-  /** The simulator's stream, for `RemoteControl`'s `url`. */
-  url: string;
-  /** The simulator's API, as an iOS instance's `apiUrl`. */
-  apiUrl: string;
-  /** For `RemoteControl`'s `deviceModel`. */
-  deviceModel?: 'iphone-se' | 'iphone-17e';
-  /**
-   * Whether `RemoteControl` has a frame of this device's shape. Without one, pass `showFrame={false}`,
-   * since the default frame is an iPhone's.
-   */
-  framed: boolean;
 }
 
 const RECONNECT_DELAY_MS = 1_000;
@@ -43,7 +28,7 @@ const asWebSocketUrl = (url: string) => {
 };
 
 /** The simulator's frame, from the device types whose shape `RemoteControl` draws. */
-const frameOf = (deviceType: string): Pick<GuestSimulatorConnection, 'deviceModel' | 'framed'> => {
+const frameOf = (deviceType: string): Pick<GuestSimulator, 'deviceModel' | 'framed'> => {
   const type = deviceType.replace(/^com\.apple\.CoreSimulator\.SimDeviceType\./, '');
   if (/^iPhone-SE/.test(type)) return { deviceModel: 'iphone-se', framed: true };
   if (/^iPhone-1[67]e$/.test(type)) return { deviceModel: 'iphone-17e', framed: true };
@@ -52,13 +37,11 @@ const frameOf = (deviceType: string): Pick<GuestSimulatorConnection, 'deviceMode
   return { framed: false };
 };
 
-/** Where `RemoteControl` streams a booted simulator from, and how it frames it. */
-export const guestSimulatorConnection = (
-  apiUrl: string,
-  simulator: Pick<GuestSimulator, 'udid' | 'deviceType'>,
-): GuestSimulatorConnection => {
-  const simulatorApiUrl = `${trimmed(apiUrl)}/simulators/${encodeURIComponent(simulator.udid)}`;
+/** The simulator as the instance reports it, with what `RemoteControl` needs to stream it. */
+const withConnection = (apiUrl: string, simulator: ReportedSimulator): GuestSimulator => {
+  const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(simulator.udid)}`;
   return {
+    ...simulator,
     url: asWebSocketUrl(`${simulatorApiUrl}/signaling`),
     apiUrl: simulatorApiUrl,
     ...frameOf(simulator.deviceType),
@@ -113,7 +96,10 @@ export const watchGuestSimulators = (options: WatchGuestSimulatorsOptions): (() 
       }
       if (message.type !== 'simulatorsChanged' || !Array.isArray(message.simulators)) return;
       delay = RECONNECT_DELAY_MS;
-      safeInvoke('onChange', options.onChange, message.simulators as GuestSimulator[]);
+      const simulators = (message.simulators as ReportedSimulator[]).map((sim) =>
+        withConnection(apiUrl, sim),
+      );
+      safeInvoke('onChange', options.onChange, simulators);
     });
     ws.addEventListener('close', (event) => {
       if (stopped || socket !== ws) return;

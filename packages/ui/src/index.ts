@@ -16,12 +16,7 @@ export type {
   CameraStreamStats,
 } from './components/remote-control';
 export type { GuestSimulator } from './core/stream-types';
-export {
-  watchGuestSimulators,
-  guestSimulatorConnection,
-  type WatchGuestSimulatorsOptions,
-  type GuestSimulatorConnection,
-} from './core/guest-simulators';
+export { watchGuestSimulators, type WatchGuestSimulatorsOptions } from './core/guest-simulators';
 export { useGuestSimulators } from './core/use-guest-simulators';
 export type { CameraCaptureInfo, CameraFacingMode, CameraRequest, CameraResult } from './core/camera';
 
