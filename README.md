@@ -350,15 +350,15 @@ folder, such as `~\app` or `app`. `run` streams its output as it comes; `exec` w
 command to end and answers its whole output, and can run it in `cmd` instead of PowerShell.
 
 The client also reads and acts on the guest's UI Automation tree with the element methods of the
-macOS client and the same selector keys: `AXUniqueId` is an element's AutomationId, `AXLabel` its
-Name, and `type` its control type:
+macOS client. Elements and selectors use UI Automation's own property names, as Inspect.exe shows
+them, such as `AutomationId`, `Name`, `ControlType` and `ClassName`:
 
 ```ts
 const tree = await guest.elementTree(undefined, { visibleOnly: true });
-await guest.tapElement({ AXUniqueId: 'num1Button' });
-await guest.setElementValue('hello', { AXLabel: 'Text Editor' });
+await guest.tapElement({ AutomationId: 'num1Button' });
+await guest.setElementValue('hello', { ControlType: 'Document', Name: 'Text Editor' });
 await guest.axSelectMenuItem(['Format', 'Word Wrap']);
-await guest.axWaitForElement({ title: 'Font' });
+await guest.axWaitForElement({ ControlType: 'Window', Name: 'Font' });
 ```
 
 Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.

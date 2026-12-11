@@ -43,7 +43,7 @@ import {
   type DesktopTapElementResult,
 } from './desktop-accessibility';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
-import { type AccessibilitySelector, type ElementTreeFrame } from '../ios-client';
+import { type ElementTreeFrame } from '../ios-client';
 
 export type { PullResult } from '../internal/file-transfer';
 
@@ -144,12 +144,24 @@ export interface WindowsExecResult {
 }
 
 /**
- * Picks elements by the keys of {@link WindowsElementTreeNode}: `AXUniqueId`, `AXLabel`, `title` and
- * `AXValue` match exactly, `AXLabelContains` and `titleContains` match part of the text ignoring
- * case, and `type` matches the control type ignoring case. A number or toggle value matches as
- * text, such as `'50'`, `'true'` or `'mixed'`. Every key given must match.
+ * Picks elements by their UI Automation properties, as {@link WindowsElementTreeNode} names them.
+ * Every key given must match, and exactly one element must match, except for
+ * {@link WindowsClient.axWaitForElement}, which takes the first of several.
  */
-export type WindowsSelector = AccessibilitySelector;
+export interface WindowsSelector {
+  /** The AutomationId, exactly. Apps do not always keep it unique. */
+  AutomationId?: string;
+  /** The Name, exactly. A window's Name is its title. */
+  Name?: string;
+  /** Part of the Name, ignoring case. */
+  NameContains?: string;
+  /** The control type, such as `Button` or `Edit`, ignoring case. */
+  ControlType?: string;
+  /** The ClassName, exactly. */
+  ClassName?: string;
+  /** The Value pattern's text, or the RangeValue as text such as `'50'`, exactly. */
+  Value?: string;
+}
 
 /**
  * The actions {@link WindowsClient.axAction} takes.
@@ -179,52 +191,47 @@ export type WindowsElementAction =
 export type WindowsAxWindowState = 'minimized' | 'maximized' | 'fullScreen' | 'normal';
 
 /**
- * One element of the guest's UI Automation tree. Its keys are the macOS element tree's, so one
- * selector shape serves both platforms: `AXUniqueId` is the AutomationId, `AXLabel` the Name, and
- * `type` the control type.
+ * One element of the guest's UI Automation tree, with UI Automation's own property names, as
+ * Inspect.exe and Accessibility Insights show them. `actions`, `frame`, `children`,
+ * `has_offscreen_children` and `truncated` are Limrun's, as on macOS.
  */
 export interface WindowsElementTreeNode {
-  /** The control type, such as `Button` or `Edit`; what a selector's `type` matches. */
-  type: string;
-  /** The same as `type`. */
-  role: string;
-  /** The ARIA role web content gives the element. */
-  subrole?: string;
+  /** The control type, such as `Button`, `Edit`, `Document` or `Window`. */
+  ControlType: string;
   /** The localized control type, such as `button`; absent when the app gives none. */
-  role_description?: string;
-  /** A window's Name; other elements have none. */
-  title?: string;
-  /**
-   * The Value pattern's text, the RangeValue pattern's number, or a toggle's state as `true`,
-   * `false` or `mixed`. A password box's value is left out.
-   */
-  AXValue?: string | number | boolean;
-  /** The Name. */
-  AXLabel?: string;
-  /** The AutomationId. */
-  AXUniqueId?: string;
+  LocalizedControlType?: string;
+  /** The Name. A window's Name is its title. */
+  Name?: string;
+  /** The AutomationId. Apps do not always keep it unique. */
+  AutomationId?: string;
   /** The ClassName, such as `Edit` or `Chrome_WidgetWin_1`. */
-  className?: string;
-  /** The HelpText. */
-  help?: string;
-  /** The AcceleratorKey, such as `Ctrl+S`. */
-  shortcut?: string;
-  /** Present only when true: a minimized window. */
-  minimized?: boolean;
-  /** Present only when true: a maximized window. */
-  maximized?: boolean;
-  /** Whether a tree item, menu item or combo box is expanded; absent when it cannot expand. */
-  expanded?: boolean;
-  enabled: boolean;
+  ClassName?: string;
+  HelpText?: string;
+  /** The keyboard shortcut, such as `Ctrl+S`. */
+  AcceleratorKey?: string;
+  /** The ARIA role web content gives the element. */
+  AriaRole?: string;
+  /** The Value pattern's text. A password field's value is left out. */
+  Value?: string;
+  /** The RangeValue pattern's value, such as a slider's position. */
+  RangeValue?: number;
+  /** The Toggle pattern's state, such as a checkbox's. */
+  ToggleState?: 'On' | 'Off' | 'Indeterminate';
+  /** The ExpandCollapse pattern's state; absent when the element cannot expand. */
+  ExpandCollapseState?: 'Collapsed' | 'Expanded' | 'PartiallyExpanded';
+  /** A window's state. */
+  WindowVisualState?: 'Normal' | 'Maximized' | 'Minimized';
   /** Present only when true. */
-  focused?: boolean;
+  IsSelected?: boolean;
+  IsEnabled: boolean;
   /** Present only when true. */
-  selected?: boolean;
-  pid: number;
+  HasKeyboardFocus?: boolean;
+  /** Present only when true: a password field, whose `Value` is left out. */
+  IsPassword?: boolean;
+  ProcessId: number;
   actions: WindowsElementAction[];
   /** In pixels of `screenshot()`, from the top-left corner, so its center is a valid `tap` point. */
   frame: ElementTreeFrame;
-  AXFrame: string;
   children?: WindowsElementTreeNode[];
   /** True when `visibleOnly` left out children of this element that lie outside the display. */
   has_offscreen_children?: boolean;
@@ -256,7 +263,7 @@ export type WindowsElementResult = DesktopElementResult;
 export type WindowsAxResult = DesktopAxResult<WindowsElementTreeNode>;
 /** A run of text in an element's text, in UTF-16 code units as JavaScript strings count them. */
 export type WindowsAxTextRange = DesktopAxTextRange;
-export type WindowsAxFindTextOptions = DesktopAxFindTextOptions;
+export type WindowsAxFindTextOptions = DesktopAxFindTextOptions<WindowsSelector>;
 /** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
 export type WindowsAxFrame = DesktopAxFrame;
 /** The app whose menu bar to use, by the ID {@link WindowsClient.launchApp} takes; by default the app in front. */
@@ -522,7 +529,9 @@ class WindowsInstancesHelpers extends WindowsInstances {
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
-      ...desktopAccessibility<WindowsElementTreeNode, WindowsAxAction, WindowsAxWindowState>(send).methods,
+      ...desktopAccessibility<WindowsElementTreeNode, WindowsSelector, WindowsAxAction, WindowsAxWindowState>(
+        send,
+      ).methods,
 
       async exec(command, options) {
         if (!command.trim()) throw new Error('command must not be empty');
