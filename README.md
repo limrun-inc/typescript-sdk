@@ -356,7 +356,7 @@ Name, and `type` its control type:
 ```ts
 const tree = await guest.elementTree(undefined, { visibleOnly: true });
 await guest.tapElement({ AXUniqueId: 'num1Button' });
-await guest.setElementValue('hello', { type: 'Edit' });
+await guest.setElementValue('hello', { AXLabel: 'Text Editor' });
 await guest.axSelectMenuItem(['Format', 'Word Wrap']);
 await guest.axWaitForElement({ title: 'Font' });
 ```

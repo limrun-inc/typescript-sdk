@@ -146,7 +146,8 @@ export interface WindowsExecResult {
 /**
  * Picks elements by the keys of {@link WindowsElementTreeNode}: `AXUniqueId`, `AXLabel`, `title` and
  * `AXValue` match exactly, `AXLabelContains` and `titleContains` match part of the text ignoring
- * case, and `type` matches the control type ignoring case. Every key given must match.
+ * case, and `type` matches the control type ignoring case. A number or toggle value matches as
+ * text, such as `'50'`, `'true'` or `'mixed'`. Every key given must match.
  */
 export type WindowsSelector = AccessibilitySelector;
 
@@ -189,8 +190,8 @@ export interface WindowsElementTreeNode {
   role: string;
   /** The ARIA role web content gives the element. */
   subrole?: string;
-  /** The localized control type, such as `button`. */
-  role_description: string;
+  /** The localized control type, such as `button`; absent when the app gives none. */
+  role_description?: string;
   /** A window's Name; other elements have none. */
   title?: string;
   /**
