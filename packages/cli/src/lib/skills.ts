@@ -24,12 +24,6 @@ function claudeGlobalRoot(): string {
   return path.join(os.homedir(), '.claude');
 }
 
-function codexGlobalRoot(): string {
-  const override = process.env['CODEX_HOME'];
-  if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.codex');
-}
-
 export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: {
     id: 'claude',
@@ -55,10 +49,12 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
   codex: {
     id: 'codex',
     displayName: 'Codex',
+    // Codex discovers skills only in .agents/skills/, from the working
+    // directory up to the repository root, and in ~/.agents/skills/.
     skillsDirCandidates: (scope, projectRoot = process.cwd()) =>
       scope === 'project' ?
-        [path.join(projectRoot, '.codex', 'skills')]
-      : [path.join(codexGlobalRoot(), 'skills')],
+        [path.join(projectRoot, '.agents', 'skills')]
+      : [path.join(os.homedir(), '.agents', 'skills')],
   },
 };
 
