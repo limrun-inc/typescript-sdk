@@ -327,6 +327,8 @@ export async function macosCommand(client: MacosClient, command: string, args: u
       return client.terminateApp(...(args as Parameters<MacosClient['terminateApp']>));
     case 'list-apps':
       return client.listApps();
+    case 'list-simulators':
+      return client.listSimulators();
     case 'install-app':
       return client.installApp(...(args as Parameters<MacosClient['installApp']>));
     case 'app-log-tail':
