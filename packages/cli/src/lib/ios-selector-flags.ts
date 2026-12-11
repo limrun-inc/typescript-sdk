@@ -1,6 +1,6 @@
 import type { Ios } from '@limrun/api';
 import { Flags } from '@oclif/core';
-import { macosSelectorFromFlags } from './macos-selector-flags';
+import { selectorFromFlags } from './desktop-selector-flags';
 
 /** The accessibility selector flags of the iOS element commands. */
 export const iosSelectorFlags = {
@@ -31,8 +31,8 @@ export const iosSelectorFlagNames = Object.keys(iosSelectorFlags);
 
 /** The selector the given flags describe; empty when none was given. The keys are the macOS ones. */
 export const iosSelectorFromFlags: (
-  flags: Parameters<typeof macosSelectorFromFlags>[0],
-) => Ios.AccessibilitySelector = macosSelectorFromFlags;
+  flags: Parameters<typeof selectorFromFlags>[0],
+) => Ios.AccessibilitySelector = selectorFromFlags;
 
 export const missingIosSelectorMessage =
   'Provide at least one iOS selector flag such as --ax-label, --ax-unique-id, --type, or --title.';
