@@ -349,6 +349,18 @@ Guest paths are absolute, such as `C:\work\app`, or relative to the logged-on us
 folder, such as `~\app` or `app`. `run` streams its output as it comes; `exec` waits for the
 command to end and answers its whole output, and can run it in `cmd` instead of PowerShell.
 
+The client also reads and acts on the guest's UI Automation tree with the element methods of the
+macOS client and the same selector keys: `AXUniqueId` is an element's AutomationId, `AXLabel` its
+Name, and `type` its control type:
+
+```ts
+const tree = await guest.elementTree(undefined, { visibleOnly: true });
+await guest.tapElement({ AXUniqueId: 'num1Button' });
+await guest.setElementValue('hello', { type: 'Edit' });
+await guest.axSelectMenuItem(['Format', 'Word Wrap']);
+await guest.axWaitForElement({ title: 'Font' });
+```
+
 Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
 
 ## Handling errors
