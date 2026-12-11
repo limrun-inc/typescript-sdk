@@ -13,14 +13,15 @@ import { axActions, axScope, axWindowStates } from './desktop-ax';
 import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
 import {
   desktopSelectorFlags,
+  exampleFlags,
   missingSelectorMessage,
   selectorFlagNames,
   selectorFromFlags,
 } from './desktop-selector-flags';
 
 // The `lim <platform> ax` commands read and act on a macOS or Windows guest's element tree. Both
-// instances answer the same element commands with the same selector keys, so each command is
-// built once and worded for its platform.
+// instances answer the same element commands; macOS selects elements by its AX keys and Windows
+// by UI Automation's property names, so each command is built once with its platform's flags.
 
 /** "Find one element of the frontmost app by the fields of lim macos ax tree", for help text. */
 function findOne(platform: DesktopPlatform, what = 'element'): string {
@@ -33,7 +34,7 @@ const treeHelp = {
   macos:
     "Inspect the accessibility hierarchy of the frontmost app on a macOS instance, after any system prompt in front of it, such as a password prompt. Frames are pixels of lim macos screenshot, so a frame's center is a point lim macos tap takes. Each element's `actions` lists what lim macos ax action and ax custom-action can do with it.",
   windows:
-    "Inspect the UI Automation tree of the windows in front on a Windows instance: menus and dialogs above the foreground window, the foreground window and its owners, then minimized app windows. Elevated windows are in it too. Frames are pixels of lim windows screenshot, so a frame's center is a point lim windows tap takes. Each element's `actions` lists what lim windows ax action can do with it. AXUniqueId is the element's AutomationId, AXLabel its Name, and type its control type.",
+    "Inspect the UI Automation tree of the windows in front on a Windows instance: menus and dialogs above the foreground window, the foreground window and its owners, then minimized app windows. Elevated windows are in it too. Frames are pixels of lim windows screenshot, so a frame's center is a point lim windows tap takes. Each element's `actions` lists what lim windows ax action can do with it. Elements carry UI Automation's own property names, as Inspect.exe shows them, such as AutomationId, Name, ControlType and ClassName.",
 } as const;
 
 export function axTreeCommand(platform: DesktopPlatform): typeof BaseCommand {
@@ -124,9 +125,9 @@ export function axTapCommand(platform: DesktopPlatform): typeof BaseCommand {
     static summary = `Click a ${desktopLabels[platform]} element by accessibility selector`;
     static description = `${findOne(platform)} and click it. ${exactlyOne}`;
     static examples = [
-      `<%= config.bin %> ${platform} ax tap --ax-label "Save"`,
-      `<%= config.bin %> ${platform} ax tap --ax-unique-id saveButton --id <instance-ID>`,
-      `<%= config.bin %> ${platform} ax tap --type Button --title "Continue" --activate ax`,
+      `<%= config.bin %> ${platform} ax tap ${exampleFlags[platform].label} "Save"`,
+      `<%= config.bin %> ${platform} ax tap ${exampleFlags[platform].id} saveButton --id <instance-ID>`,
+      `<%= config.bin %> ${platform} ax tap ${exampleFlags[platform].type} Button ${exampleFlags[platform].windowTitle} "Continue" --activate ax`,
     ];
 
     static flags = {
@@ -143,8 +144,8 @@ export function axTapCommand(platform: DesktopPlatform): typeof BaseCommand {
     async run(): Promise<void> {
       const { flags } = await this.parse(AxTap);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -167,9 +168,9 @@ export function axSetValueCommand(platform: DesktopPlatform): typeof BaseCommand
       `use \`lim ${platform} type\` to simulate real typing. Target an element with selector flags, or \`--focused\` for ` +
       'whatever field currently has focus.';
     static examples = [
-      `<%= config.bin %> ${platform} ax set-value "user@example.com" --ax-unique-id emailField`,
+      `<%= config.bin %> ${platform} ax set-value "user@example.com" ${exampleFlags[platform].id} emailField`,
       `<%= config.bin %> ${platform} ax set-value "long text to paste" --focused`,
-      `<%= config.bin %> ${platform} ax set-value "Hello" --ax-label "Message" --id <instance-ID>`,
+      `<%= config.bin %> ${platform} ax set-value "Hello" ${exampleFlags[platform].label} "Message" --id <instance-ID>`,
     ];
 
     static args = {
@@ -182,7 +183,7 @@ export function axSetValueCommand(platform: DesktopPlatform): typeof BaseCommand
       focused: Flags.boolean({
         description: 'Target the currently focused element instead of matching a selector.',
         default: false,
-        exclusive: selectorFlagNames,
+        exclusive: selectorFlagNames(platform),
       }),
       ...desktopSelectorFlags(platform),
     };
@@ -190,10 +191,10 @@ export function axSetValueCommand(platform: DesktopPlatform): typeof BaseCommand
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxSetValue);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
+      const selector = selectorFromFlags(platform, flags);
       if (!flags.focused && Object.keys(selector).length === 0) {
         this.error(
-          'Provide a selector flag such as --ax-unique-id or --ax-label, or pass --focused to target the focused field.',
+          `Provide a selector flag such as ${exampleFlags[platform].id} or ${exampleFlags[platform].label}, or pass --focused to target the focused field.`,
         );
       }
 
@@ -220,8 +221,8 @@ export function axStepCommand(
       platform,
     )} and perform its accessibility ${direction} action, one step. Same as \`lim ${platform} ax action ${direction}\`. ${exactlyOne}`;
     static examples = [
-      `<%= config.bin %> ${platform} ax ${direction} --ax-label "Volume"`,
-      `<%= config.bin %> ${platform} ax ${direction} --type Slider --id <instance-ID> --json`,
+      `<%= config.bin %> ${platform} ax ${direction} ${exampleFlags[platform].label} "Volume"`,
+      `<%= config.bin %> ${platform} ax ${direction} ${exampleFlags[platform].type} Slider --id <instance-ID> --json`,
     ];
 
     static flags = {
@@ -233,8 +234,8 @@ export function axStepCommand(
     async run(): Promise<void> {
       const { flags } = await this.parse(AxStep);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -266,9 +267,9 @@ const actionHelp = {
     actions:
       'press invokes a button, menu item or link, toggles a checkbox, selects a list item or expands a tree item, whichever the element supports first; increment and decrement step a slider; raise brings its app to the front; showMenu opens its context menu with a right click at its center; scrollToVisible scrolls it on screen.',
     examples: [
-      '<%= config.bin %> windows ax action press --ax-label "Save"',
-      '<%= config.bin %> windows ax action showMenu --type ListItem --ax-label-contains "Invoice"',
-      '<%= config.bin %> windows ax action raise --type Window --title-contains "Notepad" --json',
+      '<%= config.bin %> windows ax action press --name "Save"',
+      '<%= config.bin %> windows ax action showMenu --control-type ListItem --name-contains "Invoice"',
+      '<%= config.bin %> windows ax action raise --control-type Window --name-contains "Notepad" --json',
     ],
   },
 } as const;
@@ -299,16 +300,22 @@ export function axActionCommand(platform: DesktopPlatform): typeof BaseCommand {
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxAction);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
         // The parser holds the action to the platform's own list.
         const result =
           platform === 'macos' ?
-            await (client as MacosClient).axAction(selector, args.action as MacosAxStandardAction)
-          : await (client as WindowsClient).axAction(selector, args.action as WindowsAxAction);
+            await (client as MacosClient).axAction(
+              selectorFromFlags('macos', flags),
+              args.action as MacosAxStandardAction,
+            )
+          : await (client as WindowsClient).axAction(
+              selectorFromFlags('windows', flags),
+              args.action as WindowsAxAction,
+            );
         this.outputResult(result, describeAxResult(`Performed ${args.action} on`, result));
       });
     }
@@ -321,7 +328,7 @@ const selectorActionHelp = {
     detail: (platform: DesktopPlatform) => `give it keyboard focus, so lim ${platform} type goes to it`,
     examples: {
       macos: ['--ax-unique-id emailField', '--type TextField --ax-label "Search" --json'],
-      windows: ['--ax-unique-id emailField', '--type Edit --ax-label "Search" --json'],
+      windows: ['--automation-id emailField', '--control-type Edit --name "Search" --json'],
     },
     verb: 'Focused',
   },
@@ -336,7 +343,10 @@ const selectorActionHelp = {
       : 'expand it: a tree item such as a folder in File Explorer, a menu item or a combo box',
     examples: {
       macos: ['--type Row --ax-label "Documents"', '--type DisclosureTriangle --id <instance-ID> --json'],
-      windows: ['--type TreeItem --ax-label "Documents"', '--type ComboBox --id <instance-ID> --json'],
+      windows: [
+        '--control-type TreeItem --name "Documents"',
+        '--control-type ComboBox --id <instance-ID> --json',
+      ],
     },
     verb: 'Expanded',
   },
@@ -351,7 +361,10 @@ const selectorActionHelp = {
       : 'collapse it: a tree item such as a folder in File Explorer, a menu item or a combo box',
     examples: {
       macos: ['--type Row --ax-label "Documents"', '--type DisclosureTriangle --id <instance-ID> --json'],
-      windows: ['--type TreeItem --ax-label "Documents"', '--type ComboBox --id <instance-ID> --json'],
+      windows: [
+        '--control-type TreeItem --name "Documents"',
+        '--control-type ComboBox --id <instance-ID> --json',
+      ],
     },
     verb: 'Collapsed',
   },
@@ -379,8 +392,8 @@ export function axSelectorActionCommand(
     async run(): Promise<void> {
       const { flags } = await this.parse(AxSelectorAction);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -405,12 +418,12 @@ export function axSelectCommand(platform: DesktopPlatform): typeof BaseCommand {
       platform,
     )} and select it, ${what}, or deselect it with --deselect. ${exactlyOne}`;
     static examples = [
-      `<%= config.bin %> ${platform} ax select --type ${
+      `<%= config.bin %> ${platform} ax select ${exampleFlags[platform].type} ${
         platform === 'macos' ? 'Row' : 'ListItem'
-      } --ax-label-contains "Invoice"`,
-      `<%= config.bin %> ${platform} ax select --deselect --type ${
+      } ${exampleFlags[platform].labelContains} "Invoice"`,
+      `<%= config.bin %> ${platform} ax select --deselect ${exampleFlags[platform].type} ${
         platform === 'macos' ? 'Row' : 'ListItem'
-      } --ax-label-contains "Invoice"`,
+      } ${exampleFlags[platform].labelContains} "Invoice"`,
     ];
 
     static flags = {
@@ -423,8 +436,8 @@ export function axSelectCommand(platform: DesktopPlatform): typeof BaseCommand {
     async run(): Promise<void> {
       const { flags } = await this.parse(AxSelect);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -441,7 +454,7 @@ export function axSelectTextCommand(platform: DesktopPlatform): typeof BaseComma
     static description = `Select text in a text field or text view by position, in UTF-16 code units as lim ${platform} ax find-text reports them. A zero length places the insertion point there. Selector flags pick the element; without them it is the element with keyboard focus. Follow with lim ${platform} ax replace-text or lim ${platform} type to replace the selection.`;
     static examples = [
       `<%= config.bin %> ${platform} ax select-text 0 5`,
-      `<%= config.bin %> ${platform} ax select-text 12 0 --ax-unique-id bodyText`,
+      `<%= config.bin %> ${platform} ax select-text 12 0 ${exampleFlags[platform].id} bodyText`,
     ];
 
     static args = {
@@ -458,7 +471,7 @@ export function axSelectTextCommand(platform: DesktopPlatform): typeof BaseComma
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxSelectText);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
+      const selector = selectorFromFlags(platform, flags);
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -479,7 +492,7 @@ export function axReplaceTextCommand(platform: DesktopPlatform): typeof BaseComm
     static description = `Replace the selected text of a text field or text view, or insert at its insertion point, through the accessibility API without key events. Select the text first with lim ${platform} ax select-text. Selector flags pick the element; without them it is the element with keyboard focus. Use lim ${platform} ax set-value to replace the whole value.${refuses}`;
     static examples = [
       `<%= config.bin %> ${platform} ax replace-text "Dear Ana,"`,
-      `<%= config.bin %> ${platform} ax replace-text "fixed" --ax-unique-id bodyText --json`,
+      `<%= config.bin %> ${platform} ax replace-text "fixed" ${exampleFlags[platform].id} bodyText --json`,
     ];
 
     static args = {
@@ -495,7 +508,7 @@ export function axReplaceTextCommand(platform: DesktopPlatform): typeof BaseComm
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxReplaceText);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
+      const selector = selectorFromFlags(platform, flags);
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -516,7 +529,7 @@ export function axFindTextCommand(platform: DesktopPlatform): typeof BaseCommand
     static description = `List every occurrence, up to 100, of the text in a text field or text view's value: its location and length in UTF-16 code units, which lim ${platform} ax select-text takes, and its frame in screenshot pixels when the app reports one. Selector flags pick the element; without them it is the element with keyboard focus.${refuses}`;
     static examples = [
       `<%= config.bin %> ${platform} ax find-text "invoice"`,
-      `<%= config.bin %> ${platform} ax find-text "TODO" --ignore-case --ax-unique-id bodyText --json`,
+      `<%= config.bin %> ${platform} ax find-text "TODO" --ignore-case ${exampleFlags[platform].id} bodyText --json`,
     ];
 
     static args = {
@@ -533,7 +546,7 @@ export function axFindTextCommand(platform: DesktopPlatform): typeof BaseCommand
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxFindText);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
+      const selector = selectorFromFlags(platform, flags);
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -582,8 +595,8 @@ export function axWindowFrameCommand(platform: DesktopPlatform): typeof BaseComm
       'window',
     )} and set its position and size, in pixels of lim ${platform} screenshot from the top-left corner. ${exactlyOne}${maximized}`;
     static examples = [
-      `<%= config.bin %> ${platform} ax window-frame 0,25,1280,775 --type Window`,
-      `<%= config.bin %> ${platform} ax window-frame 100,100,800,600 --type Window --title "Untitled"`,
+      `<%= config.bin %> ${platform} ax window-frame 0,25,1280,775 ${exampleFlags[platform].type} Window`,
+      `<%= config.bin %> ${platform} ax window-frame 100,100,800,600 ${exampleFlags[platform].type} Window ${exampleFlags[platform].windowTitle} "Untitled"`,
     ];
 
     static args = {
@@ -604,8 +617,8 @@ export function axWindowFrameCommand(platform: DesktopPlatform): typeof BaseComm
         this.error(
           'The frame must be "x,y,width,height" with a positive width and height, e.g. 0,25,1280,775',
         );
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
@@ -637,8 +650,8 @@ export function axWindowStateCommand(platform: DesktopPlatform): typeof BaseComm
     static summary = help.summary;
     static description = `${findOne(platform, 'window')} and set its state: ${help.states}. ${exactlyOne}`;
     static examples = [
-      `<%= config.bin %> ${platform} ax window-state ${help.example} --type Window`,
-      `<%= config.bin %> ${platform} ax window-state normal --type Window --title "Untitled"`,
+      `<%= config.bin %> ${platform} ax window-state ${help.example} ${exampleFlags[platform].type} Window`,
+      `<%= config.bin %> ${platform} ax window-state normal ${exampleFlags[platform].type} Window ${exampleFlags[platform].windowTitle} "Untitled"`,
     ];
 
     static args = {
@@ -658,16 +671,22 @@ export function axWindowStateCommand(platform: DesktopPlatform): typeof BaseComm
     async run(): Promise<void> {
       const { args, flags } = await this.parse(AxWindowState);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);
         // The parser holds the state to the platform's own list.
         const result =
           platform === 'macos' ?
-            await (client as MacosClient).axSetWindowState(selector, args.state as MacosAxWindowState)
-          : await (client as WindowsClient).axSetWindowState(selector, args.state as WindowsAxWindowState);
+            await (client as MacosClient).axSetWindowState(
+              selectorFromFlags('macos', flags),
+              args.state as MacosAxWindowState,
+            )
+          : await (client as WindowsClient).axSetWindowState(
+              selectorFromFlags('windows', flags),
+              args.state as WindowsAxWindowState,
+            );
         this.outputResult(result, describeAxResult(`Set ${args.state} on`, result));
       });
     }
@@ -778,10 +797,10 @@ export function axWaitForCommand(platform: DesktopPlatform): typeof BaseCommand 
     static summary = `Wait for a ${desktopLabels[platform]} element to appear or go away`;
     static description = `Wait until an element of ${axScope[platform]} matches the selector flags, and print the first match, or with --gone until none does. The instance checks every 250 ms and the command fails with code timeout when --timeout passes first. Unlike the other ax commands, several elements may match.`;
     static examples = [
-      `<%= config.bin %> ${platform} ax wait-for --type ${
+      `<%= config.bin %> ${platform} ax wait-for ${exampleFlags[platform].type} ${
         platform === 'macos' ? 'Sheet' : 'Window'
       } --timeout 20`,
-      `<%= config.bin %> ${platform} ax wait-for --gone --ax-label-contains "Downloading" --timeout 60`,
+      `<%= config.bin %> ${platform} ax wait-for --gone ${exampleFlags[platform].labelContains} "Downloading" --timeout 60`,
     ];
 
     static flags = {
@@ -800,8 +819,8 @@ export function axWaitForCommand(platform: DesktopPlatform): typeof BaseCommand 
     async run(): Promise<void> {
       const { flags } = await this.parse(AxWaitFor);
       this.setParsedFlags(flags);
-      const selector = selectorFromFlags(flags);
-      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
+      const selector = selectorFromFlags(platform, flags);
+      if (Object.keys(selector).length === 0) this.error(missingSelectorMessage(platform));
 
       await this.withAuth(async () => {
         const { client } = await this.resolvePlatformClient(platform, flags.id);

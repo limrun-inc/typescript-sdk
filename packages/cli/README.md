@@ -1332,17 +1332,17 @@ lim windows scroll down --amount 600 --coordinate 640,400
 lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
 
-Drive apps by element through Windows UI Automation, with the selector flags of `lim macos ax`: `--ax-unique-id`
-matches an element's AutomationId, `--ax-label` its Name, and `--type` its control type, such as `Button` or `Edit`.
-`ax tree` reads the windows in front, elevated ones included:
+Drive apps by element through Windows UI Automation. The commands are those of `lim macos ax`; elements and selector
+flags use UI Automation's own property names, as Inspect.exe shows them: `--automation-id`, `--name`, `--name-contains`,
+`--control-type`, `--class-name` and `--value`. `ax tree` reads the windows in front, elevated ones included:
 
 ```bash
 lim windows ax tree --visible-only --json
-lim windows ax tap --ax-unique-id num1Button          # Click its center; --activate ax presses it without the mouse
-lim windows ax set-value "hello" --ax-label "Text Editor"
+lim windows ax tap --automation-id num1Button        # Click its center; --activate ax presses it without the mouse
+lim windows ax set-value "hello" --control-type Document --name "Text Editor"
 lim windows ax menu Format "Word Wrap"                # Open each menu and press the item
-lim windows ax window-state maximized --type Window --title-contains Notepad
-lim windows ax wait-for --type Window --title Font --timeout 10
+lim windows ax window-state maximized --control-type Window --name-contains Notepad
+lim windows ax wait-for --control-type Window --name Font --timeout 10
 ```
 
 Listing a menu bar with `ax menu` opens each menu and closes it again, as Windows builds a submenu only while it is

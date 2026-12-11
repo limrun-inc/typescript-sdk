@@ -87,7 +87,35 @@ function setup<T extends Command>(
   return { command, client };
 }
 
+// Windows names its selector flags and keys after UI Automation's properties; macOS keeps the iOS
+// names. The shared tests write the macOS names and read them on each platform.
+const windowsFlags: Record<string, string> = {
+  'ax-unique-id': 'automation-id',
+  'ax-label': 'name',
+  'ax-label-contains': 'name-contains',
+  type: 'control-type',
+  title: 'name',
+  'title-contains': 'name-contains',
+  'ax-value': 'value',
+};
+const windowsKeys: Record<string, string> = {
+  AXUniqueId: 'AutomationId',
+  AXLabel: 'Name',
+  AXLabelContains: 'NameContains',
+  type: 'ControlType',
+  title: 'Name',
+  titleContains: 'NameContains',
+  AXValue: 'Value',
+};
+const renamed = (names: Record<string, string>, values: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(values).map(([key, value]) => [names[key] ?? key, value]));
+
 describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => {
+  // A request's flags and the selector it sends, with the platform's names.
+  const flagsFor = (flags: Record<string, unknown>) =>
+    platform === 'windows' ? renamed(windowsFlags, flags) : flags;
+  const keysFor = (selector: Record<string, unknown>) =>
+    platform === 'windows' ? renamed(windowsKeys, selector) : selector;
   test('tree forwards the idle wait to the platform instance, prints the bare tree, and warns when the screen did not settle', async () => {
     const { command, client } = setup(
       axTreeCommand(platform),
@@ -118,10 +146,12 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     const { command, client } = setup(
       axTapCommand(platform),
       {},
-      { 'ax-label': 'Save', type: 'Button', activate: 'ax' },
+      flagsFor({ 'ax-label': 'Save', type: 'Button', activate: 'ax' }),
     );
     await command.run();
-    expect(client.tapElement).toHaveBeenCalledWith({ AXLabel: 'Save', type: 'Button' }, { activate: 'ax' });
+    expect(client.tapElement).toHaveBeenCalledWith(keysFor({ AXLabel: 'Save', type: 'Button' }), {
+      activate: 'ax',
+    });
     expect(command.outputResult).toHaveBeenCalledWith(
       { elementLabel: 'Save', elementType: 'Button', method: 'ax' },
       'Element tapped',
@@ -138,16 +168,20 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     [{ 'ax-unique-id': 'emailField', focused: false }, { AXUniqueId: 'emailField' }],
     [{ focused: true }, undefined],
   ])('set-value with %j targets %j', async (flags, selector) => {
-    const { command, client } = setup(axSetValueCommand(platform), { text: 'a@example.com' }, flags);
+    const { command, client } = setup(
+      axSetValueCommand(platform),
+      { text: 'a@example.com' },
+      flagsFor(flags),
+    );
     await command.run();
-    expect(client.setElementValue).toHaveBeenCalledWith('a@example.com', selector);
+    expect(client.setElementValue).toHaveBeenCalledWith('a@example.com', selector && keysFor(selector));
     expect(command.outputResult).toHaveBeenCalledWith({ elementLabel: 'Email' }, 'Text set');
   });
 
   test('set-value --focused excludes the selector flags', async () => {
     const SetValue = axSetValueCommand(platform);
     await expect(
-      Parser.parse(['hi', '--focused', '--ax-label', 'Email'], {
+      Parser.parse(['hi', '--focused', platform === 'windows' ? '--name' : '--ax-label', 'Email'], {
         args: SetValue.args,
         flags: SetValue.flags,
       }),
@@ -158,9 +192,13 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     ['increment', 'incrementElement', 'Element incremented'],
     ['decrement', 'decrementElement', 'Element decremented'],
   ] as const)('%s steps the element', async (direction, method, message) => {
-    const { command, client } = setup(axStepCommand(platform, direction), {}, { 'ax-label': 'Volume' });
+    const { command, client } = setup(
+      axStepCommand(platform, direction),
+      {},
+      flagsFor({ 'ax-label': 'Volume' }),
+    );
     await command.run();
-    expect(client[method]).toHaveBeenCalledWith({ AXLabel: 'Volume' });
+    expect(client[method]).toHaveBeenCalledWith(keysFor({ AXLabel: 'Volume' }));
     expect(command.outputResult).toHaveBeenCalledWith({ elementLabel: 'Volume' }, message);
   });
 
@@ -168,10 +206,10 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     const { command, client } = setup(
       axActionCommand(platform),
       { action: 'showMenu' },
-      { 'ax-label': 'Save' },
+      flagsFor({ 'ax-label': 'Save' }),
     );
     await command.run();
-    expect(client.axAction).toHaveBeenCalledWith({ AXLabel: 'Save' }, 'showMenu');
+    expect(client.axAction).toHaveBeenCalledWith(keysFor({ AXLabel: 'Save' }), 'showMenu');
     expect(command.outputResult).toHaveBeenCalledWith(acted, 'Performed showMenu on "Save"');
   });
 
@@ -187,9 +225,13 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     ['expand', 'axExpand', 'Expanded "Save"'],
     ['collapse', 'axCollapse', 'Collapsed the element'],
   ] as const)('%s acts on the selected element', async (action, method, message) => {
-    const { command, client } = setup(axSelectorActionCommand(platform, action), {}, { 'ax-unique-id': 'x' });
+    const { command, client } = setup(
+      axSelectorActionCommand(platform, action),
+      {},
+      flagsFor({ 'ax-unique-id': 'x' }),
+    );
     await command.run();
-    expect(client[method]).toHaveBeenCalledWith({ AXUniqueId: 'x' });
+    expect(client[method]).toHaveBeenCalledWith(keysFor({ AXUniqueId: 'x' }));
     expect(command.outputResult).toHaveBeenCalledWith(expect.anything(), message);
   });
 
@@ -212,9 +254,9 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     [false, true, 'Selected "Save"'],
     [true, false, 'Deselected "Save"'],
   ])('select --deselect=%p sends selected=%p', async (deselect, selected, message) => {
-    const { command, client } = setup(axSelectCommand(platform), {}, { type: 'Row', deselect });
+    const { command, client } = setup(axSelectCommand(platform), {}, flagsFor({ type: 'Row', deselect }));
     await command.run();
-    expect(client.axSelect).toHaveBeenCalledWith({ type: 'Row' }, selected);
+    expect(client.axSelect).toHaveBeenCalledWith(keysFor({ type: 'Row' }), selected);
     expect(command.outputResult).toHaveBeenCalledWith(acted, message);
   });
 
@@ -223,9 +265,13 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     await selectText.command.run();
     expect(selectText.client.axSelectText).toHaveBeenCalledWith({ location: 2, length: 3 }, undefined);
 
-    const replace = setup(axReplaceTextCommand(platform), { text: 'hi' }, { 'ax-unique-id': 'body' });
+    const replace = setup(
+      axReplaceTextCommand(platform),
+      { text: 'hi' },
+      flagsFor({ 'ax-unique-id': 'body' }),
+    );
     await replace.command.run();
-    expect(replace.client.axReplaceText).toHaveBeenCalledWith('hi', { AXUniqueId: 'body' });
+    expect(replace.client.axReplaceText).toHaveBeenCalledWith('hi', keysFor({ AXUniqueId: 'body' }));
   });
 
   test('find-text prints each range and returns them as JSON', async () => {
@@ -246,23 +292,25 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     const { command, client } = setup(
       axWindowFrameCommand(platform),
       { frame: '10,20,800,600' },
-      { type: 'Window' },
+      flagsFor({ type: 'Window' }),
     );
     await command.run();
-    expect(client.axSetFrame).toHaveBeenCalledWith(
-      { type: 'Window' },
-      { x: 10, y: 20, width: 800, height: 600 },
-    );
+    expect(client.axSetFrame).toHaveBeenCalledWith(keysFor({ type: 'Window' }), {
+      x: 10,
+      y: 20,
+      width: 800,
+      height: 600,
+    });
   });
 
   test('window-state sets the state', async () => {
     const { command, client } = setup(
       axWindowStateCommand(platform),
       { state: 'minimized' },
-      { type: 'Window' },
+      flagsFor({ type: 'Window' }),
     );
     await command.run();
-    expect(client.axSetWindowState).toHaveBeenCalledWith({ type: 'Window' }, 'minimized');
+    expect(client.axSetWindowState).toHaveBeenCalledWith(keysFor({ type: 'Window' }), 'minimized');
   });
 
   test('menu without titles lists the menu bar', async () => {
@@ -290,11 +338,15 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
     [false, save, JSON.stringify(save, null, 2)],
     [true, null, 'No element matches the selector.'],
   ])('wait-for --gone=%p waits in milliseconds', async (gone, element, message) => {
-    const { command, client } = setup(axWaitForCommand(platform), {}, { type: 'Sheet', gone, timeout: 20 });
+    const { command, client } = setup(
+      axWaitForCommand(platform),
+      {},
+      flagsFor({ type: 'Sheet', gone, timeout: 20 }),
+    );
     client.axWaitForElement.mockResolvedValue(element);
     await command.run();
     expect(client.axWaitForElement).toHaveBeenCalledWith(
-      { type: 'Sheet' },
+      keysFor({ type: 'Sheet' }),
       gone ? { gone: true, timeoutMs: 20_000 } : { timeoutMs: 20_000 },
     );
     expect(command.outputResult).toHaveBeenCalledWith({ element }, message);
