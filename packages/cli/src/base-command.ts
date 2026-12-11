@@ -451,6 +451,13 @@ export abstract class BaseCommand extends Command {
             !/^(?:macos|windows)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
+            // A target set by URL and token, such as a simulator in a macOS instance, has no
+            // record a replacement could stand in for.
+            if (/^[a-z]+_local_/.test(instanceId)) {
+              this.error(
+                `${instanceId} is gone; it may have shut down. A target set by URL and token is never replaced. Set another one.`,
+              );
+            }
             if (!replaceable) {
               this.error(
                 `Instance ${instanceId} was not found; it may have ended. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
