@@ -5,7 +5,7 @@ import { safeInvoke, withAuthenticationToken } from './stream-utils';
 export interface WatchGuestSimulatorsOptions {
   /** The macOS instance's `apiUrl`. */
   apiUrl: string;
-  /** The macOS instance's token. Only a token with full control hears the list. */
+  /** The macOS instance's token. Only a token with full control hears the list; others wait silently. */
   token: string;
   /** Fires with the simulators once the watch connects, and again whenever one boots or shuts down. */
   onChange: (simulators: GuestSimulator[]) => void;
@@ -89,7 +89,7 @@ export const watchGuestSimulators = (options: WatchGuestSimulatorsOptions): (() 
       const response = await fetch(listUrl, { cache: 'no-store' });
       if (response.status === 404) return fail(new Error('the macOS instance is gone'));
       if (response.status === 401 || response.status === 403) {
-        return fail(new Error('the token cannot see the simulators: it needs full control'));
+        return fail(new Error(`the instance refused the token: HTTP ${response.status}`));
       }
     } catch {
       // A network drop: try the socket again.
@@ -118,9 +118,8 @@ export const watchGuestSimulators = (options: WatchGuestSimulatorsOptions): (() 
     ws.addEventListener('close', (event) => {
       if (stopped || socket !== ws) return;
       socket = undefined;
-      // The instance closes a socket whose token lacks control with a policy violation.
-      if (event.code === 1008)
-        return fail(new Error('the token cannot see the simulators: it needs full control'));
+      // The instance closes a socket whose token it refuses with a policy violation.
+      if (event.code === 1008) return fail(new Error('the instance refused the token'));
       void probe();
     });
   };

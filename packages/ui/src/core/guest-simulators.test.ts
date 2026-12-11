@@ -78,11 +78,11 @@ test('reports each list the instance sends and reconnects after a drop', async (
   expect(FakeSocket.sockets[1]!.closed).toBe(true);
 });
 
-test('stops when the token lacks control', () => {
+test('stops when the instance refuses the token', () => {
   const { onError } = watch();
   FakeSocket.sockets[0]!.drop(1008);
   expect(onError).toHaveBeenCalledWith(
-    expect.objectContaining({ message: expect.stringContaining('full control') }),
+    expect.objectContaining({ message: 'the instance refused the token' }),
   );
 });
 
