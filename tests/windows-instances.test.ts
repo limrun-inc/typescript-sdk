@@ -154,13 +154,16 @@ describe('Windows client', () => {
     server.on('upgrade', (req, socket, head) => {
       const route = new URL(req.url!, 'http://guest').pathname;
       const wss = { '/signaling': signaling, '/port-forward': portForward }[route];
-      if (!wss) return socket.destroy();
+      if (!wss) {
+        socket.destroy();
+        return;
+      }
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     });
     // The instance's side of a multiplexed port forward: frames of a 4-byte connection ID and its
     // bytes, answered here in upper case so the test sees each round trip.
     portForward.on('connection', (ws, req: import('http').IncomingMessage) => {
-      forwards.push({ url: req.url!, auth: req.headers.authorization });
+      forwards.push({ url: req.url!, ...(req.headers.authorization && { auth: req.headers.authorization }) });
       ws.on('message', (data: Buffer) => {
         if (data.length > 4)
           ws.send(
