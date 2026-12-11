@@ -63,9 +63,7 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
           ],
         });
         // The child names the key file explicitly, so its command would add -i for a default key.
-        const command = `ssh -p ${args.port}${identity ? ` -i ${identity}` : ''} ${String(
-          ready['user'],
-        )}@localhost`;
+        const command = sshCommand(args.port, identity, String(ready['user']));
         if (this.isJsonEnabled()) {
           this.outputJson({ ...ready, command, pid, logPath });
         } else {
@@ -81,7 +79,7 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
         const { id, client } = await this.resolvePlatformClient(platform, flags.id);
         const access = await client.enableSsh(publicKey);
         const tunnel = await client.startPortForward(args.port, access.port, { logLevel: 'none' });
-        const command = `ssh -p ${args.port}${identity ? ` -i ${identity}` : ''} ${access.user}@localhost`;
+        const command = sshCommand(args.port, identity, access.user);
         try {
           // A forward that is already down never reports a change, so it would wait on a dead port.
           if (tunnel.getConnectionState() === 'disconnected') throw new Error(disconnected);
@@ -124,7 +122,7 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
       identity?: string;
     } {
       if (file) {
-        const resolved = file.replace(/^~(?=$|\/)/, os.homedir());
+        const resolved = file.replace(/^~(?=$|[\\/])/, os.homedir());
         return {
           publicKey: fs.readFileSync(resolved, 'utf8').trim(),
           publicKeyFile: resolved,
@@ -152,4 +150,13 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
       };
     }
   };
+}
+
+/**
+ * The ssh command to connect with. It is for the user's own shell, a POSIX shell, PowerShell or cmd,
+ * and only double quotes keep a key path with spaces whole in all three.
+ */
+function sshCommand(port: number, identity: string | undefined, user: string): string {
+  const key = identity && (/^[\w@%+=:,./\\~-]+$/.test(identity) ? identity : `"${identity}"`);
+  return `ssh -p ${port}${key ? ` -i ${key}` : ''} ${user}@localhost`;
 }
