@@ -80,6 +80,141 @@ it('releases the keys a macOS guest holds when the stream loses focus', async ()
   }
 });
 
+function clipboardTexts() {
+  return sendControl.mock.calls
+    .map(([data]) => new DataView(data as ArrayBuffer))
+    .filter((view) => view.getUint8(0) === CONTROL_MSG_TYPE.SET_CLIPBOARD)
+    .map((view) => [view.getUint8(9), new TextDecoder().decode(new Uint8Array(view.buffer, 14))]);
+}
+
+it("puts the viewer's clipboard on a macOS guest's before its Command-V", async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => 'héllo ✓' } });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'MetaLeft', key: 'Meta', metaKey: true, bubbles: true }),
+      );
+    });
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    // The clipboard goes first, then V under the Command the viewer holds.
+    expect(sendControl.mock.calls.map(([data]) => new DataView(data as ArrayBuffer).getUint8(0))).toEqual([
+      CONTROL_MSG_TYPE.SET_CLIPBOARD,
+      CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+      CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+    ]);
+    expect(clipboardTexts()).toEqual([[0, 'héllo ✓']]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("pastes a macOS guest's own clipboard when the browser's is unreadable", async () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { readText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) },
+  });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    // Command never went down in the guest, so it goes down around V.
+    expect(clipboardTexts()).toEqual([]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x37],
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x37],
+    ]);
+
+    // A V typed later goes out as pressed, its release included.
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', bubbles: true }));
+      video.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', bubbles: true }));
+    });
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('keeps a clipboard over 1 MiB of UTF-8 to the browser', async () => {
+  // Fewer characters than 1 MiB, but three bytes each in UTF-8.
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => '日'.repeat(400_000) } });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    expect(clipboardTexts()).toEqual([]);
+    expect(macKeys()).toHaveLength(4);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('drops a Command-V whose clipboard arrives after the stream changed', async () => {
+  let handOver: (text: string) => void = () => {};
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { readText: () => new Promise<string>((resolve) => (handOver = resolve)) },
+  });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () =>
+      root.render(<RemoteControl url="wss://example.com/v1/macos_eu_other/endpointWebSocket" token="t" />),
+    );
+    sendControl.mockClear();
+    await act(async () => handOver('for the first Mac'));
+    expect(sendControl).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it('holds a desktop-shaped placeholder while a macOS stream loads', async () => {
   const { host, root, video } = await renderMacOS();
   try {
