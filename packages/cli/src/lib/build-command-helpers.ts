@@ -37,9 +37,12 @@ export async function streamBuildCommand(
     else process.stderr.write(line + '\n');
   });
   const result = await proc;
+  // A process here exits with the low 8 bits of its code, and a Windows exit code has 32, so a
+  // failure whose low byte is zero exits with 1 instead of reading as success.
+  const exit = result.exitCode & 0xff || 1;
   if (outputJson) {
     outputJson({ ...result, stdout, stderr });
-    if (result.exitCode !== 0) Errors.exit(result.exitCode);
+    if (result.exitCode !== 0) Errors.exit(exit);
     return;
   }
   if (result.exitCode === 0) return;
@@ -48,8 +51,8 @@ export async function streamBuildCommand(
       result.incomplete && result.incomplete.reason !== 'timeout' ?
         `${result.incomplete.message}.`
       : 'Timed out waiting for the command to finish; the remote command may still be running.',
-      { exit: result.exitCode },
+      { exit },
     );
   }
-  error(`${failure} with exit code ${result.exitCode}.`, { exit: result.exitCode });
+  error(`${failure} with exit code ${result.exitCode}.`, { exit });
 }

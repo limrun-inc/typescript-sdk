@@ -45,6 +45,7 @@ import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
 import type { WindowsClient } from '@limrun/api/resources/windows-instances-helpers';
+import { desktopLabels, type DesktopPlatform } from './lib/desktop-platform';
 import {
   gradleSnapshotConfig,
   gradleSnapshotPermissions,
@@ -88,8 +89,6 @@ type CachePublicationFollow =
 type CachePublicationWatch = { opened: Promise<void>; done: Promise<CachePublicationFollow> };
 /** How long a delete waits for its subscription before going ahead unwatched. */
 const CACHE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
-/** How messages name the desktop platforms, whose commands share target resolution. */
-const DESKTOP_LABELS = { macos: 'macOS', windows: 'Windows' } as const;
 
 /** An instance that was over before it reported any disk snapshot state. */
 /**
@@ -1772,6 +1771,22 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  /** The macOS or Windows instance a command targets: --id, or the last one created here. */
+  protected resolvePlatformTarget(
+    platform: DesktopPlatform,
+    providedId: string | undefined,
+  ): LastMacosInstance | LastWindowsInstance {
+    return platform === 'macos' ? this.resolveMacosTarget(providedId) : this.resolveWindowsTarget(providedId);
+  }
+
+  /** A client for the macOS or Windows instance a command targets. */
+  protected resolvePlatformClient(
+    platform: DesktopPlatform,
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: MacosClient | WindowsClient }> {
+    return platform === 'macos' ? this.resolveMacosClient(providedId) : this.resolveWindowsClient(providedId);
+  }
+
   // macOS and Windows commands never create an instance on their own, so a target is an
   // explicit id, the instance LIM_<PLATFORM>_INSTANCE_URL and LIM_<PLATFORM>_INSTANCE_TOKEN
   // pin, or the last instance of that platform created or set in this workspace.
@@ -1781,7 +1796,7 @@ export abstract class BaseCommand extends Command {
     envTarget: T | null,
     loadLast: () => T | null,
   ): T {
-    const label = DESKTOP_LABELS[type];
+    const label = desktopLabels[type];
     const id = this._overrideInstanceId ?? providedId;
     if (id) {
       if (!id.startsWith(`${type}_`)) {
@@ -1840,7 +1855,7 @@ export abstract class BaseCommand extends Command {
       token = instance.status.token;
     }
     if (!apiUrl || !token) {
-      const label = DESKTOP_LABELS[target.type];
+      const label = desktopLabels[target.type];
       throw new Error(
         `${label} instance ${target.id} is not ready yet. Check it with: lim ${target.type} get ${target.id}`,
       );
