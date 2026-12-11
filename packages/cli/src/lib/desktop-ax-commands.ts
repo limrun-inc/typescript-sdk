@@ -251,6 +251,7 @@ export function axStepCommand(
 const actionHelp = {
   macos: {
     summary: "Perform one of Apple's standard accessibility actions on a macOS element",
+    mouse: 'without moving the mouse',
     actions:
       "The element's `actions` lists the ones it supports: press clicks it, confirm and cancel act as Return and Escape, raise brings a window to the front, showMenu opens its context menu, pick chooses a menu option, scrollToVisible scrolls it on screen, and showAlternateUI and showDefaultUI show and hide controls an app reveals on hover.",
     examples: [
@@ -261,6 +262,7 @@ const actionHelp = {
   },
   windows: {
     summary: 'Perform an accessibility action on a Windows element',
+    mouse: 'without moving the mouse except for showMenu',
     actions:
       'press invokes a button, menu item or link, toggles a checkbox, selects a list item or expands a tree item, whichever the element supports first; increment and decrement step a slider; raise brings its app to the front; showMenu opens its context menu with a right click at its center; scrollToVisible scrolls it on screen.',
     examples: [
@@ -275,9 +277,9 @@ export function axActionCommand(platform: DesktopPlatform): typeof BaseCommand {
   const help = actionHelp[platform];
   return class AxAction extends BaseCommand {
     static summary = help.summary;
-    static description = `${findOne(
-      platform,
-    )} and perform an accessibility action on it, without moving the mouse. ${help.actions} ${exactlyOne}`;
+    static description = `${findOne(platform)} and perform an accessibility action on it, ${help.mouse}. ${
+      help.actions
+    } ${exactlyOne}`;
     static examples = [...help.examples];
 
     static args = {
@@ -317,7 +319,10 @@ const selectorActionHelp = {
   focus: {
     summary: (label: string) => `Give a ${label} element keyboard focus`,
     detail: (platform: DesktopPlatform) => `give it keyboard focus, so lim ${platform} type goes to it`,
-    examples: ['--ax-unique-id emailField', '--type TextField --ax-label "Search" --json'],
+    examples: {
+      macos: ['--ax-unique-id emailField', '--type TextField --ax-label "Search" --json'],
+      windows: ['--ax-unique-id emailField', '--type Edit --ax-label "Search" --json'],
+    },
     verb: 'Focused',
   },
   expand: {
@@ -329,7 +334,10 @@ const selectorActionHelp = {
       platform === 'macos' ?
         'expand it: a disclosure triangle, an outline row such as a Finder folder in list view, or a combo box'
       : 'expand it: a tree item such as a folder in File Explorer, a menu item or a combo box',
-    examples: ['--type Row --ax-label "Documents"', '--type TreeItem --id <instance-ID> --json'],
+    examples: {
+      macos: ['--type Row --ax-label "Documents"', '--type DisclosureTriangle --id <instance-ID> --json'],
+      windows: ['--type TreeItem --ax-label "Documents"', '--type ComboBox --id <instance-ID> --json'],
+    },
     verb: 'Expanded',
   },
   collapse: {
@@ -341,7 +349,10 @@ const selectorActionHelp = {
       platform === 'macos' ?
         'collapse it: a disclosure triangle, an outline row such as a Finder folder in list view, or a combo box'
       : 'collapse it: a tree item such as a folder in File Explorer, a menu item or a combo box',
-    examples: ['--type Row --ax-label "Documents"', '--type TreeItem --id <instance-ID> --json'],
+    examples: {
+      macos: ['--type Row --ax-label "Documents"', '--type DisclosureTriangle --id <instance-ID> --json'],
+      windows: ['--type TreeItem --ax-label "Documents"', '--type ComboBox --id <instance-ID> --json'],
+    },
     verb: 'Collapsed',
   },
 } as const;
@@ -355,7 +366,9 @@ export function axSelectorActionCommand(
   return class AxSelectorAction extends BaseCommand {
     static summary = help.summary(desktopLabels[platform]);
     static description = `${findOne(platform)} and ${help.detail(platform)}. ${exactlyOne}`;
-    static examples = help.examples.map((flags) => `<%= config.bin %> ${platform} ax ${action} ${flags}`);
+    static examples = help.examples[platform].map(
+      (flags) => `<%= config.bin %> ${platform} ax ${action} ${flags}`,
+    );
 
     static flags = {
       ...BaseCommand.baseFlags,

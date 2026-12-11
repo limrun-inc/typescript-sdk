@@ -23,18 +23,18 @@ const fileExamples = {
   },
   windows: {
     pushFile: [
-      '<%= config.bin %> windows push-file ./config.json Desktop\\config.json',
-      '<%= config.bin %> windows push-file ./fixture.db C:\\work\\fixture.db --json',
+      "<%= config.bin %> windows push-file ./config.json 'Desktop\\config.json'",
+      "<%= config.bin %> windows push-file ./fixture.db 'C:\\work\\fixture.db' --json",
     ],
     pull: [
-      '<%= config.bin %> windows pull AppData\\Local\\MyApp\\app.log',
-      '<%= config.bin %> windows pull C:\\work\\MyApp\\bin ./bin',
-      '<%= config.bin %> windows pull C:\\work\\report.json ./out/ --json',
+      "<%= config.bin %> windows pull 'AppData\\Local\\MyApp\\app.log'",
+      "<%= config.bin %> windows pull 'C:\\work\\MyApp\\bin' ./bin",
+      "<%= config.bin %> windows pull 'C:\\work\\report.json' ./out/ --json",
     ],
-    ls: ['<%= config.bin %> windows ls', '<%= config.bin %> windows ls C:\\work --json'],
+    ls: ['<%= config.bin %> windows ls', "<%= config.bin %> windows ls 'C:\\work' --json"],
     deleteFile: [
-      '<%= config.bin %> windows delete-file Desktop\\old.txt',
-      '<%= config.bin %> windows delete-file C:\\work\\MyApp',
+      "<%= config.bin %> windows delete-file 'Desktop\\old.txt'",
+      "<%= config.bin %> windows delete-file 'C:\\work\\MyApp'",
     ],
   },
 } as const;

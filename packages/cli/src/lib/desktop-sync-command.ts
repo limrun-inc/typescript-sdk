@@ -27,7 +27,7 @@ const syncHelp = {
     examples: [
       '<%= config.bin %> windows sync',
       '<%= config.bin %> windows sync ./MyApp --watch',
-      '<%= config.bin %> windows sync ./MyApp --destination C:\\work\\MyApp',
+      "<%= config.bin %> windows sync ./MyApp --destination 'C:\\work\\MyApp'",
       '<%= config.bin %> windows run --cwd MyApp -- dotnet build',
     ],
   },

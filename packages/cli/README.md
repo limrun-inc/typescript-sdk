@@ -1292,7 +1292,7 @@ the user's profile folder. Name an app by its executable's path, a packaged app'
 
 ```bash
 lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
-lim windows run --cwd C:\work\app --env CI=1 -- dotnet build
+lim windows run --cwd 'C:\work\app' --env CI=1 -- dotnet build
 lim windows list-apps                               # List the guest's apps, with a PID for running ones
 lim windows launch-app 'C:\Windows\notepad.exe'
 lim windows terminate-app 'C:\Windows\notepad.exe'
@@ -1304,11 +1304,11 @@ sends only what changed after the first sync, and `--watch` keeps sending change
 background and print the PID to stop:
 
 ```bash
-lim windows sync ./MyApp --destination C:\work\MyApp --watch
-lim windows push-file ./config.json C:\work\MyApp\config.json
-lim windows pull C:\work\MyApp\bin ./bin
-lim windows ls C:\work
-lim windows delete-file C:\work\MyApp\obj
+lim windows sync ./MyApp --destination 'C:\work\MyApp' --watch
+lim windows push-file ./config.json 'C:\work\MyApp\config.json'
+lim windows pull 'C:\work\MyApp\bin' ./bin
+lim windows ls 'C:\work'
+lim windows delete-file 'C:\work\MyApp\obj'
 lim windows forward 8080:3000                       # localhost:8080 reaches the guest's port 3000
 lim windows ssh 2222                                # Prints the ssh command to run
 ```

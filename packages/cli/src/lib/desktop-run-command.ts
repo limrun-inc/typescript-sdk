@@ -25,7 +25,7 @@ const runHelp = {
     examples: [
       '<%= config.bin %> windows run -- Get-ComputerInfo',
       "<%= config.bin %> windows run -- 'Get-Process | Sort-Object CPU -Descending | Select-Object -First 5'",
-      '<%= config.bin %> windows run --cwd C:\\work\\app -- dotnet build',
+      "<%= config.bin %> windows run --cwd 'C:\\work\\app' -- dotnet build",
       "<%= config.bin %> windows run --env NAME=value -- 'Write-Output $env:NAME'",
       '<%= config.bin %> windows exec -- ipconfig /all',
     ],
