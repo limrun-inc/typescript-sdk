@@ -150,6 +150,7 @@ export {
   type MacosSyncResult,
   type MacosFileEntry,
   type MacosSimulator,
+  type MacosSimulatorConnection,
   type PullResult,
   MacosSnapshotEncryptionUnsupportedError,
 } from './macos-instances-helpers';
@@ -168,6 +169,11 @@ export {
   type WindowsInstallAppResult,
   type WindowsExecOptions,
   type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
 } from './windows-instances-helpers';
 
 export {

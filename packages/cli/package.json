@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.76.0",
+  "version": "0.77.0",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.92.0",
+    "@limrun/api": "0.93.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",
@@ -100,7 +100,10 @@
         "description": "Let a macOS instance reach destinations on this machine: status, stop"
       },
       "windows": {
-        "description": "Execute any task on remote Windows virtual machines: create, list, get, delete, set-instance, run (exec), list-apps, launch-app, terminate-app, install, screenshot, tap, type, press-key, scroll, drag (swipe), ca"
+        "description": "Execute any task on remote Windows virtual machines: create, list, get, delete, set-instance, run (exec), ssh, sync, ls, push-file, pull, delete-file, forward, list-apps, launch-app, terminate-app, install, screenshot, tap, type, press-key, scroll, drag (swipe), ax, ca"
+      },
+      "windows:ax": {
+        "description": "Read and drive the windows in front through Windows UI Automation, by element selectors from its tree: tree, focused, tap, set-value, increment, decrement, action, focus, select, expand, collapse, select-text, replace-text, find-text, window-frame, window-state, menu, wait-for"
       },
       "windows:ca": {
         "description": "Trust CA certificates on a running Windows instance: add"

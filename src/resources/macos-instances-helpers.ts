@@ -1,14 +1,10 @@
 import { LogStream } from '../log-stream';
 import { assetSourceFields, type AssetSource } from '../internal/asset-source';
-import {
-  type ConnectionState,
-  type ConnectionStateCallback,
-  type SignalingMessage,
-} from '../internal/signaling-transport';
+import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { instanceToken } from '../instance-token';
-import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
+import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
-import { createBuildRun, type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -17,12 +13,7 @@ import {
   type DesktopPoint,
 } from './desktop-client-shared';
 import { MacosInstances, type MacosInstance, type MacosInstanceCreateParams } from './macos-instances';
-import {
-  TAP_ELEMENT_TIMEOUT_MS,
-  type AccessibilityPoint,
-  type AccessibilitySelector,
-  type ElementTreeFrame,
-} from '../ios-client';
+import { type AccessibilityPoint, type AccessibilitySelector, type ElementTreeFrame } from '../ios-client';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -49,19 +40,36 @@ import {
   type DestinationTunnelStatus,
 } from '../internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
-import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-sync';
-import { createIgnoreFn } from '../folder-sync-ignore';
-import { deriveBasisCache, type SyncResult } from './daemon-client-shared';
+import { type PullResult } from '../internal/file-transfer';
 import {
-  pullQuery,
-  pullTarget,
-  pullToLocalPath,
-  pushFile as pushLocalFile,
-  type PullResult,
-} from '../internal/file-transfer';
+  desktopGuestApi,
+  type DesktopFileEntry,
+  type DesktopSshAccess,
+  type DesktopSyncOptions,
+  type DesktopSyncResult,
+} from './desktop-guest-api';
+import {
+  desktopAccessibility,
+  type DesktopAxFindTextOptions,
+  type DesktopAxFrame,
+  type DesktopAxListMenuItemsOptions,
+  type DesktopAxMenuItem,
+  type DesktopAxMenuOptions,
+  type DesktopAxMenuSelection,
+  type DesktopAxResult,
+  type DesktopAxTextRange,
+  type DesktopAxWaitOptions,
+  type DesktopElementResult,
+  type DesktopElementTreeOptions,
+  type DesktopElementTreeRead,
+  type DesktopFocusedElement,
+  type DesktopTapElementActivation,
+  type DesktopTapElementOptions,
+  type DesktopTapElementResult,
+} from './desktop-accessibility';
 import { LimrunError } from '../core/error';
-import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
   EGRESS_HEADERS_LABEL,
   egressHeadersLabelValue,
@@ -72,7 +80,6 @@ import type { Limrun } from '../client';
 import type { Fetch } from '../internal/builtin-types';
 import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
-import { createHash } from 'crypto';
 
 export type { PullResult } from '../internal/file-transfer';
 
@@ -258,54 +265,27 @@ export interface MacosElementTreeNode {
 export type MacosElementTree = MacosElementTreeNode[];
 
 /** Options of {@link MacosClient.elementTree} and its variants. */
-export interface MacosElementTreeOptions {
-  /** Skip branches whose nonempty frames fall outside the display. Full-tree reads only. Defaults to false. */
-  visibleOnly?: boolean;
-  /**
-   * Wait up to this many milliseconds, at most 30000, for the screen to settle before answering:
-   * until two reads in a row match and the screen stops animating. {@link MacosElementTreeRead.idle}
-   * says whether it settled in time.
-   */
-  waitForIdleTimeoutMs?: number;
-}
+export type MacosElementTreeOptions = DesktopElementTreeOptions;
 
 /** An element tree together with what the instance reports about the screen around it. */
-export interface MacosElementTreeRead {
-  tree: MacosElementTree;
-  /** Whether the screen settled in time. Present only when `waitForIdleTimeoutMs` was set. */
-  idle?: boolean;
-}
+export type MacosElementTreeRead = DesktopElementTreeRead<MacosElementTreeNode>;
 
 /** Where typed text would go. */
-export interface MacosFocusedElement {
-  /** The element with keyboard focus, without its children, or `null` when none has it. */
-  element: MacosElementTreeNode | null;
-}
+export type MacosFocusedElement = DesktopFocusedElement<MacosElementTreeNode>;
 
 /**
  * How {@link MacosClient.tapElement} activates the matched element. `click` (the default) scrolls
  * the element into view when it can and clicks its center with the mouse; `ax` performs an
  * Accessibility press without moving the mouse.
  */
-export type MacosTapElementActivation = 'click' | 'ax';
+export type MacosTapElementActivation = DesktopTapElementActivation;
 
-export interface MacosTapElementOptions {
-  activate?: MacosTapElementActivation;
-  /** Timeout in milliseconds, default 90 seconds, as on iOS: scrolling into view can take long. */
-  timeoutMs?: number;
-}
+export type MacosTapElementOptions = DesktopTapElementOptions;
 
-export interface MacosTapElementResult {
-  elementLabel?: string;
-  elementType?: string;
-  /** The activation that ran. */
-  method?: MacosTapElementActivation;
-}
+export type MacosTapElementResult = DesktopTapElementResult;
 
 /** The element an increment, decrement or value change went to. */
-export interface MacosElementResult {
-  elementLabel?: string;
-}
+export type MacosElementResult = DesktopElementResult;
 
 /**
  * Apple's standard Accessibility actions, by the names an element tree node's `actions` lists.
@@ -333,76 +313,34 @@ export type MacosAxStandardAction =
   | 'showDefaultUI';
 
 /** What an Accessibility action or attribute change went to. */
-export interface MacosAxResult {
-  /** The element acted on, without its children, as the instance read it afterwards. */
-  element?: MacosElementTreeNode;
-}
+export type MacosAxResult = DesktopAxResult<MacosElementTreeNode>;
 
 /** A run of text in an element's value, in UTF-16 code units as JavaScript strings count them. */
-export interface MacosAxTextRange {
-  location: number;
-  length: number;
-  /**
-   * Where the text is drawn, in pixels of `screenshot()`, when the app reports it. Set by
-   * {@link MacosClient.axFindText}; {@link MacosClient.axSelectText} ignores it.
-   */
-  frame?: ElementTreeFrame;
-}
+export type MacosAxTextRange = DesktopAxTextRange;
 
-export interface MacosAxFindTextOptions {
-  /** The element whose text to search. Defaults to the focused element. */
-  selector?: AccessibilitySelector;
-  /** Match regardless of case. Defaults to false. */
-  ignoreCase?: boolean;
-}
+export type MacosAxFindTextOptions = DesktopAxFindTextOptions;
 
 /** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
-export interface MacosAxFrame {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type MacosAxFrame = DesktopAxFrame;
 
 /** `minimized` sends the window to the Dock; `normal` restores it from the Dock or full screen. */
 export type MacosAxWindowState = 'minimized' | 'fullScreen' | 'normal';
 
-export interface MacosAxMenuOptions {
-  /** The running app whose menu bar to use. Defaults to the frontmost app. */
-  bundleId?: string;
-}
+/** {@link MacosClient.axSelectMenuItem}'s app: a running app's bundle ID, by default the frontmost app. */
+export type MacosAxMenuOptions = DesktopAxMenuOptions;
 
-export interface MacosAxListMenuItemsOptions extends MacosAxMenuOptions {
-  /** Titles of the menu to list, such as `['File']`. Defaults to the whole menu bar. */
-  path?: string[];
-}
+export type MacosAxListMenuItemsOptions = DesktopAxListMenuItemsOptions;
 
-/** The menu item {@link MacosClient.axSelectMenuItem} pressed. */
-export interface MacosAxMenuSelection {
-  /** The titles as they matched, such as `['File', 'Export as PDF…']`. */
-  path: string[];
-  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
-  shortcut?: string;
-}
+/** The menu item {@link MacosClient.axSelectMenuItem} pressed, with its shortcut such as `⌘⇧E`. */
+export type MacosAxMenuSelection = DesktopAxMenuSelection;
 
-/** One item of a menu bar. Separators are left out. */
-export interface MacosAxMenuItem {
-  title: string;
-  enabled: boolean;
-  /** Present only when true: a toggle item showing a checkmark, such as View > Show Path Bar when shown. */
-  checked?: boolean;
-  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
-  shortcut?: string;
-  /** The items of the item's submenu; empty when it has none. */
-  children: MacosAxMenuItem[];
-}
+/**
+ * One item of a menu bar, such as View > Show Path Bar, which shows a checkmark while the path bar
+ * shows. Separators are left out.
+ */
+export type MacosAxMenuItem = DesktopAxMenuItem;
 
-export interface MacosAxWaitOptions {
-  /** Wait until no element matches, instead of until one does. Defaults to false. */
-  gone?: boolean;
-  /** How long the instance waits, in milliseconds, from 0 to 60000. Defaults to 10000. */
-  timeoutMs?: number;
-}
+export type MacosAxWaitOptions = DesktopAxWaitOptions;
 
 export interface MacosStreamHandlers<T> {
   onEntry: (entry: T) => void;
@@ -418,49 +356,17 @@ export type MacosPoint = DesktopPoint;
 export type MacosModifier = 'shift' | 'control' | 'option' | 'command';
 
 /** Options of {@link MacosClient.sync}. */
-export interface MacosSyncOptions {
-  /**
-   * The guest folder the local folder syncs into: absolute, or relative to the guest user's
-   * home. Defaults to the local folder's name in the home, `~/<local folder name>`.
-   */
-  destination?: string;
-  /** Keep watching the local folder and sync each change. Defaults to false. */
-  watch?: boolean;
-  /**
-   * Directory for the client-side sync cache, which keeps a folder per destination inside it.
-   * Defaults to one under the OS temp directory.
-   */
-  basisCacheDir?: string;
-  /**
-   * Predicate for paths to leave out, on top of the folder's .gitignore files. Called with the
-   * path relative to the folder, forward slashes, and a trailing '/' for folders.
-   */
-  ignore?: (relativePath: string) => boolean;
-  /** Predicate for paths to sync that .gitignore would leave out, with `ignore`'s convention. */
-  include?: (relativePath: string) => boolean;
-  /** Called after every successful sync, including watch-triggered ones. */
-  onSyncComplete?: FolderSyncOptions['onSyncComplete'];
-}
+export type MacosSyncOptions = DesktopSyncOptions;
 
 /** What {@link MacosClient.sync} did. */
-export interface MacosSyncResult extends SyncResult {
-  /** The guest folder the files went to, as it was sent. */
-  destination: string;
-}
+export type MacosSyncResult = DesktopSyncResult;
 
 /** One entry of {@link MacosClient.listFiles}. */
-export interface MacosFileEntry {
-  name: string;
-  /** The listed path joined with `name`, in the form it was asked; usable with pull and deleteFile. */
-  path: string;
-  isDirectory: boolean;
-  /** Size in bytes of a regular file. */
-  size?: number;
-}
+export type MacosFileEntry = DesktopFileEntry;
 
 /**
- * An iOS simulator booted inside the instance, with `xcrun simctl`, Xcode or Simulator.app. Stream
- * it into `RemoteControl` from `@limrun/ui` at {@link MacosClient.simulatorStreamUrl}.
+ * An iOS simulator booted inside the instance, with `xcrun simctl`, Xcode or Simulator.app. Reach it
+ * as an iOS instance through {@link MacosClient.simulatorConnection}.
  */
 export interface MacosSimulator {
   udid: string;
@@ -472,6 +378,14 @@ export interface MacosSimulator {
   runtime: string;
   /** A simulator streams once it is booted. */
   state: 'booting' | 'booted';
+}
+
+/** What {@link MacosClient.simulatorConnection} gives: the fields of an iOS instance's status. */
+export interface MacosSimulatorConnection {
+  apiUrl: string;
+  endpointWebSocketUrl: string;
+  /** The macOS instance's token, which needs full control. */
+  token: string;
 }
 
 /** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
@@ -505,12 +419,7 @@ export interface MacosEgressHeadersResult {
 }
 
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
-export interface MacosSshAccess {
-  /** The guest account the key logs in as. */
-  user: string;
-  /** The guest port sshd listens on; forward a local port to it with `startPortForward`. */
-  port: number;
-}
+export type MacosSshAccess = DesktopSshAccess;
 
 /**
  * MacosClient works inside a running macOS instance: it runs shell commands
@@ -636,10 +545,12 @@ export interface MacosClient {
   onSimulatorsChange(callback: (simulators: MacosSimulator[]) => void): () => void;
 
   /**
-   * The URL `RemoteControl` from `@limrun/ui` streams a booted simulator from, with this
-   * instance's token. The instance starts the stream on the first connection.
+   * A booted simulator's URLs and token, in the shape an iOS instance gives them. Pass it to
+   * `Ios.createInstanceClient` to drive the simulator as an iOS instance, or stream
+   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`. The instance starts the
+   * simulator's stream on the first connection.
    */
-  simulatorStreamUrl(udid: string): string;
+  simulatorConnection(udid: string): MacosSimulatorConnection;
 
   // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
   // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
@@ -1199,122 +1110,24 @@ class MacosInstancesHelpers extends MacosInstances {
         options?.timeoutMs ?? installAppTimeoutMs,
       );
 
-    const readTree = <T>(
-      point: AccessibilityPoint | undefined,
-      options: MacosElementTreeOptions = {},
-      transform: (message: SignalingMessage) => T,
-    ): Promise<T> =>
-      send(
-        'elementTree',
-        {
-          ...(point && { point: { x: point.x, y: point.y } }),
-          ...(options.visibleOnly !== undefined && { visibleOnly: options.visibleOnly }),
-          ...(options.waitForIdleTimeoutMs !== undefined && {
-            waitForIdleTimeoutMs: options.waitForIdleTimeoutMs,
-          }),
-        },
-        transform,
-        // An idle wait runs on the instance before it answers, so the request waits for it too.
-        elementTreeTimeoutMs + (options.waitForIdleTimeoutMs ?? 0),
-      );
-    const parseTree = (msg: SignalingMessage): MacosElementTree =>
-      JSON.parse((msg['json'] as string | undefined) || '[]');
-
-    // Every ax* method goes over the one axPerform message.
-    const sendAxPerform = <T>(
-      action: string,
-      params: Record<string, unknown>,
-      transform: (message: SignalingMessage) => T,
-      timeoutMs = axPerformTimeoutMs,
-    ): Promise<T> => send('axPerform', { action, ...params }, transform, timeoutMs);
-    const sendAxAction = (action: string, params: Record<string, unknown>) =>
-      sendAxPerform(
-        action,
-        params,
-        (msg): MacosAxResult => (msg['element'] ? { element: msg['element'] } : {}),
-      );
-
-    const filesUrl = (path: string, extra = '') =>
-      `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
-    const checked = async (response: Response, what: string) => {
-      if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
-      return response;
-    };
+    const { methods: accessibility, sendAxAction } = desktopAccessibility<
+      MacosElementTreeNode,
+      MacosAxStandardAction,
+      MacosAxWindowState
+    >(send);
 
     return {
       ...commands,
-
-      enableSsh(publicKey: string): Promise<MacosSshAccess> {
-        return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
-      },
-
-      run: createBuildRun({ apiUrl, token, log }),
-
-      async sync(localFolder, options = {}) {
-        const destination = (options.destination ?? nodePath.basename(nodePath.resolve(localFolder))).replace(
-          /\/+$/,
-          '',
-        );
-        const rootName = nodePath.posix.basename(destination);
-        if (!destination || rootName === '~' || rootName === '.' || rootName === '..') {
-          throw new Error(
-            `destination "${options.destination}" must name a folder of its own, such as ~/app`,
-          );
-        }
-        // One cache per local folder and destination, so two destinations never share a basis.
-        const { cacheKey, basisCacheDir } = deriveBasisCache(localFolder, options.basisCacheDir);
-        // A folder of its own under the cache for each destination, given or default: a basis
-        // describes what one guest folder holds, so two destinations never share one.
-        const scoped = nodePath.join(
-          basisCacheDir,
-          createHash('sha1').update(destination).digest('hex').slice(0, 8),
-        );
-        const result = await syncFolderImpl(localFolder, {
-          apiUrl,
-          token,
-          udid: cacheKey,
-          install: false,
-          launchMode: 'None',
-          url: `${apiUrl}/folder-sync?${new URLSearchParams({ path: destination }).toString()}`,
-          rootName,
-          ignoreFn: await createIgnoreFn(localFolder, {
-            // The whole cache, every destination's folder in it, stays out of the walk.
-            basisCacheDir,
-            log,
-            xcodeDefaults: false,
-            nestedGitignore: true,
-            ...(options.ignore ? { additional: options.ignore } : {}),
-            ...(options.include ? { include: options.include } : {}),
-          }),
-          basisCacheDir: scoped,
-          watch: options.watch ?? false,
-          log,
-          syncSymlinks: true,
-          ...(options.onSyncComplete ? { onSyncComplete: options.onSyncComplete } : {}),
-        });
-        return {
-          destination,
-          ...(result.bytesSent !== undefined ? { bytesSent: result.bytesSent } : {}),
-          ...(result.stopWatching ? { stopWatching: result.stopWatching } : {}),
-        };
-      },
-
-      pushFile(localPath, remotePath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        return pushLocalFile(filesUrl(remotePath), token, localPath, true);
-      },
-
-      async pull(remotePath, localPath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        const target = await pullTarget(remotePath, localPath);
-        return pullToLocalPath(filesUrl(remotePath, pullQuery()), token, remotePath, target);
-      },
+      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
+      ...accessibility,
 
       async listSimulators() {
         const response = await nodeProxyTransport.fetch(`${apiUrl}/simulators`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        await checked(response as unknown as Response, 'Listing of simulators');
+        if (!response.ok) {
+          throw new Error(`Listing of simulators failed: ${response.status} ${await response.text()}`);
+        }
         return (await response.json()) as MacosSimulator[];
       },
 
@@ -1326,45 +1139,15 @@ class MacosInstancesHelpers extends MacosInstances {
         };
       },
 
-      simulatorStreamUrl(udid) {
-        const url = new URL(`${apiUrl}/simulators/${encodeURIComponent(udid)}/signaling`);
-        url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
-        return url.toString();
-      },
-
-      async listFiles(path) {
-        const query = path ? `?${new URLSearchParams({ path }).toString()}` : '';
-        const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Listing of '${path ?? '~'}'`);
-        return ((await response.json()) as { entries: MacosFileEntry[] }).entries;
-      },
-
-      async deleteFile(path) {
-        if (!path) throw new Error('path must not be empty');
-        const response = await nodeProxyTransport.fetch(filesUrl(path), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Deletion of '${path}'`);
+      simulatorConnection(udid) {
+        const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(udid)}`;
+        const endpoint = new URL(`${simulatorApiUrl}/signaling`);
+        endpoint.protocol = endpoint.protocol === 'http:' ? 'ws:' : 'wss:';
+        return { apiUrl: simulatorApiUrl, endpointWebSocketUrl: endpoint.toString(), token };
       },
 
       setEgressHeaders(set) {
         return putEgressHeaders(apiUrl, token, set);
-      },
-
-      startPortForward(localPort, remotePort, options) {
-        const url = new URL(apiUrl);
-        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        url.pathname = `${url.pathname.replace(/\/$/, '')}/port-forward`;
-        url.search = '';
-        url.searchParams.set('port', String(remotePort));
-        const { hostname, ...tunnelOptions } = options ?? {};
-        return startTcpTunnel(url.toString(), token, hostname ?? '127.0.0.1', localPort, {
-          mode: 'multiplexed',
-          ...tunnelOptions,
-        });
       },
 
       startTunnel(tunnelOptions) {
@@ -1588,158 +1371,15 @@ class MacosInstancesHelpers extends MacosInstances {
         return restoreOverSignaling(request, onProgress);
       },
 
-      elementTree(point, options) {
-        return readTree(point, options, parseTree);
-      },
-
-      elementTreeRaw(point, options) {
-        return readTree(point, options, (msg) => (msg['json'] as string | undefined) ?? '');
-      },
-
-      readElementTree(point, options) {
-        return readTree(point, options, (msg): MacosElementTreeRead => {
-          const read: MacosElementTreeRead = { tree: parseTree(msg) };
-          if (msg['idle'] !== undefined) read.idle = msg['idle'];
-          return read;
-        });
-      },
-
-      focusedElement() {
-        return send(
-          'focusedElement',
-          {},
-          (msg): MacosFocusedElement => ({
-            element: msg['json'] ? (JSON.parse(msg['json']) as MacosElementTreeNode) : null,
-          }),
-        );
-      },
-
-      tapElement(selector, options) {
-        return send(
-          'tapElement',
-          { selector, ...(options?.activate && { activate: options.activate }) },
-          (msg): MacosTapElementResult => ({
-            ...(msg['elementLabel'] !== undefined && { elementLabel: msg['elementLabel'] }),
-            ...(msg['elementType'] !== undefined && { elementType: msg['elementType'] }),
-            ...(msg['method'] !== undefined && { method: msg['method'] }),
-          }),
-          options?.timeoutMs ?? TAP_ELEMENT_TIMEOUT_MS,
-        );
-      },
-
-      incrementElement(selector) {
-        return send('incrementElement', { selector }, elementResult);
-      },
-
-      decrementElement(selector) {
-        return send('decrementElement', { selector }, elementResult);
-      },
-
-      setElementValue(text, selector) {
-        // Without a selector the instance targets the focused element.
-        return send('setElementValue', { text, ...(selector && { selector }) }, elementResult);
-      },
-
-      axAction(selector, action) {
-        return sendAxAction(action, { selector });
-      },
-      axPress: (selector) => sendAxAction('press', { selector }),
-      axIncrement: (selector) => sendAxAction('increment', { selector }),
-      axDecrement: (selector) => sendAxAction('decrement', { selector }),
+      // Apple's actions with no counterpart on Windows.
       axConfirm: (selector) => sendAxAction('confirm', { selector }),
       axCancel: (selector) => sendAxAction('cancel', { selector }),
-      axRaise: (selector) => sendAxAction('raise', { selector }),
-      axShowMenu: (selector) => sendAxAction('showMenu', { selector }),
       axPick: (selector) => sendAxAction('pick', { selector }),
-      axScrollToVisible: (selector) => sendAxAction('scrollToVisible', { selector }),
       axShowAlternateUI: (selector) => sendAxAction('showAlternateUI', { selector }),
       axShowDefaultUI: (selector) => sendAxAction('showDefaultUI', { selector }),
 
       axCustom(selector, name) {
         return sendAxAction('custom', { selector, name });
-      },
-
-      axFocus(selector) {
-        return sendAxAction('focus', { selector });
-      },
-
-      axSelect(selector, selected) {
-        return sendAxAction('select', { selector, ...(selected !== undefined && { selected }) });
-      },
-
-      axExpand(selector) {
-        return sendAxAction('expand', { selector });
-      },
-
-      axCollapse(selector) {
-        return sendAxAction('collapse', { selector });
-      },
-
-      axSelectText(range, selector) {
-        // Without a selector the instance targets the focused element.
-        return sendAxAction('selectText', {
-          ...(selector && { selector }),
-          location: range.location,
-          length: range.length,
-        });
-      },
-
-      axReplaceText(text, selector) {
-        return sendAxAction('replaceText', { ...(selector && { selector }), text });
-      },
-
-      axSetFrame(selector, frame) {
-        const { x, y, width, height } = frame;
-        return sendAxAction('setFrame', { selector, frame: { x, y, width, height } });
-      },
-
-      axSetWindowState(selector, state) {
-        return sendAxAction('setWindowState', { selector, state });
-      },
-
-      axFindText(text, options) {
-        return sendAxPerform(
-          'findText',
-          {
-            ...(options?.selector && { selector: options.selector }),
-            text,
-            ...(options?.ignoreCase !== undefined && { ignoreCase: options.ignoreCase }),
-          },
-          (msg) => (msg['ranges'] as MacosAxTextRange[] | undefined) ?? [],
-        );
-      },
-
-      axSelectMenuItem(path, options) {
-        return sendAxPerform(
-          'selectMenuItem',
-          { path, ...(options?.bundleId && { bundleId: options.bundleId }) },
-          (msg): MacosAxMenuSelection => ({
-            path: (msg['path'] as string[] | undefined) ?? path,
-            ...(msg['shortcut'] && { shortcut: msg['shortcut'] }),
-          }),
-        );
-      },
-
-      axListMenuItems(options) {
-        return sendAxPerform(
-          'listMenuItems',
-          {
-            ...(options?.path && { path: options.path }),
-            ...(options?.bundleId && { bundleId: options.bundleId }),
-          },
-          (msg) => (msg['menu'] as MacosAxMenuItem[] | undefined) ?? [],
-        );
-      },
-
-      axWaitForElement(selector, options) {
-        const timeoutMs = options?.timeoutMs ?? axWaitTimeoutMs;
-        return sendAxPerform(
-          'waitForElement',
-          { selector, ...(options?.gone && { gone: true }), timeoutMs },
-          (msg) => (msg['element'] as MacosElementTreeNode | null | undefined) ?? null,
-          // The instance waits before it answers, so the request waits for it too.
-          axPerformTimeoutMs + timeoutMs,
-        );
       },
     };
   }
@@ -1752,13 +1392,6 @@ const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
-const elementTreeTimeoutMs = 30_000;
-const axPerformTimeoutMs = 30_000;
-const axWaitTimeoutMs = 10_000;
-
-const elementResult = (msg: SignalingMessage): MacosElementResult =>
-  msg['elementLabel'] !== undefined ? { elementLabel: msg['elementLabel'] } : {};
-
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 
 // The API takes no egress headers, so create sends them to the ready instance itself.

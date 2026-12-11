@@ -16,15 +16,9 @@ import type {
   RemoteControlConnectionState,
   MicrophoneState,
   CameraStreamStats,
-  GuestSimulator,
 } from '../core/stream-types';
-export type {
-  RemoteControlConnectionState,
-  MicrophoneState,
-  CameraStreamStats,
-  GuestSimulator,
-} from '../core/stream-types';
-export { withAuthenticationToken, guestSimulatorStreamUrl } from '../core/stream-utils';
+export type { RemoteControlConnectionState, MicrophoneState, CameraStreamStats } from '../core/stream-types';
+export { withAuthenticationToken } from '../core/stream-utils';
 import React, {
   useCallback,
   useEffect,
@@ -286,14 +280,6 @@ export interface RemoteControlProps {
    * Android instances have no camera-injector path and stay silent.
    */
   onCameraDemandChange?: (active: boolean, granted?: boolean, camera?: CameraCaptureInfo) => void;
-
-  /**
-   * macOS instances only: fires with the iOS simulators booted inside the instance when the
-   * component connects, and again whenever one boots or shuts down. Each one streams into its
-   * own `RemoteControl` at `guestSimulatorStreamUrl(url, simulator.udid)` with the same token,
-   * which needs full control of the instance.
-   */
-  onSimulatorsChange?: (simulators: GuestSimulator[]) => void;
 
   /**
    * Periodically (~1Hz) fires with a snapshot of the outbound
@@ -606,7 +592,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       androidElementTreeOptions,
       onCameraDemandChange,
       onCameraStats,
-      onSimulatorsChange,
       onTrace,
       microphoneEnabled = false,
       onMicrophoneStateChange,
@@ -1318,15 +1303,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       scale: ctx.actualWidth > 0 ? ctx.videoWidth / ctx.actualWidth : 1,
     });
 
-    // A desktop guest draws its own cursor on the screen, so the page's pointer hides there while
-    // it drives the guest, and shows everywhere else and in every other state.
+    // Windows draws its cursor into the frames it streams, so the page's pointer hides over its
+    // screen while it drives the guest, and shows everywhere else and in every other state. A macOS
+    // guest's cursor is a hardware cursor that its stream leaves out, so the page's pointer stays.
     const updatePagePointer = (event: React.MouseEvent, ctx: VideoMappingContext | null) => {
       const container = containerRef.current;
       if (!container) return;
       let hidden = false;
       if (
         ctx &&
-        desktop &&
+        platform === 'windows' &&
         !watchOnly &&
         inspectMode !== true &&
         event.type !== 'mouseleave' &&
@@ -2005,7 +1991,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onCameraDemandChange,
       onCameraStats,
       onMicrophoneStateChange,
-      onSimulatorsChange,
       onTrace,
       onTerminated,
       onConnectionStateChange,
@@ -2018,7 +2003,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onCameraDemandChange,
       onCameraStats,
       onMicrophoneStateChange,
-      onSimulatorsChange,
       onTrace,
       onTerminated,
       onConnectionStateChange,
@@ -2079,7 +2063,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraDemandChange: (...args) => callbacksRef.current.onCameraDemandChange?.(...args),
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
-        onSimulatorsChange: (...args) => callbacksRef.current.onSimulatorsChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),

@@ -77,9 +77,43 @@ test('Windows instances use their own routes, query params and conditional updat
 describe('Windows client', () => {
   let server: import('http').Server;
   let signaling: import('ws').WebSocketServer;
+  let portForward: import('ws').WebSocketServer;
   let apiUrl: string;
+  const forwards: Array<{ url: string; auth?: string }> = [];
   const requests: Array<{ method: string; path: string; auth?: string; body: unknown }> = [];
   const signals: Array<Record<string, unknown>> = [];
+
+  // Notepad as the instance's UI Automation tree has it.
+  const editor = {
+    type: 'Document',
+    role: 'Document',
+    role_description: 'document',
+    AXLabel: 'Text Editor',
+    AXUniqueId: '15',
+    className: 'Edit',
+    enabled: true,
+    focused: true,
+    pid: 4140,
+    actions: ['setValue'],
+    frame: { x: 58, y: 101, width: 684, height: 400 },
+    AXFrame: '{{58.0, 101.0}, {684.0, 400.0}}',
+    children: [],
+  };
+  const notepad = {
+    type: 'Window',
+    role: 'Window',
+    role_description: 'window',
+    title: 'Untitled - Notepad',
+    AXLabel: 'Untitled - Notepad',
+    className: 'Notepad',
+    maximized: true,
+    enabled: true,
+    pid: 4140,
+    actions: ['raise', 'setWindowState'],
+    frame: { x: 0, y: 0, width: 1280, height: 760 },
+    AXFrame: '{{0.0, 0.0}, {1280.0, 760.0}}',
+    children: [editor],
+  };
 
   // Replies to a signaling command with the fields the instance answers it with.
   const reply = (ws: import('ws').WebSocket, msg: Record<string, any>) => {
@@ -87,6 +121,8 @@ describe('Windows client', () => {
       ws.send(JSON.stringify({ type: `${msg['type']}Result`, ...m }));
     const id = msg['id'];
     switch (msg['type']) {
+      case 'enableSsh':
+        return send({ id, user: 'limrun', port: 22 });
       case 'appInstallation':
         // An installer that added no app the guest can list answers an empty ID.
         return send({
@@ -94,6 +130,15 @@ describe('Windows client', () => {
           url: msg['url'],
           bundleId: msg['url'].endsWith('driver.msi') ? '' : 'C:\\App\\app.exe',
         });
+      case 'elementTree':
+        return send({ id, json: JSON.stringify([notepad]) });
+      case 'focusedElement':
+        return send({ id, json: JSON.stringify(editor) });
+      case 'axPerform':
+        if (msg['action'] === 'findText') return send({ id, ranges: [{ location: 6, length: 4 }] });
+        if (msg['action'] === 'listMenuItems')
+          return send({ id, menu: [{ title: 'Word Wrap', enabled: true, checked: true, children: [] }] });
+        return send({ id, element: editor });
       default:
         return send({ id });
     }
@@ -118,7 +163,17 @@ describe('Windows client', () => {
           ...(req.headers.authorization && { auth: req.headers.authorization }),
           body,
         });
-        if (req.url === '/agent/exec' && (body as { command: string }).command === 'exit 3') {
+        if (req.url === '/exec') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ execId: 'run-1' }));
+        } else if (req.url!.startsWith('/exec/run-1/events')) {
+          res.setHeader('Content-Type', 'text/event-stream');
+          res.end(
+            'id: 0\nevent: command\ndata: Get-Date\n\n' +
+              'id: 1\nevent: stdout\ndata: Friday\n\n' +
+              'id: 2\nevent: exitCode\ndata: 0\n\n',
+          );
+        } else if (req.url === '/agent/exec' && (body as { command: string }).command === 'exit 3') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ exitCode: 3, stdout: 'out\r\n', stderr: '' }));
         } else if (req.url === '/agent/exec') {
@@ -134,7 +189,29 @@ describe('Windows client', () => {
         }
       });
     });
-    signaling = new WebSocketServer({ server, path: '/signaling' });
+    // One server answers both WebSocket routes, as the instance does.
+    signaling = new WebSocketServer({ noServer: true });
+    portForward = new WebSocketServer({ noServer: true });
+    server.on('upgrade', (req, socket, head) => {
+      const route = new URL(req.url!, 'http://guest').pathname;
+      const wss = { '/signaling': signaling, '/port-forward': portForward }[route];
+      if (!wss) {
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    });
+    // The instance's side of a multiplexed port forward: frames of a 4-byte connection ID and its
+    // bytes, answered here in upper case so the test sees each round trip.
+    portForward.on('connection', (ws, req: import('http').IncomingMessage) => {
+      forwards.push({ url: req.url!, ...(req.headers.authorization && { auth: req.headers.authorization }) });
+      ws.on('message', (data: Buffer) => {
+        if (data.length > 4)
+          ws.send(
+            Buffer.concat([data.subarray(0, 4), Buffer.from(data.subarray(4).toString().toUpperCase())]),
+          );
+      });
+    });
     signaling.on('connection', (ws) => {
       ws.on('message', (data) => {
         const msg = JSON.parse(data.toString()) as Record<string, any>;
@@ -147,8 +224,9 @@ describe('Windows client', () => {
   });
 
   afterAll(async () => {
-    for (const client of signaling.clients) client.terminate();
+    for (const client of [...signaling.clients, ...portForward.clients]) client.terminate();
     await new Promise<void>((resolve) => signaling.close(() => resolve()));
+    await new Promise<void>((resolve) => portForward.close(() => resolve()));
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -235,5 +313,87 @@ describe('Windows client', () => {
       win.disconnect();
     }
     expect(win.getConnectionState()).toBe('disconnected');
+  });
+
+  test('reads and acts on UI Automation elements with the macOS commands and field names', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(await win.elementTree(undefined, { visibleOnly: true })).toEqual([notepad]);
+      expect(await win.focusedElement()).toEqual({ element: editor });
+      expect(await win.axSetWindowState({ titleContains: 'Notepad' }, 'maximized')).toEqual({
+        element: editor,
+      });
+      expect(await win.axFindText('from')).toEqual([{ location: 6, length: 4 }]);
+      expect(await win.axListMenuItems({ bundleId: 'C:\\Windows\\notepad.exe', path: ['Format'] })).toEqual([
+        { title: 'Word Wrap', enabled: true, checked: true, children: [] },
+      ]);
+      await win.axShowMenu({ AXUniqueId: '15' });
+
+      expect(sent()).toEqual([
+        { type: 'elementTree', visibleOnly: true },
+        { type: 'focusedElement' },
+        {
+          type: 'axPerform',
+          action: 'setWindowState',
+          selector: { titleContains: 'Notepad' },
+          state: 'maximized',
+        },
+        { type: 'axPerform', action: 'findText', text: 'from' },
+        {
+          type: 'axPerform',
+          action: 'listMenuItems',
+          path: ['Format'],
+          bundleId: 'C:\\Windows\\notepad.exe',
+        },
+        { type: 'axPerform', action: 'showMenu', selector: { AXUniqueId: '15' } },
+      ]);
+    } finally {
+      win.disconnect();
+    }
+  });
+
+  test('streams a run, enables SSH and forwards a local port into the guest', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    requests.length = 0;
+    signals.length = 0;
+    forwards.length = 0;
+    let tunnel: Awaited<ReturnType<typeof win.startPortForward>> | undefined;
+    try {
+      const lines: string[] = [];
+      const proc = win.run('Get-Date', { cwd: 'C:\\work', env: ['A=b'], timeoutSeconds: 30 });
+      proc.stdout.on('data', (line: string) => lines.push(line));
+      expect((await proc).exitCode).toBe(0);
+      expect(lines).toEqual(['Friday']);
+      const run = requests.find((r) => r.path === '/exec')!;
+      expect(run.auth).toBe('Bearer control');
+      expect(run.body).toEqual({
+        command: 'run',
+        commandLine: 'Get-Date',
+        cwd: 'C:\\work',
+        env: ['A=b'],
+        timeoutSeconds: 30,
+      });
+
+      expect(await win.enableSsh('ssh-ed25519 AAAA test')).toEqual({ user: 'limrun', port: 22 });
+      expect(sent()).toEqual([{ type: 'enableSsh', publicKey: 'ssh-ed25519 AAAA test' }]);
+
+      tunnel = await win.startPortForward(0, 22);
+      const net = await import('net');
+      const socket = net.connect({ host: '127.0.0.1', port: tunnel.address.port });
+      const reply = await new Promise<string>((resolve, reject) => {
+        socket.once('error', reject);
+        socket.once('connect', () => socket.write('ssh-2.0'));
+        socket.once('data', (data) => resolve(data.toString()));
+      });
+      socket.destroy();
+      expect(reply).toBe('SSH-2.0');
+      expect(forwards).toEqual([{ url: '/port-forward?port=22&mode=multiplexed', auth: 'Bearer control' }]);
+    } finally {
+      tunnel?.close();
+      win.disconnect();
+    }
   });
 });

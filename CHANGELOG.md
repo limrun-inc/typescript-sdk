@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.93.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.92.0...v0.93.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** stream Android foldables on one track with their own frame ([#911](https://github.com/limrun-inc/typescript-sdk/issues/911)) ([f482050](https://github.com/limrun-inc/typescript-sdk/commit/f482050438f0035d1ef311c32c351ec8580aa564))
+* **windows:** read and act on elements through UI Automation ([45dd03d](https://github.com/limrun-inc/typescript-sdk/commit/45dd03d87d9ef0357624cd43da9f76737e85875f))
+* **windows:** run, files, folder sync, port forwarding and SSH in the Windows client ([4aced94](https://github.com/limrun-inc/typescript-sdk/commit/4aced94d6623cf9d17e9e06d496d1fab89216ba8))
+
+
+### Bug Fixes
+
+* **ai-sdk:** accept @limrun/api 0.92 ([#909](https://github.com/limrun-inc/typescript-sdk/issues/909)) ([0ba4c03](https://github.com/limrun-inc/typescript-sdk/commit/0ba4c032ec1f7fc91ac50b8317a8940160250f60))
+* **cli:** add lim ios perf-stacks and perf-memory ([4a14c16](https://github.com/limrun-inc/typescript-sdk/commit/4a14c16fe81aef1b879c3f7e5156187c79aefe6d))
+* **cli:** tell a deleted instance from an older runtime in perf-stacks and perf-memory ([78fb3e4](https://github.com/limrun-inc/typescript-sdk/commit/78fb3e42074aa17454968b1c924e00abd47c86fb))
+* **ui:** keep the page's pointer over a macOS guest's screen, release 0.24.1 ([#915](https://github.com/limrun-inc/typescript-sdk/issues/915)) ([5672e4b](https://github.com/limrun-inc/typescript-sdk/commit/5672e4be2b45f9344af570639f34c99919726b89))
+
+
+### Chores
+
+* **cli:** release 0.76.0 with SDK 0.92.0 ([#908](https://github.com/limrun-inc/typescript-sdk/issues/908)) ([0be767e](https://github.com/limrun-inc/typescript-sdk/commit/0be767e6a94ee7723ffea6d8f8569d109dad9473))
+* release @limrun/ui 0.24.0 ([#912](https://github.com/limrun-inc/typescript-sdk/issues/912)) ([9bcb4ee](https://github.com/limrun-inc/typescript-sdk/commit/9bcb4eee7aa1bdc71a85d4c013f06548b54a16c3))
+
+
+### Documentation
+
+* **windows:** an element's role description can be absent; values match as text ([bab0cbb](https://github.com/limrun-inc/typescript-sdk/commit/bab0cbb2a815c413e49987b0bbc4a7cece0a09f9))
+* **windows:** say the guest refuses drive-relative and rooted paths ([5c5c022](https://github.com/limrun-inc/typescript-sdk/commit/5c5c0223d80e6c38813e4c985fd0a55984917a55))
+
 ## [0.92.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.91.0...v0.92.0) (2026-12-10)
 
 

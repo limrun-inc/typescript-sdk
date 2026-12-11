@@ -1286,17 +1286,31 @@ To hand one instance to an agent without an API key, pin it with
 `lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
 `LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
 
-Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line,
-or a cmd one with `--shell cmd`, and prints the output once the command ends. Name an app by its executable's path,
-a packaged app's AppUserModelID, or its name:
+Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line
+and streams its output as it arrives; Ctrl-C ends it. Guest paths are absolute, such as `C:\work\app`, or relative to
+the user's profile folder. Name an app by its executable's path, a packaged app's AppUserModelID, or its name:
 
 ```bash
 lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
-lim windows run --shell cmd -- 'dir C:\Users'
+lim windows run --cwd 'C:\work\app' --env CI=1 -- dotnet build
 lim windows list-apps                               # List the guest's apps, with a PID for running ones
 lim windows launch-app 'C:\Windows\notepad.exe'
 lim windows terminate-app 'C:\Windows\notepad.exe'
 lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
+```
+
+Move files and folders in and out, reach the guest's servers through localhost, and log in over SSH. `sync`
+sends only what changed after the first sync, and `--watch` keeps sending changes; `forward` and `ssh` run in the
+background and print the PID to stop:
+
+```bash
+lim windows sync ./MyApp --destination 'C:\work\MyApp' --watch
+lim windows push-file ./config.json 'C:\work\MyApp\config.json'
+lim windows pull 'C:\work\MyApp\bin' ./bin
+lim windows ls 'C:\work'
+lim windows delete-file 'C:\work\MyApp\obj'
+lim windows forward 8080:3000                       # localhost:8080 reaches the guest's port 3000
+lim windows ssh 2222                                # Prints the ssh command to run
 ```
 
 Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
@@ -1317,6 +1331,22 @@ lim windows press-key r --modifier meta    # meta is the Windows key
 lim windows scroll down --amount 600 --coordinate 640,400
 lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
+
+Drive apps by element through Windows UI Automation, with the selector flags of `lim macos ax`: `--ax-unique-id`
+matches an element's AutomationId, `--ax-label` its Name, and `--type` its control type, such as `Button` or `Edit`.
+`ax tree` reads the windows in front, elevated ones included:
+
+```bash
+lim windows ax tree --visible-only --json
+lim windows ax tap --ax-unique-id num1Button          # Click its center; --activate ax presses it without the mouse
+lim windows ax set-value "hello" --ax-label "Text Editor"
+lim windows ax menu Format "Word Wrap"                # Open each menu and press the item
+lim windows ax window-state maximized --type Window --title-contains Notepad
+lim windows ax wait-for --type Window --title Font --timeout 10
+```
+
+Listing a menu bar with `ax menu` opens each menu and closes it again, as Windows builds a submenu only while it is
+open. `ax find-text` and `ax replace-text` refuse password fields.
 
 **Flags for `windows create`:**
 

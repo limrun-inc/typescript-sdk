@@ -1,12 +1,12 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../../base-command';
 import { describeAxResult } from '../../../lib/ax-result';
-import { macosIdFlag } from '../../../lib/macos-ax';
+import { desktopIdFlag } from '../../../lib/desktop-platform';
 import {
-  macosSelectorFlags,
-  macosSelectorFromFlags,
+  desktopSelectorFlags,
   missingSelectorMessage,
-} from '../../../lib/macos-selector-flags';
+  selectorFromFlags,
+} from '../../../lib/desktop-selector-flags';
 
 export default class MacosAxCustomAction extends BaseCommand {
   static summary = "Perform an app's own accessibility action on a macOS element";
@@ -26,14 +26,14 @@ export default class MacosAxCustomAction extends BaseCommand {
 
   static flags = {
     ...BaseCommand.baseFlags,
-    id: macosIdFlag,
-    ...macosSelectorFlags,
+    id: desktopIdFlag('macos'),
+    ...desktopSelectorFlags('macos'),
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosAxCustomAction);
     this.setParsedFlags(flags);
-    const selector = macosSelectorFromFlags(flags);
+    const selector = selectorFromFlags(flags);
     if (Object.keys(selector).length === 0) this.error(missingSelectorMessage);
 
     await this.withAuth(async () => {

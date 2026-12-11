@@ -3,12 +3,7 @@ import type { AndroidElementTreeOptions, AxStatus } from './ax-fetcher';
 import type { CameraCaptureInfo } from './camera';
 import type { DuoState } from './duo';
 import type { PlaybackStats } from './playback-stats';
-import type {
-  CameraStreamStats,
-  GuestSimulator,
-  MicrophoneState,
-  RemoteControlConnectionState,
-} from './stream-types';
+import type { CameraStreamStats, MicrophoneState, RemoteControlConnectionState } from './stream-types';
 import type { DevicePlatform } from './stream-utils';
 
 export type StreamDisplay = 'primary' | 'inner';
@@ -56,8 +51,6 @@ export interface DeviceStreamLiveOptions {
   onCameraDemandChange?: (active: boolean, granted?: boolean, camera?: CameraCaptureInfo) => void;
   onCameraStats?: (stats: CameraStreamStats | null) => void;
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
-  /** macOS only: the iOS simulators booted inside the instance, on connect and on every change. */
-  onSimulatorsChange?: (simulators: GuestSimulator[]) => void;
   /**
    * False asks the device to send its speaker output, which
    * elements passed to `attachAudio` play in sync with the screen. Defaults to
