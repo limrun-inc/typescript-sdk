@@ -1,10 +1,6 @@
 import { LogStream } from '../log-stream';
 import { assetSourceFields, type AssetSource } from '../internal/asset-source';
-import {
-  type ConnectionState,
-  type ConnectionStateCallback,
-  type SignalingMessage,
-} from '../internal/signaling-transport';
+import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { instanceToken } from '../instance-token';
 import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
@@ -17,12 +13,7 @@ import {
   type DesktopPoint,
 } from './desktop-client-shared';
 import { MacosInstances, type MacosInstance, type MacosInstanceCreateParams } from './macos-instances';
-import {
-  TAP_ELEMENT_TIMEOUT_MS,
-  type AccessibilityPoint,
-  type AccessibilitySelector,
-  type ElementTreeFrame,
-} from '../ios-client';
+import { type AccessibilityPoint, type AccessibilitySelector, type ElementTreeFrame } from '../ios-client';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -57,6 +48,25 @@ import {
   type DesktopSyncOptions,
   type DesktopSyncResult,
 } from './desktop-guest-api';
+import {
+  desktopAccessibility,
+  type DesktopAxFindTextOptions,
+  type DesktopAxFrame,
+  type DesktopAxListMenuItemsOptions,
+  type DesktopAxMenuItem,
+  type DesktopAxMenuOptions,
+  type DesktopAxMenuSelection,
+  type DesktopAxResult,
+  type DesktopAxTextRange,
+  type DesktopAxWaitOptions,
+  type DesktopElementResult,
+  type DesktopElementTreeOptions,
+  type DesktopElementTreeRead,
+  type DesktopFocusedElement,
+  type DesktopTapElementActivation,
+  type DesktopTapElementOptions,
+  type DesktopTapElementResult,
+} from './desktop-accessibility';
 import { LimrunError } from '../core/error';
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
@@ -254,54 +264,27 @@ export interface MacosElementTreeNode {
 export type MacosElementTree = MacosElementTreeNode[];
 
 /** Options of {@link MacosClient.elementTree} and its variants. */
-export interface MacosElementTreeOptions {
-  /** Skip branches whose nonempty frames fall outside the display. Full-tree reads only. Defaults to false. */
-  visibleOnly?: boolean;
-  /**
-   * Wait up to this many milliseconds, at most 30000, for the screen to settle before answering:
-   * until two reads in a row match and the screen stops animating. {@link MacosElementTreeRead.idle}
-   * says whether it settled in time.
-   */
-  waitForIdleTimeoutMs?: number;
-}
+export type MacosElementTreeOptions = DesktopElementTreeOptions;
 
 /** An element tree together with what the instance reports about the screen around it. */
-export interface MacosElementTreeRead {
-  tree: MacosElementTree;
-  /** Whether the screen settled in time. Present only when `waitForIdleTimeoutMs` was set. */
-  idle?: boolean;
-}
+export type MacosElementTreeRead = DesktopElementTreeRead<MacosElementTreeNode>;
 
 /** Where typed text would go. */
-export interface MacosFocusedElement {
-  /** The element with keyboard focus, without its children, or `null` when none has it. */
-  element: MacosElementTreeNode | null;
-}
+export type MacosFocusedElement = DesktopFocusedElement<MacosElementTreeNode>;
 
 /**
  * How {@link MacosClient.tapElement} activates the matched element. `click` (the default) scrolls
  * the element into view when it can and clicks its center with the mouse; `ax` performs an
  * Accessibility press without moving the mouse.
  */
-export type MacosTapElementActivation = 'click' | 'ax';
+export type MacosTapElementActivation = DesktopTapElementActivation;
 
-export interface MacosTapElementOptions {
-  activate?: MacosTapElementActivation;
-  /** Timeout in milliseconds, default 90 seconds, as on iOS: scrolling into view can take long. */
-  timeoutMs?: number;
-}
+export type MacosTapElementOptions = DesktopTapElementOptions;
 
-export interface MacosTapElementResult {
-  elementLabel?: string;
-  elementType?: string;
-  /** The activation that ran. */
-  method?: MacosTapElementActivation;
-}
+export type MacosTapElementResult = DesktopTapElementResult;
 
 /** The element an increment, decrement or value change went to. */
-export interface MacosElementResult {
-  elementLabel?: string;
-}
+export type MacosElementResult = DesktopElementResult;
 
 /**
  * Apple's standard Accessibility actions, by the names an element tree node's `actions` lists.
@@ -329,76 +312,34 @@ export type MacosAxStandardAction =
   | 'showDefaultUI';
 
 /** What an Accessibility action or attribute change went to. */
-export interface MacosAxResult {
-  /** The element acted on, without its children, as the instance read it afterwards. */
-  element?: MacosElementTreeNode;
-}
+export type MacosAxResult = DesktopAxResult<MacosElementTreeNode>;
 
 /** A run of text in an element's value, in UTF-16 code units as JavaScript strings count them. */
-export interface MacosAxTextRange {
-  location: number;
-  length: number;
-  /**
-   * Where the text is drawn, in pixels of `screenshot()`, when the app reports it. Set by
-   * {@link MacosClient.axFindText}; {@link MacosClient.axSelectText} ignores it.
-   */
-  frame?: ElementTreeFrame;
-}
+export type MacosAxTextRange = DesktopAxTextRange;
 
-export interface MacosAxFindTextOptions {
-  /** The element whose text to search. Defaults to the focused element. */
-  selector?: AccessibilitySelector;
-  /** Match regardless of case. Defaults to false. */
-  ignoreCase?: boolean;
-}
+export type MacosAxFindTextOptions = DesktopAxFindTextOptions;
 
 /** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
-export interface MacosAxFrame {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type MacosAxFrame = DesktopAxFrame;
 
 /** `minimized` sends the window to the Dock; `normal` restores it from the Dock or full screen. */
 export type MacosAxWindowState = 'minimized' | 'fullScreen' | 'normal';
 
-export interface MacosAxMenuOptions {
-  /** The running app whose menu bar to use. Defaults to the frontmost app. */
-  bundleId?: string;
-}
+/** {@link MacosClient.axSelectMenuItem}'s app: a running app's bundle ID, by default the frontmost app. */
+export type MacosAxMenuOptions = DesktopAxMenuOptions;
 
-export interface MacosAxListMenuItemsOptions extends MacosAxMenuOptions {
-  /** Titles of the menu to list, such as `['File']`. Defaults to the whole menu bar. */
-  path?: string[];
-}
+export type MacosAxListMenuItemsOptions = DesktopAxListMenuItemsOptions;
 
-/** The menu item {@link MacosClient.axSelectMenuItem} pressed. */
-export interface MacosAxMenuSelection {
-  /** The titles as they matched, such as `['File', 'Export as PDF…']`. */
-  path: string[];
-  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
-  shortcut?: string;
-}
+/** The menu item {@link MacosClient.axSelectMenuItem} pressed, with its shortcut such as `⌘⇧E`. */
+export type MacosAxMenuSelection = DesktopAxMenuSelection;
 
-/** One item of a menu bar. Separators are left out. */
-export interface MacosAxMenuItem {
-  title: string;
-  enabled: boolean;
-  /** Present only when true: a toggle item showing a checkmark, such as View > Show Path Bar when shown. */
-  checked?: boolean;
-  /** The item's keyboard shortcut, such as `⌘⇧E`, when it has one. */
-  shortcut?: string;
-  /** The items of the item's submenu; empty when it has none. */
-  children: MacosAxMenuItem[];
-}
+/**
+ * One item of a menu bar, such as View > Show Path Bar, which shows a checkmark while the path bar
+ * shows. Separators are left out.
+ */
+export type MacosAxMenuItem = DesktopAxMenuItem;
 
-export interface MacosAxWaitOptions {
-  /** Wait until no element matches, instead of until one does. Defaults to false. */
-  gone?: boolean;
-  /** How long the instance waits, in milliseconds, from 0 to 60000. Defaults to 10000. */
-  timeoutMs?: number;
-}
+export type MacosAxWaitOptions = DesktopAxWaitOptions;
 
 export interface MacosStreamHandlers<T> {
   onEntry: (entry: T) => void;
@@ -1110,44 +1051,16 @@ class MacosInstancesHelpers extends MacosInstances {
         options?.timeoutMs ?? installAppTimeoutMs,
       );
 
-    const readTree = <T>(
-      point: AccessibilityPoint | undefined,
-      options: MacosElementTreeOptions = {},
-      transform: (message: SignalingMessage) => T,
-    ): Promise<T> =>
-      send(
-        'elementTree',
-        {
-          ...(point && { point: { x: point.x, y: point.y } }),
-          ...(options.visibleOnly !== undefined && { visibleOnly: options.visibleOnly }),
-          ...(options.waitForIdleTimeoutMs !== undefined && {
-            waitForIdleTimeoutMs: options.waitForIdleTimeoutMs,
-          }),
-        },
-        transform,
-        // An idle wait runs on the instance before it answers, so the request waits for it too.
-        elementTreeTimeoutMs + (options.waitForIdleTimeoutMs ?? 0),
-      );
-    const parseTree = (msg: SignalingMessage): MacosElementTree =>
-      JSON.parse((msg['json'] as string | undefined) || '[]');
-
-    // Every ax* method goes over the one axPerform message.
-    const sendAxPerform = <T>(
-      action: string,
-      params: Record<string, unknown>,
-      transform: (message: SignalingMessage) => T,
-      timeoutMs = axPerformTimeoutMs,
-    ): Promise<T> => send('axPerform', { action, ...params }, transform, timeoutMs);
-    const sendAxAction = (action: string, params: Record<string, unknown>) =>
-      sendAxPerform(
-        action,
-        params,
-        (msg): MacosAxResult => (msg['element'] ? { element: msg['element'] } : {}),
-      );
+    const { methods: accessibility, sendAxAction } = desktopAccessibility<
+      MacosElementTreeNode,
+      MacosAxStandardAction,
+      MacosAxWindowState
+    >(send);
 
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
+      ...accessibility,
 
       setEgressHeaders(set) {
         return putEgressHeaders(apiUrl, token, set);
@@ -1374,158 +1287,15 @@ class MacosInstancesHelpers extends MacosInstances {
         return restoreOverSignaling(request, onProgress);
       },
 
-      elementTree(point, options) {
-        return readTree(point, options, parseTree);
-      },
-
-      elementTreeRaw(point, options) {
-        return readTree(point, options, (msg) => (msg['json'] as string | undefined) ?? '');
-      },
-
-      readElementTree(point, options) {
-        return readTree(point, options, (msg): MacosElementTreeRead => {
-          const read: MacosElementTreeRead = { tree: parseTree(msg) };
-          if (msg['idle'] !== undefined) read.idle = msg['idle'];
-          return read;
-        });
-      },
-
-      focusedElement() {
-        return send(
-          'focusedElement',
-          {},
-          (msg): MacosFocusedElement => ({
-            element: msg['json'] ? (JSON.parse(msg['json']) as MacosElementTreeNode) : null,
-          }),
-        );
-      },
-
-      tapElement(selector, options) {
-        return send(
-          'tapElement',
-          { selector, ...(options?.activate && { activate: options.activate }) },
-          (msg): MacosTapElementResult => ({
-            ...(msg['elementLabel'] !== undefined && { elementLabel: msg['elementLabel'] }),
-            ...(msg['elementType'] !== undefined && { elementType: msg['elementType'] }),
-            ...(msg['method'] !== undefined && { method: msg['method'] }),
-          }),
-          options?.timeoutMs ?? TAP_ELEMENT_TIMEOUT_MS,
-        );
-      },
-
-      incrementElement(selector) {
-        return send('incrementElement', { selector }, elementResult);
-      },
-
-      decrementElement(selector) {
-        return send('decrementElement', { selector }, elementResult);
-      },
-
-      setElementValue(text, selector) {
-        // Without a selector the instance targets the focused element.
-        return send('setElementValue', { text, ...(selector && { selector }) }, elementResult);
-      },
-
-      axAction(selector, action) {
-        return sendAxAction(action, { selector });
-      },
-      axPress: (selector) => sendAxAction('press', { selector }),
-      axIncrement: (selector) => sendAxAction('increment', { selector }),
-      axDecrement: (selector) => sendAxAction('decrement', { selector }),
+      // Apple's actions with no counterpart on Windows.
       axConfirm: (selector) => sendAxAction('confirm', { selector }),
       axCancel: (selector) => sendAxAction('cancel', { selector }),
-      axRaise: (selector) => sendAxAction('raise', { selector }),
-      axShowMenu: (selector) => sendAxAction('showMenu', { selector }),
       axPick: (selector) => sendAxAction('pick', { selector }),
-      axScrollToVisible: (selector) => sendAxAction('scrollToVisible', { selector }),
       axShowAlternateUI: (selector) => sendAxAction('showAlternateUI', { selector }),
       axShowDefaultUI: (selector) => sendAxAction('showDefaultUI', { selector }),
 
       axCustom(selector, name) {
         return sendAxAction('custom', { selector, name });
-      },
-
-      axFocus(selector) {
-        return sendAxAction('focus', { selector });
-      },
-
-      axSelect(selector, selected) {
-        return sendAxAction('select', { selector, ...(selected !== undefined && { selected }) });
-      },
-
-      axExpand(selector) {
-        return sendAxAction('expand', { selector });
-      },
-
-      axCollapse(selector) {
-        return sendAxAction('collapse', { selector });
-      },
-
-      axSelectText(range, selector) {
-        // Without a selector the instance targets the focused element.
-        return sendAxAction('selectText', {
-          ...(selector && { selector }),
-          location: range.location,
-          length: range.length,
-        });
-      },
-
-      axReplaceText(text, selector) {
-        return sendAxAction('replaceText', { ...(selector && { selector }), text });
-      },
-
-      axSetFrame(selector, frame) {
-        const { x, y, width, height } = frame;
-        return sendAxAction('setFrame', { selector, frame: { x, y, width, height } });
-      },
-
-      axSetWindowState(selector, state) {
-        return sendAxAction('setWindowState', { selector, state });
-      },
-
-      axFindText(text, options) {
-        return sendAxPerform(
-          'findText',
-          {
-            ...(options?.selector && { selector: options.selector }),
-            text,
-            ...(options?.ignoreCase !== undefined && { ignoreCase: options.ignoreCase }),
-          },
-          (msg) => (msg['ranges'] as MacosAxTextRange[] | undefined) ?? [],
-        );
-      },
-
-      axSelectMenuItem(path, options) {
-        return sendAxPerform(
-          'selectMenuItem',
-          { path, ...(options?.bundleId && { bundleId: options.bundleId }) },
-          (msg): MacosAxMenuSelection => ({
-            path: (msg['path'] as string[] | undefined) ?? path,
-            ...(msg['shortcut'] && { shortcut: msg['shortcut'] }),
-          }),
-        );
-      },
-
-      axListMenuItems(options) {
-        return sendAxPerform(
-          'listMenuItems',
-          {
-            ...(options?.path && { path: options.path }),
-            ...(options?.bundleId && { bundleId: options.bundleId }),
-          },
-          (msg) => (msg['menu'] as MacosAxMenuItem[] | undefined) ?? [],
-        );
-      },
-
-      axWaitForElement(selector, options) {
-        const timeoutMs = options?.timeoutMs ?? axWaitTimeoutMs;
-        return sendAxPerform(
-          'waitForElement',
-          { selector, ...(options?.gone && { gone: true }), timeoutMs },
-          (msg) => (msg['element'] as MacosElementTreeNode | null | undefined) ?? null,
-          // The instance waits before it answers, so the request waits for it too.
-          axPerformTimeoutMs + timeoutMs,
-        );
       },
     };
   }
@@ -1538,13 +1308,6 @@ const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
-const elementTreeTimeoutMs = 30_000;
-const axPerformTimeoutMs = 30_000;
-const axWaitTimeoutMs = 10_000;
-
-const elementResult = (msg: SignalingMessage): MacosElementResult =>
-  msg['elementLabel'] !== undefined ? { elementLabel: msg['elementLabel'] } : {};
-
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 
 // The API takes no egress headers, so create sends them to the ready instance itself.

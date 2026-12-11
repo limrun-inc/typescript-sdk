@@ -83,6 +83,38 @@ describe('Windows client', () => {
   const requests: Array<{ method: string; path: string; auth?: string; body: unknown }> = [];
   const signals: Array<Record<string, unknown>> = [];
 
+  // Notepad as the instance's UI Automation tree has it.
+  const editor = {
+    type: 'Document',
+    role: 'Document',
+    role_description: 'document',
+    AXLabel: 'Text Editor',
+    AXUniqueId: '15',
+    className: 'Edit',
+    enabled: true,
+    focused: true,
+    pid: 4140,
+    actions: ['setValue'],
+    frame: { x: 58, y: 101, width: 684, height: 400 },
+    AXFrame: '{{58.0, 101.0}, {684.0, 400.0}}',
+    children: [],
+  };
+  const notepad = {
+    type: 'Window',
+    role: 'Window',
+    role_description: 'window',
+    title: 'Untitled - Notepad',
+    AXLabel: 'Untitled - Notepad',
+    className: 'Notepad',
+    maximized: true,
+    enabled: true,
+    pid: 4140,
+    actions: ['raise', 'setWindowState'],
+    frame: { x: 0, y: 0, width: 1280, height: 760 },
+    AXFrame: '{{0.0, 0.0}, {1280.0, 760.0}}',
+    children: [editor],
+  };
+
   // Replies to a signaling command with the fields the instance answers it with.
   const reply = (ws: import('ws').WebSocket, msg: Record<string, any>) => {
     const send = (m: Record<string, unknown>) =>
@@ -98,6 +130,15 @@ describe('Windows client', () => {
           url: msg['url'],
           bundleId: msg['url'].endsWith('driver.msi') ? '' : 'C:\\App\\app.exe',
         });
+      case 'elementTree':
+        return send({ id, json: JSON.stringify([notepad]) });
+      case 'focusedElement':
+        return send({ id, json: JSON.stringify(editor) });
+      case 'axPerform':
+        if (msg['action'] === 'findText') return send({ id, ranges: [{ location: 6, length: 4 }] });
+        if (msg['action'] === 'listMenuItems')
+          return send({ id, menu: [{ title: 'Word Wrap', enabled: true, checked: true, children: [] }] });
+        return send({ id, element: editor });
       default:
         return send({ id });
     }
@@ -272,6 +313,45 @@ describe('Windows client', () => {
       win.disconnect();
     }
     expect(win.getConnectionState()).toBe('disconnected');
+  });
+
+  test('reads and acts on UI Automation elements with the macOS commands and field names', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    signals.length = 0;
+    try {
+      expect(await win.elementTree(undefined, { visibleOnly: true })).toEqual([notepad]);
+      expect(await win.focusedElement()).toEqual({ element: editor });
+      expect(await win.axSetWindowState({ titleContains: 'Notepad' }, 'maximized')).toEqual({
+        element: editor,
+      });
+      expect(await win.axFindText('from')).toEqual([{ location: 6, length: 4 }]);
+      expect(await win.axListMenuItems({ bundleId: 'C:\\Windows\\notepad.exe', path: ['Format'] })).toEqual([
+        { title: 'Word Wrap', enabled: true, checked: true, children: [] },
+      ]);
+      await win.axShowMenu({ AXUniqueId: '15' });
+
+      expect(sent()).toEqual([
+        { type: 'elementTree', visibleOnly: true },
+        { type: 'focusedElement' },
+        {
+          type: 'axPerform',
+          action: 'setWindowState',
+          selector: { titleContains: 'Notepad' },
+          state: 'maximized',
+        },
+        { type: 'axPerform', action: 'findText', text: 'from' },
+        {
+          type: 'axPerform',
+          action: 'listMenuItems',
+          path: ['Format'],
+          bundleId: 'C:\\Windows\\notepad.exe',
+        },
+        { type: 'axPerform', action: 'showMenu', selector: { AXUniqueId: '15' } },
+      ]);
+    } finally {
+      win.disconnect();
+    }
   });
 
   test('streams a run, enables SSH and forwards a local port into the guest', async () => {
