@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { spawn } from 'child_process';
-import { createInstanceClient, Ios, type InstanceClient } from '@limrun/api';
+import Limrun, { createInstanceClient, Ios, type InstanceClient, type MacosClient } from '@limrun/api';
 import { type InstanceType } from './instance-client-factory';
 
 // Unix sockets have a 104-108 byte path limit depending on OS.
@@ -44,9 +44,12 @@ export function stateFile(instanceId: string): string {
 
 // ---------- State ----------
 
+/** The instances a daemon serves: the device types and macOS. */
+export type SessionInstanceType = InstanceType | 'macos';
+
 export interface SessionState {
   instanceId: string;
-  instanceType: InstanceType;
+  instanceType: SessionInstanceType;
   apiUrl: string;
   adbUrl?: string;
   token: string;
@@ -297,6 +300,50 @@ export interface DaemonResponse {
   written?: string;
 }
 
+// ---------- macOS commands ----------
+
+/**
+ * Runs one macOS command. Each takes its MacosClient method's arguments in order, and the names
+ * match the iOS and Android commands that do the same thing.
+ */
+export async function macosCommand(client: MacosClient, command: string, args: unknown[]): Promise<unknown> {
+  switch (command) {
+    case 'screenshot':
+      // Responses are JSON lines, so the JPEG travels as base64, as iOS screenshots do.
+      return { base64: (await client.screenshot()).toString('base64') };
+    case 'tap':
+      return client.tap(...(args as Parameters<MacosClient['tap']>));
+    case 'type':
+      return client.typeText(...(args as Parameters<MacosClient['typeText']>));
+    case 'press-key':
+      return client.pressKey(...(args as Parameters<MacosClient['pressKey']>));
+    case 'scroll':
+      return client.scroll(...(args as Parameters<MacosClient['scroll']>));
+    case 'drag':
+      return client.drag(...(args as Parameters<MacosClient['drag']>));
+    case 'launch-app':
+      return client.launchApp(...(args as Parameters<MacosClient['launchApp']>));
+    case 'terminate-app':
+      return client.terminateApp(...(args as Parameters<MacosClient['terminateApp']>));
+    case 'list-apps':
+      return client.listApps();
+    case 'install-app':
+      return client.installApp(...(args as Parameters<MacosClient['installApp']>));
+    case 'app-log-tail':
+      return client.appLogTail(...(args as Parameters<MacosClient['appLogTail']>));
+    case 'read-element-tree':
+      return client.readElementTree(...(args as Parameters<MacosClient['readElementTree']>));
+    case 'focused-element':
+      return client.focusedElement();
+    case 'tap-element':
+      return client.tapElement(...(args as Parameters<MacosClient['tapElement']>));
+    case 'set-text':
+      return client.setElementValue(...(args as Parameters<MacosClient['setElementValue']>));
+    default:
+      throw new Error(`Unknown command: ${command}`);
+  }
+}
+
 // ---------- Daemon server ----------
 
 /**
@@ -326,12 +373,13 @@ export function startDaemonServer(): void {
     fs.unlinkSync(sock);
   } catch {}
 
-  let instanceClient: (InstanceClient | Ios.InstanceClient) | null = null;
-  let instanceType: InstanceType | null = null;
+  type SessionClient = InstanceClient | Ios.InstanceClient | MacosClient;
+  let instanceClient: SessionClient | null = null;
+  let instanceType: SessionInstanceType | null = null;
   let lastCommandAt = Date.now();
   let idleCheckInterval: NodeJS.Timeout | undefined;
 
-  async function getClient(): Promise<{ type: InstanceType; client: InstanceClient | Ios.InstanceClient }> {
+  async function getClient(): Promise<{ type: SessionInstanceType; client: SessionClient }> {
     if (instanceClient && instanceType) {
       return { type: instanceType, client: instanceClient };
     }
@@ -339,9 +387,16 @@ export function startDaemonServer(): void {
     const state = loadState(instanceId!);
     if (!state) throw new Error('No active session state found.');
 
-    instanceType = state.instanceType as InstanceType;
+    instanceType = state.instanceType;
 
-    if (state.instanceType === 'android') {
+    if (state.instanceType === 'macos') {
+      // createClient authenticates with the instance token alone, so the placeholder key is never sent.
+      instanceClient = await new Limrun({ apiKey: 'unauthenticated' }).macosInstances.createClient({
+        apiUrl: state.apiUrl,
+        token: state.token,
+        logLevel: 'warn',
+      });
+    } else if (state.instanceType === 'android') {
       instanceClient = await createInstanceClient({
         apiUrl: state.apiUrl,
         adbUrl: state.adbUrl,
@@ -423,6 +478,12 @@ export function startDaemonServer(): void {
 
       // All other commands need an instance client
       const { type, client } = await getClient();
+      if (type === 'macos') {
+        const result = await macosCommand(client as MacosClient, command, args);
+        send(socket, { type: 'result', data: result });
+        send(socket, { type: 'done', exitCode: 0 });
+        return;
+      }
 
       let result: unknown;
 

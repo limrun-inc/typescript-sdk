@@ -39,7 +39,12 @@ import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
 import { envInstanceTarget } from './lib/set-instance';
 import { renderTable } from './lib/formatting';
 import { stopDaemon } from './lib/daemon';
-import { detectInstanceType, setSessionAutoStart } from './lib/instance-client-factory';
+import {
+  detectInstanceType,
+  ensureDaemonSession,
+  sendSessionCommand,
+  setSessionAutoStart,
+} from './lib/instance-client-factory';
 import { deleteCreatedInstance } from './lib/instance-cleanup';
 import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
@@ -1830,6 +1835,49 @@ export abstract class BaseCommand extends Command {
   ): Promise<{ id: string; client: MacosClient }> {
     const target = this.resolveMacosTarget(providedId);
     return { id: target.id, client: await this.connectDesktopClient(target, this.client.macosInstances) };
+  }
+
+  /**
+   * Runs a call on the macOS instance a command targets through the background WebSocket daemon,
+   * as iOS and Android commands do, so repeated commands share one connection. `command` names
+   * the daemon's call and `args` are its client method's arguments. Falls back to `direct` on a
+   * fresh client when the daemon is off or cannot start.
+   */
+  protected async runMacosCommand<T>(
+    providedId: string | undefined,
+    command: string,
+    args: unknown[],
+    direct: (client: MacosClient) => Promise<T>,
+    timeoutMs?: number,
+  ): Promise<{ id: string; result: T }> {
+    const target = this.resolveMacosTarget(providedId);
+    if (await ensureDaemonSession(target)) {
+      try {
+        return {
+          id: target.id,
+          result: (await sendSessionCommand(target.id, command, args, timeoutMs)) as T,
+        };
+      } catch (err) {
+        // A daemon an older CLI started does not know newer commands; connect directly instead.
+        if (!(err instanceof Error) || err.message !== `Unknown command: ${command}`) throw err;
+      }
+    }
+    const client = await this.connectDesktopClient(target, this.client.macosInstances);
+    return { id: target.id, result: await direct(client) };
+  }
+
+  /** {@link runMacosCommand} for commands both desktop platforms share; Windows has no daemon. */
+  protected async runPlatformCommand<T>(
+    platform: DesktopPlatform,
+    providedId: string | undefined,
+    command: string,
+    args: unknown[],
+    direct: (client: MacosClient | WindowsClient) => Promise<T>,
+    timeoutMs?: number,
+  ): Promise<{ id: string; result: T }> {
+    if (platform === 'macos') return this.runMacosCommand(providedId, command, args, direct, timeoutMs);
+    const { id, client } = await this.resolveWindowsClient(providedId);
+    return { id, result: await direct(client) };
   }
 
   /** A client for the Windows instance a command targets: --id, or the last one created here. */

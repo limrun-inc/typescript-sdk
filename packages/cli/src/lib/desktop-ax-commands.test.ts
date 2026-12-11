@@ -20,6 +20,7 @@ import {
   renderMenu,
 } from './desktop-ax-commands';
 import MacosAxCustomAction from '../commands/macos/ax/custom-action';
+import { stubRunMacosCommand } from './macos-command-stub';
 
 type Command = { run(): Promise<void> };
 
@@ -73,6 +74,7 @@ function setup<T extends Command>(
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     resolveMacosClient: jest.fn(async () => ({ id: 'macos_test', client })),
+    runMacosCommand: stubRunMacosCommand(client),
     resolveWindowsClient: jest.fn(async () => ({ id: 'windows_test', client })),
     outputResult: jest.fn(),
     outputJson: jest.fn(),
@@ -82,6 +84,7 @@ function setup<T extends Command>(
     outputJson: jest.Mock;
     warn: jest.Mock;
     resolveMacosClient: jest.Mock;
+    runMacosCommand: jest.Mock;
     resolveWindowsClient: jest.Mock;
   };
   return { command, client };
@@ -95,8 +98,11 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ax', (platform) => 
       { 'visible-only': true, 'wait-for-idle-timeout-ms': 500, json: true, id: `${platform}_x` },
     );
     await command.run();
-    const resolve = platform === 'macos' ? command.resolveMacosClient : command.resolveWindowsClient;
-    expect(resolve).toHaveBeenCalledWith(`${platform}_x`);
+    const targeted =
+      platform === 'macos' ?
+        command.runMacosCommand.mock.calls[0][0]
+      : command.resolveWindowsClient.mock.calls[0][0];
+    expect(targeted).toBe(`${platform}_x`);
     expect(client.readElementTree).toHaveBeenCalledWith(undefined, {
       visibleOnly: true,
       waitForIdleTimeoutMs: 500,
