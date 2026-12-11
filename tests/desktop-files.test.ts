@@ -4,6 +4,9 @@ import path from 'path';
 import zlib from 'zlib';
 import * as tarStream from 'tar-stream';
 import Limrun from '@limrun/api';
+import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
+
+type GuestFiles = Pick<MacosClient, 'pushFile' | 'pull' | 'listFiles' | 'deleteFile' | 'sync' | 'disconnect'>;
 
 /** tar builds an archive the way the guest agent writes one: entries relative to the folder. */
 async function tar(
@@ -27,7 +30,21 @@ async function tar(
 const zstd = typeof (zlib as any).createZstdDecompress === 'function';
 const pullQuery = zstd ? 'archive=tar&compression=zstd' : 'archive=tar';
 
-describe('macOS files', () => {
+// macOS and Windows instances serve the same file and folder sync routes, so one guest serves both.
+describe.each([
+  {
+    platform: 'macOS',
+    windows: false,
+    create: (limrun: Limrun, apiUrl: string): Promise<GuestFiles> =>
+      limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' }),
+  },
+  {
+    platform: 'Windows',
+    windows: true,
+    create: (limrun: Limrun, apiUrl: string): Promise<GuestFiles> =>
+      limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' }),
+  },
+])('$platform files', ({ windows, create }) => {
   let server: import('http').Server;
   let signaling: import('ws').WebSocketServer;
   let apiUrl: string;
@@ -112,10 +129,10 @@ describe('macOS files', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  async function client() {
-    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
-    return limrun.macosInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+  function client() {
+    return create(new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' }), apiUrl);
   }
+  const meta = (body: Buffer) => JSON.parse(body.subarray(4, 4 + body.readUInt32BE(0)).toString());
 
   test('pushes compressed, lists and deletes by guest path', async () => {
     const mac = await client();
@@ -207,7 +224,6 @@ describe('macOS files', () => {
         '/folder-sync?path=MyApp',
         '/folder-sync?path=%2FUsers%2Flimrun%2FProjects%2FApp',
       ]);
-      const meta = (body: Buffer) => JSON.parse(body.subarray(4, 4 + body.readUInt32BE(0)).toString());
       const first = meta(requests[0]!.body);
       expect(first.rootName).toBe('MyApp');
       expect(first.install).toBe(false);
@@ -238,6 +254,35 @@ describe('macOS files', () => {
       await expect(mac.sync(local, { destination: '~' })).rejects.toThrow('folder of its own');
     } finally {
       mac.disconnect();
+    }
+  });
+
+  // A Windows guest's paths take either separator, and a drive's root has no name of its own.
+  (windows ? test : test.skip)('reads Windows guest paths by their last name', async () => {
+    const win = await client();
+    try {
+      await expect(win.pull('C:\\Users\\limrun\\Logs\\app.log\\', dir)).resolves.toEqual({
+        path: path.join(dir, 'app.log'),
+        isDirectory: false,
+      });
+      await expect(win.pull('C:\\', dir)).rejects.toThrow('no name');
+
+      const local = path.join(dir, 'MyApp');
+      await fs.mkdir(local);
+      await fs.writeFile(path.join(local, 'main.ps1'), 'Write-Output 1');
+      await win.sync(local, { destination: 'C:\\work\\App\\', basisCacheDir: path.join(dir, 'c1') });
+      await win.sync(local, { destination: '~\\app', basisCacheDir: path.join(dir, 'c2') });
+      await expect(win.sync(local, { destination: 'C:\\' })).rejects.toThrow('folder of its own');
+      await expect(win.sync(local, { destination: '~\\' })).rejects.toThrow('folder of its own');
+
+      expect(requests.map((r) => r.url)).toEqual([
+        `/files?path=C%3A%5CUsers%5Climrun%5CLogs%5Capp.log%5C&${pullQuery}`,
+        '/folder-sync?path=C%3A%5Cwork%5CApp',
+        '/folder-sync?path=%7E%5Capp',
+      ]);
+      expect(requests.slice(1).map((r) => meta(r.body).rootName)).toEqual(['App', 'app']);
+    } finally {
+      win.disconnect();
     }
   });
 });
