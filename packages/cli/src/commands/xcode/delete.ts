@@ -30,7 +30,7 @@ export default class XcodeDelete extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(XcodeDelete);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {

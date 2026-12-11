@@ -21,7 +21,7 @@ export default class XcodeGet extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(XcodeGet);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     if (!requestedId && !loadLastXcodeInstance()) {

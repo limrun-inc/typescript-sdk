@@ -20,7 +20,7 @@ export default class AndroidGet extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AndroidGet);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     if (!requestedId && !loadLastAndroidInstance()) {

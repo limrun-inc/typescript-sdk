@@ -28,11 +28,14 @@ export default class SetApiKey extends BaseCommand {
     const { args, flags } = await this.parse(SetApiKey);
     this.setParsedFlags(flags);
     if (args.apiKey === undefined && process.stdin.isTTY) {
-      this.error('Pipe the API key on stdin, for example: lim set-api-key < key.txt');
+      this.error(`Pipe the API key on stdin, for example: ${this.config.bin} set-api-key < key.txt`);
     }
     const apiKey = (args.apiKey ?? (await readStdin()).toString('utf8')).trim();
     if (!apiKey) {
       this.error('API key cannot be empty.');
+    }
+    if (/[\r\n]/.test(apiKey)) {
+      this.error('API key must be a single line.');
     }
     writeConfig({ [CONFIG_KEYS.apiKey]: apiKey });
     this.info('API key saved.');

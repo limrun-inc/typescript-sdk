@@ -85,7 +85,8 @@ type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 type SnapshotKind = 'xcode' | 'gradle';
 type SnapshotFollowResult = { state: SnapshotState; gone: boolean };
 type CachePublicationFollow =
-  { start: number; result: SnapshotFollowResult } | { start: number; error: unknown };
+  | { start: number; result: SnapshotFollowResult }
+  | { start: number; error: unknown };
 /**
  * A publication being watched, and a signal for when the watching has actually begun. The
  * deletion waits for the latter, because the transitions it wants to see are the ones it is
@@ -113,7 +114,7 @@ function isSnapshotGoneError(err: unknown): boolean {
 
 export abstract class BaseCommand extends Command {
   /** Lets get and delete take the instance ID as --id, like the commands that drive an instance. */
-  static instanceIdFlag = Flags.string({ description: 'Instance ID. Same as the ID argument.' });
+  static instanceIdFlag = Flags.string({ description: 'Instance ID to target. Same as the ID argument.' });
 
   static baseFlags = {
     'api-key': Flags.string({
@@ -207,12 +208,12 @@ export abstract class BaseCommand extends Command {
   private usesWorkloadIdentity(): boolean {
     return Boolean(
       !this.parsedFlags?.['api-key'] &&
-      !process.env['LIM_API_KEY'] &&
-      (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
-        process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
-        // The SDK turns injection on only for 1 or true, so any other value keeps the saved login.
-        /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
-        process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
+        !process.env['LIM_API_KEY'] &&
+        (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
+          process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
+          // The SDK turns injection on only for 1 or true, so any other value keeps the saved login.
+          /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
+          process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
     );
   }
 
@@ -262,7 +263,8 @@ export abstract class BaseCommand extends Command {
     // detectable: a command that redefines the flag no longer carries the
     // base definition by reference.
     const commandFlags = (this.constructor as typeof BaseCommand).flags as
-      Record<string, unknown> | undefined;
+      | Record<string, unknown>
+      | undefined;
     const workspaceIsScope = commandFlags?.['workspace'] === BaseCommand.baseFlags.workspace;
     if (workspaceIsScope && typeof workspace === 'string' && workspace.trim()) {
       setScopeOverride(workspace.trim());
@@ -312,6 +314,14 @@ export abstract class BaseCommand extends Command {
   protected scopeSuffix(): string {
     const key = getScopeKey();
     return isGlobalScopeKey(key) ? '' : ` in this workspace (${key})`;
+  }
+
+  /** Resolves the ID given as an argument or as --id, refusing two different ones. */
+  protected requestedInstanceId(arg: string | undefined, flag: string | undefined): string | undefined {
+    if (arg && flag && arg !== flag) {
+      this.error(`Got two instance IDs, ${arg} and ${flag}. Pass one.`);
+    }
+    return arg ?? flag;
   }
 
   protected info(message = ''): void {
@@ -871,8 +881,8 @@ export abstract class BaseCommand extends Command {
     // A recorded target's simulator may be any device, so a requested one needs fresh instances.
     const forceFresh = Boolean(
       this.autoCreateInactivityTimeout() ||
-      this.autoCreateSimulator ||
-      (tunnel && target?.spec?.tunnel !== tunnel),
+        this.autoCreateSimulator ||
+        (tunnel && target?.spec?.tunnel !== tunnel),
     );
     // The recorded Xcode target wins even when it has no simulator yet:
     // attach one instead of abandoning it for a fresh sandbox, so a prior

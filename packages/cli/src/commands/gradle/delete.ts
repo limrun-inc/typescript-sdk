@@ -29,7 +29,7 @@ export default class GradleDelete extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(GradleDelete);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {

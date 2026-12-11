@@ -21,7 +21,7 @@ export default class MacosGet extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosGet);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     if (!requestedId && !envInstanceTarget('macos') && !loadLastMacosInstance()) {

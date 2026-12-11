@@ -5,7 +5,7 @@ import { Args, Flags } from '@oclif/core';
 import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
-import { registerCreatedInstance } from '../lib/config';
+import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import { detectProject, hasIosTarget, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
@@ -149,6 +149,11 @@ export default class Run extends BaseCommand {
         log: (message) => this.info(message),
       });
 
+      // Save a key given on the command line, as a login would, so later commands find it.
+      const flagApiKey = flags['api-key'];
+      if (flagApiKey && flagApiKey !== process.env['LIM_API_KEY'] && !readConfig().apiKey) {
+        writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
+      }
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
       if (this.platform === 'macos' && detection.kind === 'native-ios' && useDetectedProject) {
         await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], allowAuthRetry);

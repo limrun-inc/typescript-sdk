@@ -20,7 +20,7 @@ export default class GradleGet extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(GradleGet);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     if (!requestedId && !loadLastGradleInstance()) {

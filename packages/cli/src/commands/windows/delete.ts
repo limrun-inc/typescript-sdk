@@ -19,7 +19,7 @@ export default class WindowsDelete extends BaseCommand {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsDelete);
-    const requestedId = args.id ?? flags.id;
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
