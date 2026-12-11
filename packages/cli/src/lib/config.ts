@@ -726,7 +726,9 @@ export function saveInstanceCache(
     | Partial<LastAndroidInstance>
     | Partial<LastIosInstance>
     | Partial<LastXcodeInstance>
-    | Partial<LastGradleInstance>,
+    | Partial<LastGradleInstance>
+    | Partial<LastMacosInstance>
+    | Partial<LastWindowsInstance>,
 ): void {
   mutate((file) => {
     let changed = false;
@@ -761,6 +763,14 @@ export function saveInstanceCache(
           ...(data as Partial<LastGradleInstance>),
           type: 'gradle',
         };
+        changed = true;
+      }
+      if (scope.macos?.id === instanceId) {
+        scope.macos = { ...scope.macos, ...(data as Partial<LastMacosInstance>), type: 'macos' };
+        changed = true;
+      }
+      if (scope.windows?.id === instanceId) {
+        scope.windows = { ...scope.windows, ...(data as Partial<LastWindowsInstance>), type: 'windows' };
         changed = true;
       }
     }

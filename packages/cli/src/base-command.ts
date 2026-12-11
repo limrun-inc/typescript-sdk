@@ -27,6 +27,7 @@ import {
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
+  saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
@@ -1901,6 +1902,8 @@ export abstract class BaseCommand extends Command {
       const instance = await instances.get(target.id);
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
+      // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.
+      if (apiUrl && token) saveInstanceCache(target.id, { apiUrl, token });
     }
     if (!apiUrl || !token) {
       const label = desktopLabels[target.type];
