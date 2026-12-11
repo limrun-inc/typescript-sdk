@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.93.0",
+    "@limrun/api": "0.94.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",
