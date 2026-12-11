@@ -1890,22 +1890,25 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         if (event.code === 'KeyV' && event.type === 'keydown') {
           macPasteKeyRef.current = platform === 'macos' && event.metaKey && !event.ctrlKey && !event.altKey;
           if (macPasteKeyRef.current) {
-            // Command may be up by the time the browser hands over its clipboard, as after
-            // it asked to read it, so it is pressed again when it is.
+            // The browser may take a while to hand over its clipboard, as when it asks first.
+            // The paste goes only to the stream it was typed into, and Command, which may be up
+            // by then, is pressed again when it is.
+            const client = clientRef.current;
+            const send = (data: ArrayBuffer) => {
+              if (client && clientRef.current === client) client.sendControl(data);
+            };
             const pressV = () => {
               const commandHeld = MAC_COMMAND_KEYS.some((code) => heldMacKeysRef.current.has(code));
               const keys = commandHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
-              for (const code of keys)
-                sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
-              for (const code of keys.reverse())
-                sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
+              for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
+              for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
             };
             Promise.resolve()
               .then(() => navigator.clipboard.readText())
               .then((text) => {
-                // limacvm takes at most 1 MiB, and UTF-8 is never shorter than the string.
-                if (text && text.length <= 1 << 20) {
-                  sendBinaryControlMessage(createSetClipboardMessage(text, false));
+                // limacvm takes at most 1 MiB of UTF-8.
+                if (text && new TextEncoder().encode(text).length <= 1 << 20) {
+                  send(createSetClipboardMessage(text, false));
                 }
               })
               .catch((err) =>

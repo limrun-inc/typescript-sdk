@@ -169,6 +169,52 @@ it("pastes a macOS guest's own clipboard when the browser's is unreadable", asyn
   }
 });
 
+it('keeps a clipboard over 1 MiB of UTF-8 to the browser', async () => {
+  // Fewer characters than 1 MiB, but three bytes each in UTF-8.
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => '日'.repeat(400_000) } });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    expect(clipboardTexts()).toEqual([]);
+    expect(macKeys()).toHaveLength(4);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('drops a Command-V whose clipboard arrives after the stream changed', async () => {
+  let handOver: (text: string) => void = () => {};
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { readText: () => new Promise<string>((resolve) => (handOver = resolve)) },
+  });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () =>
+      root.render(<RemoteControl url="wss://example.com/v1/macos_eu_other/endpointWebSocket" token="t" />),
+    );
+    sendControl.mockClear();
+    await act(async () => handOver('for the first Mac'));
+    expect(sendControl).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it('holds a desktop-shaped placeholder while a macOS stream loads', async () => {
   const { host, root, video } = await renderMacOS();
   try {
