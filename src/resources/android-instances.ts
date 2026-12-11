@@ -267,7 +267,7 @@ export namespace AndroidInstanceCreateParams {
 
     /**
      * The Android device model. Default is phone. foldable is a book-style foldable whose
-     * inner screen folds to a smaller cover screen; it runs Android 14 to 17.
+     * inner screen folds to a smaller cover screen; it runs Android 15.
      */
     model?: 'phone' | 'tablet' | 'foldable';
 
