@@ -129,8 +129,9 @@ export interface WindowsExecResult {
  * the mouse and keyboard, and installs and runs apps.
  *
  * Guest paths are absolute, such as `C:\Users\Public\app`, or relative to the logged-on user's
- * profile folder, as `~\app` or `app`. A path that starts with `\` or `/`, or names a drive
- * without a folder such as `D:app`, is refused.
+ * profile folder, as `~\app` or `app`. The guest answers a path that starts with `\` or `/`, or
+ * names a drive without a folder such as `D:app`, with an error: such a path depends on a current
+ * drive or folder the instance does not share with the user.
  *
  * Commands go over the instance's signaling WebSocket, as on macOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
