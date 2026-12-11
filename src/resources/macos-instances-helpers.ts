@@ -6,9 +6,9 @@ import {
   type SignalingMessage,
 } from '../internal/signaling-transport';
 import { instanceToken } from '../instance-token';
-import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
+import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
-import { createBuildRun, type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -49,19 +49,16 @@ import {
   type DestinationTunnelStatus,
 } from '../internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
-import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-sync';
-import { createIgnoreFn } from '../folder-sync-ignore';
-import { deriveBasisCache, type SyncResult } from './daemon-client-shared';
+import { type PullResult } from '../internal/file-transfer';
 import {
-  pullQuery,
-  pullTarget,
-  pullToLocalPath,
-  pushFile as pushLocalFile,
-  type PullResult,
-} from '../internal/file-transfer';
+  desktopGuestApi,
+  type DesktopFileEntry,
+  type DesktopSshAccess,
+  type DesktopSyncOptions,
+  type DesktopSyncResult,
+} from './desktop-guest-api';
 import { LimrunError } from '../core/error';
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
-import { nodeProxyTransport } from '../internal/proxy-transport';
 import {
   EGRESS_HEADERS_LABEL,
   egressHeadersLabelValue,
@@ -72,7 +69,6 @@ import type { Limrun } from '../client';
 import type { Fetch } from '../internal/builtin-types';
 import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
-import { createHash } from 'crypto';
 
 export type { PullResult } from '../internal/file-transfer';
 
@@ -418,45 +414,13 @@ export type MacosPoint = DesktopPoint;
 export type MacosModifier = 'shift' | 'control' | 'option' | 'command';
 
 /** Options of {@link MacosClient.sync}. */
-export interface MacosSyncOptions {
-  /**
-   * The guest folder the local folder syncs into: absolute, or relative to the guest user's
-   * home. Defaults to the local folder's name in the home, `~/<local folder name>`.
-   */
-  destination?: string;
-  /** Keep watching the local folder and sync each change. Defaults to false. */
-  watch?: boolean;
-  /**
-   * Directory for the client-side sync cache, which keeps a folder per destination inside it.
-   * Defaults to one under the OS temp directory.
-   */
-  basisCacheDir?: string;
-  /**
-   * Predicate for paths to leave out, on top of the folder's .gitignore files. Called with the
-   * path relative to the folder, forward slashes, and a trailing '/' for folders.
-   */
-  ignore?: (relativePath: string) => boolean;
-  /** Predicate for paths to sync that .gitignore would leave out, with `ignore`'s convention. */
-  include?: (relativePath: string) => boolean;
-  /** Called after every successful sync, including watch-triggered ones. */
-  onSyncComplete?: FolderSyncOptions['onSyncComplete'];
-}
+export type MacosSyncOptions = DesktopSyncOptions;
 
 /** What {@link MacosClient.sync} did. */
-export interface MacosSyncResult extends SyncResult {
-  /** The guest folder the files went to, as it was sent. */
-  destination: string;
-}
+export type MacosSyncResult = DesktopSyncResult;
 
 /** One entry of {@link MacosClient.listFiles}. */
-export interface MacosFileEntry {
-  name: string;
-  /** The listed path joined with `name`, in the form it was asked; usable with pull and deleteFile. */
-  path: string;
-  isDirectory: boolean;
-  /** Size in bytes of a regular file. */
-  size?: number;
-}
+export type MacosFileEntry = DesktopFileEntry;
 
 /** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
 export interface MacosEgress {
@@ -489,12 +453,7 @@ export interface MacosEgressHeadersResult {
 }
 
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
-export interface MacosSshAccess {
-  /** The guest account the key logs in as. */
-  user: string;
-  /** The guest port sshd listens on; forward a local port to it with `startPortForward`. */
-  port: number;
-}
+export type MacosSshAccess = DesktopSshAccess;
 
 /**
  * MacosClient works inside a running macOS instance: it runs shell commands
@@ -1186,115 +1145,12 @@ class MacosInstancesHelpers extends MacosInstances {
         (msg): MacosAxResult => (msg['element'] ? { element: msg['element'] } : {}),
       );
 
-    const filesUrl = (path: string, extra = '') =>
-      `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
-    const checked = async (response: Response, what: string) => {
-      if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
-      return response;
-    };
-
     return {
       ...commands,
-
-      enableSsh(publicKey: string): Promise<MacosSshAccess> {
-        return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
-      },
-
-      run: createBuildRun({ apiUrl, token, log }),
-
-      async sync(localFolder, options = {}) {
-        const destination = (options.destination ?? nodePath.basename(nodePath.resolve(localFolder))).replace(
-          /\/+$/,
-          '',
-        );
-        const rootName = nodePath.posix.basename(destination);
-        if (!destination || rootName === '~' || rootName === '.' || rootName === '..') {
-          throw new Error(
-            `destination "${options.destination}" must name a folder of its own, such as ~/app`,
-          );
-        }
-        // One cache per local folder and destination, so two destinations never share a basis.
-        const { cacheKey, basisCacheDir } = deriveBasisCache(localFolder, options.basisCacheDir);
-        // A folder of its own under the cache for each destination, given or default: a basis
-        // describes what one guest folder holds, so two destinations never share one.
-        const scoped = nodePath.join(
-          basisCacheDir,
-          createHash('sha1').update(destination).digest('hex').slice(0, 8),
-        );
-        const result = await syncFolderImpl(localFolder, {
-          apiUrl,
-          token,
-          udid: cacheKey,
-          install: false,
-          launchMode: 'None',
-          url: `${apiUrl}/folder-sync?${new URLSearchParams({ path: destination }).toString()}`,
-          rootName,
-          ignoreFn: await createIgnoreFn(localFolder, {
-            // The whole cache, every destination's folder in it, stays out of the walk.
-            basisCacheDir,
-            log,
-            xcodeDefaults: false,
-            nestedGitignore: true,
-            ...(options.ignore ? { additional: options.ignore } : {}),
-            ...(options.include ? { include: options.include } : {}),
-          }),
-          basisCacheDir: scoped,
-          watch: options.watch ?? false,
-          log,
-          syncSymlinks: true,
-          ...(options.onSyncComplete ? { onSyncComplete: options.onSyncComplete } : {}),
-        });
-        return {
-          destination,
-          ...(result.bytesSent !== undefined ? { bytesSent: result.bytesSent } : {}),
-          ...(result.stopWatching ? { stopWatching: result.stopWatching } : {}),
-        };
-      },
-
-      pushFile(localPath, remotePath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        return pushLocalFile(filesUrl(remotePath), token, localPath, true);
-      },
-
-      async pull(remotePath, localPath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        const target = await pullTarget(remotePath, localPath);
-        return pullToLocalPath(filesUrl(remotePath, pullQuery()), token, remotePath, target);
-      },
-
-      async listFiles(path) {
-        const query = path ? `?${new URLSearchParams({ path }).toString()}` : '';
-        const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Listing of '${path ?? '~'}'`);
-        return ((await response.json()) as { entries: MacosFileEntry[] }).entries;
-      },
-
-      async deleteFile(path) {
-        if (!path) throw new Error('path must not be empty');
-        const response = await nodeProxyTransport.fetch(filesUrl(path), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Deletion of '${path}'`);
-      },
+      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
 
       setEgressHeaders(set) {
         return putEgressHeaders(apiUrl, token, set);
-      },
-
-      startPortForward(localPort, remotePort, options) {
-        const url = new URL(apiUrl);
-        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        url.pathname = `${url.pathname.replace(/\/$/, '')}/port-forward`;
-        url.search = '';
-        url.searchParams.set('port', String(remotePort));
-        const { hostname, ...tunnelOptions } = options ?? {};
-        return startTcpTunnel(url.toString(), token, hostname ?? '127.0.0.1', localPort, {
-          mode: 'multiplexed',
-          ...tunnelOptions,
-        });
       },
 
       startTunnel(tunnelOptions) {

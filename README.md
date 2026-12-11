@@ -317,6 +317,40 @@ await guest.restoreSnapshot({ key: 'my-mac', onProgress: (p) => console.log(p.ph
 
 Delete the instance when you are done with `client.macosInstances.delete(mac.metadata.id)`.
 
+## Windows instances
+
+A Windows instance is a full Windows virtual machine. Create one and wait until it is ready:
+
+```ts
+const win = await client.windowsInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Its stream works with `RemoteControl` from [`@limrun/ui`](packages/ui) as a macOS instance's does.
+To work inside the guest, create a client for the instance. It runs PowerShell as the logged-on user,
+moves files and folders in and out, turns on SSH for a public key and forwards local ports into the
+guest, and drives the screen:
+
+```ts
+const guest = await client.windowsInstances.createClient({ instance: win });
+const result = await guest.run('Get-ComputerInfo -Property OsName', { cwd: 'C:\\work' });
+await guest.sync('./my-app', { destination: '~\\my-app' });
+await guest.pushFile('./config.json', 'my-app\\config.json');
+await guest.pull('C:\\work\\logs', './logs');
+const access = await guest.enableSsh(publicKey);
+const tunnel = await guest.startPortForward(2222, access.port); // then: ssh -p 2222 <access.user>@localhost
+await guest.tap({ x: 640, y: 360 });
+await guest.typeText('hello');
+```
+
+Guest paths are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
+folder, such as `~\app` or `app`. `run` streams its output as it comes; `exec` waits for the
+command to end and answers its whole output, and can run it in `cmd` instead of PowerShell.
+
+Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
+
 ## Handling errors
 
 When the library is unable to connect to the API,

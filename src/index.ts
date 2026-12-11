@@ -239,6 +239,11 @@ export {
   type WindowsInstallAppResult,
   type WindowsExecOptions,
   type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
 } from './resources/windows-instances-helpers';
 export { type AssetUploadOptions } from './resources/daemon-client-shared';
 export {

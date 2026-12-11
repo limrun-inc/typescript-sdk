@@ -1,9 +1,14 @@
+import nodePath from 'path';
+
+import { type ExecChildProcess } from '../exec-client';
 import { assetSourceFields } from '../internal/asset-source';
 import { directInstanceHttpError } from '../internal/direct-instance-errors';
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { postTrustedCaCertificate } from '../internal/trusted-ca';
-import { type LogLevel } from './daemon-client-shared';
+import { type PullResult } from '../internal/file-transfer';
+import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
+import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -11,7 +16,16 @@ import {
   type DesktopLaunchMode,
   type DesktopPoint,
 } from './desktop-client-shared';
+import {
+  desktopGuestApi,
+  type DesktopFileEntry,
+  type DesktopSshAccess,
+  type DesktopSyncOptions,
+  type DesktopSyncResult,
+} from './desktop-guest-api';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
+
+export type { PullResult } from '../internal/file-transfer';
 
 export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: WindowsInstance }
@@ -81,6 +95,24 @@ export interface WindowsExecOptions {
   timeoutSeconds?: number;
 }
 
+/**
+ * Options of {@link WindowsClient.run}. `cwd` is absolute, such as `C:\work\app`, or relative to
+ * the user's profile folder, which it defaults to. Secret references are not supported on Windows.
+ */
+export type WindowsRunOptions = Omit<BuildRunOptions, 'envFromSecret' | 'fileFromSecret'>;
+
+/** Options of {@link WindowsClient.sync}. */
+export type WindowsSyncOptions = DesktopSyncOptions;
+
+/** What {@link WindowsClient.sync} did. */
+export type WindowsSyncResult = DesktopSyncResult;
+
+/** One entry of {@link WindowsClient.listFiles}. */
+export type WindowsFileEntry = DesktopFileEntry;
+
+/** Where the guest's SSH server can be reached once {@link WindowsClient.enableSsh} returns. */
+export type WindowsSshAccess = DesktopSshAccess;
+
 /** What {@link WindowsClient.exec} ran to. */
 export interface WindowsExecResult {
   /** The command's exit code: 124 when it ran past `timeoutSeconds`. */
@@ -93,7 +125,12 @@ export interface WindowsExecResult {
 
 /**
  * WindowsClient works inside a running Windows instance: it runs commands as the logged-on user,
- * drives the screen with the mouse and keyboard, and installs and runs apps.
+ * moves files and folders in and out, forwards local ports into the guest, drives the screen with
+ * the mouse and keyboard, and installs and runs apps.
+ *
+ * Guest paths are absolute, such as `C:\Users\Public\app`, or relative to the logged-on user's
+ * profile folder, as `~\app` or `app`. A path that starts with `\` or `/`, or names a drive
+ * without a folder such as `D:app`, is refused.
  *
  * Commands go over the instance's signaling WebSocket, as on macOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
@@ -117,6 +154,59 @@ export interface WindowsClient {
    * PowerShell exits with the last native command's exit code.
    */
   exec(command: string, options?: WindowsExecOptions): Promise<WindowsExecResult>;
+
+  /**
+   * Run a PowerShell command line as the logged-on user, with that user's administrator rights.
+   * Output streams on `stdout` and `stderr` as it comes; the promise resolves with the exit code.
+   * `kill()` ends the command and everything it started.
+   */
+  run(commandLine: string, options?: WindowsRunOptions): ExecChildProcess;
+
+  /**
+   * Turn on the guest's OpenSSH server and let `publicKey` (one OpenSSH public key line) log in as
+   * the logged-on user. Password logins stay off. Reach the server with
+   * `startPortForward(localPort, access.port)`.
+   */
+  enableSsh(publicKey: string): Promise<WindowsSshAccess>;
+
+  /**
+   * Accept TCP connections on `localPort` (on 127.0.0.1 unless `hostname` is given) and carry each
+   * one to `remotePort` inside the guest.
+   */
+  startPortForward(
+    localPort: number,
+    remotePort: number,
+    options?: TcpTunnelOptions & { hostname?: string },
+  ): Promise<Tunnel>;
+
+  /**
+   * Upload a local folder into the guest and keep it in step: the first sync sends every file,
+   * later ones only what changed, as xdelta3 patches where that is smaller. Files the local folder
+   * no longer has are removed from the guest folder; files created in the guest folder are left
+   * alone, and a file deleted in the guest is sent again. The folder's .gitignore files apply. The
+   * destination defaults to the local folder's name in the profile folder, and must be a folder of
+   * its own, not the profile folder or a drive's root.
+   */
+  sync(localFolder: string, options?: WindowsSyncOptions): Promise<WindowsSyncResult>;
+
+  /**
+   * Upload a local file to a guest path. Parent folders are created and a file already there is
+   * replaced. Resolves with the absolute path.
+   */
+  pushFile(localPath: string, remotePath: string): Promise<string>;
+
+  /**
+   * Download a guest file or folder to `localPath`; a folder is unpacked there, merging with what is
+   * already there. When `localPath` is an existing folder, the file or folder lands inside it under
+   * the remote's name. Defaults to the remote's name in the current directory.
+   */
+  pull(remotePath: string, localPath?: string): Promise<PullResult>;
+
+  /** List a guest folder, the profile folder when `path` is omitted. Links are not followed. */
+  listFiles(path?: string): Promise<WindowsFileEntry[]>;
+
+  /** Delete a guest file, or a folder with everything in it. */
+  deleteFile(path: string): Promise<void>;
 
   /** A JPEG of the screen. Its pixels are the coordinates the input methods take. */
   screenshot(): Promise<Buffer>;
@@ -186,9 +276,10 @@ declare module './windows-instances' {
 // as for the other instance types, so generated files need no patch.
 class WindowsInstancesHelpers extends WindowsInstances {
   override async createClient(params: WindowsCreateClientParams): Promise<WindowsClient> {
-    const { apiUrl, token, send, commands } = await connectDesktopClient(params, '[WindowsInstance]');
+    const { apiUrl, token, log, send, commands } = await connectDesktopClient(params, '[WindowsInstance]');
     return {
       ...commands,
+      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
 
       async exec(command, options) {
         if (!command.trim()) throw new Error('command must not be empty');
