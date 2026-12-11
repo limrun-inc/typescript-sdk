@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.94.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.93.0...v0.94.0) (2026-12-11)
+
+
+### Features
+
+* **cli:** route lim macos commands through the session daemon ([#922](https://github.com/limrun-inc/typescript-sdk/issues/922)) ([e538a6f](https://github.com/limrun-inc/typescript-sdk/commit/e538a6f215c2ae723ba3ce2da6357e61401165ce))
+* list and stream the iOS simulators booted inside a macOS instance ([#914](https://github.com/limrun-inc/typescript-sdk/issues/914)) ([0cda507](https://github.com/limrun-inc/typescript-sdk/commit/0cda5072bb8027180eebc2dfbc57c354769a8a94))
+* **windows:** native UI Automation keys for Windows elements ([49f3b0d](https://github.com/limrun-inc/typescript-sdk/commit/49f3b0dcb567a8ee58a916566cbfe9f16348df5c))
+
+
+### Bug Fixes
+
+* **cli:** add lim windows ax ([97693ec](https://github.com/limrun-inc/typescript-sdk/commit/97693ecd7b62dad61670735d68f51f3f312e22f6))
+* **cli:** native UI Automation keys for lim windows ax ([f4578de](https://github.com/limrun-inc/typescript-sdk/commit/f4578deccb143514e548394944fc87ac2886578a))
+* **cli:** quote a key path with spaces in the printed ssh command and expand ~\ in --public-key ([ff14949](https://github.com/limrun-inc/typescript-sdk/commit/ff14949a443fd8ef6a07684c85a045b03aae3734))
+* **cli:** quote Windows paths in examples and give each platform its own ax examples ([e9bcd2e](https://github.com/limrun-inc/typescript-sdk/commit/e9bcd2eab6974e87693b17243de68f4cc1532f48))
+* **cli:** ssh, forward, sync and file commands for Windows; lim windows run streams ([2e183dd](https://github.com/limrun-inc/typescript-sdk/commit/2e183dd643c3fb20330ac950d671b14de1c5352c))
+
+
+### Chores
+
+* **cli:** release 0.77.0 with SDK 0.93.0 ([606e3c6](https://github.com/limrun-inc/typescript-sdk/commit/606e3c606134fce3de003a270b8e9a1f11ec706c))
+* **cli:** release 0.78.0 ([#923](https://github.com/limrun-inc/typescript-sdk/issues/923)) ([87554c7](https://github.com/limrun-inc/typescript-sdk/commit/87554c73bb226b1e6fb7e288237ee8c93c319c79))
+
+
+### Documentation
+
+* **cli:** document the lim windows guest and ax commands ([197efea](https://github.com/limrun-inc/typescript-sdk/commit/197efeae0de5dcd1e7a8863e492950e2825b145b))
+
 ## [0.93.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.92.0...v0.93.0) (2026-12-11)
 
 
