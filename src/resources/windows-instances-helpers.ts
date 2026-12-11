@@ -23,7 +23,27 @@ import {
   type DesktopSyncOptions,
   type DesktopSyncResult,
 } from './desktop-guest-api';
+import {
+  desktopAccessibility,
+  type DesktopAxFindTextOptions,
+  type DesktopAxFrame,
+  type DesktopAxListMenuItemsOptions,
+  type DesktopAxMenuItem,
+  type DesktopAxMenuOptions,
+  type DesktopAxMenuSelection,
+  type DesktopAxResult,
+  type DesktopAxTextRange,
+  type DesktopAxWaitOptions,
+  type DesktopElementResult,
+  type DesktopElementTreeOptions,
+  type DesktopElementTreeRead,
+  type DesktopFocusedElement,
+  type DesktopTapElementActivation,
+  type DesktopTapElementOptions,
+  type DesktopTapElementResult,
+} from './desktop-accessibility';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
+import { type AccessibilitySelector, type ElementTreeFrame } from '../ios-client';
 
 export type { PullResult } from '../internal/file-transfer';
 
@@ -124,9 +144,133 @@ export interface WindowsExecResult {
 }
 
 /**
+ * Picks elements by the keys of {@link WindowsElementTreeNode}: `AXUniqueId`, `AXLabel`, `title` and
+ * `AXValue` match exactly, `AXLabelContains` and `titleContains` match part of the text ignoring
+ * case, and `type` matches the control type ignoring case. Every key given must match.
+ */
+export type WindowsSelector = AccessibilitySelector;
+
+/**
+ * The actions {@link WindowsClient.axAction} takes.
+ * - `press`: invoke a button, menu item or link; toggle a checkbox; select a list item; or expand
+ *   or collapse a tree item, whichever the element supports first.
+ * - `increment`, `decrement`: step a slider or spinner by its small change.
+ * - `raise`: bring the element's app to the front.
+ * - `showMenu`: open the element's context menu, with a right click at its center.
+ * - `scrollToVisible`: scroll the element's container until the element is on screen.
+ */
+export type WindowsAxAction = 'press' | 'increment' | 'decrement' | 'raise' | 'showMenu' | 'scrollToVisible';
+
+/** What an element can do, as its node's `actions` lists it. */
+export type WindowsElementAction =
+  | WindowsAxAction
+  | 'setValue'
+  | 'select'
+  | 'expand'
+  | 'collapse'
+  | 'setWindowState'
+  | 'setFrame';
+
+/**
+ * A window state for {@link WindowsClient.axSetWindowState}. Windows has no full screen an app can
+ * be asked for, so `fullScreen` maximizes, as `maximized` does.
+ */
+export type WindowsAxWindowState = 'minimized' | 'maximized' | 'fullScreen' | 'normal';
+
+/**
+ * One element of the guest's UI Automation tree. Its keys are the macOS element tree's, so one
+ * selector shape serves both platforms: `AXUniqueId` is the AutomationId, `AXLabel` the Name, and
+ * `type` the control type.
+ */
+export interface WindowsElementTreeNode {
+  /** The control type, such as `Button` or `Edit`; what a selector's `type` matches. */
+  type: string;
+  /** The same as `type`. */
+  role: string;
+  /** The ARIA role web content gives the element. */
+  subrole?: string;
+  /** The localized control type, such as `button`. */
+  role_description: string;
+  /** A window's Name; other elements have none. */
+  title?: string;
+  /**
+   * The Value pattern's text, the RangeValue pattern's number, or a toggle's state as `true`,
+   * `false` or `mixed`. A password box's value is left out.
+   */
+  AXValue?: string | number | boolean;
+  /** The Name. */
+  AXLabel?: string;
+  /** The AutomationId. */
+  AXUniqueId?: string;
+  /** The ClassName, such as `Edit` or `Chrome_WidgetWin_1`. */
+  className?: string;
+  /** The HelpText. */
+  help?: string;
+  /** The AcceleratorKey, such as `Ctrl+S`. */
+  shortcut?: string;
+  /** Present only when true: a minimized window. */
+  minimized?: boolean;
+  /** Present only when true: a maximized window. */
+  maximized?: boolean;
+  /** Whether a tree item, menu item or combo box is expanded; absent when it cannot expand. */
+  expanded?: boolean;
+  enabled: boolean;
+  /** Present only when true. */
+  focused?: boolean;
+  /** Present only when true. */
+  selected?: boolean;
+  pid: number;
+  actions: WindowsElementAction[];
+  /** In pixels of `screenshot()`, from the top-left corner, so its center is a valid `tap` point. */
+  frame: ElementTreeFrame;
+  AXFrame: string;
+  children?: WindowsElementTreeNode[];
+  /** True when `visibleOnly` left out children of this element that lie outside the display. */
+  has_offscreen_children?: boolean;
+  /** True when the instance cut this element's children at one of its limits. */
+  truncated?: boolean;
+}
+
+/**
+ * The windows in front: popups and dialogs above the foreground window, the foreground window and
+ * its owners, then minimized app windows. A point read holds the one element at the point instead.
+ */
+export type WindowsElementTree = WindowsElementTreeNode[];
+/** Options of {@link WindowsClient.elementTree} and its variants. */
+export type WindowsElementTreeOptions = DesktopElementTreeOptions;
+/** An element tree together with what the instance reports about the screen around it. */
+export type WindowsElementTreeRead = DesktopElementTreeRead<WindowsElementTreeNode>;
+/** Where typed text would go. */
+export type WindowsFocusedElement = DesktopFocusedElement<WindowsElementTreeNode>;
+/**
+ * How {@link WindowsClient.tapElement} activates the matched element: `click`, the default, scrolls
+ * it into view and clicks its center; `ax` presses it as {@link WindowsClient.axPress} does.
+ */
+export type WindowsTapElementActivation = DesktopTapElementActivation;
+export type WindowsTapElementOptions = DesktopTapElementOptions;
+export type WindowsTapElementResult = DesktopTapElementResult;
+/** The element an increment, decrement or value change went to. */
+export type WindowsElementResult = DesktopElementResult;
+/** What an action went to. */
+export type WindowsAxResult = DesktopAxResult<WindowsElementTreeNode>;
+/** A run of text in an element's text, in UTF-16 code units as JavaScript strings count them. */
+export type WindowsAxTextRange = DesktopAxTextRange;
+export type WindowsAxFindTextOptions = DesktopAxFindTextOptions;
+/** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
+export type WindowsAxFrame = DesktopAxFrame;
+/** The app whose menu bar to use, by the ID {@link WindowsClient.launchApp} takes; by default the app in front. */
+export type WindowsAxMenuOptions = DesktopAxMenuOptions;
+export type WindowsAxListMenuItemsOptions = DesktopAxListMenuItemsOptions;
+/** The menu item {@link WindowsClient.axSelectMenuItem} pressed. */
+export type WindowsAxMenuSelection = DesktopAxMenuSelection;
+/** One item of a menu bar. Separators are left out. */
+export type WindowsAxMenuItem = DesktopAxMenuItem;
+export type WindowsAxWaitOptions = DesktopAxWaitOptions;
+
+/**
  * WindowsClient works inside a running Windows instance: it runs commands as the logged-on user,
  * moves files and folders in and out, forwards local ports into the guest, drives the screen with
- * the mouse and keyboard, and installs and runs apps.
+ * the mouse and keyboard or by element through UI Automation, and installs and runs apps.
  *
  * Guest paths are absolute, such as `C:\Users\Public\app`, or relative to the logged-on user's
  * profile folder, as `~\app` or `app`. The guest answers a path that starts with `\` or `/`, or
@@ -264,6 +408,102 @@ export interface WindowsClient {
    * intercepting proxy you record traffic with. Resolves with the SHA-256 of its DER encoding.
    */
   addCaCertificate(pem: string): Promise<{ sha256: string }>;
+
+  /**
+   * Read the UI Automation tree of the windows in front, or with `point` the element there and its
+   * descendants. Elevated windows are in it too. While a UAC prompt or the lock screen has the
+   * screen, it fails with the code `unavailable`.
+   */
+  elementTree(point?: WindowsPoint, options?: WindowsElementTreeOptions): Promise<WindowsElementTree>;
+
+  /** {@link elementTree} as the JSON text the instance sends. */
+  elementTreeRaw(point?: WindowsPoint, options?: WindowsElementTreeOptions): Promise<string>;
+
+  /** {@link elementTree}, with whether the screen settled when `waitForIdleTimeoutMs` is set. */
+  readElementTree(point?: WindowsPoint, options?: WindowsElementTreeOptions): Promise<WindowsElementTreeRead>;
+
+  /** The element with keyboard focus. The desktop counts as none. */
+  focusedElement(): Promise<WindowsFocusedElement>;
+
+  /** Activate the one element the selector matches, by default with a click at its center. */
+  tapElement(selector: WindowsSelector, options?: WindowsTapElementOptions): Promise<WindowsTapElementResult>;
+
+  /** Step a slider or spinner up by its small change. */
+  incrementElement(selector: WindowsSelector): Promise<WindowsElementResult>;
+
+  /** Step a slider or spinner down by its small change. */
+  decrementElement(selector: WindowsSelector): Promise<WindowsElementResult>;
+
+  /** Set an element's value, such as a field's text. Without a selector it goes to the focused element. */
+  setElementValue(text: string, selector?: WindowsSelector): Promise<WindowsElementResult>;
+
+  /** Perform one of {@link WindowsAxAction} on the element the selector matches. */
+  axAction(selector: WindowsSelector, action: WindowsAxAction): Promise<WindowsAxResult>;
+  axPress(selector: WindowsSelector): Promise<WindowsAxResult>;
+  axIncrement(selector: WindowsSelector): Promise<WindowsAxResult>;
+  axDecrement(selector: WindowsSelector): Promise<WindowsAxResult>;
+  axRaise(selector: WindowsSelector): Promise<WindowsAxResult>;
+  axShowMenu(selector: WindowsSelector): Promise<WindowsAxResult>;
+  axScrollToVisible(selector: WindowsSelector): Promise<WindowsAxResult>;
+
+  /** Give the element keyboard focus. */
+  axFocus(selector: WindowsSelector): Promise<WindowsAxResult>;
+
+  /** Select a list item, tab or radio button, or with `selected` false remove it from the selection. */
+  axSelect(selector: WindowsSelector, selected?: boolean): Promise<WindowsAxResult>;
+
+  /** Expand a tree item, menu item or combo box. */
+  axExpand(selector: WindowsSelector): Promise<WindowsAxResult>;
+
+  /** Collapse a tree item, menu item or combo box. */
+  axCollapse(selector: WindowsSelector): Promise<WindowsAxResult>;
+
+  /**
+   * Select a range of an element's text, such as before {@link axReplaceText}. Without a selector it
+   * acts on the focused element.
+   */
+  axSelectText(range: WindowsAxTextRange, selector?: WindowsSelector): Promise<WindowsAxResult>;
+
+  /**
+   * Replace the element's selected text, or insert at its caret. Without a selector it acts on the
+   * focused element. A password field refuses it; use {@link setElementValue}.
+   */
+  axReplaceText(text: string, selector?: WindowsSelector): Promise<WindowsAxResult>;
+
+  /** Move and resize a window. A maximized window needs {@link axSetWindowState} `normal` first. */
+  axSetFrame(selector: WindowsSelector, frame: WindowsAxFrame): Promise<WindowsAxResult>;
+
+  /** Minimize, maximize or restore a window. Minimized windows stay in the element tree. */
+  axSetWindowState(selector: WindowsSelector, state: WindowsAxWindowState): Promise<WindowsAxResult>;
+
+  /**
+   * Find text in an element's text, by default the focused element's, with where each match is
+   * drawn. A password field refuses it.
+   */
+  axFindText(text: string, options?: WindowsAxFindTextOptions): Promise<WindowsAxTextRange[]>;
+
+  /**
+   * Open each menu of `path` on the app's menu bar and press its last item, such as
+   * `['Format', 'Word Wrap']`. Titles match exactly first, then ignoring case, `&` access keys and a
+   * trailing ellipsis. Apps with a ribbon or a command bar have no menu bar.
+   */
+  axSelectMenuItem(path: string[], options?: WindowsAxMenuOptions): Promise<WindowsAxMenuSelection>;
+
+  /**
+   * List the app's menu bar, or the menu at `path`. Windows builds a submenu only while it is open,
+   * so this opens each menu and closes it again, briefly visible on the screen; it needs a token
+   * that may drive the instance, not only watch it.
+   */
+  axListMenuItems(options?: WindowsAxListMenuItemsOptions): Promise<WindowsAxMenuItem[]>;
+
+  /**
+   * Wait until an element matches the selector, or with `gone` until none does. Resolves with the
+   * first match, or `null` once none is left; fails with the code `timeout` when time runs out.
+   */
+  axWaitForElement(
+    selector: WindowsSelector,
+    options?: WindowsAxWaitOptions,
+  ): Promise<WindowsElementTreeNode | null>;
 }
 
 declare module './windows-instances' {
@@ -281,6 +521,7 @@ class WindowsInstancesHelpers extends WindowsInstances {
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
+      ...desktopAccessibility<WindowsElementTreeNode, WindowsAxAction, WindowsAxWindowState>(send).methods,
 
       async exec(command, options) {
         if (!command.trim()) throw new Error('command must not be empty');
