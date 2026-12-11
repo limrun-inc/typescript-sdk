@@ -1106,6 +1106,14 @@ class MacosInstancesHelpers extends MacosInstances {
     const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
     const simulatorListeners = new Set<(simulators: MacosSimulator[]) => void>();
     let simulators: MacosSimulator[] | undefined;
+    // One listener that throws must not keep the others, or the signaling socket, from the list.
+    const notifySimulators = (listener: (simulators: MacosSimulator[]) => void, list: MacosSimulator[]) => {
+      try {
+        listener([...list]);
+      } catch (err) {
+        console.error('[MacosInstance] onSimulatorsChange callback threw:', err);
+      }
+    };
     const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
       params,
       '[MacosInstance]',
@@ -1113,7 +1121,7 @@ class MacosInstancesHelpers extends MacosInstances {
         if (message.type === 'simulatorsChanged') {
           if (!Array.isArray(message['simulators'])) return true;
           simulators = message['simulators'] as MacosSimulator[];
-          for (const listener of simulatorListeners) listener(simulators);
+          for (const listener of simulatorListeners) notifySimulators(listener, simulators);
           return true;
         }
         if (message.type !== 'restoreSnapshotProgress') return false;
@@ -1312,7 +1320,7 @@ class MacosInstancesHelpers extends MacosInstances {
 
       onSimulatorsChange(callback) {
         simulatorListeners.add(callback);
-        if (simulators) callback(simulators);
+        if (simulators) notifySimulators(callback, simulators);
         return () => {
           simulatorListeners.delete(callback);
         };
