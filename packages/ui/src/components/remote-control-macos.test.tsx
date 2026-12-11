@@ -605,3 +605,27 @@ it('drives a Windows guest as a desktop and streams it without a frame', async (
     vi.restoreAllMocks();
   }
 });
+
+// A macOS guest's stream leaves out its hardware cursor, so the page's pointer stays over its screen.
+it("keeps the page's pointer over a macOS guest's screen", async () => {
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+  const { host, root, video } = await renderMacOS({ showFrame: false });
+  try {
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
+    });
+    // The move still reaches the guest.
+    expect(new DataView(sendControl.mock.calls[0]![0] as ArrayBuffer).getUint8(0)).toBe(
+      CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
+    );
+    expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});

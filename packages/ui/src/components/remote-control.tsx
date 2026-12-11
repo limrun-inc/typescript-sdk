@@ -1303,15 +1303,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       scale: ctx.actualWidth > 0 ? ctx.videoWidth / ctx.actualWidth : 1,
     });
 
-    // A desktop guest draws its own cursor on the screen, so the page's pointer hides there while
-    // it drives the guest, and shows everywhere else and in every other state.
+    // Windows draws its cursor into the frames it streams, so the page's pointer hides over its
+    // screen while it drives the guest, and shows everywhere else and in every other state. A macOS
+    // guest's cursor is a hardware cursor that its stream leaves out, so the page's pointer stays.
     const updatePagePointer = (event: React.MouseEvent, ctx: VideoMappingContext | null) => {
       const container = containerRef.current;
       if (!container) return;
       let hidden = false;
       if (
         ctx &&
-        desktop &&
+        platform === 'windows' &&
         !watchOnly &&
         inspectMode !== true &&
         event.type !== 'mouseleave' &&
