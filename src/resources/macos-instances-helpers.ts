@@ -547,8 +547,7 @@ export interface MacosClient {
   /**
    * A booted simulator's URLs and token, in the shape an iOS instance gives them. Pass it to
    * `Ios.createInstanceClient` to drive the simulator as an iOS instance, or stream
-   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`. The instance starts the
-   * simulator's stream on the first connection.
+   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`.
    */
   simulatorConnection(udid: string): MacosSimulatorConnection;
 

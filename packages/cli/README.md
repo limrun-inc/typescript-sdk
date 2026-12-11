@@ -1109,6 +1109,16 @@ the foreground until Ctrl-C.
 `lim macos forward` reaches a server that listens on the guest's loopback, `127.0.0.1` or `::1`, or on all
 interfaces. Nothing else can connect to the guest's ports.
 
+Drive an iOS simulator booted in the guest, with `xcrun simctl`, Xcode or Simulator.app, with `lim ios` commands.
+A simulator is listed as booted once it can stream and take commands:
+
+```bash
+lim macos run -- xcrun simctl boot "iPhone 17 Pro"
+lim macos simulators                       # List the guest's simulators
+lim macos simulators use "iPhone 17 Pro"   # Point lim ios commands at one, by name or UDID
+lim ios screenshot simulator.png
+```
+
 The other way round, code in the guest reaches services on your machine through a destination tunnel:
 
 ```bash

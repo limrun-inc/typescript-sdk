@@ -1896,6 +1896,17 @@ export abstract class BaseCommand extends Command {
       createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
     },
   ): Promise<C> {
+    const { apiUrl, token } = await this.desktopConnection(target, instances);
+    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
+    this.desktopClients.push(client);
+    return client;
+  }
+
+  /** A macOS or Windows instance's apiUrl and token, from the cache or, failing that, the API. */
+  protected async desktopConnection(
+    target: LastMacosInstance | LastWindowsInstance,
+    instances: { get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }> },
+  ): Promise<{ apiUrl: string; token: string }> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
@@ -1911,9 +1922,7 @@ export abstract class BaseCommand extends Command {
         `${label} instance ${target.id} is not ready yet. Check it with: lim ${target.type} get ${target.id}`,
       );
     }
-    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
-    this.desktopClients.push(client);
-    return client;
+    return { apiUrl, token };
   }
 
   /** macOS and Windows clients this command opened; their signaling sockets close when it finishes. */
