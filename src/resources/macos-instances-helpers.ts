@@ -68,6 +68,7 @@ import {
   type DesktopTapElementResult,
 } from './desktop-accessibility';
 import { LimrunError } from '../core/error';
+import { nodeProxyTransport } from '../internal/proxy-transport';
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
   EGRESS_HEADERS_LABEL,
@@ -363,6 +364,30 @@ export type MacosSyncResult = DesktopSyncResult;
 /** One entry of {@link MacosClient.listFiles}. */
 export type MacosFileEntry = DesktopFileEntry;
 
+/**
+ * An iOS simulator booted inside the instance, with `xcrun simctl`, Xcode or Simulator.app. Reach it
+ * as an iOS instance through {@link MacosClient.simulatorConnection}.
+ */
+export interface MacosSimulator {
+  udid: string;
+  /** The device's name, as `xcrun simctl list` shows it. */
+  name: string;
+  /** e.g. `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`. */
+  deviceType: string;
+  /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
+  runtime: string;
+  /** A simulator streams once it is booted. */
+  state: 'booting' | 'booted';
+}
+
+/** What {@link MacosClient.simulatorConnection} gives: the fields of an iOS instance's status. */
+export interface MacosSimulatorConnection {
+  apiUrl: string;
+  endpointWebSocketUrl: string;
+  /** The macOS instance's token, which needs full control. */
+  token: string;
+}
+
 /** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
 export interface MacosEgress {
   /** Headers the instance adds to its own requests to the named domains, with no tunnel. */
@@ -508,6 +533,24 @@ export interface MacosClient {
 
   /** Press at `from`, move to `to` over `durationMs`, and release. */
   drag(from: MacosPoint, to: MacosPoint, options?: { durationMs?: number }): Promise<void>;
+
+  /** The iOS simulators booted or booting inside the instance. Needs a full-control token. */
+  listSimulators(): Promise<MacosSimulator[]>;
+
+  /**
+   * Register a callback for the simulators booted inside the instance. It fires with the current
+   * list once the instance reports it and again whenever a simulator boots or shuts down. Returns
+   * a function that unregisters it. Needs a full-control token.
+   */
+  onSimulatorsChange(callback: (simulators: MacosSimulator[]) => void): () => void;
+
+  /**
+   * A booted simulator's URLs and token, in the shape an iOS instance gives them. Pass it to
+   * `Ios.createInstanceClient` to drive the simulator as an iOS instance, or stream
+   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`. The instance starts the
+   * simulator's stream on the first connection.
+   */
+  simulatorConnection(udid: string): MacosSimulatorConnection;
 
   // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
   // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
@@ -972,10 +1015,26 @@ class MacosInstancesHelpers extends MacosInstances {
   override async createClient(params: MacosCreateClientParams): Promise<MacosClient> {
     // Restores in progress by request ID; the instance sends progress before the result.
     const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
+    const simulatorListeners = new Set<(simulators: MacosSimulator[]) => void>();
+    let simulators: MacosSimulator[] | undefined;
+    // One listener that throws must not keep the others, or the signaling socket, from the list.
+    const notifySimulators = (listener: (simulators: MacosSimulator[]) => void, list: MacosSimulator[]) => {
+      try {
+        listener([...list]);
+      } catch (err) {
+        console.error('[MacosInstance] onSimulatorsChange callback threw:', err);
+      }
+    };
     const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
       params,
       '[MacosInstance]',
       (message) => {
+        if (message.type === 'simulatorsChanged') {
+          if (!Array.isArray(message['simulators'])) return true;
+          simulators = message['simulators'] as MacosSimulator[];
+          for (const listener of simulatorListeners) notifySimulators(listener, simulators);
+          return true;
+        }
         if (message.type !== 'restoreSnapshotProgress') return false;
         if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
         return true;
@@ -1061,6 +1120,31 @@ class MacosInstancesHelpers extends MacosInstances {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
       ...accessibility,
+
+      async listSimulators() {
+        const response = await nodeProxyTransport.fetch(`${apiUrl}/simulators`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) {
+          throw new Error(`Listing of simulators failed: ${response.status} ${await response.text()}`);
+        }
+        return (await response.json()) as MacosSimulator[];
+      },
+
+      onSimulatorsChange(callback) {
+        simulatorListeners.add(callback);
+        if (simulators) notifySimulators(callback, simulators);
+        return () => {
+          simulatorListeners.delete(callback);
+        };
+      },
+
+      simulatorConnection(udid) {
+        const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(udid)}`;
+        const endpoint = new URL(`${simulatorApiUrl}/signaling`);
+        endpoint.protocol = endpoint.protocol === 'http:' ? 'ws:' : 'wss:';
+        return { apiUrl: simulatorApiUrl, endpointWebSocketUrl: endpoint.toString(), token };
+      },
 
       setEgressHeaders(set) {
         return putEgressHeaders(apiUrl, token, set);

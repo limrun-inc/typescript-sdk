@@ -71,6 +71,10 @@ export const safeInvoke = <Args extends unknown[]>(
 export type DevicePlatform = 'ios' | 'android' | 'macos' | 'windows';
 
 export const detectPlatform = (url: string): DevicePlatform => {
+  // A simulator inside a macOS instance; see watchGuestSimulators.
+  if (url.includes('/macos_') && url.includes('/simulators/')) {
+    return 'ios';
+  }
   if (url.includes('/android_')) {
     return 'android';
   }
