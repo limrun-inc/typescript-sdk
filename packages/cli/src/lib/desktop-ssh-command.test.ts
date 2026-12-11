@@ -73,6 +73,23 @@ describe.each<DesktopPlatform>(['macos', 'windows'])('lim %s ssh', (platform) =>
     expect(tunnel.close).toHaveBeenCalledTimes(1);
   });
 
+  test('quotes a key path with spaces in the command it prints', async () => {
+    const spaced = path.join(dir, 'my keys');
+    fs.mkdirSync(spaced);
+    fs.copyFileSync(keyFile, path.join(spaced, 'work.pub'));
+    const { command, outputJson, readiness } = setup({
+      'public-key': path.join(spaced, 'work.pub'),
+      detach: false,
+    });
+    const running = command.run();
+    await readiness;
+    expect(outputJson).toHaveBeenCalledWith(
+      expect.objectContaining({ command: `ssh -p 2222 -i "${path.join(spaced, 'work')}" limrun@localhost` }),
+    );
+    process.emit('SIGTERM');
+    await running;
+  });
+
   test('fails when the tunnel disconnects', async () => {
     const { command, tunnel, readiness, state } = setup({ 'public-key': keyFile, detach: false });
     const running = command.run();
