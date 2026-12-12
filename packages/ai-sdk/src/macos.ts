@@ -286,10 +286,6 @@ async function runCommand(
   }
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'"'"'`)}'`;
-}
-
 /** What the model reads and sends for each macOS tool. `limrunTools` adds an instanceId to each. */
 export const macosToolDefinitions = {
   screenshot: {
@@ -380,10 +376,8 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
 
     openUrl: tool({
       ...d.openUrl,
-      // The guest has no open-URL call; `open -u` hands the URL to the app that claims its scheme.
-      execute: async ({ url }, { abortSignal }) => {
-        const { exitCode, stderr } = await runCommand(client, `open -u ${shellQuote(url)}`, {}, abortSignal);
-        if (exitCode !== 0) throw new Error(`open exited with code ${exitCode}: ${stderr}`);
+      execute: async ({ url }) => {
+        await client.openUrl(url);
         return { opened: url };
       },
     }),
