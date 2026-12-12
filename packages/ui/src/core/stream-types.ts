@@ -83,7 +83,7 @@ export interface GuestSimulator {
   runtime: string;
   /**
    * `booted` once iOS has finished booting and the simulator takes every request. A booting one
-   * streams too: `RemoteControl` retries until its screen is up.
+   * streams too: its stream waits for the screen to come up.
    */
   state: 'booting' | 'booted';
   /** The simulator's stream, for `RemoteControl`'s `url`. */
