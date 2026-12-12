@@ -27,6 +27,7 @@ const iphone = {
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
   runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
   state: 'booted' as const,
+  streamable: true,
 };
 
 let probeStatus = 200;
@@ -84,6 +85,17 @@ test('reports each list the instance sends and reconnects after a drop', async (
 
   stop();
   expect(FakeSocket.sockets[1]!.closed).toBe(true);
+});
+
+test('streams a booted simulator from an instance that does not say', () => {
+  const { onChange } = watch();
+  const { streamable: _, ...older } = iphone;
+  FakeSocket.sockets[0]!.receive({
+    type: 'simulatorsChanged',
+    simulators: [older, { ...older, udid: 'BOOTING', state: 'booting' }],
+  });
+  const streamable = onChange.mock.lastCall![0].map((sim: { streamable: boolean }) => sim.streamable);
+  expect(streamable).toEqual([true, false]);
 });
 
 test('stops when the instance refuses the token', () => {
