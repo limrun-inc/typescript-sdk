@@ -739,6 +739,12 @@ export interface MacosClient {
   ): Promise<MacosElementTreeNode | null>;
 
   /**
+   * Open a URL with the app that claims its scheme, as a click on a link would: web URLs open in
+   * the default browser, deep links in their app.
+   */
+  openUrl(url: string): Promise<void>;
+
+  /**
    * Restore a disk snapshot into the guest and set the key the instance saves under when it
    * terminates. A snapshot is an asset of kind `MacOSSnapshot`, so the instance's role needs read
    * on the restore keys' asset names, and create, upload and update on `key`'s.
@@ -1383,6 +1389,10 @@ class MacosInstancesHelpers extends MacosInstances {
 
       axCustom(selector, name) {
         return sendAxAction('custom', { selector, name });
+      },
+
+      async openUrl(url) {
+        await send('openUrl', { url });
       },
     };
   }
