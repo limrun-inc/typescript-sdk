@@ -87,6 +87,7 @@ export function desktopRunCommand(platform: DesktopPlatform): typeof BaseCommand
         try {
           await streamBuildCommand(
             proc,
+            undefined,
             (message, options) => this.error(message, options),
             'Command failed',
             this.isJsonEnabled() ? (result) => this.outputJson(result) : undefined,
