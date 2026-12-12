@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.95.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.94.0...v0.95.0) (2026-12-12)
+
+
+### Features
+
+* **cli:** list a macOS instance's iOS simulators and drive one with lim ios ([#925](https://github.com/limrun-inc/typescript-sdk/issues/925)) ([893d681](https://github.com/limrun-inc/typescript-sdk/commit/893d681e5f06c52627b61b9036b9efaf8e17cf3b))
+* **ui:** paste the viewer's clipboard into macOS instances ([#924](https://github.com/limrun-inc/typescript-sdk/issues/924)) ([181e85f](https://github.com/limrun-inc/typescript-sdk/commit/181e85f50a525ca15d949f82aa5f5c60c1f3922d))
+
+
+### Bug Fixes
+
+* **cli:** build lim 0.78.0 on @limrun/api 0.94.0 ([2f5a04e](https://github.com/limrun-inc/typescript-sdk/commit/2f5a04e095afd77132f57c47da06bdc7e143e02d))
+* setenv for variables every later sandbox command gets ([#931](https://github.com/limrun-inc/typescript-sdk/issues/931)) ([786e073](https://github.com/limrun-inc/typescript-sdk/commit/786e073f95a5fd660c6ac09afecf263771fcf156))
+
+
+### Documentation
+
+* **ui:** a booting guest simulator streams ([#930](https://github.com/limrun-inc/typescript-sdk/issues/930)) ([916f316](https://github.com/limrun-inc/typescript-sdk/commit/916f31601d930945cdc91fd1df86a9f2f55d33b0))
+
 ## [0.94.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.93.0...v0.94.0) (2026-12-11)
 
 
