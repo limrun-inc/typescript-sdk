@@ -65,6 +65,11 @@
       "--include '^\\.git(/|$)'"
     ],
     [
+      "git diff outside a repository",
+      "[App] Running script Run SwiftLint\n[!] Not a git repository. Use --no-index to compare two paths outside a working tree\nusage: git diff --no-index [<options>] <path> <path>\nerror: unknown option `staged'",
+      "--include '^\\.git(/|$)'"
+    ],
+    [
       "google services",
       "Error: ENOENT: no such file or directory, open '/workspace/google-services.json'",
       "--file-from-secret"

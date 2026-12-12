@@ -64,7 +64,11 @@ const rules = [
     snapshot: false,
   },
   {
-    pattern: new RegExp('(?:fatal: not a git repository|fatal: .*must be run in a work tree)', 'im'),
+    // git diff outside a repository falls back to --no-index and says so without "fatal:".
+    pattern: new RegExp(
+      '(?:fatal: not a git repository|fatal: .*must be run in a work tree|Not a git repository\\. Use --no-index)',
+      'im',
+    ),
     hints: [
       "You can include Git metadata with --include '^\\.git(/|$)'. A worktree .git file may refer to a directory outside the sync root.",
     ],
