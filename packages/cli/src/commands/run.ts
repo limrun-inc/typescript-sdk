@@ -149,11 +149,6 @@ export default class Run extends BaseCommand {
         log: (message) => this.info(message),
       });
 
-      // Save a key given on the command line, as a login would, so later commands find it.
-      const flagApiKey = flags['api-key'];
-      if (flagApiKey && flagApiKey !== process.env['LIM_API_KEY'] && !readConfig().apiKey) {
-        writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
-      }
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
       if (this.platform === 'macos' && detection.kind === 'native-ios' && useDetectedProject) {
         await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], allowAuthRetry);
@@ -206,6 +201,7 @@ export default class Run extends BaseCommand {
     const projectPath = humanPath(projectRoot);
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
+    this.saveFlagApiKey();
     this.reporter.success(
       `Detected ${this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
     );
@@ -348,6 +344,15 @@ export default class Run extends BaseCommand {
     await check();
   }
 
+  /** Saves a working --api-key when no key is stored, so later commands use the same account. */
+  private saveFlagApiKey(): void {
+    const flagApiKey = this.parsedFlags?.['api-key'];
+    if (typeof flagApiKey === 'string' && flagApiKey && !readConfig().apiKey) {
+      writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
+      this.info(`Saved the API key for later ${this.config.bin} commands.`);
+    }
+  }
+
   private async promptSampleKind(): Promise<SampleKind> {
     if (this.platform === 'macos') {
       return 'macos';
@@ -381,6 +386,7 @@ export default class Run extends BaseCommand {
     const sampleApp = SAMPLE_APPS[await this.promptSampleKind()];
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
+    this.saveFlagApiKey();
     this.runFailureStage = 'sample_setup';
     const sample = await this.reporter.withProgress('Setting up sample app', () =>
       ensureSampleRepo({ cwd, sample: sampleApp }),
