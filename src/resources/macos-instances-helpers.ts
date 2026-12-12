@@ -4,7 +4,7 @@ import { type ConnectionState, type ConnectionStateCallback } from '../internal/
 import { instanceToken } from '../instance-token';
 import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
-import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { type BuildRunOptions, type EnvApi, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -432,7 +432,7 @@ export type MacosSshAccess = DesktopSshAccess;
  * Commands go over the instance's signaling WebSocket, as on iOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
  */
-export interface MacosClient {
+export interface MacosClient extends EnvApi {
   /** Close the signaling WebSocket. Pending commands fail. */
   disconnect(): void;
 

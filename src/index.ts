@@ -269,7 +269,7 @@ export {
   type WindowsAxMenuItem,
   type WindowsAxWaitOptions,
 } from './resources/windows-instances-helpers';
-export { type AssetUploadOptions } from './resources/daemon-client-shared';
+export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
   type SessionArtifactKind,
