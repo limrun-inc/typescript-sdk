@@ -104,7 +104,7 @@ beforeEach(() => {
       'terminateApp',
       'toggleKeyboard',
       'performActions',
-      'sendAsset',
+      'installApp',
       'launchApp',
       'setWifiBandwidth',
       'startRecording',

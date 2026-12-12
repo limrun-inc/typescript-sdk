@@ -634,23 +634,14 @@ export function startDaemonServer(): void {
           break;
 
         case 'install-app-by-name':
-          if (type === 'ios') {
-            result = await (client as any).installAppByName(args[0], args[1]);
-          } else if (type === 'android') {
-            await (client as any).installAppByName(args[0]);
-            result = { sent: true };
-          } else {
+          if (type !== 'ios' && type !== 'android') {
             throw new Error('install-app-by-name requires an iOS or Android instance');
           }
+          result = await (client as any).installAppByName(args[0], args[1]);
           break;
 
         case 'install-app':
-          if (type === 'ios') {
-            result = await (client as any).installApp(args[0], args[1]);
-          } else {
-            await (client as any).sendAsset(args[0]);
-            result = { sent: true };
-          }
+          result = await (client as any).installApp(args[0], args[1]);
           break;
 
         case 'start-recording':
