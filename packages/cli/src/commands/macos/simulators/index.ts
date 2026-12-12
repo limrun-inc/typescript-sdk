@@ -5,7 +5,7 @@ export default class MacosSimulators extends BaseCommand {
   static summary = 'List the iOS simulators running in a macOS instance';
   static description =
     'List the iOS simulators booted inside the macOS instance with `xcrun simctl`, Xcode or Simulator.app. ' +
-    'A simulator is booted once it can stream and take commands; until then it is booting. ' +
+    'A simulator is booted once iOS has finished booting and it takes commands; until then it is booting. ' +
     'Pass a booted one to `lim macos simulators use` to drive it with `lim ios` commands.';
   static examples = [
     '<%= config.bin %> macos simulators',

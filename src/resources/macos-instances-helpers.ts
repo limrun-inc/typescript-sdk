@@ -376,7 +376,10 @@ export interface MacosSimulator {
   deviceType: string;
   /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
   runtime: string;
-  /** A simulator streams once it is booted. */
+  /**
+   * `booted` once iOS has finished booting and the simulator takes every request. A booting one
+   * streams once its screen is up.
+   */
   state: 'booting' | 'booted';
 }
 
