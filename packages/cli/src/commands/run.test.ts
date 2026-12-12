@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Run from './run';
-import { registerCreatedInstance } from '../lib/config';
+import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import { SAMPLE_APPS } from '../lib/onboarding';
 
 jest.mock('../lib/config', () => ({
   ...jest.requireActual('../lib/config'),
+  readConfig: jest.fn(),
   registerCreatedInstance: jest.fn(),
+  writeConfig: jest.fn(),
 }));
 
 const sandbox = { metadata: { id: 'xcode_test' } };
@@ -246,4 +248,37 @@ describe('platform selection', () => {
 it('keeps the macOS sample out of the iOS sample picker', () => {
   const ios = Object.values(SAMPLE_APPS).filter((sample) => sample.platform === 'ios');
   expect(ios.map((sample) => sample.kind)).toEqual(['swift', 'expo56', 'bazel']);
+});
+
+describe('lim run --api-key', () => {
+  function keyRun(list: jest.Mock) {
+    const cmd = new Run([], {} as never);
+    Object.defineProperty(cmd, 'client', { value: { iosInstances: { list } } });
+    let step = 0;
+    Object.assign(cmd, {
+      _parsedFlags: { 'api-key': 'lim_flag' },
+      // Run the access check, then stop before the sample is cloned.
+      reporter: {
+        withProgress: (_label: string, fn: () => Promise<unknown>) =>
+          step++ === 0 ? fn() : Promise.reject(new Error('stop')),
+      },
+      info: jest.fn(),
+    });
+    return (cmd as unknown as { runSampleFlow(allowAuthRetry: boolean): Promise<void> }).runSampleFlow(false);
+  }
+
+  beforeEach(() => {
+    jest.mocked(readConfig).mockReturnValue({ apiKey: '', apiEndpoint: '', consoleEndpoint: '' });
+    jest.mocked(writeConfig).mockClear();
+  });
+
+  it('does not save a key the access check rejects', async () => {
+    await expect(keyRun(jest.fn().mockRejectedValue(new Error('401')))).rejects.toThrow('401');
+    expect(writeConfig).not.toHaveBeenCalled();
+  });
+
+  it('saves a key that passes the access check', async () => {
+    await expect(keyRun(jest.fn().mockResolvedValue([]))).rejects.toThrow('stop');
+    expect(writeConfig).toHaveBeenCalledWith({ [CONFIG_KEYS.apiKey]: 'lim_flag' });
+  });
 });

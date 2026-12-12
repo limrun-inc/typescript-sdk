@@ -113,6 +113,9 @@ function isSnapshotGoneError(err: unknown): boolean {
 }
 
 export abstract class BaseCommand extends Command {
+  /** Lets get and delete take the instance ID as --id, like the commands that drive an instance. */
+  static instanceIdFlag = Flags.string({ description: 'Instance ID to target. Same as the ID argument.' });
+
   static baseFlags = {
     'api-key': Flags.string({
       description:
@@ -311,6 +314,14 @@ export abstract class BaseCommand extends Command {
   protected scopeSuffix(): string {
     const key = getScopeKey();
     return isGlobalScopeKey(key) ? '' : ` in this workspace (${key})`;
+  }
+
+  /** Resolves the ID given as an argument or as --id, refusing two different ones. */
+  protected requestedInstanceId(arg: string | undefined, flag: string | undefined): string | undefined {
+    if (arg && flag && arg !== flag) {
+      this.error(`Got two instance IDs, ${arg} and ${flag}. Pass one.`);
+    }
+    return arg ?? flag;
   }
 
   protected info(message = ''): void {

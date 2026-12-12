@@ -16,20 +16,21 @@ export default class GradleGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(GradleGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastGradleInstance()) {
+    if (!requestedId && !loadLastGradleInstance()) {
       this.info('No recent gradle target found. Listing gradle instances instead.');
       await this.runListFallback('gradle:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const target = this.resolveGradleTarget(args.id);
+      const target = this.resolveGradleTarget(requestedId);
       const instance = await this.client.gradleInstances.get(target.id);
 
       if (flags.json) {

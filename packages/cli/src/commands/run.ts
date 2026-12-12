@@ -5,13 +5,12 @@ import { Args, Flags } from '@oclif/core';
 import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
-import { readConfig, registerCreatedInstance } from '../lib/config';
+import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import { detectProject, hasIosTarget, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
   ensureLoggedIn,
-  ensureProjectEnvApiKey,
   ensureSampleRepo,
   installProjectSkills,
   SAMPLE_APPS,
@@ -41,7 +40,6 @@ type RunFailureStage =
   | 'authentication'
   | 'access_check'
   | 'skills_install'
-  | 'env_setup'
   | 'sample_selection'
   | 'sample_setup'
   | 'instance_create'
@@ -151,26 +149,19 @@ export default class Run extends BaseCommand {
         log: (message) => this.info(message),
       });
 
-      const apiKey = flags['api-key'] || readConfig().apiKey;
       const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
       if (this.platform === 'macos' && detection.kind === 'native-ios' && useDetectedProject) {
-        await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], apiKey, allowAuthRetry);
+        await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], allowAuthRetry);
       } else if (detection.kind === 'native-ios' && useDetectedProject) {
-        await this.setupExistingProject(
-          detection,
-          [XCODE_SKILL, IOS_SIMULATOR_SKILL],
-          apiKey,
-          allowAuthRetry,
-        );
+        await this.setupExistingProject(detection, [XCODE_SKILL, IOS_SIMULATOR_SKILL], allowAuthRetry);
       } else if (detection.kind === 'expo' && useDetectedProject) {
         await this.setupExistingProject(
           detection,
           [XCODE_SKILL, IOS_SIMULATOR_SKILL, EXPO_SKILL],
-          apiKey,
           allowAuthRetry,
         );
       } else {
-        await this.runSampleFlow(apiKey, allowAuthRetry);
+        await this.runSampleFlow(allowAuthRetry);
       }
 
       await captureTelemetry(
@@ -204,13 +195,13 @@ export default class Run extends BaseCommand {
   private async setupExistingProject(
     detection: Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>,
     skillNames: string[],
-    apiKey: string,
     allowAuthRetry: boolean,
   ): Promise<void> {
     const projectRoot = detection.projectDir;
     const projectPath = humanPath(projectRoot);
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
+    this.saveFlagApiKey();
     this.reporter.success(
       `Detected ${this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
     );
@@ -219,9 +210,6 @@ export default class Run extends BaseCommand {
       installProjectSkills({ projectRoot, skillNames }),
     );
     this.printSkillSummary(results);
-    this.runFailureStage = 'env_setup';
-    this.printEnvWarnings(ensureProjectEnvApiKey(projectRoot, apiKey).warnings);
-    this.reporter.success('Configured .env for Limrun');
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot,
@@ -345,12 +333,6 @@ export default class Run extends BaseCommand {
     }
   }
 
-  private printEnvWarnings(warnings: string[]): void {
-    for (const warning of warnings) {
-      this.info(`Warning: ${warning}`);
-    }
-  }
-
   private async validateAuth(allowRetry: boolean): Promise<void> {
     const check = async () => {
       await this.client.iosInstances.list({ state: 'ready' } as any);
@@ -360,6 +342,15 @@ export default class Run extends BaseCommand {
       return;
     }
     await check();
+  }
+
+  /** Saves a working --api-key when no key is stored, so later commands use the same account. */
+  private saveFlagApiKey(): void {
+    const flagApiKey = this.parsedFlags?.['api-key'];
+    if (typeof flagApiKey === 'string' && flagApiKey && !readConfig().apiKey) {
+      writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
+      this.info(`Saved the API key for later ${this.config.bin} commands.`);
+    }
   }
 
   private async promptSampleKind(): Promise<SampleKind> {
@@ -389,12 +380,13 @@ export default class Run extends BaseCommand {
     return response.kind as SampleKind;
   }
 
-  private async runSampleFlow(apiKey: string, allowAuthRetry: boolean): Promise<void> {
+  private async runSampleFlow(allowAuthRetry: boolean): Promise<void> {
     const cwd = process.cwd();
     this.runFailureStage = 'sample_selection';
     const sampleApp = SAMPLE_APPS[await this.promptSampleKind()];
     this.runFailureStage = 'access_check';
     await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
+    this.saveFlagApiKey();
     this.runFailureStage = 'sample_setup';
     const sample = await this.reporter.withProgress('Setting up sample app', () =>
       ensureSampleRepo({ cwd, sample: sampleApp }),
@@ -411,9 +403,6 @@ export default class Run extends BaseCommand {
       );
       this.printSkillSummary(results);
     }
-    this.runFailureStage = 'env_setup';
-    this.printEnvWarnings(ensureProjectEnvApiKey(sample.path, apiKey).warnings);
-    this.reporter.success('Configured .env for Limrun');
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot: process.cwd(),

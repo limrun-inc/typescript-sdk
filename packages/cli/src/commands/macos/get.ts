@@ -17,20 +17,21 @@ export default class MacosGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !envInstanceTarget('macos') && !loadLastMacosInstance()) {
+    if (!requestedId && !envInstanceTarget('macos') && !loadLastMacosInstance()) {
       this.info('No recent macOS instance found. Listing macOS instances instead.');
       await this.runListFallback('macos:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const instance = await this.client.macosInstances.get(this.resolveMacosTarget(args.id).id);
+      const instance = await this.client.macosInstances.get(this.resolveMacosTarget(requestedId).id);
       if (flags.json) {
         this.outputJson(instance);
         return;

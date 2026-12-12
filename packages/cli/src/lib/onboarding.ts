@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { execFile, execFileSync } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 
 import { parseEnv } from './load-env';
@@ -103,16 +103,10 @@ interface SampleRepoOptions {
   git?: GitRunner;
 }
 
-export interface EnvApiKeyResult {
-  warnings: string[];
-}
-
 export interface ProjectEnvApiKeyResult {
   apiKey?: string;
   path?: string;
 }
-
-const ENV_API_KEY_RE = /^\s*(?:export\s+)?LIM_API_KEY\s*=/;
 
 class OnboardingError extends Error {
   constructor(message: string) {
@@ -151,63 +145,6 @@ export function applyProjectEnvApiKey(projectRoot: string): ProjectEnvApiKeyResu
   return result;
 }
 
-export function ensureProjectEnvApiKey(projectRoot: string, apiKey: string): EnvApiKeyResult {
-  if (!apiKey) {
-    throw new OnboardingError(
-      'Limrun API key is missing after login. Run `lim login`, then rerun `lim run`.',
-    );
-  }
-  if (/[\r\n]/.test(apiKey)) {
-    throw new OnboardingError('Limrun API key contains an invalid newline.');
-  }
-
-  const envPath = path.join(projectRoot, '.env');
-  const warnings = validateProjectEnvPath(projectRoot, envPath);
-  const apiKeyLine = `LIM_API_KEY=${apiKey}`;
-  const stat = lstatIfExists(envPath);
-  if (!stat) {
-    fs.writeFileSync(envPath, `${apiKeyLine}\n`, { mode: 0o600 });
-    return { warnings };
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new OnboardingError(`${envPath} exists but is not a regular file. Refusing to write LIM_API_KEY.`);
-  }
-
-  const existing = fs.readFileSync(envPath, 'utf8');
-  const lines = existing.split(/\r?\n/);
-  let replaced = false;
-  const nextLines: string[] = [];
-  for (const line of lines) {
-    if (ENV_API_KEY_RE.test(line)) {
-      if (!replaced) {
-        nextLines.push(apiKeyLine);
-        replaced = true;
-      }
-      continue;
-    }
-    nextLines.push(line);
-  }
-
-  if (!replaced) {
-    const hasTrailingNewline = existing.endsWith('\n');
-    if (existing.length === 0) {
-      nextLines.push(apiKeyLine);
-    } else if (hasTrailingNewline) {
-      nextLines.splice(nextLines.length - 1, 0, apiKeyLine);
-    } else {
-      nextLines.push(apiKeyLine);
-    }
-  }
-
-  const next = nextLines.join('\n');
-  if (next !== existing) {
-    writePrivateFile(envPath, next);
-  } else if ((stat.mode & 0o777) !== 0o600) {
-    fs.chmodSync(envPath, 0o600);
-  }
-  return { warnings };
-}
-
 function readProjectEnvApiKey(projectRoot: string): ProjectEnvApiKeyResult {
   let result: ProjectEnvApiKeyResult = {};
   for (const fileName of PROJECT_ENV_FILES) {
@@ -238,66 +175,6 @@ function lstatIfExists(filePath: string): fs.Stats | undefined {
       return undefined;
     }
     throw err;
-  }
-}
-
-function writePrivateFile(filePath: string, content: string): void {
-  const tempPath = path.join(
-    path.dirname(filePath),
-    `.${path.basename(filePath)}.tmp-${process.pid}-${Date.now()}`,
-  );
-  try {
-    fs.writeFileSync(tempPath, content, { mode: 0o600 });
-    fs.renameSync(tempPath, filePath);
-    fs.chmodSync(filePath, 0o600);
-  } finally {
-    fs.rmSync(tempPath, { force: true });
-  }
-}
-
-function validateProjectEnvPath(projectRoot: string, envPath: string): string[] {
-  const warnings: string[] = [];
-  if (!isGitWorkTree(projectRoot)) {
-    return warnings;
-  }
-  if (isGitTracked(projectRoot, envPath)) {
-    throw new OnboardingError(
-      `${envPath} is tracked by git. Refusing to write LIM_API_KEY into a tracked file.`,
-    );
-  }
-  if (!isGitIgnored(projectRoot, envPath)) {
-    warnings.push(`${envPath} is not ignored by git. Add .env to .gitignore before committing changes.`);
-  }
-  return warnings;
-}
-
-function isGitWorkTree(cwd: string): boolean {
-  try {
-    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isGitTracked(cwd: string, filePath: string): boolean {
-  try {
-    execFileSync('git', ['ls-files', '--error-unmatch', path.relative(cwd, filePath)], {
-      cwd,
-      stdio: 'ignore',
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isGitIgnored(cwd: string, filePath: string): boolean {
-  try {
-    execFileSync('git', ['check-ignore', '--quiet', path.relative(cwd, filePath)], { cwd });
-    return true;
-  } catch {
-    return false;
   }
 }
 
