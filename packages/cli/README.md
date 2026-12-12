@@ -1629,6 +1629,16 @@ lim xcode run --no-sync -- node --version
 
 Commands stream stdout and stderr and return the remote exit code, but do not provide an interactive terminal.
 
+To give every later command the same variables, set them once on the instance:
+
+```bash
+lim xcode setenv NPM_TOKEN=abc123 API_ENV=development
+lim xcode setenv --unset API_ENV
+lim xcode setenv
+```
+
+Every later run, build and test gets them, as if it passed them with `--env`; a command's own `--env` entry for the same name wins. The instance keeps the values in memory until it ends and only ever answers with their names, which `lim xcode setenv` with no arguments lists. `--clear` removes them all. `lim gradle setenv`, `lim macos setenv` and `lim windows setenv` work the same way; on macOS and Windows they apply to `run`.
+
 Select developer tools for shell commands and managed builds with mise preferences:
 
 ```bash

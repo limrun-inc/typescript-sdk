@@ -8,7 +8,7 @@ import { type ConnectionState, type ConnectionStateCallback } from '../internal/
 import { postTrustedCaCertificate } from '../internal/trusted-ca';
 import { type PullResult } from '../internal/file-transfer';
 import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
-import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { type BuildRunOptions, type EnvApi, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -288,7 +288,7 @@ export type WindowsAxWaitOptions = DesktopAxWaitOptions;
  * Commands go over the instance's signaling WebSocket, as on macOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
  */
-export interface WindowsClient {
+export interface WindowsClient extends EnvApi {
   /** Close the signaling WebSocket. Pending commands fail; an exec already running keeps going. */
   disconnect(): void;
 
@@ -304,7 +304,8 @@ export interface WindowsClient {
   /**
    * Run a command line as the logged-on user, with that user's administrator rights, in the user's
    * profile folder and with no input. Resolves once it exits, with its exit code and output.
-   * PowerShell exits with the last native command's exit code.
+   * PowerShell exits with the last native command's exit code. Unlike {@link run}, it does not get
+   * the variables {@link setEnv} keeps.
    */
   exec(command: string, options?: WindowsExecOptions): Promise<WindowsExecResult>;
 
