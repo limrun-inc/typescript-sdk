@@ -8,7 +8,6 @@ const simulators = [
     deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
     runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-27-2',
     state: 'booted',
-    streamable: true,
   },
   {
     udid: '0B7C2D4E-1111-4222-8333-944455556666',
@@ -16,7 +15,6 @@ const simulators = [
     deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPad-Air-13-inch-M3',
     runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-26-4-1',
     state: 'booting',
-    streamable: true,
   },
 ];
 

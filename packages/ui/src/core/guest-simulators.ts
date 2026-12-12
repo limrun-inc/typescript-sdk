@@ -2,8 +2,7 @@ import type { GuestSimulator } from './stream-types';
 import { safeInvoke, withAuthenticationToken } from './stream-utils';
 
 /** A simulator as the instance reports it, before the fields `RemoteControl` needs. */
-type ReportedSimulator = Pick<GuestSimulator, 'udid' | 'name' | 'deviceType' | 'runtime' | 'state'> &
-  Partial<Pick<GuestSimulator, 'streamable'>>;
+type ReportedSimulator = Pick<GuestSimulator, 'udid' | 'name' | 'deviceType' | 'runtime' | 'state'>;
 
 /** Options of {@link watchGuestSimulators}. */
 export interface WatchGuestSimulatorsOptions {
@@ -43,8 +42,6 @@ const withConnection = (apiUrl: string, simulator: ReportedSimulator): GuestSimu
   const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(simulator.udid)}`;
   return {
     ...simulator,
-    // An instance older than `streamable` streams a simulator once it is booted.
-    streamable: simulator.streamable ?? simulator.state === 'booted',
     url: asWebSocketUrl(`${simulatorApiUrl}/signaling`),
     apiUrl: simulatorApiUrl,
     ...frameOf(simulator.deviceType),
