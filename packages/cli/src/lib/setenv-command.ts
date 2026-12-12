@@ -46,7 +46,7 @@ export function setenvCommand(platform: 'xcode' | 'gradle' | DesktopPlatform): t
     async run(): Promise<void> {
       const { argv, flags } = await this.parse(Setenv);
       this.setParsedFlags(flags);
-      const set = parseEnvEntries(argv as string[], (message) => this.error(message)) ?? [];
+      const set = parseEnvEntries(argv as string[], (message) => this.error(message), 'variable') ?? [];
       const unset = flags.unset ?? [];
       for (const name of unset) {
         if (!envName.test(name)) this.error(`Invalid environment variable name ${JSON.stringify(name)}.`);

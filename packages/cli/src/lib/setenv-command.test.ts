@@ -50,7 +50,9 @@ describe.each(['xcode', 'gradle', 'macos', 'windows'] as const)('lim %s setenv',
       [[], { unset: ['1BAD'] }],
     ] as const) {
       const { command, client } = setup(platform, [...argv], flags);
-      await expect(command.run()).rejects.toThrow(/expected KEY=VALUE|Invalid environment variable name/);
+      await expect(command.run()).rejects.toThrow(
+        /Invalid variable "NOVALUE"; expected KEY=VALUE|Invalid environment variable name/,
+      );
       expect(client.setEnv).not.toHaveBeenCalled();
     }
   });
