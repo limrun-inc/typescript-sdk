@@ -266,7 +266,7 @@ describe('Windows client', () => {
     try {
       await win.tap({ x: 10, y: 20 }, { button: 'right' });
       await win.typeText('hi');
-      await win.setDisplayRefreshRate(60);
+      await win.setFps(60);
       await win.pressKey('r', ['meta']);
       await win.pressKey('c', ['control', 'shift']);
       await win.scroll({ dy: 120, at: { x: 5, y: 6 } });
@@ -285,7 +285,7 @@ describe('Windows client', () => {
       expect(sent()).toEqual([
         { type: 'tap', x: 10, y: 20, button: 'right' },
         { type: 'typeText', text: 'hi' },
-        { type: 'setDisplayRefreshRate', refreshRate: 60 },
+        { type: 'setFps', fps: 60 },
         { type: 'pressKey', key: 'r', modifiers: ['meta'] },
         { type: 'pressKey', key: 'c', modifiers: ['control', 'shift'] },
         { type: 'scroll', dx: 0, dy: 120, coordinate: [5, 6] },

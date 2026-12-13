@@ -369,7 +369,7 @@ export interface WindowsClient extends EnvApi {
   screenshot(): Promise<Buffer>;
 
   /** Switch the GPU display to 30 or 60 Hz, even without a viewer. Requires control permission. */
-  setDisplayRefreshRate(refreshRate: 30 | 60): Promise<void>;
+  setFps(fps: 30 | 60): Promise<void>;
 
   /** Click at a point. */
   tap(point: WindowsPoint, options?: { button?: 'left' | 'right' }): Promise<void>;
@@ -540,9 +540,9 @@ class WindowsInstancesHelpers extends WindowsInstances {
         send,
       ).methods,
 
-      async setDisplayRefreshRate(refreshRate) {
-        if (refreshRate !== 30 && refreshRate !== 60) throw new Error('refreshRate must be 30 or 60 Hz');
-        await send('setDisplayRefreshRate', { refreshRate });
+      async setFps(fps) {
+        if (fps !== 30 && fps !== 60) throw new Error('fps must be 30 or 60');
+        await send('setFps', { fps });
       },
 
       async exec(command, options) {
