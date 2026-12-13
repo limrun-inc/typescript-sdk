@@ -368,6 +368,9 @@ export interface WindowsClient extends EnvApi {
   /** A JPEG of the screen. Its pixels are the coordinates the input methods take. */
   screenshot(): Promise<Buffer>;
 
+  /** Switch the GPU display to 30 or 60 Hz, even without a viewer. Requires control permission. */
+  setDisplayRefreshRate(refreshRate: 30 | 60): Promise<void>;
+
   /** Click at a point. */
   tap(point: WindowsPoint, options?: { button?: 'left' | 'right' }): Promise<void>;
 
@@ -536,6 +539,11 @@ class WindowsInstancesHelpers extends WindowsInstances {
       ...desktopAccessibility<WindowsElementTreeNode, WindowsSelector, WindowsAxAction, WindowsAxWindowState>(
         send,
       ).methods,
+
+      async setDisplayRefreshRate(refreshRate) {
+        if (refreshRate !== 30 && refreshRate !== 60) throw new Error('refreshRate must be 30 or 60 Hz');
+        await send('setDisplayRefreshRate', { refreshRate });
+      },
 
       async exec(command, options) {
         if (!command.trim()) throw new Error('command must not be empty');
