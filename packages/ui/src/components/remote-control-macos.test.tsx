@@ -709,31 +709,11 @@ it('drives a Windows guest as a desktop and streams it without a frame', async (
     video.dispatchEvent(menu);
     expect(menu.defaultPrevented).toBe(true);
 
-    // Windows draws its own cursor, so the page's hides over the screen and comes back off it.
-    const container = host.querySelector<HTMLElement>('.rc-container')!;
+    // The hardware cursor is separate from the video, so the page's pointer must stay visible.
     await act(async () => {
       video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
     });
-    expect(container.style.cursor).toBe('none');
-    await act(async () => {
-      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 900, clientY: 250, bubbles: true }));
-    });
-    expect(container.style.cursor).toBe('');
-
-    // Inspecting stops input to the guest, so the page's pointer shows over the screen again.
-    await act(async () => {
-      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
-    });
-    expect(container.style.cursor).toBe('none');
-    await act(async () =>
-      root.render(
-        <RemoteControl url="wss://example.com/v1/windows_eu_test/endpointWebSocket" token="t" inspectMode />,
-      ),
-    );
-    await act(async () => {
-      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
-    });
-    expect(container.style.cursor).toBe('');
+    expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
   } finally {
     await act(async () => root.unmount());
     host.remove();
