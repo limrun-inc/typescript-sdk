@@ -182,7 +182,10 @@ export type WindowsElementAction =
   | 'expand'
   | 'collapse'
   | 'setWindowState'
-  | 'setFrame';
+  | 'setFrame'
+  | 'findText'
+  | 'selectText'
+  | 'replaceText';
 
 /**
  * A window state for {@link WindowsClient.axSetWindowState}. Windows has no full screen an app can
