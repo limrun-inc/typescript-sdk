@@ -231,10 +231,16 @@ export default class SkillsInstall extends Command {
       // out and leaves differing directories untouched.
       const results: ResultRow[] = [];
       let anyUpdated = false;
+      // Several agents can share one skills directory (Cursor and Codex both
+      // read .agents/skills/), so each target is written once.
+      const written = new Map<string, { status: Status; reason?: string }>();
       for (const t of planned) {
         let status: Status;
         let reason: string | undefined;
-        if (t.kind === 'unchanged') {
+        const earlier = written.get(t.target);
+        if (earlier) {
+          ({ status, reason } = earlier);
+        } else if (t.kind === 'unchanged') {
           status = 'unchanged';
         } else if (t.kind === 'conflict' && flags['keep-existing']) {
           status = 'skipped';
@@ -244,6 +250,7 @@ export default class SkillsInstall extends Command {
           status = t.kind === 'conflict' ? 'updated' : 'installed';
           anyUpdated = anyUpdated || status === 'updated';
         }
+        written.set(t.target, { status, ...(reason ? { reason } : {}) });
         results.push({
           skill: t.skill,
           agent: t.agent.id,

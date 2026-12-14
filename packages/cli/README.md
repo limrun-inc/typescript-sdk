@@ -1776,17 +1776,17 @@ The human summary and JSON `source.commit` field report the resolved commit. Sav
 | ----------- | ------------------------- | -------------------------------------------------------------------------- |
 | Claude Code | `.claude/skills/<skill>/` | `$CLAUDE_CONFIG_DIR/skills/<skill>/` (default `~/.claude/skills/<skill>/`) |
 | Cursor      | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
-| Codex       | `.codex/skills/<skill>/`  | `$CODEX_HOME/skills/<skill>/` (default `~/.codex/skills/<skill>/`)         |
+| Codex       | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
 
 **Behavior:**
 
 - Without flags, the command installs every skill for every agent. In project scope, two skills are conditional: `limrun-xcode-bazel` is only included when the folder scan finds Bazel workspace markers (`WORKSPACE`, `MODULE.bazel`, `.bazelrc`, ...), and `limrun-detox-testing` when it finds a `detox` dependency, a `detox` section in `package.json`, or a Detox config file (`.detoxrc*`, `detox.config.*`). Global installs are not tied to a project folder, so they skip the scan and install every skill. Pass `--skills` to override.
-- If an existing skills structure is found for the chosen scope (e.g. `.claude/skills/` or `.cursor/skills/` already exists), the install adopts it: skills are only installed for the agents that already have a skills directory, instead of creating directories for every agent. Pass `--agents` to override.
+- If an existing skills structure is found for the chosen scope (e.g. `.claude/skills/` or `.agents/skills/` already exists), the install adopts it: skills are only installed for the agents that already have a skills directory, instead of creating directories for every agent. Pass `--agents` to override.
 - The command fetches `limrun-inc/skills@main` at runtime, so skill updates do not require a new `lim` release.
 - The command compares fetched vs existing skill directories byte-for-byte. Identical content is reported as `Unchanged` (no writes).
 - Different content is updated in place by default and reported as `Updated`. The previous content stays reviewable in your VCS diff, so you can inspect the change or ask your agent to reconcile local edits. Pass `--keep-existing` to leave differing skill directories untouched (reported as `Skipped`).
 
-Cursor reads `.agents/skills/` natively, so we prefer installing there rather than `.cursor/skills/` (an existing `.cursor/skills/` directory is adopted instead of creating a second structure). As a bonus, the `.agents/skills/` install reaches OpenCode and any other tool that follows the AGENTS.md convention - no extra menu options needed.
+Cursor and Codex share one copy in `.agents/skills/`: Codex reads only that folder, and Cursor reads it alongside `.cursor/skills/`, so a second copy there would show every skill twice. The same copy reaches OpenCode and any other tool that follows the AGENTS.md convention.
 
 ---
 
