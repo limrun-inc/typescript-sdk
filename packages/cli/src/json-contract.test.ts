@@ -1411,7 +1411,7 @@ describe('ios perf-stacks and perf-memory', () => {
   });
 
   test.each(['31s', '10', '1m'])(
-    'refuse duration %s before connecting, naming what works',
+    'refuse duration %s before calling the instance, naming what works',
     async (duration) => {
       await expect(command('ios/perf-stacks', {}, { duration }).run()).rejects.toThrow(
         '--duration must be a duration like 5s or 10s, at most 30s.',
