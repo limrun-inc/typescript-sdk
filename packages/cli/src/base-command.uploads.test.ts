@@ -140,14 +140,19 @@ test.each(['xcode', 'gradle'] as const)(
   },
 );
 
-test.each(['xcode', 'gradle'])(
-  '%s refuses adding permissions to an explicit existing instance',
-  async (platform) => {
+test.each([
+  ['xcode', { permission: ['asset:name/result.apk:upload'] }, '--permission'],
+  ['gradle', { permission: ['asset:name/result.apk:upload'] }, '--permission'],
+  ['xcode', { 'enable-identity-token': true }, '--enable-identity-token'],
+  ['gradle', { 'enable-identity-token': true }, '--enable-identity-token'],
+] as const)(
+  '%s refuses adding permissions to an explicit existing instance (%j)',
+  async (platform, flags, flag) => {
     const command = new TestCommand([], {} as never);
-    command.configure(platform, { permission: ['asset:name/result.apk:upload'] });
+    command.configure(platform, flags);
     await expect(
       command.resolve(platform, platform === 'xcode' ? targets.xcode.id : targets.gradle.id),
-    ).rejects.toThrow('applies at instance creation');
+    ).rejects.toThrow(`${flag} applies at instance creation`);
     expect(command.createXcode).not.toHaveBeenCalled();
     expect(command.createGradle).not.toHaveBeenCalled();
   },

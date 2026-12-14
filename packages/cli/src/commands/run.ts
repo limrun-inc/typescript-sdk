@@ -214,8 +214,8 @@ export default class Run extends BaseCommand {
     if (!url || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) {
       this.error('Pass an installer URL with lim run windows --install-url https://example.com/app.msi');
     }
-    if (id && this.parsedFlags?.permission)
-      this.error('--permission applies only when creating a Windows instance.');
+    const roleFlag = this.creationRoleFlag();
+    if (id && roleFlag) this.error(`${roleFlag} applies only when creating a Windows instance.`);
     this.runFailureStage = 'authentication';
     if (!apiKey) applyProjectEnvApiKey(process.cwd());
     if (!apiKey && !this.usesWorkloadIdentity()) {

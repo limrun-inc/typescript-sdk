@@ -113,9 +113,10 @@ export default class XcodeRbe extends BaseCommand {
     // generated the workspace config; this process only holds the tunnel and
     // tears the stack down on exit. Requires --id (the parent always passes it).
     if (flags.serve) {
-      if (flags.permission) {
+      const roleFlag = this.creationRoleFlag(flags);
+      if (roleFlag) {
         this.error(
-          '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+          `${roleFlag} applies at instance creation; an existing instance keeps its delegated permissions.`,
         );
       }
       if (!flags.id) {

@@ -769,14 +769,22 @@ export abstract class BaseCommand extends Command {
     );
   }
 
+  /** The flag that sets a new instance's role, if the command got one; an existing instance refuses it. */
+  protected creationRoleFlag(flags = this.parsedFlags): string | undefined {
+    if (flags?.permission) return '--permission';
+    if (flags?.['enable-identity-token']) return '--enable-identity-token';
+    return undefined;
+  }
+
   // TODO(turkenh): Share one check for whether a remembered instance matches the creation flags
   // (--inactivity-timeout, --tunnel), and one rejection of those flags with --id or an env pin,
   // across this resolver, resolveSimulatorBackedXcodeTargetOrCreate and resolveGradleTargetOrCreate.
   // A new creation-time flag then changes one place instead of every resolver.
   protected async resolveXcodeTargetOrCreate(providedId: string | undefined): Promise<XcodeTarget> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
+    const roleFlag = this.creationRoleFlag();
+    if (roleFlag && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation; an existing instance keeps its delegated permissions.`,
       );
     }
     const tunnel = this.creationTunnel('xcode', providedId);
@@ -834,9 +842,10 @@ export abstract class BaseCommand extends Command {
   protected async resolveSimulatorBackedXcodeTargetOrCreate(
     providedId: string | undefined,
   ): Promise<XcodeTarget> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
+    const roleFlag = this.creationRoleFlag();
+    if (roleFlag && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation; an existing instance keeps its delegated permissions.`,
       );
     }
 
@@ -1998,9 +2007,10 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async resolveGradleTargetOrCreate(providedId: string | undefined): Promise<LastGradleInstance> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('gradle'))) {
+    const roleFlag = this.creationRoleFlag();
+    if (roleFlag && (providedId || envInstanceTarget('gradle'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation; an existing instance keeps its delegated permissions.`,
       );
     }
     const tunnel = this.creationTunnel('gradle', providedId);
