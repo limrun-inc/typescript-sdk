@@ -2,7 +2,7 @@ import { Flags } from '@oclif/core';
 import { Ios } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { parseDurationSeconds } from '../../lib/duration';
-import { getIosInstanceClient } from '../../lib/instance-client-factory';
+import { sampleIosStacks, resolveIosConnection } from '../../lib/instance-client-factory';
 
 // The instance samples for at most this long in one call.
 const MAX_SECONDS = 30;
@@ -52,9 +52,9 @@ export default class IosPerfStacks extends BaseCommand {
     await this.withAuth(
       async () => {
         const resolvedInstance = this.resolveIosInstance(flags.id);
-        const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
+        const connection = await resolveIosConnection(this.client, resolvedInstance);
         try {
-          const sample = await client.sampleStacks({ bundleId: flags.app, durationSeconds });
+          const sample = await sampleIosStacks(connection, { bundleId: flags.app, durationSeconds });
           if (flags.json) {
             this.outputJson(sample);
             return;
@@ -69,8 +69,6 @@ export default class IosPerfStacks extends BaseCommand {
             );
           }
           throw err;
-        } finally {
-          disconnect();
         }
       },
       { createReplacement: false },

@@ -2,7 +2,7 @@ import { Flags } from '@oclif/core';
 import { Ios } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { formatBinaryBytes } from '../../lib/bytes';
-import { getIosInstanceClient } from '../../lib/instance-client-factory';
+import { reportIosMemory, resolveIosConnection } from '../../lib/instance-client-factory';
 
 export default class IosPerfMemory extends BaseCommand {
   static summary = "Report a running app's leaks, heap and memory regions on an iOS instance";
@@ -36,9 +36,9 @@ export default class IosPerfMemory extends BaseCommand {
     await this.withAuth(
       async () => {
         const resolvedInstance = this.resolveIosInstance(flags.id);
-        const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
+        const connection = await resolveIosConnection(this.client, resolvedInstance);
         try {
-          const report = await client.memoryReport({ bundleId: flags.app });
+          const report = await reportIosMemory(connection, { bundleId: flags.app });
           if (flags.json) {
             this.outputJson(report);
             return;
@@ -65,8 +65,6 @@ export default class IosPerfMemory extends BaseCommand {
             );
           }
           throw err;
-        } finally {
-          disconnect();
         }
       },
       { createReplacement: false },

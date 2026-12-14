@@ -7,6 +7,8 @@ import {
   ensureDaemonSession,
   getAndroidInstanceClient,
   getIosInstanceClient,
+  reportIosMemory,
+  sampleIosStacks,
   sendSessionCommand,
   streamAndroidBatteryEstimate,
   streamAndroidPerformance,
@@ -39,6 +41,8 @@ jest.mock('./lib/instance-client-factory', () => ({
   getIosInstanceClient: jest.fn(),
   sendSessionCommand: jest.fn(),
   streamIosPerformance: jest.fn(),
+  sampleIosStacks: jest.fn(),
+  reportIosMemory: jest.fn(),
   streamAndroidPerformance: jest.fn(),
   streamAndroidBatteryEstimate: jest.fn(),
 }));
@@ -1383,22 +1387,27 @@ describe('ios perf-stacks and perf-memory', () => {
     heap: 'COUNT BYTES\n',
     regions: 'Physical footprint: 10\n',
   };
+  const connection = { apiUrl: target.apiUrl, token: target.token };
   beforeEach(() => {
-    client.sampleStacks = jest.fn().mockResolvedValue(stacks);
-    client.memoryReport = jest.fn().mockResolvedValue(memory);
+    jest.mocked(sampleIosStacks).mockResolvedValue(stacks);
+    jest.mocked(reportIosMemory).mockResolvedValue(memory);
   });
 
   test('print the SDK result for the app and duration asked for', async () => {
     await command('ios/perf-stacks', {}, { app: 'com.example.app', duration: '10s' }).run();
     expect(JSON.parse(stdout)).toEqual(stacks);
-    expect(client.sampleStacks).toHaveBeenCalledWith({ bundleId: 'com.example.app', durationSeconds: 10 });
+    expect(sampleIosStacks).toHaveBeenCalledWith(connection, {
+      bundleId: 'com.example.app',
+      durationSeconds: 10,
+    });
 
     stdout = '';
     await command('ios/perf-memory', {}, {}).run();
     expect(JSON.parse(stdout)).toEqual(memory);
     // Without --app the instance picks the app launched last.
-    expect(client.memoryReport).toHaveBeenCalledWith({ bundleId: undefined });
-    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(reportIosMemory).toHaveBeenCalledWith(connection, { bundleId: undefined });
+    // Profiling is plain HTTP, so neither command opens the control WebSocket.
+    expect(getIosInstanceClient).not.toHaveBeenCalled();
   });
 
   test.each(['31s', '10', '1m'])(
@@ -1407,29 +1416,28 @@ describe('ios perf-stacks and perf-memory', () => {
       await expect(command('ios/perf-stacks', {}, { duration }).run()).rejects.toThrow(
         '--duration must be a duration like 5s or 10s, at most 30s.',
       );
-      expect(getIosInstanceClient).not.toHaveBeenCalled();
+      expect(sampleIosStacks).not.toHaveBeenCalled();
     },
   );
 
   const profilers = [
-    ['ios/perf-stacks', 'sampleStacks', { duration: '5s' }, 'runtime from before stack samples'],
-    ['ios/perf-memory', 'memoryReport', {}, 'runtime from before memory reports'],
+    ['ios/perf-stacks', sampleIosStacks, { duration: '5s' }, 'runtime from before stack samples'],
+    ['ios/perf-memory', reportIosMemory, {}, 'runtime from before memory reports'],
   ] as const;
 
   test.each(profilers)(
     '%s explains a 404 from an instance whose runtime predates it',
-    async (name, method, flags, message) => {
-      client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+    async (name, call, flags, message) => {
+      jest.mocked(call).mockRejectedValue(new Ios.AppProfilingUnavailableError());
       await expect(command(name, {}, flags).run()).rejects.toThrow(message);
       expect(stdout).toBe('');
-      expect(cleanup).toHaveBeenCalled();
     },
   );
 
   test.each(['terminating', 'terminated'])(
     'report a 404 from a %s instance as gone, not as an older runtime',
     async (state) => {
-      client.sampleStacks!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      jest.mocked(sampleIosStacks).mockRejectedValue(new Ios.AppProfilingUnavailableError());
       const cmd = command('ios/perf-stacks', {}, { duration: '5s' });
       // Get serves a deleted instance's record with its final state rather than a 404.
       cmd.client.iosInstances.get.mockResolvedValue({ ...instance, status: { ...instance.status, state } });
@@ -1439,8 +1447,8 @@ describe('ios perf-stacks and perf-memory', () => {
 
   test.each(profilers)(
     '%s takes a 404 from a target pinned without an API record as an older runtime',
-    async (name, method, flags, message) => {
-      client[method]!.mockRejectedValue(new Ios.AppProfilingUnavailableError());
+    async (name, call, flags, message) => {
+      jest.mocked(call).mockRejectedValue(new Ios.AppProfilingUnavailableError());
       const cmd = command(name, {}, flags);
       cmd.resolveIosInstance = () => ({
         ...target,

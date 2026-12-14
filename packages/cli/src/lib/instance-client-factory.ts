@@ -222,6 +222,22 @@ export function streamIosPerformance(
   return Ios.streamPerformance({ ...connection, ...handlers });
 }
 
+/** Samples an iOS app's call stacks over HTTP alone; profiling needs no control WebSocket. */
+export function sampleIosStacks(
+  connection: IosConnection,
+  options: Ios.SampleStacksOptions,
+): Promise<Ios.StackSample> {
+  return Ios.sampleStacks({ ...options, ...connection });
+}
+
+/** Reports an iOS app's memory over HTTP alone; profiling needs no control WebSocket. */
+export function reportIosMemory(
+  connection: IosConnection,
+  options: Ios.MemoryReportOptions,
+): Promise<Ios.MemoryReport> {
+  return Ios.memoryReport({ ...options, ...connection });
+}
+
 /** Where an Android instance's runtime answers, and the token it accepts. */
 export type AndroidConnection = { apiUrl: string; token: string };
 
