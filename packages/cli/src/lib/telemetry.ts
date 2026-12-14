@@ -7,7 +7,7 @@ import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from './telemetry-c
 const CLI_VERSION = require('../../package.json').version as string;
 const TELEMETRY_SCHEMA_VERSION = 1;
 const DEFAULT_SEND_TIMEOUT_MS = 750;
-const INSTALLATION_FILE_VERSION = 1;
+const INSTALLATION_FILE_VERSION = 2;
 
 export type TelemetryEvent =
   | 'skills_install_started'
@@ -45,7 +45,12 @@ interface CaptureOptions extends InstallationIdOptions {
   timeoutMs?: number;
 }
 
-const installationIdCache = new Map<string, string>();
+interface InstallationState {
+  installationId: string;
+  sentToLogin: boolean;
+}
+
+const installationStateCache = new Map<string, InstallationState>();
 const blockedPropertyName =
   /(?:api.?key|token|secret|password|hostname|email|repo|path|directory|command|arguments?|url)/i;
 
@@ -60,38 +65,61 @@ function isInstallationId(value: unknown): value is string {
   );
 }
 
-export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
-  const filePath = options.filePath ?? installationFilePath();
-  const cached = installationIdCache.get(filePath);
+function readInstallationState(filePath: string): InstallationState | undefined {
+  const cached = installationStateCache.get(filePath);
   if (cached) {
     return cached;
   }
-
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
       version?: unknown;
       installationId?: unknown;
+      sentToLogin?: unknown;
     };
     if (parsed.version === INSTALLATION_FILE_VERSION && isInstallationId(parsed.installationId)) {
-      installationIdCache.set(filePath, parsed.installationId);
-      return parsed.installationId;
+      const state = { installationId: parsed.installationId, sentToLogin: parsed.sentToLogin === true };
+      installationStateCache.set(filePath, state);
+      return state;
     }
   } catch {
-    // Missing, unreadable, or malformed state is replaced best-effort below.
+    // Missing, unreadable, or malformed state is replaced best-effort by the caller.
   }
+  return undefined;
+}
 
-  const installationId = (options.uuid ?? randomUUID)();
-  installationIdCache.set(filePath, installationId);
+function writeInstallationState(filePath: string, state: InstallationState): void {
+  installationStateCache.set(filePath, state);
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
     const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify({ version: INSTALLATION_FILE_VERSION, installationId }), {
+    fs.writeFileSync(temporaryPath, JSON.stringify({ version: INSTALLATION_FILE_VERSION, ...state }), {
       mode: 0o600,
     });
     fs.renameSync(temporaryPath, filePath);
   } catch {
     // Telemetry state must never affect the CLI command.
   }
+}
+
+export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
+  const filePath = options.filePath ?? installationFilePath();
+  const existing = readInstallationState(filePath);
+  if (existing) {
+    return existing.installationId;
+  }
+  const state = { installationId: (options.uuid ?? randomUUID)(), sentToLogin: false };
+  writeInstallationState(filePath, state);
+  return state.installationId;
+}
+
+// Returns the ID a login session sends as its anonymous ID. PostHog refuses to alias an ID
+// that already belongs to another account, so an ID already sent to a login is replaced first.
+export function claimInstallationIdForLogin(options: InstallationIdOptions = {}): string {
+  const filePath = options.filePath ?? installationFilePath();
+  const existing = readInstallationState(filePath);
+  const installationId =
+    existing && !existing.sentToLogin ? existing.installationId : (options.uuid ?? randomUUID)();
+  writeInstallationState(filePath, { installationId, sentToLogin: true });
   return installationId;
 }
 
@@ -99,11 +127,11 @@ export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean
   return Boolean(env['LIM_DISABLE_TELEMETRY']);
 }
 
-export function getTelemetryInstallationId(): string | undefined {
+export function getLoginAnonymousId(): string | undefined {
   if (telemetryDisabled()) {
     return undefined;
   }
-  return getOrCreateInstallationId();
+  return claimInstallationIdForLogin();
 }
 
 function looksSensitive(value: string): boolean {

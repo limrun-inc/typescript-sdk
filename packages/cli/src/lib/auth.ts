@@ -5,7 +5,7 @@ import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 import { writeConfig, CONFIG_KEYS } from './config';
 import {
   captureTelemetry,
-  getTelemetryInstallationId,
+  getLoginAnonymousId,
   telemetryErrorCategory,
   type TelemetryCapture,
 } from './telemetry';
@@ -91,7 +91,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     log = console.log,
   } = options;
   const telemetry = options.telemetry ?? captureTelemetry;
-  const anonymousId = options.anonymousId ?? getTelemetryInstallationId();
+  const anonymousId = options.anonymousId ?? getLoginAnonymousId();
 
   try {
     await emitTelemetry(telemetry, 'cli_auth_started', { auth_method: 'browser' });

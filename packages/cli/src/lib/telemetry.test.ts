@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import {
   captureTelemetry,
+  claimInstallationIdForLogin,
   getOrCreateInstallationId,
   sanitizeTelemetryProperties,
   telemetryIntentForCommand,
@@ -38,8 +39,26 @@ describe('CLI telemetry', () => {
     expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
     expect(uuid).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
-      version: 1,
+      version: 2,
       installationId: UUID,
+      sentToLogin: false,
+    });
+  });
+
+  it('never sends one installation ID to two logins', () => {
+    const filePath = path.join(tempDir, 'telemetry.json');
+    const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
+    const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
+
+    // The first login keeps the ID that pre-login events already used.
+    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
+    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(UUID);
+    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(SECOND_UUID);
+    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
+    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
+      version: 2,
+      installationId: SECOND_UUID,
+      sentToLogin: true,
     });
   });
 
