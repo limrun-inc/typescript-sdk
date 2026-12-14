@@ -8,6 +8,7 @@ import { clearLastInstanceId, registerCreatedInstance } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import {
   SimctlCompat,
+  uploadSimctlFiles,
   loadDeviceDetails,
   loadGivenDevices,
   removeDeviceDetails,
@@ -24,7 +25,7 @@ type SimctlResult = {
 export default class IosSimctl extends BaseCommand {
   static summary = 'Run simctl on a running iOS instance';
   static description =
-    'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`.\n\n' +
+    'Run `simctl` against the target iOS instance with streaming stdout/stderr. Pass the command arguments after the subcommand, for example `lim ios simctl -- listapps booted`. `push` and `addmedia` upload the local files they name to the instance first.\n\n' +
     'With --compat the command acts as a local `xcrun simctl` for tools that drive simctl themselves. Its devices are the Limrun iOS instances its `create` made, which carry the label simctl-owner=<owner>, so `list` and `delete all` never reach your other instances. LIM_SIMCTL_OWNER names the owner; it defaults to an ID made once for this machine. Instances listed with their credentials in the file LIM_SIMCTL_DEVICES_FILE names, such as the simulator an Xcode sandbox is attached to, are devices too, used but never deleted. ' +
     'Each device has a UDID derived from its instance ID. `list`, `create`, `delete`, `boot`, `shutdown`, `bootstatus`, `install`, `io <device> screenshot` and `keychain <device> add-root-cert` are handled by Limrun; ' +
     '`launch`, `terminate`, `openurl`, `privacy`, `push`, `location`, `status_bar`, `ui`, `listapps`, `appinfo`, `getenv`, `pbcopy`, `pbpaste`, `addmedia` and `uninstall` run on the device. ' +
@@ -68,9 +69,11 @@ export default class IosSimctl extends BaseCommand {
       return;
     }
 
-    // pbcopy is the only allowed subcommand that reads standard input. Read it once, outside
-    // withAuth: a retry against a replacement instance would find stdin drained.
-    const stdin = rawArgs[0] === 'pbcopy' ? await readStdin() : undefined;
+    // pbcopy and `push ... -` read standard input. Read it once, outside withAuth: a retry
+    // against a replacement instance would find stdin drained.
+    const readsStdin = rawArgs[0] === 'pbcopy' || (rawArgs[0] === 'push' && rawArgs.at(-1) === '-');
+    const input = readsStdin ? await readStdin() : undefined;
+    const stdin = rawArgs[0] === 'pbcopy' ? input : undefined;
 
     await this.withAuth(async () => {
       if (rawArgs.length === 0) {
@@ -86,9 +89,14 @@ export default class IosSimctl extends BaseCommand {
       }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
+      const remoteArgs = [...rawArgs];
+      const uploaded: string[] = [];
 
       try {
-        const execution = client.simctl(rawArgs, {
+        await uploadSimctlFiles(client, remoteArgs, uploaded, async () => input ?? Buffer.alloc(0), {
+          requireLocal: false,
+        });
+        const execution = client.simctl(remoteArgs, {
           envFromSecret,
           ...(stdin === undefined ? {} : { stdin }),
         });
@@ -121,6 +129,7 @@ export default class IosSimctl extends BaseCommand {
           this.error(`simctl failed with exit code ${result.code}`, { exit: result.code });
         }
       } finally {
+        for (const name of uploaded) await client.deleteFile(name).catch(() => {});
         disconnect();
       }
     });
