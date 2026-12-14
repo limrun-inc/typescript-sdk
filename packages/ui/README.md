@@ -55,6 +55,12 @@ The laptop image and model come from
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its textures are removed, its body is
 recoloured, its lid is posed on its hinge, and its meshes are compressed.
 
+## Linux Chrome
+
+A Linux Chrome instance is a browser window with no device around it, so both entries stream it
+without a frame, whatever `showFrame` says. It takes the same desktop input as macOS and Windows
+guests: a pointer with hover and every button, wheel scrolling, and every key as pressed.
+
 ## Reconnecting
 
 `RemoteControl` and `createDeviceStream` automatically retry a dropped session by

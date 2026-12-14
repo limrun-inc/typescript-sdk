@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { CONTROL_MSG_TYPE, MAC_INPUT_ACTION } from './constants';
 import { macKeyCodeFor } from './mac-keys';
-import { detectPlatform } from './stream-utils';
+import { detectPlatform, isDesktopPlatform } from './stream-utils';
 import { createMacKeyMessage, createMacScrollMessage, createMouseControlMessage } from './webrtc-messages';
 
 test('detects a macOS instance by its ID prefix', () => {
@@ -9,6 +9,17 @@ test('detects a macOS instance by its ID prefix', () => {
   expect(detectPlatform('wss://node.example/v1/android_eu_01h/endpointWebSocket')).toBe('android');
   expect(detectPlatform('wss://node.example/v1/ios_eu_01h/endpointWebSocket')).toBe('ios');
 });
+
+// An instance kind the detection does not know falls back to iOS and gets touch input, which a
+// desktop guest ignores.
+test.each(['macos', 'windows', 'linuxchrome'] as const)(
+  'detects a %s instance by its ID prefix as a desktop guest',
+  (kind) => {
+    const platform = detectPlatform(`wss://node.example/v1/${kind}_eu_01h/endpointWebSocket`);
+    expect(platform).toBe(kind);
+    expect(isDesktopPlatform(platform)).toBe(true);
+  },
+);
 
 test('encodes a desktop pointer event with its button mask', () => {
   const view = new DataView(createMouseControlMessage(MAC_INPUT_ACTION.MOVE, 1920, 1080, 960.4, 540.6, 2));

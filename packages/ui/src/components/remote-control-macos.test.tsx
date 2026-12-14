@@ -725,15 +725,18 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
   }
 });
 
-// A Windows instance speaks the macOS input protocol, so a windows_ URL gets the desktop pointer and
-// Mac key codes, with no MacBook around its screen.
-it('drives a Windows guest as a desktop and streams it without a frame', async () => {
+// Windows and Linux Chrome instances speak the macOS input protocol, so their URLs get the desktop
+// pointer and Mac key codes, with no MacBook around their screens.
+it.each([
+  ['Windows', 'windows'],
+  ['Linux Chrome', 'linuxchrome'],
+])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind) => {
   vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
   vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
   const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
   const { host, root, video } = await renderInstance(
-    'wss://example.com/v1/windows_eu_test/endpointWebSocket',
+    `wss://example.com/v1/${kind}_eu_test/endpointWebSocket`,
   );
   try {
     expect(host.querySelector('.rc-macbook')).toBeNull();
