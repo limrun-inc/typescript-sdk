@@ -83,10 +83,11 @@ import nodePath from 'path';
 
 export type { PullResult } from '../internal/file-transfer';
 
-export type MacosCreateClientParams = { logLevel?: LogLevel } & (
-  | { instance: MacosInstance }
-  | { apiUrl: string; token: string }
-);
+export type MacosCreateClientParams = {
+  logLevel?: LogLevel;
+  /** Application identifier sent before the SDK's own User-Agent on the instance's WebSockets, for example "my-app/1.0". */
+  userAgent?: string;
+} & ({ instance: MacosInstance } | { apiUrl: string; token: string });
 
 /**
  * Options of {@link MacosClient.startTunnel}, as on iOS and Android: inspection is on and bodies
@@ -1011,7 +1012,7 @@ class MacosInstancesHelpers extends MacosInstances {
         console.error('[MacosInstance] onSimulatorsChange callback threw:', err);
       }
     };
-    const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
+    const { apiUrl, token, userAgent, log, transport, send, commands } = await connectDesktopClient(
       params,
       '[MacosInstance]',
       (message) => {
@@ -1105,7 +1106,7 @@ class MacosInstancesHelpers extends MacosInstances {
 
     return {
       ...commands,
-      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
+      ...desktopGuestApi({ apiUrl, token, userAgent, log, send, guestPath: nodePath.posix }),
       ...accessibility,
 
       async listSimulators() {
@@ -1138,11 +1139,10 @@ class MacosInstancesHelpers extends MacosInstances {
       },
 
       startTunnel(tunnelOptions) {
-        return startDestinationTcpTunnel(
-          deriveDestinationTunnelURL(apiUrl),
-          token,
-          destinationTunnelDialOptions(tunnelOptions, params.logLevel ?? 'info'),
-        );
+        return startDestinationTcpTunnel(deriveDestinationTunnelURL(apiUrl), token, {
+          ...destinationTunnelDialOptions(tunnelOptions, params.logLevel ?? 'info'),
+          ...(userAgent ? { userAgent } : {}),
+        });
       },
 
       addCaCertificate(pem) {

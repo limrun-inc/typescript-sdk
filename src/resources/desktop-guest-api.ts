@@ -100,12 +100,14 @@ export interface DesktopGuestApi extends EnvApi {
 export function desktopGuestApi({
   apiUrl,
   token,
+  userAgent,
   log,
   send,
   guestPath,
 }: {
   apiUrl: string;
   token: string;
+  userAgent?: string | undefined;
   log: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
   send: DesktopSend;
   guestPath: nodePath.PlatformPath;
@@ -134,6 +136,7 @@ export function desktopGuestApi({
       const { hostname, ...tunnelOptions } = options ?? {};
       return startTcpTunnel(url.toString(), token, hostname ?? '127.0.0.1', localPort, {
         mode: 'multiplexed',
+        ...(userAgent ? { userAgent } : {}),
         ...tunnelOptions,
       });
     },

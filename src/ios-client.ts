@@ -1964,6 +1964,11 @@ export type InstanceClientOptions = {
    */
   token: string;
   /**
+   * Application identifier sent before the SDK's own User-Agent on the
+   * instance's WebSocket connections, for example "my-app/1.0".
+   */
+  userAgent?: string;
+  /**
    * Controls logging verbosity
    * @default 'info'
    */
@@ -3939,15 +3944,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         localHost: tunnelOptions.localHost ?? '127.0.0.1',
         localPort,
         logLevel: tunnelOptions.logLevel ?? logLevel,
+        ...(options.userAgent ? { userAgent: options.userAgent } : {}),
       });
     };
 
     const startTunnel = async (tunnelOptions: TunnelOptions): Promise<Tunnel> => {
-      return startDestinationTcpTunnel(
-        deriveDestinationTunnelURL(options.apiUrl),
-        options.token,
-        destinationTunnelDialOptions(tunnelOptions, logLevel),
-      );
+      return startDestinationTcpTunnel(deriveDestinationTunnelURL(options.apiUrl), options.token, {
+        ...destinationTunnelDialOptions(tunnelOptions, logLevel),
+        ...(options.userAgent ? { userAgent: options.userAgent } : {}),
+      });
     };
 
     const getTunnelStatus = async (): Promise<TunnelStatus> => {
@@ -4006,6 +4011,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       apiUrl: options.apiUrl,
       token: options.token,
       logger,
+      ...(options.userAgent ? { userAgent: options.userAgent } : {}),
       ...(options.maxReconnectAttempts !== undefined && {
         maxReconnectAttempts: options.maxReconnectAttempts,
       }),

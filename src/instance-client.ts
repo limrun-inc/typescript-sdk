@@ -29,6 +29,7 @@ import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/bloc
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
 import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
+import { sdkUserAgent } from './internal/user-agent';
 import type {
   BatterySample,
   PerformanceSample,
@@ -680,6 +681,11 @@ export type InstanceClientOptions = {
    * The token to use for the WebSocket connections.
    */
   token: string;
+  /**
+   * Application identifier sent before the SDK's own User-Agent on the
+   * instance's WebSocket connections, for example "my-app/1.0".
+   */
+  userAgent?: string;
   /**
    * Path to the ADB executable.
    * @default 'adb'
@@ -1565,7 +1571,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       updateConnectionState('connecting');
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(serverAddress);
-      ws = new WebSocket(serverAddress, proxyAgent ? { agent: proxyAgent } : {});
+      ws = new WebSocket(serverAddress, {
+        headers: { 'User-Agent': sdkUserAgent(options.userAgent) },
+        ...(proxyAgent ? { agent: proxyAgent } : {}),
+      });
 
       ws.on('message', (data: Data) => {
         let message: ServerMessage;
@@ -2231,6 +2240,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         reconnectDelay,
         maxReconnectDelay,
         logLevel,
+        ...(options.userAgent ? { userAgent: options.userAgent } : {}),
       });
       try {
         await new Promise<void>((resolve, reject) => {
@@ -2259,11 +2269,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     const startTunnel = async (tunnelOptions: DestinationTunnelOptions): Promise<DestinationTunnel> => {
-      return startDestinationTcpTunnel(
-        deriveDestinationTunnelURL(requireAdbUrl()),
-        options.token,
-        destinationTunnelDialOptions(tunnelOptions, logLevel),
-      );
+      return startDestinationTcpTunnel(deriveDestinationTunnelURL(requireAdbUrl()), options.token, {
+        ...destinationTunnelDialOptions(tunnelOptions, logLevel),
+        ...(options.userAgent ? { userAgent: options.userAgent } : {}),
+      });
     };
 
     const getTunnelStatus = async (): Promise<DestinationTunnelStatus> => {

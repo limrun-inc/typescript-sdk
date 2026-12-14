@@ -7,6 +7,7 @@ import {
   type DestinationTunnelClientMessage,
 } from '../src/destination-tunnel';
 import { runTunnel, type TunnelConnector, type TunnelConnectorEvent } from '../src/tunnel-connector';
+import { VERSION } from '../src/version';
 
 type Message = Record<string, unknown> & { type: string };
 
@@ -14,6 +15,7 @@ type Message = Record<string, unknown> & { type: string };
 class FakeBackend {
   readonly messages: Message[] = [];
   readonly upgrades: Array<{ url: string; authorization: string | undefined }> = [];
+  readonly userAgents: Array<string | undefined> = [];
   readonly closeCodes: number[] = [];
   rejectStatus: number | undefined;
   socket: WebSocket | undefined;
@@ -23,6 +25,7 @@ class FakeBackend {
   constructor() {
     this.server.on('upgrade', (request, socket: Socket, head) => {
       this.upgrades.push({ url: request.url ?? '', authorization: request.headers.authorization });
+      this.userAgents.push(request.headers['user-agent']);
       if (this.rejectStatus !== undefined) {
         const body = `refused with ${this.rejectStatus}\n`;
         socket.end(
@@ -63,6 +66,8 @@ interface PodInstance {
   upgrades: number;
   /** The Authorization header of every tunnel upgrade. */
   authorizations: Array<string | undefined>;
+  /** The User-Agent header of every tunnel upgrade. */
+  userAgents: Array<string | undefined>;
   starts: DestinationTunnelClientMessage[];
   deletes: string[];
   statusCalls: number;
@@ -105,6 +110,7 @@ class FakePod {
       const instance = this.instance((request.url ?? '').split('/')[1]!);
       instance.upgrades++;
       instance.authorizations.push(request.headers.authorization);
+      instance.userAgents.push(request.headers['user-agent']);
       if (instance.upgradeStatus !== undefined) {
         socket.end(
           `HTTP/1.1 ${instance.upgradeStatus} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
@@ -148,6 +154,7 @@ class FakePod {
       instance = {
         upgrades: 0,
         authorizations: [],
+        userAgents: [],
         starts: [],
         deletes: [],
         statusCalls: 0,
@@ -219,7 +226,9 @@ describe('tunnel connector', () => {
     await Promise.all([backend.close(), pod.close()]);
   });
 
-  function connect(options: { replace?: boolean; resetsInactivityTimeout?: boolean } = {}): TunnelConnector {
+  function connect(
+    options: { replace?: boolean; resetsInactivityTimeout?: boolean; userAgent?: string } = {},
+  ): TunnelConnector {
     connector = runTunnel({
       token: 'lim_tunnel_token',
       baseURL,
@@ -290,6 +299,17 @@ describe('tunnel connector', () => {
     expect(pod.instance('ios_1').starts).toEqual([
       expect.objectContaining({ type: 'start', name: 'staging', resetsInactivityTimeout: false }),
     ]);
+  });
+
+  test('sends the caller prefix before the SDK User-Agent on the control and instance sockets', async () => {
+    connect({ userAgent: 'my-app/1.0' });
+    await activate();
+    attach('ios_1');
+    await waitFor(() => backend.of('attached').length === 1);
+
+    const userAgent = `my-app/1.0 Limrun/JS ${VERSION}`;
+    expect(backend.userAgents).toEqual([userAgent]);
+    expect(pod.instance('ios_1').userAgents).toEqual([userAgent]);
   });
 
   test('says hello, attaches with the tunnel name, and confirms the tunnel ID', async () => {

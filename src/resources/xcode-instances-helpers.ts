@@ -743,9 +743,11 @@ export type XcodeClient = EnvApi & {
   deleteSimulator: (iosInstanceId: string) => Promise<boolean>;
 };
 
-export type XcodeCreateClientParams =
-  | { instance: XcodeInstance; logLevel?: LogLevel }
-  | { apiUrl: string; token: string; logLevel?: LogLevel };
+export type XcodeCreateClientParams = {
+  logLevel?: LogLevel;
+  /** Application identifier sent before the SDK's own User-Agent on the instance's WebSockets, for example "my-app/1.0". */
+  userAgent?: string;
+} & ({ instance: XcodeInstance } | { apiUrl: string; token: string });
 
 /** Create an Xcode instance with a persistent disk snapshot. */
 export type XcodeInstanceCreateParamsWithSnapshot = Omit<XcodeInstanceCreateParams, 'spec'> & {
@@ -1371,6 +1373,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           {
             mode: 'multiplexed',
             logLevel: opts?.logLevel ?? params.logLevel ?? 'info',
+            ...(params.userAgent ? { userAgent: params.userAgent } : {}),
           },
         );
       },

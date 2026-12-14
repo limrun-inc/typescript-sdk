@@ -49,10 +49,11 @@ import { type ElementTreeFrame } from '../ios-client';
 
 export type { PullResult } from '../internal/file-transfer';
 
-export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
-  | { instance: WindowsInstance }
-  | { apiUrl: string; token: string }
-);
+export type WindowsCreateClientParams = {
+  logLevel?: LogLevel;
+  /** Application identifier sent before the SDK's own User-Agent on the instance's WebSockets, for example "my-app/1.0". */
+  userAgent?: string;
+} & ({ instance: WindowsInstance } | { apiUrl: string; token: string });
 
 /** A point on the screen, in pixels of {@link WindowsClient.screenshot}, from the top-left corner. */
 export type WindowsPoint = DesktopPoint;
@@ -589,10 +590,13 @@ declare module './windows-instances' {
 // as for the other instance types, so generated files need no patch.
 class WindowsInstancesHelpers extends WindowsInstances {
   override async createClient(params: WindowsCreateClientParams): Promise<WindowsClient> {
-    const { apiUrl, token, log, send, commands } = await connectDesktopClient(params, '[WindowsInstance]');
+    const { apiUrl, token, userAgent, log, send, commands } = await connectDesktopClient(
+      params,
+      '[WindowsInstance]',
+    );
     return {
       ...commands,
-      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
+      ...desktopGuestApi({ apiUrl, token, userAgent, log, send, guestPath: nodePath.win32 }),
       ...desktopAccessibility<WindowsElementTreeNode, WindowsSelector, WindowsAxAction, WindowsAxWindowState>(
         send,
       ).methods,
