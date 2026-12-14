@@ -205,9 +205,10 @@ test('sampleStacks and memoryReport post the app to the instance and return its 
 test('Ios.sampleStacks and Ios.memoryReport post with only the apiUrl and token', async () => {
   const { sampleStacks, memoryReport, AppProfilingUnavailableError } = await import('../src/ios-client');
   const address = { apiUrl: 'https://ios.example.test', token: 'test-token' };
-  nodeProxyTransport.fetch = jest.fn(async () => Response.json({ bundleId: 'com.example.app', pid: 7 }));
-  await sampleStacks({ ...address, bundleId: 'com.example.app', durationSeconds: 3 });
-  await memoryReport(address);
+  const report = { bundleId: 'com.example.app', pid: 7 };
+  nodeProxyTransport.fetch = jest.fn(async () => Response.json(report));
+  expect(await sampleStacks({ ...address, bundleId: 'com.example.app', durationSeconds: 3 })).toEqual(report);
+  expect(await memoryReport(address)).toEqual(report);
   expect(postedTo(nodeProxyTransport.fetch)).toEqual([
     {
       url: 'https://ios.example.test/performance/stacks',
@@ -225,6 +226,7 @@ test('Ios.sampleStacks and Ios.memoryReport post with only the apiUrl and token'
 
   nodeProxyTransport.fetch = jest.fn(async () => new Response('Not Found', { status: 404 }));
   await expect(sampleStacks(address)).rejects.toBeInstanceOf(AppProfilingUnavailableError);
+  await expect(memoryReport(address)).rejects.toBeInstanceOf(AppProfilingUnavailableError);
 });
 
 // A runtime from before these operations has no such route, which is the one case a caller can fix
