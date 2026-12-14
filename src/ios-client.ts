@@ -1561,7 +1561,7 @@ export type InstanceClient = {
    * const execution2 = client.simctl(['status'], { disconnectOnExit: true });
    *
    * // Stop a command that streams until stopped
-   * const execution3 = client.simctl(['spawn', 'booted', 'log', 'stream'], { timeoutMs: 5000 });
+   * const execution3 = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 5000 });
    * ```
    */
   simctl: (args: string[], opts?: SimctlOptions) => SimctlExecution;
@@ -2067,6 +2067,12 @@ export class SimctlExecution extends EventEmitter {
   /** @internal - Runs once when the execution exits or fails */
   _onEnd(callback: () => void): void {
     this.endCallback = callback;
+  }
+
+  /** @internal - Runs when the caller stops the command, so its timeout or signal no longer fires */
+  _markStopped(): void {
+    if (this.completed) return;
+    this.markEnded();
   }
 
   private markEnded(): void {
@@ -3380,9 +3386,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         opts.signal,
         opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
       ].filter((s) => s !== undefined);
+      const stop = stopExecution(id, opts.disconnectOnExit);
+      const execution: SimctlExecution = new SimctlExecution(() => {
+        stop();
+        execution._markStopped();
+      });
       return startExecution(
         id,
-        new SimctlExecution(stopExecution(id, opts.disconnectOnExit)),
+        execution,
         request,
         opts.disconnectOnExit,
         signals.length > 0 ? AbortSignal.any(signals) : undefined,

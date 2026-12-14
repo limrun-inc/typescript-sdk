@@ -2,7 +2,7 @@ export {};
 
 const sentMessages: Record<string, unknown>[] = [];
 
-// A simulator whose simctl commands never exit on their own, like `log stream`.
+// A simulator whose simctl commands never exit on their own, like `notifyutil -w`.
 jest.mock('ws', () => {
   const { EventEmitter } = require('events');
 
@@ -64,7 +64,7 @@ describe('iOS simctl stop', () => {
   it('ends the command on the simulator and rejects wait when the signal fires', async () => {
     const client = await connect();
     const controller = new AbortController();
-    const result = client.simctl(['spawn', 'booted', 'log', 'stream'], { signal: controller.signal }).wait();
+    const result = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { signal: controller.signal }).wait();
 
     controller.abort(new Error('cancelled'));
 
@@ -75,10 +75,26 @@ describe('iOS simctl stop', () => {
 
   it('ends the command on the simulator and rejects wait after timeoutMs', async () => {
     const client = await connect();
-    const result = client.simctl(['spawn', 'booted', 'log', 'stream'], { timeoutMs: 10 }).wait();
+    const result = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 10 }).wait();
 
     await expect(result).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(terminated()).toEqual(started());
+    client.disconnect();
+  });
+
+  it('keeps a stopped command quiet when its timeout passes', async () => {
+    const client = await connect();
+    const execution = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], {
+      timeoutMs: 10,
+    });
+    const errors: unknown[] = [];
+    execution.on('error', (error) => errors.push(error));
+
+    execution.stop();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(errors).toEqual([]);
+    expect(terminated()).toEqual([]);
     client.disconnect();
   });
 
