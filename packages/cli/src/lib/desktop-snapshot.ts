@@ -1,20 +1,64 @@
 import type Limrun from '@limrun/api';
-import type { MacosClient, MacosSnapshotProgress } from '@limrun/api/resources/macos-instances-helpers';
+import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
+import { parseSnapshotConfig, splitList } from './cache';
+import { type DesktopPlatform } from './desktop-platform';
 
-/** What a macOS snapshot needs from the create flags: where it saves, and what it restores. */
-export interface MacosSnapshotFlags {
+/** What a desktop snapshot needs from the create flags: where it saves, and what it restores. */
+export interface DesktopSnapshotFlags {
   key?: string;
   restoreKeys?: string[];
   excludePaths?: string[];
+  encryptionKey?: string;
 }
 
+/** The snapshot flags of lim macos create and lim windows create, from desktopSnapshotFlags. */
+export interface DesktopSnapshotFlagValues {
+  'snapshot-key'?: string | undefined;
+  'snapshot-restore-keys'?: string | undefined;
+  'snapshot-exclude-paths'?: string | undefined;
+  'snapshot-encryption-key'?: string | undefined;
+}
+
+/** The snapshot a create asks for, or undefined for none. */
+export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): DesktopSnapshotFlags | undefined {
+  const parsed = parseSnapshotConfig({
+    'snapshot-key': flags['snapshot-key'],
+    'snapshot-restore-keys': flags['snapshot-restore-keys'],
+  });
+  const encryptionKey = flags['snapshot-encryption-key'];
+  if (!parsed) {
+    if (encryptionKey)
+      throw new Error('--snapshot-encryption-key needs --snapshot-key or --snapshot-restore-keys.');
+    return undefined;
+  }
+  const excludePaths = splitList(flags['snapshot-exclude-paths']);
+  return {
+    ...(parsed.key && { key: parsed.key }),
+    ...(parsed.restoreKeys && { restoreKeys: parsed.restoreKeys }),
+    ...(excludePaths && { excludePaths }),
+    ...(encryptionKey && { encryptionKey }),
+  };
+}
+
+/** The asset kind each desktop saves its snapshots as. */
+export const snapshotKinds = { macos: 'MacOSSnapshot', windows: 'WindowsSnapshot' } as const satisfies Record<
+  DesktopPlatform,
+  string
+>;
+
+/** What a snapshot's compat key names on each desktop, for messages. */
+export const snapshotCompat = {
+  macos: 'macOS build',
+  windows: 'Windows build or image lineage',
+} as const satisfies Record<DesktopPlatform, string>;
+
 /**
- * The role permissions a macOS snapshot needs. A snapshot is an asset, so the instance reads the
+ * The role permissions a desktop snapshot needs. A snapshot is an asset, so the instance reads the
  * names it restores, each as a prefix since a restore falls back to the newest name starting with
  * the key, and creates, uploads and updates the name it saves under.
  */
-export function macosSnapshotPermissions({ key, restoreKeys }: MacosSnapshotFlags): string[] {
+export function desktopSnapshotPermissions({ key, restoreKeys }: DesktopSnapshotFlags): string[] {
   const reads = restoreKeys ?? (key ? [key] : []);
   return [
     ...reads.map((name) => `asset:name/${name}*:read`),
@@ -22,30 +66,40 @@ export function macosSnapshotPermissions({ key, restoreKeys }: MacosSnapshotFlag
   ];
 }
 
-const RESTORE_REASONS: Record<string, string> = {
-  no_match: 'no snapshot matches the restore keys',
-  compat_mismatch: 'the snapshot was saved on another macOS build',
-  checksum: 'the downloaded snapshot did not match its checksum',
-  disk_headroom: 'the instance does not have enough free disk space',
-  transport: 'the transfer failed',
-  extract: 'extracting the snapshot failed',
-  not_eligible: 'the instance is being deleted',
-  restore_deadline: 'the restore did not finish in time',
-};
+function restoreReasons(platform: DesktopPlatform): Record<string, string> {
+  return {
+    no_match: 'no snapshot matches the restore keys',
+    compat_mismatch: `the snapshot was saved on another ${snapshotCompat[platform]}`,
+    checksum: 'the downloaded snapshot did not match its checksum',
+    disk_headroom: 'the instance does not have enough free disk space',
+    transport: 'the transfer failed',
+    extract: 'extracting the snapshot failed',
+    key_missing: 'the snapshot is encrypted; pass its --snapshot-encryption-key',
+    key_mismatch: 'the encryption key does not open the snapshot',
+    not_eligible: 'the instance is being deleted',
+    restore_deadline: 'the restore did not finish in time',
+  };
+}
 
 const RESTORE_TERMINAL = new Set(['restored', 'skipped', 'failed']);
 
+/** The part of a desktop client a restore uses. */
+export interface SnapshotGuest {
+  restoreSnapshot(options: DesktopSnapshotRequest): Promise<DesktopSnapshotProgress>;
+}
+
 /**
- * restoreMacosSnapshot restores and reports progress, a line per phase and per download tenth.
+ * restoreDesktopSnapshot restores and reports progress, a line per phase and per download tenth.
  *
  * A guest restores at most once. A request to a guest that already ran its restore, such as a
  * reused instance, gets that restore's outcome as its first event; the disk is left as it is.
  */
-export async function restoreMacosSnapshot(
-  guest: MacosClient,
-  flags: MacosSnapshotFlags,
+export async function restoreDesktopSnapshot(
+  platform: DesktopPlatform,
+  guest: SnapshotGuest,
+  flags: DesktopSnapshotFlags,
   info: (line: string) => void,
-): Promise<MacosSnapshotProgress> {
+): Promise<DesktopSnapshotProgress> {
   const started = Date.now();
   let lastPhase = '';
   let lastTenth = -1;
@@ -54,6 +108,7 @@ export async function restoreMacosSnapshot(
     ...(flags.key && { key: flags.key }),
     ...(flags.restoreKeys && { restoreKeys: flags.restoreKeys }),
     ...(flags.excludePaths && { excludePaths: flags.excludePaths }),
+    ...(flags.encryptionKey && { encryptionKey: flags.encryptionKey }),
     onProgress: (progress) => {
       // A restore this request starts begins with a running phase; one that already ended
       // answers with its outcome alone.
@@ -79,7 +134,7 @@ export async function restoreMacosSnapshot(
     },
   });
   const seconds = Math.round((Date.now() - started) / 1000);
-  const why = (result.reason && RESTORE_REASONS[result.reason]) ?? result.message ?? result.reason;
+  const why = (result.reason && restoreReasons(platform)[result.reason]) ?? result.message ?? result.reason;
   if (earlier) {
     info(
       result.phase === 'restored' ?
@@ -107,14 +162,16 @@ export async function restoreMacosSnapshot(
 const SAVE_TERMINAL = new Set(['published', 'skipped', 'failed', 'timed_out']);
 
 /**
- * waitMacosSnapshotSave follows the save a deleted instance runs, by reading the instance until the
- * save ends or the instance is gone. Returns whether nothing was lost: published, skipped, or gone.
+ * waitDesktopSnapshotSave follows the save a deleted instance runs, by reading the instance until
+ * the save ends or the instance is gone. Returns whether nothing was lost: published, skipped, or
+ * gone.
  *
  * The save's phase is readable only while the instance is held for it. A terminated instance reads
  * from its record, which has no save, a few seconds after the save ends, so it is read every second
  * to see the last phase first.
  */
-export async function waitMacosSnapshotSave(
+export async function waitDesktopSnapshotSave(
+  platform: DesktopPlatform,
   client: Limrun,
   id: string,
   info: (line: string) => void,
@@ -130,7 +187,9 @@ export async function waitMacosSnapshotSave(
   while (Date.now() < deadline) {
     let save: { phase: string; reason?: string; message?: string } | undefined;
     try {
-      const instance = await client.macosInstances.get(id);
+      const instance = await (platform === 'macos' ?
+        client.macosInstances.get(id)
+      : client.windowsInstances.get(id));
       save = instance.status.snapshot?.save;
       if (!save && instance.status.state === 'terminated') return gone();
     } catch (err) {

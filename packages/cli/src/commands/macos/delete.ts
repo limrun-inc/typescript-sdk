@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 import { clearLastInstanceId } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import { waitSnapshotFlag } from '../../lib/cache-flags';
-import { waitMacosSnapshotSave } from '../../lib/macos-snapshot';
+import { waitDesktopSnapshotSave } from '../../lib/desktop-snapshot';
 
 export default class MacosDelete extends BaseCommand {
   static summary = 'Delete a macOS instance';
@@ -47,7 +47,7 @@ export default class MacosDelete extends BaseCommand {
       // The instance is held until its snapshot is saved, so the save is reported first.
       if (
         flags['wait-snapshot'] &&
-        !(await waitMacosSnapshotSave(this.client, id, (line) => this.info(line)))
+        !(await waitDesktopSnapshotSave('macos', this.client, id, (line) => this.info(line)))
       ) {
         this.error('The snapshot was not published.');
       }

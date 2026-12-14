@@ -1,4 +1,4 @@
-import Limrun from '@limrun/api';
+import Limrun, { WindowsSnapshotUnavailableError } from '@limrun/api';
 
 const instance = {
   metadata: { id: 'windows_eu_01h', organizationId: 'org', createdAt: '2026-12-06T00:00:00Z' },
@@ -82,6 +82,8 @@ describe('Windows client', () => {
   const forwards: Array<{ url: string; auth?: string }> = [];
   const requests: Array<{ method: string; path: string; auth?: string; body: unknown }> = [];
   const signals: Array<Record<string, unknown>> = [];
+  // Whether the instance's image keeps disk snapshots.
+  let keepsSnapshots = true;
 
   // Notepad as the instance's UI Automation tree has it.
   const editor = {
@@ -159,7 +161,33 @@ describe('Windows client', () => {
           ...(req.headers.authorization && { auth: req.headers.authorization }),
           body,
         });
-        if (req.url === '/exec') {
+        if (req.url === '/snapshot' && !keepsSnapshots) {
+          res.statusCode = 404;
+          res.end('this instance keeps no disk snapshots\n');
+        } else if (req.url === '/snapshot' && req.method === 'POST') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ restore: { phase: 'resolving' }, save: { phase: 'idle' } }));
+        } else if (req.url === '/snapshot') {
+          const save = { phase: 'idle', key: 'my-win' };
+          const events = [
+            { restore: { phase: 'downloading', key: 'my-win', bytes: 10, doneBytes: 4 }, save },
+            { restore: { phase: 'extracting', key: 'my-win', bytes: 10, doneBytes: 10 }, save },
+            {
+              restore: {
+                phase: 'restored',
+                key: 'my-win',
+                matchKind: 'prefix_hit',
+                bytes: 10,
+                doneBytes: 10,
+              },
+              save,
+            },
+          ];
+          res.setHeader('Content-Type', 'text/event-stream');
+          res.end(
+            events.map((e, i) => `id: ${i + 1}\nevent: snapshot\ndata: ${JSON.stringify(e)}\n\n`).join(''),
+          );
+        } else if (req.url === '/exec') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ execId: 'run-1' }));
         } else if (req.url!.startsWith('/exec/run-1/events')) {
@@ -254,6 +282,63 @@ describe('Windows client', () => {
       ]);
       expect(signals).toEqual([]);
     } finally {
+      win.disconnect();
+    }
+  });
+
+  test('restores a disk snapshot through POST /snapshot and follows its stream', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    requests.length = 0;
+    signals.length = 0;
+    try {
+      const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+      const progress: string[] = [];
+      const restored = await win.restoreSnapshot({
+        key: 'my-win',
+        restoreKeys: ['my-win', 'base-'],
+        encryptionKey,
+        excludePaths: ['~\\**\\node_modules', 'C:\\work\\build'],
+        onProgress: (p) => progress.push(`${p.phase} ${p.doneBytes ?? 0}`),
+      });
+      expect(restored).toEqual({
+        phase: 'restored',
+        key: 'my-win',
+        matchKind: 'prefix_hit',
+        totalBytes: 10,
+        doneBytes: 10,
+      });
+      expect(progress).toEqual(['resolving 0', 'downloading 4', 'extracting 10', 'restored 10']);
+      expect(requests.map((r) => [r.method, r.path, r.auth, r.body])).toEqual([
+        [
+          'POST',
+          '/snapshot',
+          'Bearer control',
+          {
+            key: 'my-win',
+            restoreKeys: ['my-win', 'base-'],
+            encryptionKey,
+            excludePaths: ['~\\**\\node_modules', 'C:\\work\\build'],
+          },
+        ],
+        ['GET', '/snapshot', 'Bearer control', undefined],
+      ]);
+      expect(signals).toEqual([]);
+    } finally {
+      win.disconnect();
+    }
+  });
+
+  test('refuses a snapshot request on an image that keeps no snapshots', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    keepsSnapshots = false;
+    try {
+      await expect(win.restoreSnapshot({ key: 'my-win' })).rejects.toBeInstanceOf(
+        WindowsSnapshotUnavailableError,
+      );
+    } finally {
+      keepsSnapshots = true;
       win.disconnect();
     }
   });

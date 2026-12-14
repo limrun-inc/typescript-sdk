@@ -142,6 +142,27 @@ export namespace WindowsInstance {
      *   details when available.
      */
     terminationReason?: string;
+
+    /**
+     * The disk snapshot save the instance runs when it terminates, under the key a client gave
+     * `restoreSnapshot`. Absent until the instance is deleted.
+     */
+    snapshot?: {
+      save?: {
+        phase:
+          | 'requested'
+          | 'quiescing'
+          | 'archiving'
+          | 'uploading'
+          | 'published'
+          | 'skipped'
+          | 'failed'
+          | 'timed_out'
+          | string;
+        reason?: string;
+        message?: string;
+      };
+    };
   }
 }
 

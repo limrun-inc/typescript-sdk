@@ -1264,7 +1264,8 @@ lim macos revoke com.example.App screen-recording
 
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
 `--snapshot-key` names the asset the instance saves under when it terminates, and restores from
-once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
+once it is ready; `--snapshot-restore-keys` restores from other names first. `--snapshot-encryption-key`,
+or `LIM_SNAPSHOT_ENCRYPTION_KEY`, encrypts the snapshot with a key only you hold. The CLI adds the asset
 permissions to the instance's role. An instance restores at most once, so one that `--reuse-if-exists`
 returns after it already restored keeps its disk as it is.
 
@@ -1372,6 +1373,20 @@ lim windows ax wait-for --control-type Window --name Font --timeout 10
 
 Listing a menu bar with `ax menu` opens each menu and closes it again, as Windows builds a submenu only while it is
 open. `ax find-text` and `ax replace-text` refuse password fields.
+
+Keep the guest's changes between instances with a disk snapshot, an asset of kind `WindowsSnapshot`: installed
+apps and tools, services, scheduled tasks, certificates, and the user's files and settings. `--snapshot-key` names
+the asset the instance saves under when it terminates, and restores from once it is ready;
+`--snapshot-restore-keys` restores from other names first. `--snapshot-exclude-paths` leaves paths out of the save,
+and `--snapshot-encryption-key`, or `LIM_SNAPSHOT_ENCRYPTION_KEY`, encrypts it with a key only you hold. The CLI adds
+the asset permissions to the instance's role. A snapshot restores only onto an image of the same Windows build and
+lineage, and an instance restores at most once.
+
+```bash
+lim windows create --snapshot-key my-pc --snapshot-exclude-paths '~\**\node_modules'
+lim windows delete --wait-snapshot         # Wait until the save is published
+lim windows snapshot list                  # List saved snapshots; snapshot get and delete take a name
+```
 
 **Flags for `windows create`:**
 

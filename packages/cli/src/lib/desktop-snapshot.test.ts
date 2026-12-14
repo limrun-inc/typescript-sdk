@@ -1,10 +1,16 @@
 import type Limrun from '@limrun/api';
-import type { MacosClient, MacosSnapshotProgress } from '@limrun/api/resources/macos-instances-helpers';
-import { macosSnapshotPermissions, restoreMacosSnapshot, waitMacosSnapshotSave } from './macos-snapshot';
+import type { DesktopSnapshotProgress } from '@limrun/api/resources/desktop-snapshot';
+import {
+  desktopSnapshotFromFlags,
+  desktopSnapshotPermissions,
+  restoreDesktopSnapshot,
+  waitDesktopSnapshotSave,
+  type SnapshotGuest,
+} from './desktop-snapshot';
 
-describe('macosSnapshotPermissions', () => {
+describe('desktopSnapshotPermissions', () => {
   it('reads the save key as a prefix and writes it, when it is also the restore key', () => {
-    expect(macosSnapshotPermissions({ key: 'my-mac' })).toEqual([
+    expect(desktopSnapshotPermissions({ key: 'my-mac' })).toEqual([
       'asset:name/my-mac*:read',
       'asset:name/my-mac:create',
       'asset:name/my-mac:upload',
@@ -13,7 +19,7 @@ describe('macosSnapshotPermissions', () => {
   });
 
   it('reads only the restore keys when they are given', () => {
-    expect(macosSnapshotPermissions({ key: 'pr-51', restoreKeys: ['pr-51', 'main'] })).toEqual([
+    expect(desktopSnapshotPermissions({ key: 'pr-51', restoreKeys: ['pr-51', 'main'] })).toEqual([
       'asset:name/pr-51*:read',
       'asset:name/main*:read',
       'asset:name/pr-51:create',
@@ -23,26 +29,53 @@ describe('macosSnapshotPermissions', () => {
   });
 
   it('only reads when nothing is saved', () => {
-    expect(macosSnapshotPermissions({ restoreKeys: ['main'] })).toEqual(['asset:name/main*:read']);
+    expect(desktopSnapshotPermissions({ restoreKeys: ['main'] })).toEqual(['asset:name/main*:read']);
   });
 });
 
-describe('restoreMacosSnapshot', () => {
-  function guest(events: MacosSnapshotProgress[]) {
+describe('desktopSnapshotFromFlags', () => {
+  it('passes the save key, exclusions and encryption key on to the restore', () => {
+    expect(
+      desktopSnapshotFromFlags({
+        'snapshot-key': 'my-pc',
+        'snapshot-exclude-paths': '~\\**\\node_modules,C:\\work\\build',
+        'snapshot-encryption-key': 'a2V5',
+      }),
+    ).toEqual({
+      key: 'my-pc',
+      excludePaths: ['~\\**\\node_modules', 'C:\\work\\build'],
+      encryptionKey: 'a2V5',
+    });
+  });
+
+  it('asks for no snapshot without a key', () => {
+    expect(desktopSnapshotFromFlags({})).toBeUndefined();
+  });
+
+  it('refuses an encryption key with nothing to save or restore', () => {
+    expect(() => desktopSnapshotFromFlags({ 'snapshot-encryption-key': 'a2V5' })).toThrow(
+      '--snapshot-encryption-key needs --snapshot-key or --snapshot-restore-keys.',
+    );
+  });
+});
+
+describe('restoreDesktopSnapshot', () => {
+  function guest(events: DesktopSnapshotProgress[]) {
     return {
       restoreSnapshot: jest.fn(
-        async ({ onProgress }: { onProgress?: (p: MacosSnapshotProgress) => void }) => {
+        async ({ onProgress }: { onProgress?: (p: DesktopSnapshotProgress) => void }) => {
           for (const event of events) onProgress?.(event);
           return events[events.length - 1]!;
         },
       ),
-    } as unknown as MacosClient;
+    } satisfies SnapshotGuest;
   }
 
   it('reports each phase once and the download by tenths', async () => {
     const lines: string[] = [];
     const total = 1000;
-    await restoreMacosSnapshot(
+    await restoreDesktopSnapshot(
+      'macos',
       guest([
         { phase: 'resolving' },
         { phase: 'downloading', key: 'my-mac', totalBytes: total, doneBytes: 0 },
@@ -66,7 +99,8 @@ describe('restoreMacosSnapshot', () => {
 
   it('keeps the disk of a guest that already restored, without progress lines', async () => {
     const lines: string[] = [];
-    const result = await restoreMacosSnapshot(
+    const result = await restoreDesktopSnapshot(
+      'macos',
       guest([{ phase: 'restored', key: 'my-mac', matchKind: 'exact_hit' }]),
       { key: 'my-mac' },
       (line) => lines.push(line),
@@ -79,8 +113,11 @@ describe('restoreMacosSnapshot', () => {
 
   it('reports how an earlier restore ended', async () => {
     const lines: string[] = [];
-    await restoreMacosSnapshot(guest([{ phase: 'failed', reason: 'checksum' }]), { key: 'my-mac' }, (line) =>
-      lines.push(line),
+    await restoreDesktopSnapshot(
+      'macos',
+      guest([{ phase: 'failed', reason: 'checksum' }]),
+      { key: 'my-mac' },
+      (line) => lines.push(line),
     );
     expect(lines).toEqual([
       'Disk snapshot: this instance already ran its restore, which ended failed: the downloaded snapshot did not match its checksum. Nothing more is restored.',
@@ -89,7 +126,8 @@ describe('restoreMacosSnapshot', () => {
 
   it('does not take a guest being deleted for an earlier restore', async () => {
     const lines: string[] = [];
-    await restoreMacosSnapshot(
+    await restoreDesktopSnapshot(
+      'macos',
       guest([{ phase: 'skipped', reason: 'not_eligible', message: 'the instance is being deleted' }]),
       { key: 'my-mac' },
       (line) => lines.push(line),
@@ -101,7 +139,8 @@ describe('restoreMacosSnapshot', () => {
 
   it('explains why nothing was restored', async () => {
     const lines: string[] = [];
-    const result = await restoreMacosSnapshot(
+    const result = await restoreDesktopSnapshot(
+      'macos',
       guest([{ phase: 'resolving' }, { phase: 'skipped', reason: 'no_match' }]),
       { restoreKeys: ['main'] },
       (line) => lines.push(line),
@@ -112,24 +151,44 @@ describe('restoreMacosSnapshot', () => {
       'Disk snapshot: nothing restored: no snapshot matches the restore keys. The instance starts without it.',
     ]);
   });
+  it('names the Windows image a snapshot did not match and sends the encryption key', async () => {
+    const lines: string[] = [];
+    const windows = guest([{ phase: 'resolving' }, { phase: 'skipped', reason: 'compat_mismatch' }]);
+    await restoreDesktopSnapshot(
+      'windows',
+      windows,
+      { key: 'my-pc', excludePaths: ['C:\\work\\build'], encryptionKey: 'a2V5' },
+      (line) => lines.push(line),
+    );
+    expect(windows.restoreSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'my-pc', excludePaths: ['C:\\work\\build'], encryptionKey: 'a2V5' }),
+    );
+    expect(lines).toEqual([
+      'Disk snapshot: resolving...',
+      'Disk snapshot: nothing restored: the snapshot was saved on another Windows build or image lineage. The instance starts without it.',
+    ]);
+  });
 });
 
-describe('waitMacosSnapshotSave', () => {
+describe('waitDesktopSnapshotSave', () => {
   function client(reads: Array<{ save?: { phase: string }; state?: string } | 404>) {
     const get = jest.fn(async () => {
       const next = reads.shift()!;
       if (next === 404) throw Object.assign(new Error('not found'), { status: 404 });
       return { status: { state: next.state ?? 'terminating', snapshot: next.save && { save: next.save } } };
     });
-    return { macosInstances: { get } } as unknown as Limrun;
+    return { macosInstances: { get }, windowsInstances: { get } } as unknown as Limrun;
   }
 
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  async function wait(c: Limrun): Promise<{ ok: boolean; lines: string[] }> {
+  async function wait(
+    c: Limrun,
+    platform: 'macos' | 'windows' = 'macos',
+  ): Promise<{ ok: boolean; lines: string[] }> {
     const lines: string[] = [];
-    const waiting = waitMacosSnapshotSave(c, 'macos_test', (line) => lines.push(line));
+    const waiting = waitDesktopSnapshotSave(platform, c, `${platform}_test`, (line) => lines.push(line));
     await jest.runAllTimersAsync();
     return { ok: await waiting, lines };
   }
@@ -148,6 +207,14 @@ describe('waitMacosSnapshotSave', () => {
       'Disk snapshot: uploading',
       'Disk snapshot: published',
     ]);
+  });
+
+  it('follows a Windows instance through its own route', async () => {
+    const c = client([{ save: { phase: 'published' } }]);
+    expect((await wait(c, 'windows')).ok).toBe(true);
+    expect(
+      (c as unknown as { windowsInstances: { get: jest.Mock } }).windowsInstances.get,
+    ).toHaveBeenCalledWith('windows_test');
   });
 
   it('reports a failed save', async () => {

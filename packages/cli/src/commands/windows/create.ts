@@ -1,3 +1,4 @@
+import { WindowsSnapshotUnavailableError } from '@limrun/api';
 import { Flags } from '@oclif/core';
 import { type WindowsInstanceCreateParams } from '@limrun/api/resources/windows-instances';
 import { BaseCommand } from '../../base-command';
@@ -6,6 +7,12 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
+import { desktopSnapshotFlags } from '../../lib/cache-flags';
+import {
+  desktopSnapshotFromFlags,
+  desktopSnapshotPermissions,
+  restoreDesktopSnapshot,
+} from '../../lib/desktop-snapshot';
 
 export default class WindowsCreate extends BaseCommand {
   static summary = 'Create a new Windows instance';
@@ -19,11 +26,14 @@ export default class WindowsCreate extends BaseCommand {
     '<%= config.bin %> windows create --label env=dev --display-name review-pc --inactivity-timeout 30m',
     '<%= config.bin %> windows create --name team/preview --reuse-if-exists',
     "<%= config.bin %> windows create --permission 'idtoken:*:create'",
+    '<%= config.bin %> windows create --snapshot-key my-pc --snapshot-restore-keys "my-pc,base-pc"',
+    '<%= config.bin %> windows create --snapshot-key my-pc --snapshot-exclude-paths "~\\**\\node_modules,C:\\work\\build"',
   ];
 
   static flags = {
     ...BaseCommand.baseFlags,
     ...BaseCommand.permissionFlags,
+    ...desktopSnapshotFlags('windows'),
     name: Flags.string({
       description:
         'Immutable name that works like a folder path, for example team/preview. A permission can target the ' +
@@ -63,6 +73,12 @@ export default class WindowsCreate extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(WindowsCreate);
     this.setParsedFlags(flags);
+    // A Windows snapshot is an asset: the instance's role grants it, and the CLI restores it once the
+    // instance is ready and names the key the instance saves under at termination.
+    const snapshot = desktopSnapshotFromFlags(flags);
+    if (snapshot && flags['reuse-if-exists']) {
+      this.info('A reused instance keeps the permissions it was created with.');
+    }
 
     await this.withAuth(async () => {
       const labels = parseLabels(flags.label);
@@ -75,7 +91,12 @@ export default class WindowsCreate extends BaseCommand {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
-          role: { permissions: delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [] },
+          role: {
+            permissions: [
+              ...(delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? []),
+              ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
+            ],
+          },
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
@@ -85,6 +106,23 @@ export default class WindowsCreate extends BaseCommand {
       const instance = await this.client.windowsInstances.create(params);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
+
+      if (snapshot) {
+        const guest = await this.client.windowsInstances.createClient({ instance, logLevel: 'none' });
+        try {
+          // The guest restores at most once: a reused instance that already restored keeps its disk,
+          // and the request reports that earlier restore instead of running another.
+          await restoreDesktopSnapshot('windows', guest, snapshot, (line) => this.info(line));
+        } catch (err) {
+          // The instance works without a snapshot, so it is kept and the command still succeeds.
+          if (!(err instanceof WindowsSnapshotUnavailableError)) throw err;
+          this.warn(
+            "Disk snapshot: this instance's image keeps no snapshots, so nothing is restored or saved.",
+          );
+        } finally {
+          guest.disconnect();
+        }
+      }
 
       if (flags.open && !this.shouldSuppressInfo()) {
         if (await openInBrowser(consoleUrl)) {
