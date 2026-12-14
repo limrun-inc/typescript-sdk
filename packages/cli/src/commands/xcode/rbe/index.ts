@@ -230,13 +230,8 @@ export default class XcodeRbe extends BaseCommand {
         // resolveXcodeClient trusts a cached Xcode target without a round-trip.
         // Validate it so a stale "last instance" pointer or a deleted instance throws
         // NotFoundError here (→ withAuth clears the cache and recreates) rather than a
-        // misleading /rbe 404. Skip an instance we created this run: create({wait:true})
-        // already proved it exists, and get() reads the central read-model that the region
-        // populates asynchronously, so validating it here would race that lag and tear down
-        // a live session for nothing.
-        if (!this.wasCreatedThisRun(instanceId)) {
-          await this.client.xcodeInstances.get(instanceId);
-        }
+        // misleading /rbe 404. instanceGone takes an instance created this run at its word.
+        if (await this.instanceGone(target)) throw this.notFound(instanceId);
         if (autoUpload) await this.ensureUploadPermissions(instanceId, autoUpload.assetName);
         await this.applyXcodeVersionToClient(target, client, requestedXcode);
 

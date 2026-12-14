@@ -94,7 +94,7 @@ describe('readXcodeSelectionOrForget', () => {
   it('takes a set-instance sandbox at its word, since the API has no record of it', async () => {
     const cmd = new TestCommand([], {} as never);
     const local: LastXcodeInstance = { id: 'xcode_local_0123456789ab', type: 'xcode' };
-    await expect(cmd.read(local, 'explicit', () => Promise.reject(unsupported()))).rejects.toBeInstanceOf(
+    await expect(cmd.read(local, 'memory', () => Promise.reject(unsupported()))).rejects.toBeInstanceOf(
       XcodeSelectionUnsupportedError,
     );
     expect(cmd.probe).not.toHaveBeenCalled();
