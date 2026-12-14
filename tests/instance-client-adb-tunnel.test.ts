@@ -1,6 +1,11 @@
 jest.mock('node:child_process', () => ({
   execFile: jest.fn(
-    (_file: string, _args: readonly string[], callback: (error: Error | null) => void): void => {
+    (
+      _file: string,
+      _args: readonly string[],
+      _options: object,
+      callback: (error: Error | null) => void,
+    ): void => {
       process.nextTick(() => callback(null));
     },
   ),
@@ -64,6 +69,28 @@ describe('Android ADB tunnel', () => {
     expect(jest.mocked(execFile)).toHaveBeenCalledWith(
       '/Applications/Android SDK/platform-tools/adb',
       ['connect', '127.0.0.1:5038'],
+      expect.anything(),
+      expect.any(Function),
+    );
+
+    client.disconnect();
+  });
+
+  test('starts the adb server in burst mode', async () => {
+    const { createInstanceClient } = await import('../src/instance-client');
+    const client = await createInstanceClient({
+      apiUrl: 'https://example.test/v1/android_123/api',
+      adbUrl: 'wss://example.test/v1/android_123/adb',
+      token: 'token',
+      logLevel: 'none',
+    });
+
+    await client.startAdbTunnel();
+
+    expect(jest.mocked(execFile)).toHaveBeenLastCalledWith(
+      'adb',
+      ['connect', '127.0.0.1:5038'],
+      { env: expect.objectContaining({ ADB_BURST_MODE: '1' }) },
       expect.any(Function),
     );
 
