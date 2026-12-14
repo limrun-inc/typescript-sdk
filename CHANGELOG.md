@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.97.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.96.0...v0.97.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** disk snapshots on Windows instances ([cc427e4](https://github.com/limrun-inc/typescript-sdk/commit/cc427e47c033e802383157dfc327756b21a7131f))
+
+
+### Bug Fixes
+
+* **cli:** keep the API key out of project files and argv; accept --id on get and delete ([#929](https://github.com/limrun-inc/typescript-sdk/issues/929)) ([a8227c5](https://github.com/limrun-inc/typescript-sdk/commit/a8227c5e103502862d8a2c8349c113abe16c1b90))
+* **cli:** stop at a snapshot restore that may still run ([e3b8015](https://github.com/limrun-inc/typescript-sdk/commit/e3b801560e940b38c58bdf91b654ddbf010db753))
+* **cli:** warn only when the instance takes no snapshot requests ([c4c2c17](https://github.com/limrun-inc/typescript-sdk/commit/c4c2c172203d407b10855835fd79a6acf07fcc03))
+* **windows:** name a gone instance in the snapshot 404 error ([aed8b5e](https://github.com/limrun-inc/typescript-sdk/commit/aed8b5e18fd61653bf804a0f5c07de00492687e5))
+* **windows:** wait out a Windows restore, check the encryption key first, keep a created instance ([026c340](https://github.com/limrun-inc/typescript-sdk/commit/026c34023be3c1317c131ec9b98a09d3dfc2e379))
+
+
+### Chores
+
+* **cli:** release 0.78.5 with SDK 0.96.0 ([#945](https://github.com/limrun-inc/typescript-sdk/issues/945)) ([ba4338b](https://github.com/limrun-inc/typescript-sdk/commit/ba4338b62a8e91d81c1a3b1b85da486d0286318f))
+
 ## [0.96.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.95.0...v0.96.0) (2026-12-14)
 
 
