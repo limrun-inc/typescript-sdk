@@ -363,6 +363,35 @@ await guest.axWaitForElement({ ControlType: 'Window', Name: 'Font' });
 
 Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
 
+## Linux Chrome instances
+
+A Linux Chrome instance is one Chrome browser on Linux. Create one and wait until it is ready:
+
+```ts
+const chrome = await client.linuxChromeInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Scripts drive the browser through the DevTools protocol, a WebSocket at `<status.apiUrl>/cdp` that
+takes `status.token` as a Bearer `Authorization` header. With Playwright:
+
+```ts
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.connectOverCDP(chrome.status.apiUrl!.replace(/^http/, 'ws') + '/cdp', {
+  headers: { Authorization: `Bearer ${chrome.status.token}` },
+});
+const page = browser.contexts()[0]!.pages()[0]!;
+await page.goto('https://example.com');
+```
+
+People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
+given `status.endpointWebSocketUrl` and `status.streamToken`.
+
+Delete the instance when you are done with `client.linuxChromeInstances.delete(chrome.metadata.id)`.
+
 ## Handling errors
 
 When the library is unable to connect to the API,
