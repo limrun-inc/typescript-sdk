@@ -217,6 +217,7 @@ describe('platform selection', () => {
   it.each([
     [{}, 'ios'],
     [{ requested: 'macos' }, 'macos'],
+    [{ requested: 'ios', instanceId: 'custom' }, 'ios'],
     [{ instanceId: 'macos_euna_abc' }, 'macos'],
     [{ instanceId: 'ios_euna_abc' }, 'ios'],
     [{ instanceId: 'windows_euna_abc' }, 'windows'],

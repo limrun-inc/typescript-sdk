@@ -258,8 +258,8 @@ const GRADLE_BUILD_FILES = ['build.gradle', 'build.gradle.kts'];
 // `id("com.android.application")`, `alias(libs.plugins.android.application)`
 // and the Kotlin Multiplatform wizard's `alias(libs.plugins.androidApplication)`.
 const ANDROID_APPLICATION_PLUGIN_RE =
-  /com\.android\.application|plugins\.android\.application\b|plugins\.androidApplication\b/;
-// A root build often declares the plugin for its modules without applying it.
+  /(?:^|[;{\s])(?:(?:id\s*\(?\s*|apply\s*(?:\(\s*)?plugin\s*[:=]\s*)["']com\.android\.application["']|alias\s*\(\s*\w+\.plugins\.android(?:\.application|Application)\s*\))/;
+// A root build can put apply false on a continuation line.
 const APPLY_FALSE_RE = /\bapply\s*\(?\s*false\b/;
 
 function isGradleRootDir(dir: string): boolean {
@@ -273,7 +273,9 @@ function appliesAndroidApplicationPlugin(dir: string): boolean {
     try {
       return fs
         .readFileSync(filePath, 'utf8')
-        .split('\n')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+        .replace(/\n\s*\.?\s*apply\s*\(?\s*false\b/g, ' apply false')
+        .split(/[;\n]/)
         .some((line) => ANDROID_APPLICATION_PLUGIN_RE.test(line) && !APPLY_FALSE_RE.test(line));
     } catch {
       return false;

@@ -148,7 +148,7 @@ export default class Run extends BaseCommand {
       });
       if (flags['ios-id'] && this.platform !== 'ios') this.error('--ios-id requires the iOS platform.');
       if (this.platform === 'windows') {
-        await this.runWindows(flags['install-url'], instanceId);
+        await this.runWindows(flags['install-url'], instanceId, flags['api-key']);
         await captureTelemetry(
           'cli_run_completed',
           this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
@@ -210,12 +210,14 @@ export default class Run extends BaseCommand {
     }
   }
 
-  private async runWindows(url: string | undefined, id?: string): Promise<void> {
+  private async runWindows(url: string | undefined, id?: string, apiKey?: string): Promise<void> {
     if (!url || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) {
       this.error('Pass an installer URL with lim run windows --install-url https://example.com/app.msi');
     }
     if (id && this.parsedFlags?.permission)
       this.error('--permission applies only when creating a Windows instance.');
+    this.runFailureStage = 'authentication';
+    await ensureLoggedIn({ version: VERSION, apiKey, log: (message) => this.info(message) });
     this.runFailureStage = 'instance_create';
     await this.withAuth(async () => {
       const instance =
@@ -337,11 +339,11 @@ export default class Run extends BaseCommand {
         `${instanceId} is not ${platformLabel(requested)} instance. Pass its platform: lim run ${fromId}.`,
       );
     }
+    if (requested) return requested;
     if (instanceId && !fromId)
       this.error(
         `Can't tell the platform of ${instanceId}. Use an iOS, Android, macOS or Windows instance ID.`,
       );
-    if (requested) return requested;
     if (fromId) return fromId;
     if (
       detection.kind === 'native-ios' &&

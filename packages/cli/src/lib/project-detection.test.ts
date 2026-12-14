@@ -94,6 +94,21 @@ describe('detectAndroidProject', () => {
     fs.writeFileSync(file, content);
   }
 
+  it('skips plugin dependencies and unapplied declarations in build logic', () => {
+    write('settings.gradle.kts');
+    write(
+      'build-logic/build.gradle.kts',
+      'implementation("com.android.application:com.android.application.gradle.plugin:8.0.0")',
+    );
+    write(
+      'build.gradle.kts',
+      'plugins { id("com.android.application") version "8.0.0"\n apply false }\n// id("com.android.application")',
+    );
+    expect(detectAndroidProject(root)).toBeUndefined();
+    write('mobile/build.gradle.kts', 'plugins { id("com.android.application") }');
+    expect(detectAndroidProject(root)).toBe(root);
+  });
+
   it('detects a Kotlin Multiplatform application but ignores plugin declarations', () => {
     write('settings.gradle.kts');
     write('build.gradle.kts', 'alias(libs.plugins.androidApplication) apply false');
