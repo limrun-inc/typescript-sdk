@@ -1,4 +1,5 @@
 import type Limrun from '@limrun/api';
+import { MacosSnapshotEncryptionUnsupportedError, WindowsSnapshotUnavailableError } from '@limrun/api';
 import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
 import { checkSnapshotEncryptionKey, parseSnapshotConfig, splitList } from './cache';
@@ -93,14 +94,16 @@ export interface SnapshotGuest {
  * A guest restores at most once. A request to a guest that already ran its restore, such as a
  * reused instance, gets that restore's outcome as its first event; the disk is left as it is.
  *
- * The instance exists by now and works without a snapshot, so a request the instance refuses or a
- * restore that outlasts the wait is reported like a failed restore, and the create goes on.
+ * A request the instance refused before restoring anything, such as an image without snapshots,
+ * leaves the guest as it booted, so it is a warning and the create goes on. Any other error may
+ * leave a restore running, so it is thrown for the caller to stop at.
  */
 export async function restoreDesktopSnapshot(
   platform: DesktopPlatform,
   guest: SnapshotGuest,
   flags: DesktopSnapshotFlags,
   info: (line: string) => void,
+  warn: (line: string) => void = info,
 ): Promise<DesktopSnapshotProgress> {
   const started = Date.now();
   let lastPhase = '';
@@ -138,8 +141,9 @@ export async function restoreDesktopSnapshot(
       },
     });
   } catch (err) {
+    if (!refusedBeforeRestore(err)) throw err;
     const message = String((err as Error).message ?? err).replace(/\.$/, '');
-    info(`Disk snapshot: restore failed: ${message}. The instance starts without it.`);
+    warn(`Disk snapshot: the instance refused the request: ${message}. Nothing is restored.`);
     return { phase: 'failed', message };
   }
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -166,6 +170,18 @@ export async function restoreDesktopSnapshot(
     );
   }
   return result;
+}
+
+/** Whether the instance answered the snapshot request without starting a restore. */
+function refusedBeforeRestore(err: unknown): boolean {
+  if (
+    err instanceof WindowsSnapshotUnavailableError ||
+    err instanceof MacosSnapshotEncryptionUnsupportedError
+  ) {
+    return true;
+  }
+  const status = (err as { status?: number }).status;
+  return status === 400 || status === 409;
 }
 
 const SAVE_TERMINAL = new Set(['published', 'skipped', 'failed', 'timed_out']);

@@ -111,7 +111,20 @@ export default class WindowsCreate extends BaseCommand {
         try {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
-          await restoreDesktopSnapshot('windows', guest, snapshot, (line) => this.info(line));
+          await restoreDesktopSnapshot(
+            'windows',
+            guest,
+            snapshot,
+            (line) => this.info(line),
+            (line) => this.warn(line),
+          );
+        } catch (err) {
+          // The instance runs and bills; say which one, so the caller can use or delete it.
+          this.error(
+            `Disk snapshot restore failed: ${err instanceof Error ? err.message : String(err)}\n` +
+              `Windows instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+              `Delete it with: lim windows delete ${instance.metadata.id}`,
+          );
         } finally {
           guest.disconnect();
         }

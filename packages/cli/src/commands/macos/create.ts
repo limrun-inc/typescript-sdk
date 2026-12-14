@@ -285,7 +285,24 @@ export default class MacosCreate extends BaseCommand {
         try {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
-          if (snapshot) await restoreDesktopSnapshot('macos', guest, snapshot, (line) => this.info(line));
+          if (snapshot) {
+            try {
+              await restoreDesktopSnapshot(
+                'macos',
+                guest,
+                snapshot,
+                (line) => this.info(line),
+                (line) => this.warn(line),
+              );
+            } catch (err) {
+              // A restore that may still run must not race the apps, so the setup stops here.
+              this.error(
+                `Disk snapshot restore failed: ${err instanceof Error ? err.message : String(err)}\n` +
+                  `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+                  `Delete it with: lim macos delete ${instance.metadata.id}`,
+              );
+            }
+          }
           // After the restore, so a restored home folder never replaces the apps.
           for (const app of apps) {
             const label = 'name' in app ? app.name : app.url;

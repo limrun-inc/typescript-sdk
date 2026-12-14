@@ -25,17 +25,19 @@ function setup(flags: Record<string, unknown>) {
   const createClient = jest.fn().mockResolvedValue(guest);
   const info = jest.fn();
   const output = jest.fn();
+  const warn = jest.fn();
   const command = Object.assign(Object.create(WindowsCreate.prototype), {
     parse: async () => ({ args: {}, flags: { open: false, ...flags } }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     consoleStreamUrl: () => 'https://console.example/stream/windows_test',
     info,
+    warn,
     output,
     shouldSuppressInfo: () => false,
   });
   Object.defineProperty(command, 'client', { value: { windowsInstances: { create, createClient } } });
-  return { command, create, createClient, guest, info, output };
+  return { command, create, createClient, guest, info, output, warn };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
@@ -66,14 +68,21 @@ test('--snapshot-key grants the asset permissions and restores once the instance
   expect(guest.disconnect).toHaveBeenCalled();
 });
 
-test('keeps and reports an instance whose image keeps no snapshots', async () => {
-  const { command, guest, info, output } = setup({ 'snapshot-key': 'my-pc' });
+test('keeps an instance whose image keeps no snapshots, with a warning', async () => {
+  const { command, guest, output, warn } = setup({ 'snapshot-key': 'my-pc' });
   guest.restoreSnapshot.mockRejectedValue(new WindowsSnapshotUnavailableError());
   await command.run();
-  expect(info).toHaveBeenCalledWith(
-    'Disk snapshot: restore failed: This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone. The instance starts without it.',
+  expect(warn).toHaveBeenCalledWith(
+    'Disk snapshot: the instance refused the request: This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone. Nothing is restored.',
   );
   expect(output).toHaveBeenCalledWith('Created Windows instance: windows_test');
+  expect(guest.disconnect).toHaveBeenCalled();
+});
+
+test('fails on a restore that may still run, naming the instance to delete', async () => {
+  const { command, guest } = setup({ 'snapshot-key': 'my-pc' });
+  guest.restoreSnapshot.mockRejectedValue(new Error('Timed out after 2100s waiting for the restore'));
+  await expect(command.run()).rejects.toThrow('Delete it with: lim windows delete windows_test');
   expect(guest.disconnect).toHaveBeenCalled();
 });
 
