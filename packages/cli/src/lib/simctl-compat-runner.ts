@@ -701,7 +701,7 @@ export class SimctlCompat {
     return this.withClient(args[index], async (client) => {
       const uploaded: string[] = [];
       try {
-        await this.uploadLocalFiles(client, subcommand, remoteArgs, index + 2, uploaded);
+        await uploadSimctlFiles(client, remoteArgs, uploaded, this.io.readStdin, { requireLocal: true });
         const execution = client.simctl(remoteArgs, stdin === undefined ? {} : { stdin });
         return await streamSimctl(execution, this.io);
       } finally {
@@ -709,54 +709,61 @@ export class SimctlCompat {
       }
     });
   }
+}
 
-  /**
-   * push and addmedia read files, which simctl on the instance cannot see. Uploads them to the
-   * instance and points the arguments at the copies, which `uploaded` collects for cleanup.
-   */
-  private async uploadLocalFiles(
-    client: Ios.InstanceClient,
-    subcommand: string,
-    remoteArgs: string[],
-    firstAfterDevice: number,
-    uploaded: string[],
-  ): Promise<void> {
-    const upload = async (localPath: string, label: string): Promise<string> => {
-      const name = `limrun-simctl-${label}-${process.pid}-${uploaded.length}-${path.basename(localPath)}`;
-      const remotePath = await client.pushFile(localPath, name);
-      uploaded.push(name);
-      return remotePath;
-    };
-    if (subcommand === 'push') {
-      const last = remoteArgs.length - 1;
-      if (last < firstAfterDevice) return;
-      const payload = remoteArgs[last]!;
-      if (payload === '-') {
-        // The instance's simctl takes standard input only for pbcopy, so the payload goes as a file.
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-push-'));
-        try {
-          const file = path.join(directory, 'payload.json');
-          fs.writeFileSync(file, await this.io.readStdin());
-          remoteArgs[last] = await upload(file, 'push');
-        } finally {
-          fs.rmSync(directory, { recursive: true, force: true });
-        }
-      } else if (fs.existsSync(payload)) {
-        remoteArgs[last] = await upload(payload, 'push');
-      } else {
-        throw new SimctlCompatError(`Unable to read payload file: ${payload}`, SIMCTL_EXIT.failure);
+/**
+ * push and addmedia read files, which simctl on the instance cannot see. Uploads them to the
+ * instance and points `remoteArgs` at the copies, which `uploaded` collects for cleanup.
+ * `remoteArgs` starts with the subcommand. Without `requireLocal`, a path that is not on this
+ * machine stays as is, since it may name a file already on the instance.
+ */
+export async function uploadSimctlFiles(
+  client: Ios.InstanceClient,
+  remoteArgs: string[],
+  uploaded: string[],
+  readStdin: () => Promise<Buffer>,
+  { requireLocal }: { requireLocal: boolean },
+): Promise<void> {
+  const subcommand = remoteArgs[0];
+  const deviceIndex = deviceArgIndex(remoteArgs.slice(1));
+  if (deviceIndex < 0) return;
+  const firstAfterDevice = deviceIndex + 2;
+  const upload = async (localPath: string, label: string): Promise<string> => {
+    const name = `limrun-simctl-${label}-${process.pid}-${uploaded.length}-${path.basename(localPath)}`;
+    const remotePath = await client.pushFile(localPath, name);
+    uploaded.push(name);
+    return remotePath;
+  };
+  if (subcommand === 'push') {
+    const last = remoteArgs.length - 1;
+    if (last < firstAfterDevice) return;
+    const payload = remoteArgs[last]!;
+    if (payload === '-') {
+      // The instance's simctl takes standard input only for pbcopy, so the payload goes as a file.
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-simctl-push-'));
+      try {
+        const file = path.join(directory, 'payload.json');
+        fs.writeFileSync(file, await readStdin());
+        remoteArgs[last] = await upload(file, 'push');
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
       }
-    } else if (subcommand === 'addmedia') {
-      for (let i = firstAfterDevice; i < remoteArgs.length; i++) {
-        const media = remoteArgs[i]!;
-        if (!fs.existsSync(media)) {
-          throw new SimctlCompatError(`Unable to add media: no such file ${media}`, SIMCTL_EXIT.failure);
-        }
-        if (fs.statSync(media).isDirectory()) {
-          throw new SimctlCompatError(`Unable to add media: ${media} is a folder`, SIMCTL_EXIT.failure);
-        }
-        remoteArgs[i] = await upload(media, 'media');
+    } else if (fs.existsSync(payload)) {
+      remoteArgs[last] = await upload(payload, 'push');
+    } else if (requireLocal) {
+      throw new SimctlCompatError(`Unable to read payload file: ${payload}`, SIMCTL_EXIT.failure);
+    }
+  } else if (subcommand === 'addmedia') {
+    for (let i = firstAfterDevice; i < remoteArgs.length; i++) {
+      const media = remoteArgs[i]!;
+      if (!fs.existsSync(media)) {
+        if (!requireLocal) continue;
+        throw new SimctlCompatError(`Unable to add media: no such file ${media}`, SIMCTL_EXIT.failure);
       }
+      if (fs.statSync(media).isDirectory()) {
+        throw new SimctlCompatError(`Unable to add media: ${media} is a folder`, SIMCTL_EXIT.failure);
+      }
+      remoteArgs[i] = await upload(media, 'media');
     }
   }
 }
