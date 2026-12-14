@@ -111,6 +111,20 @@ Methods:
 - <code title="patch /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">update</a>(id, { ...params }) -> void</code>
 - <code title="get /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">get</a>(id) -> WindowsInstance</code>
 
+# LinuxChromeInstances
+
+Types:
+
+- <code><a href="./src/resources/linux-chrome-instances.ts">LinuxChromeInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/linux_chrome_instances">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">create</a>({ ...params }) -> LinuxChromeInstance</code>
+- <code title="get /v1/linux_chrome_instances">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">list</a>({ ...params }) -> LinuxChromeInstancesItems</code>
+- <code title="delete /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">get</a>(id) -> LinuxChromeInstance</code>
+
 # Analytics
 
 Types:

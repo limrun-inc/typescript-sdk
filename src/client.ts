@@ -74,6 +74,14 @@ import {
   WindowsInstancesItems,
 } from './resources/windows-instances';
 import {
+  LinuxChromeInstance,
+  LinuxChromeInstanceUpdateParams,
+  LinuxChromeInstanceCreateParams,
+  LinuxChromeInstanceListParams,
+  LinuxChromeInstances,
+  LinuxChromeInstancesItems,
+} from './resources/linux-chrome-instances';
+import {
   IosInstance,
   IosInstanceUpdateParams,
   IosInstanceCreateParams,
@@ -974,6 +982,7 @@ export class Limrun {
   supportTickets: API.SupportTickets = new API.SupportTickets(this);
   macosInstances: API.MacosInstances = new API.MacosInstances(this);
   windowsInstances: API.WindowsInstances = new API.WindowsInstances(this);
+  linuxChromeInstances: API.LinuxChromeInstances = new API.LinuxChromeInstances(this);
   analytics: API.Analytics = new API.Analytics(this);
   accessTokens: API.AccessTokens = new API.AccessTokens(this);
   /** @deprecated Use accessTokens. */
@@ -987,6 +996,7 @@ Limrun.XcodeInstances = XcodeInstances;
 Limrun.GradleInstances = GradleInstances;
 Limrun.MacosInstances = MacosInstances;
 Limrun.WindowsInstances = WindowsInstances;
+Limrun.LinuxChromeInstances = LinuxChromeInstances;
 Limrun.Analytics = Analytics;
 Limrun.AccessTokens = AccessTokens;
 Limrun.ScopedTokens = ScopedTokens;
@@ -1079,6 +1089,15 @@ export declare namespace Limrun {
     type WindowsInstanceUpdateParams as WindowsInstanceUpdateParams,
     type WindowsInstanceCreateParams as WindowsInstanceCreateParams,
     type WindowsInstanceListParams as WindowsInstanceListParams,
+  };
+
+  export {
+    LinuxChromeInstances as LinuxChromeInstances,
+    type LinuxChromeInstance as LinuxChromeInstance,
+    type LinuxChromeInstancesItems as LinuxChromeInstancesItems,
+    type LinuxChromeInstanceUpdateParams as LinuxChromeInstanceUpdateParams,
+    type LinuxChromeInstanceCreateParams as LinuxChromeInstanceCreateParams,
+    type LinuxChromeInstanceListParams as LinuxChromeInstanceListParams,
   };
 
   export {
