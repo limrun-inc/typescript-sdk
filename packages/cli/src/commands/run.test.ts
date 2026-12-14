@@ -5,7 +5,12 @@ import path from 'node:path';
 
 import Run from './run';
 import { registerCreatedInstance } from '../lib/config';
-import { SAMPLE_APPS } from '../lib/onboarding';
+import { SAMPLE_APPS, ensureLoggedIn } from '../lib/onboarding';
+
+jest.mock('../lib/onboarding', () => ({
+  ...jest.requireActual('../lib/onboarding'),
+  ensureLoggedIn: jest.fn().mockResolvedValue(undefined),
+}));
 
 jest.mock('../lib/config', () => ({
   ...jest.requireActual('../lib/config'),
@@ -462,6 +467,13 @@ describe('Android project selection', () => {
 });
 
 describe('lim run windows', () => {
+  it('stops before creating a VM if sign-in fails', async () => {
+    const { run, windowsInstances } = windows();
+    jest.mocked(ensureLoggedIn).mockRejectedValueOnce(new Error('sign-in cancelled'));
+    await expect(run('https://example.com/app.msi')).rejects.toThrow('sign-in cancelled');
+    expect(windowsInstances.create).not.toHaveBeenCalled();
+  });
+
   function windows(fail = false) {
     const cmd = new Run([], {} as never);
     const instance = { metadata: { id: 'windows_test' } };
