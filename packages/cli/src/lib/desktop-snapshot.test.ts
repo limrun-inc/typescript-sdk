@@ -177,21 +177,40 @@ describe('restoreDesktopSnapshot', () => {
   });
 });
 
-describe('restoreDesktopSnapshot after a refused request', () => {
-  it('reports the error as a failed restore, so the create goes on', async () => {
+describe('restoreDesktopSnapshot after an error', () => {
+  it('warns about a request the instance refused, and the create goes on', async () => {
     const lines: string[] = [];
+    const warnings: string[] = [];
     const refused: SnapshotGuest = {
       restoreSnapshot: jest
         .fn()
-        .mockRejectedValue(new Error('Disk snapshot request failed: 409 another key.')),
+        .mockRejectedValue(
+          Object.assign(new Error('Disk snapshot request failed: 409 another key.'), { status: 409 }),
+        ),
     };
-    const result = await restoreDesktopSnapshot('windows', refused, { key: 'my-pc' }, (line) =>
-      lines.push(line),
+    const result = await restoreDesktopSnapshot(
+      'windows',
+      refused,
+      { key: 'my-pc' },
+      (line) => lines.push(line),
+      (line) => warnings.push(line),
     );
     expect(result).toEqual({ phase: 'failed', message: 'Disk snapshot request failed: 409 another key' });
-    expect(lines).toEqual([
-      'Disk snapshot: restore failed: Disk snapshot request failed: 409 another key. The instance starts without it.',
+    expect(lines).toEqual([]);
+    expect(warnings).toEqual([
+      'Disk snapshot: the instance refused the request: Disk snapshot request failed: 409 another key. Nothing is restored.',
     ]);
+  });
+
+  it('throws an error that may leave a restore running', async () => {
+    const timedOut: SnapshotGuest = {
+      restoreSnapshot: jest
+        .fn()
+        .mockRejectedValue(new Error('Timed out after 2100s waiting for the restore')),
+    };
+    await expect(restoreDesktopSnapshot('windows', timedOut, { key: 'my-pc' }, () => {})).rejects.toThrow(
+      'Timed out after 2100s',
+    );
   });
 });
 
