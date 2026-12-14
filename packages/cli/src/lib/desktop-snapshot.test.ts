@@ -1,4 +1,5 @@
 import type Limrun from '@limrun/api';
+import { WindowsSnapshotUnavailableError } from '@limrun/api';
 import type { DesktopSnapshotProgress } from '@limrun/api/resources/desktop-snapshot';
 import {
   desktopSnapshotFromFlags,
@@ -178,28 +179,37 @@ describe('restoreDesktopSnapshot', () => {
 });
 
 describe('restoreDesktopSnapshot after an error', () => {
-  it('warns about a request the instance refused, and the create goes on', async () => {
+  it('warns about an instance that takes no snapshot requests, and the create goes on', async () => {
     const lines: string[] = [];
     const warnings: string[] = [];
-    const refused: SnapshotGuest = {
-      restoreSnapshot: jest
-        .fn()
-        .mockRejectedValue(
-          Object.assign(new Error('Disk snapshot request failed: 409 another key.'), { status: 409 }),
-        ),
+    const plain: SnapshotGuest = {
+      restoreSnapshot: jest.fn().mockRejectedValue(new WindowsSnapshotUnavailableError()),
     };
     const result = await restoreDesktopSnapshot(
       'windows',
-      refused,
+      plain,
       { key: 'my-pc' },
       (line) => lines.push(line),
       (line) => warnings.push(line),
     );
-    expect(result).toEqual({ phase: 'failed', message: 'Disk snapshot request failed: 409 another key' });
+    expect(result.phase).toBe('failed');
     expect(lines).toEqual([]);
     expect(warnings).toEqual([
-      'Disk snapshot: the instance refused the request: Disk snapshot request failed: 409 another key. Nothing is restored.',
+      'Disk snapshot: This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone. Nothing is restored.',
     ]);
+  });
+
+  it('throws a refusal with a status, which may come with a restore still running', async () => {
+    const conflict: SnapshotGuest = {
+      restoreSnapshot: jest
+        .fn()
+        .mockRejectedValue(
+          Object.assign(new Error('Disk snapshot request failed: 409 another key'), { status: 409 }),
+        ),
+    };
+    await expect(restoreDesktopSnapshot('macos', conflict, { key: 'my-mac' }, () => {})).rejects.toThrow(
+      '409',
+    );
   });
 
   it('throws an error that may leave a restore running', async () => {

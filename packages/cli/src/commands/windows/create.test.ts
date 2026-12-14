@@ -73,7 +73,7 @@ test('keeps an instance whose image keeps no snapshots, with a warning', async (
   guest.restoreSnapshot.mockRejectedValue(new WindowsSnapshotUnavailableError());
   await command.run();
   expect(warn).toHaveBeenCalledWith(
-    'Disk snapshot: the instance refused the request: This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone. Nothing is restored.',
+    'Disk snapshot: This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone. Nothing is restored.',
   );
   expect(output).toHaveBeenCalledWith('Created Windows instance: windows_test');
   expect(guest.disconnect).toHaveBeenCalled();
