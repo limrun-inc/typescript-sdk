@@ -360,16 +360,39 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
-   * Explains a 404 from an iOS instance's runtime. The router answers 404 both for a deleted
-   * instance and for an operation the runtime predates, and only the API tells them apart. Get
-   * still serves a deleted instance's record, so its state decides. A target pinned through the
-   * environment or `set-instance` has no record to ask about, so its 404 means an older runtime.
+   * Whether the API says an instance is gone. A runtime's 404 can mean a deleted instance or an
+   * operation the runtime predates, and only the API tells them apart. Get still serves a deleted
+   * instance's record, so its state decides. Instances this run created are taken at their word,
+   * and targets pinned through the environment or `set-instance` have no record to ask about.
    */
-  protected async explainIosRuntime404(target: LastIosInstance, olderRuntime: string): Promise<never> {
-    if (envInstanceTarget('ios')?.id !== target.id && !target.id.startsWith('ios_local_')) {
-      const { status } = await this.client.iosInstances.get(target.id);
-      if (status.state === 'terminating' || status.state === 'terminated') throw this.notFound(target.id);
+  private async instanceGone(target: { id: string; type: 'ios' | 'android' | 'xcode' | 'gradle' }) {
+    if (
+      this.wasCreatedThisRun(target.id) ||
+      envInstanceTarget(target.type)?.id === target.id ||
+      target.id.startsWith(`${target.type}_local_`)
+    )
+      return false;
+    try {
+      const instances = {
+        ios: this.client.iosInstances,
+        android: this.client.androidInstances,
+        xcode: this.client.xcodeInstances,
+        gradle: this.client.gradleInstances,
+      };
+      const { status } = await instances[target.type].get(target.id);
+      return status.state === 'terminating' || status.state === 'terminated';
+    } catch (err) {
+      if (err instanceof NotFoundError) return true;
+      throw err;
     }
+  }
+
+  /** Explains a 404 from an instance's runtime: not found when the instance is gone, else `olderRuntime`. */
+  protected async explainRuntime404(
+    target: LastIosInstance | LastAndroidInstance,
+    olderRuntime: string,
+  ): Promise<never> {
+    if (await this.instanceGone(target)) throw this.notFound(target.id);
     this.error(olderRuntime);
   }
 
@@ -381,20 +404,7 @@ export abstract class BaseCommand extends Command {
       return await detach();
     } catch (err) {
       if (!(err instanceof DeviceDetachUnavailableError)) throw err;
-      if (
-        this.wasCreatedThisRun(target.id) ||
-        envInstanceTarget(target.type)?.id === target.id ||
-        target.id.startsWith(`${target.type}_local_`)
-      )
-        throw err;
-      // Only management-plane confirmation can distinguish an old daemon from a vanished sandbox.
-      try {
-        if (target.type === 'xcode') await this.client.xcodeInstances.get(target.id);
-        else await this.client.gradleInstances.get(target.id);
-      } catch (probeError) {
-        if (probeError instanceof NotFoundError) throw this.notFound(target.id);
-        throw probeError;
-      }
+      if (await this.instanceGone(target)) throw this.notFound(target.id);
       throw err;
     }
   }
@@ -1441,18 +1451,10 @@ export abstract class BaseCommand extends Command {
    * The error a /xcode 404 deserves when the target no longer exists, else
    * undefined. A cached target is trusted without a round-trip, so the SDK's "daemon predates
    * selection" reading of a 404 is also what a deleted sandbox produces; the API tells the two
-   * apart. Sandboxes this run created, or pinned through the environment (synthetic ids), are
-   * taken at their word.
+   * apart.
    */
   private async vanishedXcodeSandboxError(target: XcodeTarget): Promise<Error | undefined> {
-    if (this.wasCreatedThisRun(target.id) || envInstanceTarget('xcode')?.id === target.id) return undefined;
-    try {
-      await this.client.xcodeInstances.get(target.id);
-      return undefined;
-    } catch (err) {
-      if (!(err instanceof NotFoundError)) throw err;
-    }
-    return this.notFound(target.id);
+    return (await this.instanceGone(target)) ? this.notFound(target.id) : undefined;
   }
 
   /**

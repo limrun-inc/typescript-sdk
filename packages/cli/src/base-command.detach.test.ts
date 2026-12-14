@@ -49,6 +49,7 @@ test.each(['xcode', 'gradle'] as const)('%s detach keeps a remembered sandbox on
       (await lim.xcodeInstances.createClient(target)).detachSimulator
     : (await lim.gradleInstances.createClient(target)).detachEmulator;
   const command = new DetachCommand([], {} as never);
+  command.probe.mockResolvedValue({ status: { state: 'ready' } });
   await expect(command.detach('sandbox_euna_remembered', kind, detach)).rejects.toThrow(
     'may predate detach support',
   );
@@ -72,6 +73,24 @@ test.each(['xcode', 'gradle'] as const)('%s detach forgets a sandbox confirmed g
   expect(stopDaemon).toHaveBeenCalledWith('sandbox_euna_remembered');
   expect(command.probe).toHaveBeenCalledTimes(1);
 });
+
+test.each(['xcode', 'gradle'] as const)(
+  '%s detach forgets a sandbox whose record says terminated',
+  async (kind) => {
+    nodeProxyTransport.fetch = jest.fn(async () => new Response('not found', { status: 404 }));
+    const lim = new Limrun({ apiKey: 'test-key' });
+    const target = { apiUrl: 'https://sandbox.example.test', token: 'sandbox-token' };
+    const detach =
+      kind === 'xcode' ?
+        (await lim.xcodeInstances.createClient(target)).detachSimulator
+      : (await lim.gradleInstances.createClient(target)).detachEmulator;
+    const command = new DetachCommand([], {} as never);
+    // Get still serves a deleted sandbox's record, with its final state.
+    command.probe.mockResolvedValue({ status: { state: 'terminated' } });
+    await expect(command.detach('sandbox_euna_remembered', kind, detach)).rejects.toThrow(/not found/);
+    expect(clearLastInstanceId).toHaveBeenCalledWith('sandbox_euna_remembered');
+  },
+);
 
 test.each(['xcode', 'gradle'] as const)(
   '%s detach preserves direct targets and probe errors',

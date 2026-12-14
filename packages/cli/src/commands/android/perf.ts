@@ -116,17 +116,12 @@ export default class AndroidPerf extends BaseCommand {
           });
         } catch (err) {
           if (err instanceof SessionStreamRejectedError && err.status === 404) {
-            // The router answers 404 for a deleted instance, and a runtime for a stream it lacks. The
-            // API tells which: a deleted instance throws NotFoundError here, which withAuth reports.
-            await this.client.androidInstances.get(resolvedInstance.id);
-            if (flags.battery) {
-              this.error(
+            await this.explainRuntime404(
+              resolvedInstance,
+              flags.battery ?
                 'This instance has no battery estimate: its Android image does not support it yet. ' +
-                  'Create a new instance, or try another Android version.',
-              );
-            }
-            this.error(
-              'This instance runs a runtime from before app performance. Create a new instance to measure its apps.',
+                  'Create a new instance, or try another Android version.'
+              : 'This instance runs a runtime from before app performance. Create a new instance to measure its apps.',
             );
           }
           throw err;
