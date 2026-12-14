@@ -202,7 +202,7 @@ export abstract class BaseCommand extends Command {
     return this._client;
   }
 
-  private usesWorkloadIdentity(): boolean {
+  protected usesWorkloadIdentity(): boolean {
     return Boolean(
       !this.parsedFlags?.['api-key'] &&
         !process.env['LIM_API_KEY'] &&

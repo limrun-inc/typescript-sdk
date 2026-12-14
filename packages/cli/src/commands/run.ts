@@ -217,7 +217,14 @@ export default class Run extends BaseCommand {
     if (id && this.parsedFlags?.permission)
       this.error('--permission applies only when creating a Windows instance.');
     this.runFailureStage = 'authentication';
-    await ensureLoggedIn({ version: VERSION, apiKey, log: (message) => this.info(message) });
+    if (!apiKey && !this.usesWorkloadIdentity()) {
+      if (!process.env['LIM_API_KEY']) applyProjectEnvApiKey(process.cwd());
+      await ensureLoggedIn({
+        version: VERSION,
+        apiKey: process.env['LIM_API_KEY'],
+        log: (message) => this.info(message),
+      });
+    }
     this.runFailureStage = 'instance_create';
     await this.withAuth(async () => {
       const instance =

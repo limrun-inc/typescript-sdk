@@ -467,6 +467,34 @@ describe('Android project selection', () => {
 });
 
 describe('lim run windows', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', {});
+    jest.mocked(ensureLoggedIn).mockClear();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keeps injected identity instead of requesting a browser login', async () => {
+    process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED'] = 'true';
+    const { run, windowsInstances } = windows();
+    await run('https://example.com/app.msi', 'windows_test');
+    expect(ensureLoggedIn).not.toHaveBeenCalled();
+    expect(windowsInstances.get).toHaveBeenCalledWith('windows_test');
+  });
+
+  it('reads the project key before deciding whether sign-in is needed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-windows-'));
+    try {
+      fs.writeFileSync(path.join(dir, '.env'), 'LIM_API_KEY=project-key\n');
+      jest.spyOn(process, 'cwd').mockReturnValue(dir);
+      await windows().run('https://example.com/app.msi', 'windows_test');
+      expect(ensureLoggedIn).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'project-key' }));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops before creating a VM if sign-in fails', async () => {
     const { run, windowsInstances } = windows();
     jest.mocked(ensureLoggedIn).mockRejectedValueOnce(new Error('sign-in cancelled'));
