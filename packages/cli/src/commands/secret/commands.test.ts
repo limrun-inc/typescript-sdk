@@ -1,3 +1,4 @@
+import { PermissionDeniedError } from '@limrun/api';
 import { Parser } from '@oclif/core';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -266,4 +267,18 @@ test.each([{ stdin: true }, { file: '-' }])('create reads exact stdin bytes with
   } finally {
     stdin.mockRestore();
   }
+});
+
+test.each([
+  ['unauthenticated: expired', 'lim login'],
+  ['denied', 'secret write permission'],
+])('reports how to recover from %s without exposing the provider response', async (message, guidance) => {
+  const { instance, secrets } = setup(SecretCreate, { name: 'npm/token', value: 'private-value' });
+  secrets.write.mockRejectedValue(
+    new PermissionDeniedError(403, { message: message + ' private-value' }, undefined, new Headers()),
+  );
+  const error = await instance.run().catch((e: Error) => e);
+  expect(error.message).toContain(guidance);
+  expect(error.message).toContain('lim secret write secret_test --stdin');
+  expect(error.message).not.toContain('private-value');
 });

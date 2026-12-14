@@ -1,4 +1,6 @@
 import { Args, Flags } from '@oclif/core';
+import { PermissionDeniedError } from '@limrun/api';
+import { isLoginRequiredError } from '../../lib/auth';
 import { BaseCommand } from '../../base-command';
 import { secretBytes, secretMetadata } from '../../lib/secret-input';
 
@@ -46,12 +48,23 @@ export default class SecretCreate extends BaseCommand {
         this.client.secrets.create({ name: args.name, type: flags.type, metadata }),
       );
       if (bytes) {
+        // Classify before withAuth translates login errors. Provider messages may contain secret data.
+        let guidance = '';
         try {
-          // Keep authentication retries from creating the container twice.
-          await this.withAuth(() => this.client.secrets.write(secret.id, bytes));
+          await this.withAuth(async () => {
+            try {
+              await this.client.secrets.write(secret.id, bytes);
+            } catch (error) {
+              guidance =
+                isLoginRequiredError(error) ? ' Check your credentials or run lim login.'
+                : error instanceof PermissionDeniedError ? ' Check your secret write permission.'
+                : '';
+              throw error;
+            }
+          });
         } catch {
           this.error(
-            `Created secret ${secret.name} (${secret.id}), but saving its value failed. You can retry with lim secret write ${secret.id} --stdin using a credential with secret write permission.`,
+            `Created secret ${secret.name} (${secret.id}), but saving its value failed.${guidance} Retry with lim secret write ${secret.id} --stdin.`,
           );
         }
       }
