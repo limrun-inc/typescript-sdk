@@ -2048,21 +2048,19 @@ the tunnel attaches, and `build`, `sync`, and `run` reuse the last sandbox only 
 wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
 that your build sets itself takes precedence.
 
-Create a secret container, then save its value:
+Create a secret with an initial value from stdin or a file. Keep credentials out of shell history and process arguments.
 
 ```bash
-lim secret create packages/npm --type generic --metadata '{"registry":"npm"}'
-lim secret write packages/npm "$NPM_TOKEN"
-lim secret create packages/npmrc
-lim secret write packages/npmrc --file .npmrc
-printf %s "$NPM_TOKEN" | lim secret write packages/npm --stdin
+printf %s "$NPM_TOKEN" | lim secret create packages/npm --stdin --metadata '{"registry":"npm"}'
+lim secret create packages/npmrc --file .npmrc
 lim secret get packages/npm
-lim secret update packages/npm --metadata '{"registry":"npm","purpose":"builds"}'
-lim secret read packages/npm
-lim secret delete packages/npm
 ```
 
-`create` creates metadata only and returns a conflict if the name already exists.
+`create NAME [VALUE]` accepts one optional source, either a value argument,
+`--file PATH` or `--stdin`. With no source, it creates only the metadata.
+An existing name returns a conflict and leaves the value unchanged.
+Providing an initial value requires both create and write permissions. If
+the write fails after creation, use the returned ID with `lim secret write <id> --stdin`.
 `get` returns metadata; `list` (or `get` without a name) lists visible secrets using
 `--limit` and `--offset`. Filter a listing with `--name`, `--type` and repeatable
 `--metadata KEY=VALUE` (or `--metadata KEY` to require the key). Names, types and
