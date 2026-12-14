@@ -35,6 +35,7 @@ import {
   type LastMacosInstance,
   type LastWindowsInstance,
 } from './lib/config';
+import { usesWorkloadIdentity } from './lib/load-env';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
 import { envInstanceTarget } from './lib/set-instance';
@@ -208,15 +209,7 @@ export abstract class BaseCommand extends Command {
   }
 
   protected usesWorkloadIdentity(): boolean {
-    return Boolean(
-      !this.parsedFlags?.['api-key'] &&
-        !process.env['LIM_API_KEY'] &&
-        (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
-          process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
-          // The SDK turns injection on only for 1 or true, so any other value keeps the saved login.
-          /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
-          process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
-    );
+    return !this.parsedFlags?.['api-key'] && usesWorkloadIdentity();
   }
 
   private _parsedFlags?: Record<string, unknown>;
