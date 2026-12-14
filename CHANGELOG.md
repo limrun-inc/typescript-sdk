@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.98.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.97.0...v0.98.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** export the instance address type and check standalone results ([dc55ef9](https://github.com/limrun-inc/typescript-sdk/commit/dc55ef94252cae1ac3341199da195aa2d8b290a5))
+* **ios:** sample stacks and report memory with only the apiUrl and token ([fc513b6](https://github.com/limrun-inc/typescript-sdk/commit/fc513b68f9654d286352f793c1af6fab5d7bdb7d))
+
+
+### Bug Fixes
+
+* **cli:** report an instance the API lists as terminated as not found, not as an old runtime ([a5083a7](https://github.com/limrun-inc/typescript-sdk/commit/a5083a74adcd9311999368a970a121a2dd5a05eb))
+* **cli:** upload local files given to lim ios simctl addmedia and push ([7237361](https://github.com/limrun-inc/typescript-sdk/commit/7237361c75e3b0616834e2f1c7a332d37439fe15))
+* **cli:** validate a cached rbe sandbox with the shared gone check ([fab8067](https://github.com/limrun-inc/typescript-sdk/commit/fab8067b581f4d6b95c36b4703b71be18de46253))
+* **ui:** frame Windows guests in a laptop, in 2D and 3D, release 0.26.0 ([ec35b4a](https://github.com/limrun-inc/typescript-sdk/commit/ec35b4add9cd49b44d40b22edefabbc199b80354))
+* **ui:** make room for the 2D and 3D switch only when it shows ([44134ad](https://github.com/limrun-inc/typescript-sdk/commit/44134ad331074d29e91178997b32ef642d5ce657))
+* **ui:** name the laptop and Windows in 3D, and never draw a MacBook around Windows ([b445b9a](https://github.com/limrun-inc/typescript-sdk/commit/b445b9aec10e9d15de0222650c91e1e2098aa2c1))
+
+
+### Chores
+
+* **cli:** release 0.79.0 with SDK 0.97.0 ([fb78a80](https://github.com/limrun-inc/typescript-sdk/commit/fb78a807beae7cd02a699733ad087927949ae520))
+
 ## [0.97.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.96.0...v0.97.0) (2026-12-14)
 
 
