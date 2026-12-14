@@ -273,7 +273,14 @@ lim agent-feedback "lim ios create failed twice with HTTP 500." --task "Create a
 lim run
 ```
 
-`lim run` is the fastest way to get started with Limrun. Run it inside a clear iOS or Expo project root to install the Limrun agent skills for that project and get the next prompt for your coding agent. Run it anywhere else to clone a sample app (Swift, Expo 56, or Bazel — picked interactively, Swift by default), build it on Limrun, and print a cloud simulator URL.
+Run your project on iOS, macOS or Android with `lim run ios`, `lim run macos` or `lim run android`. Add `--id` to use a running instance. Xcode builds Apple apps and Gradle builds Android apps. If you omit the platform, the CLI detects the project and prefers iOS for a project with multiple targets.
+
+For Windows, pass a downloadable MSI or unattended EXE installer. It runs with administrator rights in the VM. Use a trusted source.
+
+```bash
+lim run windows --install-url https://example.com/app.msi --id "$WINDOWS_ID"
+lim run android --id "$ANDROID_ID" --json
+```
 
 ## Global Flags
 
@@ -348,7 +355,9 @@ lim run
 
 - In a clear native iOS project, it installs the Limrun iOS/Xcode skill into `.agents/skills/` and `.claude/skills/`.
 - In a clear Expo project, it installs the Limrun iOS/Xcode and Expo skills into `.agents/skills/` and `.claude/skills/`.
-- In any other directory, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
+- In a native Android project, it builds with Gradle and installs on an emulator. In a project with both Apple and Android targets, choose Android with `lim run android`.
+- In a Mac-only project, it builds with Xcode and runs the app on macOS.
+- Without a detected project or a platform choice, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
 
 After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, use `lim skills install`.
 
