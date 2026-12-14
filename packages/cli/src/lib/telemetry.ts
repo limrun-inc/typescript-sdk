@@ -47,7 +47,7 @@ interface CaptureOptions extends InstallationIdOptions {
 
 interface InstallationState {
   installationId: string;
-  sentToLogin: boolean;
+  linkedToAccount: boolean;
 }
 
 const installationStateCache = new Map<string, InstallationState>();
@@ -74,10 +74,13 @@ function readInstallationState(filePath: string): InstallationState | undefined 
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
       version?: unknown;
       installationId?: unknown;
-      sentToLogin?: unknown;
+      linkedToAccount?: unknown;
     };
     if (parsed.version === INSTALLATION_FILE_VERSION && isInstallationId(parsed.installationId)) {
-      const state = { installationId: parsed.installationId, sentToLogin: parsed.sentToLogin === true };
+      const state = {
+        installationId: parsed.installationId,
+        linkedToAccount: parsed.linkedToAccount === true,
+      };
       installationStateCache.set(filePath, state);
       return state;
     }
@@ -107,20 +110,34 @@ export function getOrCreateInstallationId(options: InstallationIdOptions = {}): 
   if (existing) {
     return existing.installationId;
   }
-  const state = { installationId: (options.uuid ?? randomUUID)(), sentToLogin: false };
+  const state = { installationId: (options.uuid ?? randomUUID)(), linkedToAccount: false };
   writeInstallationState(filePath, state);
   return state.installationId;
 }
 
-// Returns the ID a login session sends as its anonymous ID. PostHog refuses to alias an ID
-// that already belongs to another account, so an ID already sent to a login is replaced first.
-export function claimInstallationIdForLogin(options: InstallationIdOptions = {}): string {
+// Returns the ID a login session sends as its anonymous ID. A completed login links that ID to
+// the approving account, and PostHog refuses to link it to a second one, so a linked ID is replaced.
+export function installationIdForLogin(options: InstallationIdOptions = {}): string {
   const filePath = options.filePath ?? installationFilePath();
   const existing = readInstallationState(filePath);
-  const installationId =
-    existing && !existing.sentToLogin ? existing.installationId : (options.uuid ?? randomUUID)();
-  writeInstallationState(filePath, { installationId, sentToLogin: true });
-  return installationId;
+  if (existing && !existing.linkedToAccount) {
+    return existing.installationId;
+  }
+  const state = { installationId: (options.uuid ?? randomUUID)(), linkedToAccount: false };
+  writeInstallationState(filePath, state);
+  return state.installationId;
+}
+
+// Records that a login completed with this ID. A failed or abandoned login leaves the ID unlinked,
+// so the next login reuses it and the events made before it still join the account.
+export function markInstallationIdLinked(
+  installationId: string,
+  options: Pick<InstallationIdOptions, 'filePath'> = {},
+): void {
+  const filePath = options.filePath ?? installationFilePath();
+  if (readInstallationState(filePath)?.installationId === installationId) {
+    writeInstallationState(filePath, { installationId, linkedToAccount: true });
+  }
 }
 
 // Logging out forgets the ID, as PostHog's reset() does, so later events are not the old account's.
@@ -142,7 +159,7 @@ export function getLoginAnonymousId(): string | undefined {
   if (telemetryDisabled()) {
     return undefined;
   }
-  return claimInstallationIdForLogin();
+  return installationIdForLogin();
 }
 
 function looksSensitive(value: string): boolean {

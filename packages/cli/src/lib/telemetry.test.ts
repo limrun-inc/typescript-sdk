@@ -4,8 +4,9 @@ import path from 'node:path';
 
 import {
   captureTelemetry,
-  claimInstallationIdForLogin,
   getOrCreateInstallationId,
+  installationIdForLogin,
+  markInstallationIdLinked,
   resetInstallationId,
   sanitizeTelemetryProperties,
   telemetryIntentForCommand,
@@ -42,24 +43,27 @@ describe('CLI telemetry', () => {
     expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
       version: 2,
       installationId: UUID,
-      sentToLogin: false,
+      linkedToAccount: false,
     });
   });
 
-  it('never sends one installation ID to two logins', () => {
+  it('never sends one linked installation ID to another login', () => {
     const filePath = path.join(tempDir, 'telemetry.json');
     const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
     const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
 
-    // The first login keeps the ID that pre-login events already used.
+    // Logins keep the ID that earlier events used until one completes.
     expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
-    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(UUID);
-    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(SECOND_UUID);
+    expect(installationIdForLogin({ filePath, uuid })).toBe(UUID);
+    expect(installationIdForLogin({ filePath, uuid })).toBe(UUID);
+    markInstallationIdLinked(UUID, { filePath });
+
+    expect(installationIdForLogin({ filePath, uuid })).toBe(SECOND_UUID);
     expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
     expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
       version: 2,
       installationId: SECOND_UUID,
-      sentToLogin: true,
+      linkedToAccount: false,
     });
   });
 
@@ -68,7 +72,7 @@ describe('CLI telemetry', () => {
     const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
     const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
 
-    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(UUID);
+    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
     resetInstallationId({ filePath });
     expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
   });

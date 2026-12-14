@@ -6,6 +6,7 @@ import { writeConfig, CONFIG_KEYS } from './config';
 import {
   captureTelemetry,
   getLoginAnonymousId,
+  markInstallationIdLinked,
   telemetryErrorCategory,
   type TelemetryCapture,
 } from './telemetry';
@@ -133,6 +134,9 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       }
       if (token) {
         configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
+        if (anonymousId) {
+          markInstallationIdLinked(anonymousId);
+        }
         return;
       }
 
