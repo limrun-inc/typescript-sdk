@@ -2398,7 +2398,12 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
 }
 
 /** Where an instance's runtime answers, and the token it accepts. */
-type InstanceAddress = { apiUrl: string; token: string };
+export type InstanceAddress = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+};
 
 // The instance ends a profiling tool that overruns `serverSeconds`; the extra ten seconds
 // let its own answer arrive before this side gives up.
