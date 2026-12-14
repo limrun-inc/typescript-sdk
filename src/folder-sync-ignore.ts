@@ -36,8 +36,9 @@ export type IgnoreFnOptions = {
   xcodeDefaults?: boolean;
   /**
    * The caller's own default excludes, such as Gradle's root build/ and
-   * local.properties. --include overrides them, and they never trigger the
-   * tracked-file warning that `additional` gives.
+   * local.properties. They stay out of `additional` because its tracked-file
+   * warning fires once: a tracked local.properties would use it up and hide a
+   * real mistake like `.build`. --include overrides them.
    */
   builtinExcludes?: IgnoreFn;
   /**
@@ -236,7 +237,7 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
       if (!warnedAdditional && isTracked(withoutTrailingSlash)) {
         warnedAdditional = true;
         warn(
-          `Ignore pattern (--ignore) is dropping '${withoutTrailingSlash}', which is tracked in git, so it will not sync. The pattern is an unanchored regular expression: '.' matches any character and the match can start anywhere in the path. Escape dots and anchor it, for example '^\\.next/'. Later tracked paths dropped by an ignore pattern are not reported.`,
+          `An ignore pattern is dropping '${withoutTrailingSlash}', which is tracked in git, so it will not sync. If that is not intended: ignore patterns are unanchored regular expressions, so '.' matches any character and a match can start anywhere in the path. Escape dots and anchor the pattern, for example '^\\.build/'.`,
         );
       }
       return true;

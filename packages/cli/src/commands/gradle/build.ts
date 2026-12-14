@@ -207,7 +207,7 @@ export default class GradleBuild extends BaseCommand {
     }),
     ignore: Flags.string({
       description:
-        "Unanchored regular expression matched against relative paths to exclude from sync, not a gitignore pattern: escape dots and anchor it, for example --ignore '^\\.next/'. Repeat for multiple patterns.",
+        "Unanchored regular expression, not a gitignore pattern (escape dots and anchor it: '^\\.build/'), matched against relative paths to exclude from sync. Repeat for multiple patterns.",
       multiple: true,
     }),
     include: Flags.string({
