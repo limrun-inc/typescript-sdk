@@ -571,10 +571,10 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@limrun/api@0.97.0":
-  version "0.97.0"
-  resolved "https://registry.yarnpkg.com/@limrun/api/-/api-0.97.0.tgz#24ac709f9d9d2f34468ad7628976ffdd5054ba48"
-  integrity sha512-pYhfS+8wNTD8ofZtiOidXguKHGorZVl6CGaeLffW4qRuoN2R2FLjgSXVkPFLFn6rQydwe6KBsKMTnyOUc7EtDg==
+"@limrun/api@0.98.0":
+  version "0.98.0"
+  resolved "https://registry.yarnpkg.com/@limrun/api/-/api-0.98.0.tgz#1a2ffb92ba966d77990dbc371517b53bbab48b20"
+  integrity sha512-4c13jfBSSyI1KKYBoqbSUSA8rQsaBmNB1LWQlGIedfcNk0BSOYXHUtkAApEZ4qUu8x1/9o7zknzJigUHvRkptw==
   dependencies:
     "@limrun/xdelta3-wasm" "0.2.0"
     "@types/har-format" "^1.2.16"
