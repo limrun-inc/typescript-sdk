@@ -558,7 +558,7 @@ export interface WindowsSnapshotRestoreOptions {
   excludePaths?: string[];
   /** Called once per distinct state, and again as the download progresses. */
   onProgress?: (progress: WindowsSnapshotProgress) => void;
-  /** How long to wait for the restore to end. Defaults to twenty minutes. */
+  /** How long to wait for the restore to end. Defaults to thirty-five minutes. */
   timeoutMs?: number;
 }
 
@@ -636,7 +636,11 @@ class WindowsInstancesHelpers extends WindowsInstances {
       },
 
       restoreSnapshot(options) {
-        return restoreDesktopSnapshot(apiUrl, token, options, () => new WindowsSnapshotUnavailableError());
+        return restoreDesktopSnapshot(apiUrl, token, options, {
+          // Past the instance's own thirty-minute bound on a restore.
+          defaultTimeoutMs: 35 * 60 * 1000,
+          unavailableError: () => new WindowsSnapshotUnavailableError(),
+        });
       },
     };
   }

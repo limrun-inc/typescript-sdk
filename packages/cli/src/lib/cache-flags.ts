@@ -104,10 +104,8 @@ export function xcodeSnapshotMessage(message: string): string {
     .replace(/--snapshot-/g, '--xcode-snapshot-');
 }
 
-/**
- * macOS disk snapshot flags. Like Gradle's, a macOS snapshot keeps a fixed set of state (what the
- * guest changed since it started), so there are no paths, and snapshots are opt-in.
- */
+// A desktop snapshot keeps what the guest changed since it started, so it takes no paths of its own,
+// and snapshots are opt-in.
 const snapshotContents = {
   macos: 'the home directory, installed apps and tools',
   windows: "the user's profile, installed apps, tools and services",

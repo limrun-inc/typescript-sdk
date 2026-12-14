@@ -8,6 +8,9 @@ jest.mock('../../lib/config', () => ({
   registerCreatedInstance: jest.fn(),
 }));
 
+// A valid key, 32 bytes in standard base64.
+const key = Buffer.alloc(32, 7).toString('base64');
+
 function setup(flags: Record<string, unknown>) {
   const instance = {
     metadata: { id: 'windows_test', createdAt: '2026-12-14T10:00:00Z' },
@@ -21,26 +24,25 @@ function setup(flags: Record<string, unknown>) {
   };
   const createClient = jest.fn().mockResolvedValue(guest);
   const info = jest.fn();
-  const warn = jest.fn();
+  const output = jest.fn();
   const command = Object.assign(Object.create(WindowsCreate.prototype), {
     parse: async () => ({ args: {}, flags: { open: false, ...flags } }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     consoleStreamUrl: () => 'https://console.example/stream/windows_test',
     info,
-    warn,
-    output: jest.fn(),
+    output,
     shouldSuppressInfo: () => false,
   });
   Object.defineProperty(command, 'client', { value: { windowsInstances: { create, createClient } } });
-  return { command, create, createClient, guest, info, warn };
+  return { command, create, createClient, guest, info, output };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
   const { command, create, guest, info } = setup({
     'snapshot-key': 'my-pc',
     'snapshot-exclude-paths': '~\\**\\node_modules',
-    'snapshot-encryption-key': 'a2V5',
+    'snapshot-encryption-key': key,
   });
   await command.run();
   expect(create).toHaveBeenCalledWith(
@@ -58,20 +60,36 @@ test('--snapshot-key grants the asset permissions and restores once the instance
     }),
   );
   expect(guest.restoreSnapshot).toHaveBeenCalledWith(
-    expect.objectContaining({ key: 'my-pc', excludePaths: ['~\\**\\node_modules'], encryptionKey: 'a2V5' }),
+    expect.objectContaining({ key: 'my-pc', excludePaths: ['~\\**\\node_modules'], encryptionKey: key }),
   );
   expect(info).toHaveBeenCalledWith(expect.stringMatching(/^Disk snapshot: restored my-pc in \d+s\.$/));
   expect(guest.disconnect).toHaveBeenCalled();
 });
 
-test('keeps an instance whose image keeps no snapshots, with a warning', async () => {
-  const { command, guest, warn } = setup({ 'snapshot-key': 'my-pc' });
+test('keeps and reports an instance whose image keeps no snapshots', async () => {
+  const { command, guest, info, output } = setup({ 'snapshot-key': 'my-pc' });
   guest.restoreSnapshot.mockRejectedValue(new WindowsSnapshotUnavailableError());
   await command.run();
-  expect(warn).toHaveBeenCalledWith(
-    "Disk snapshot: this instance's image keeps no snapshots, so nothing is restored or saved.",
+  expect(info).toHaveBeenCalledWith(
+    'Disk snapshot: restore failed: This Windows instance keeps no disk snapshots: its image does not support them. The instance starts without it.',
   );
+  expect(output).toHaveBeenCalledWith('Created Windows instance: windows_test');
   expect(guest.disconnect).toHaveBeenCalled();
+});
+
+test('refuses a malformed encryption key before creating anything', async () => {
+  const { command, create } = setup({ 'snapshot-key': 'my-pc', 'snapshot-encryption-key': 'not-a-key' });
+  await expect(command.run()).rejects.toThrow(
+    '--snapshot-encryption-key must be 32 bytes in standard base64',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('ignores an encryption key from the environment when no snapshot is asked for', async () => {
+  const { command, create, createClient } = setup({ 'snapshot-encryption-key': 'a2V5' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ spec: { role: { permissions: [] } } }));
+  expect(createClient).not.toHaveBeenCalled();
 });
 
 test('creates no guest client without a snapshot', async () => {

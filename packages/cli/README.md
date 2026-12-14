@@ -1390,15 +1390,19 @@ lim windows snapshot list                  # List saved snapshots; snapshot get 
 
 **Flags for `windows create`:**
 
-| Flag                           | Description                                                                               |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`       | Create only in this jurisdiction: `us` or `eu`                                            |
-| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                            |
-| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
-| `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
-| `--display-name <value>`       | Name shown in listings and the console                                                    |
-| `--label <key=value>`          | Metadata label, repeatable                                                                |
-| `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
+| Flag                                | Description                                                                               |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`            | Create only in this jurisdiction: `us` or `eu`                                            |
+| `--inactivity-timeout <value>`      | Delete after this long without input or API calls (e.g. `30m`)                            |
+| `--hard-timeout <value>`            | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`                    | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`            | Name shown in listings and the console                                                    |
+| `--label <key=value>`               | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`                 | Return a running instance with the same `--name` or `--label` labels instead of a new one |
+| `--snapshot-key <value>`            | Asset name the instance saves its disk snapshot under, and restores from                  |
+| `--snapshot-restore-keys <value>`   | Comma-separated snapshot names to restore from first, exact name then newest prefix match |
+| `--snapshot-exclude-paths <value>`  | Comma-separated guest paths the snapshot leaves out, such as `~\**\node_modules`          |
+| `--snapshot-encryption-key <value>` | Base64 AES-256 key that encrypts the snapshot (env `LIM_SNAPSHOT_ENCRYPTION_KEY`)         |
 
 ---
 

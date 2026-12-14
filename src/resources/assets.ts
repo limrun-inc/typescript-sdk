@@ -127,7 +127,8 @@ export interface Asset {
 export interface AssetSnapshotMetadata {
   /**
    * The guest a snapshot restores onto, and only onto: a macOS major version, such as `macos-27`,
-   * or a Windows build and image lineage, such as `windows-26100-1`.
+   * or a Windows build and image lineage, such as
+   * `windows-26100-srv2025eval-202612`.
    */
   compatKey: string;
   format: string;

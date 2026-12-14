@@ -1,7 +1,7 @@
 import type Limrun from '@limrun/api';
 import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
-import { parseSnapshotConfig, splitList } from './cache';
+import { checkSnapshotEncryptionKey, parseSnapshotConfig, splitList } from './cache';
 import { type DesktopPlatform } from './desktop-platform';
 
 /** What a desktop snapshot needs from the create flags: where it saves, and what it restores. */
@@ -26,12 +26,11 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
     'snapshot-key': flags['snapshot-key'],
     'snapshot-restore-keys': flags['snapshot-restore-keys'],
   });
+  // Without a snapshot the key goes nowhere. It may come from LIM_SNAPSHOT_ENCRYPTION_KEY, which
+  // Gradle builds read too, so it is not an error.
+  if (!parsed) return undefined;
   const encryptionKey = flags['snapshot-encryption-key'];
-  if (!parsed) {
-    if (encryptionKey)
-      throw new Error('--snapshot-encryption-key needs --snapshot-key or --snapshot-restore-keys.');
-    return undefined;
-  }
+  if (encryptionKey) checkSnapshotEncryptionKey(encryptionKey);
   const excludePaths = splitList(flags['snapshot-exclude-paths']);
   return {
     ...(parsed.key && { key: parsed.key }),
@@ -93,6 +92,9 @@ export interface SnapshotGuest {
  *
  * A guest restores at most once. A request to a guest that already ran its restore, such as a
  * reused instance, gets that restore's outcome as its first event; the disk is left as it is.
+ *
+ * The instance exists by now and works without a snapshot, so a request the instance refuses or a
+ * restore that outlasts the wait is reported like a failed restore, and the create goes on.
  */
 export async function restoreDesktopSnapshot(
   platform: DesktopPlatform,
@@ -104,35 +106,42 @@ export async function restoreDesktopSnapshot(
   let lastPhase = '';
   let lastTenth = -1;
   let earlier: boolean | undefined;
-  const result = await guest.restoreSnapshot({
-    ...(flags.key && { key: flags.key }),
-    ...(flags.restoreKeys && { restoreKeys: flags.restoreKeys }),
-    ...(flags.excludePaths && { excludePaths: flags.excludePaths }),
-    ...(flags.encryptionKey && { encryptionKey: flags.encryptionKey }),
-    onProgress: (progress) => {
-      // A restore this request starts begins with a running phase; one that already ended
-      // answers with its outcome alone.
-      earlier ??= RESTORE_TERMINAL.has(progress.phase) && progress.reason !== 'not_eligible';
-      if (earlier) return;
-      if (progress.phase === 'downloading' && progress.totalBytes) {
-        const tenth = Math.floor(((progress.doneBytes ?? 0) / progress.totalBytes) * 10);
-        if (tenth === lastTenth) return;
-        lastTenth = tenth;
-        info(
-          `Disk snapshot: downloading ${progress.key ?? ''} ${formatBytes(
-            progress.doneBytes ?? 0,
-          )} of ${formatBytes(progress.totalBytes)}`.replace('  ', ' '),
-        );
-      } else if (
-        progress.phase !== lastPhase &&
-        progress.phase !== 'restored' &&
-        progress.phase !== 'skipped'
-      ) {
-        info(`Disk snapshot: ${progress.phase}...`);
-      }
-      lastPhase = progress.phase;
-    },
-  });
+  let result: DesktopSnapshotProgress;
+  try {
+    result = await guest.restoreSnapshot({
+      ...(flags.key && { key: flags.key }),
+      ...(flags.restoreKeys && { restoreKeys: flags.restoreKeys }),
+      ...(flags.excludePaths && { excludePaths: flags.excludePaths }),
+      ...(flags.encryptionKey && { encryptionKey: flags.encryptionKey }),
+      onProgress: (progress) => {
+        // A restore this request starts begins with a running phase; one that already ended
+        // answers with its outcome alone.
+        earlier ??= RESTORE_TERMINAL.has(progress.phase) && progress.reason !== 'not_eligible';
+        if (earlier) return;
+        if (progress.phase === 'downloading' && progress.totalBytes) {
+          const tenth = Math.floor(((progress.doneBytes ?? 0) / progress.totalBytes) * 10);
+          if (tenth === lastTenth) return;
+          lastTenth = tenth;
+          info(
+            `Disk snapshot: downloading ${progress.key ?? ''} ${formatBytes(
+              progress.doneBytes ?? 0,
+            )} of ${formatBytes(progress.totalBytes)}`.replace('  ', ' '),
+          );
+        } else if (
+          progress.phase !== lastPhase &&
+          progress.phase !== 'restored' &&
+          progress.phase !== 'skipped'
+        ) {
+          info(`Disk snapshot: ${progress.phase}...`);
+        }
+        lastPhase = progress.phase;
+      },
+    });
+  } catch (err) {
+    const message = String((err as Error).message ?? err).replace(/\.$/, '');
+    info(`Disk snapshot: restore failed: ${message}. The instance starts without it.`);
+    return { phase: 'failed', message };
+  }
   const seconds = Math.round((Date.now() - started) / 1000);
   const why = (result.reason && restoreReasons(platform)[result.reason]) ?? result.message ?? result.reason;
   if (earlier) {

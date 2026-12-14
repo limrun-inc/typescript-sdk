@@ -8,6 +8,9 @@ import {
   type SnapshotGuest,
 } from './desktop-snapshot';
 
+// A valid key, 32 bytes in standard base64.
+const key = Buffer.alloc(32, 7).toString('base64');
+
 describe('desktopSnapshotPermissions', () => {
   it('reads the save key as a prefix and writes it, when it is also the restore key', () => {
     expect(desktopSnapshotPermissions({ key: 'my-mac' })).toEqual([
@@ -39,12 +42,12 @@ describe('desktopSnapshotFromFlags', () => {
       desktopSnapshotFromFlags({
         'snapshot-key': 'my-pc',
         'snapshot-exclude-paths': '~\\**\\node_modules,C:\\work\\build',
-        'snapshot-encryption-key': 'a2V5',
+        'snapshot-encryption-key': key,
       }),
     ).toEqual({
       key: 'my-pc',
       excludePaths: ['~\\**\\node_modules', 'C:\\work\\build'],
-      encryptionKey: 'a2V5',
+      encryptionKey: key,
     });
   });
 
@@ -52,10 +55,14 @@ describe('desktopSnapshotFromFlags', () => {
     expect(desktopSnapshotFromFlags({})).toBeUndefined();
   });
 
-  it('refuses an encryption key with nothing to save or restore', () => {
-    expect(() => desktopSnapshotFromFlags({ 'snapshot-encryption-key': 'a2V5' })).toThrow(
-      '--snapshot-encryption-key needs --snapshot-key or --snapshot-restore-keys.',
-    );
+  it('ignores an encryption key, such as one from the environment, when no snapshot is asked for', () => {
+    expect(desktopSnapshotFromFlags({ 'snapshot-encryption-key': 'not-a-key' })).toBeUndefined();
+  });
+
+  it('refuses a malformed encryption key for a snapshot', () => {
+    expect(() =>
+      desktopSnapshotFromFlags({ 'snapshot-key': 'my-pc', 'snapshot-encryption-key': 'a2V5' }),
+    ).toThrow('--snapshot-encryption-key must be 32 bytes in standard base64');
   });
 });
 
@@ -166,6 +173,24 @@ describe('restoreDesktopSnapshot', () => {
     expect(lines).toEqual([
       'Disk snapshot: resolving...',
       'Disk snapshot: nothing restored: the snapshot was saved on another Windows build or image lineage. The instance starts without it.',
+    ]);
+  });
+});
+
+describe('restoreDesktopSnapshot after a refused request', () => {
+  it('reports the error as a failed restore, so the create goes on', async () => {
+    const lines: string[] = [];
+    const refused: SnapshotGuest = {
+      restoreSnapshot: jest
+        .fn()
+        .mockRejectedValue(new Error('Disk snapshot request failed: 409 another key.')),
+    };
+    const result = await restoreDesktopSnapshot('windows', refused, { key: 'my-pc' }, (line) =>
+      lines.push(line),
+    );
+    expect(result).toEqual({ phase: 'failed', message: 'Disk snapshot request failed: 409 another key' });
+    expect(lines).toEqual([
+      'Disk snapshot: restore failed: Disk snapshot request failed: 409 another key. The instance starts without it.',
     ]);
   });
 });

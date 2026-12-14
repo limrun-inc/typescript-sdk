@@ -29,6 +29,13 @@ export interface DesktopSnapshotRequest {
   timeoutMs?: number;
 }
 
+/** How a platform's instance bounds a restore, and what its 404 on the request means. */
+export interface DesktopSnapshotPlatform {
+  /** How long to wait when the caller gives no `timeoutMs`: past the instance's own bound. */
+  defaultTimeoutMs: number;
+  unavailableError: () => Error;
+}
+
 /**
  * Sends the request with POST /snapshot and follows the restore until it ends, calling
  * `onProgress` once per distinct state. A 404 on the request rejects with `unavailableError`.
@@ -36,16 +43,10 @@ export interface DesktopSnapshotRequest {
 export async function restoreDesktopSnapshot(
   apiUrl: string,
   token: string,
-  {
-    onProgress,
-    key,
-    restoreKeys,
-    encryptionKey,
-    excludePaths,
-    timeoutMs = DESKTOP_RESTORE_TIMEOUT_MS,
-  }: DesktopSnapshotRequest,
-  unavailableError: () => Error,
+  { onProgress, key, restoreKeys, encryptionKey, excludePaths, timeoutMs }: DesktopSnapshotRequest,
+  { defaultTimeoutMs, unavailableError }: DesktopSnapshotPlatform,
 ): Promise<DesktopSnapshotProgress> {
+  timeoutMs ??= defaultTimeoutMs;
   const request = {
     ...(key !== undefined && { key }),
     ...(restoreKeys !== undefined && { restoreKeys }),
@@ -79,9 +80,6 @@ export async function restoreDesktopSnapshot(
   });
   return last!;
 }
-
-/** Waits past the instance's own fifteen-minute bound on a restore before giving up on it. */
-export const DESKTOP_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
 
 const RESTORE_TERMINAL = new Set(['disabled', 'restored', 'skipped', 'failed']);
 

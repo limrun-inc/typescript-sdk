@@ -1,4 +1,3 @@
-import { WindowsSnapshotUnavailableError } from '@limrun/api';
 import { Flags } from '@oclif/core';
 import { type WindowsInstanceCreateParams } from '@limrun/api/resources/windows-instances';
 import { BaseCommand } from '../../base-command';
@@ -113,12 +112,6 @@ export default class WindowsCreate extends BaseCommand {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
           await restoreDesktopSnapshot('windows', guest, snapshot, (line) => this.info(line));
-        } catch (err) {
-          // The instance works without a snapshot, so it is kept and the command still succeeds.
-          if (!(err instanceof WindowsSnapshotUnavailableError)) throw err;
-          this.warn(
-            "Disk snapshot: this instance's image keeps no snapshots, so nothing is restored or saved.",
-          );
         } finally {
           guest.disconnect();
         }
