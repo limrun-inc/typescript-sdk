@@ -154,6 +154,11 @@ export abstract class BaseCommand extends Command {
         "Permission to add to a newly created instance's role, such as an asset grant or idtoken:*:create, repeatable. Upload destinations add their required permissions automatically.",
       multiple: true,
     }),
+    'enable-identity-token': Flags.boolean({
+      description:
+        'Give a newly created instance short-lived identity tokens for your own cloud, by adding idtoken:*:create to its role. A running instance cannot gain them.',
+      default: false,
+    }),
   };
 
   /** --tunnel on the build commands that create an instance when none is targeted. */
