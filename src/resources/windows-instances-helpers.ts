@@ -531,8 +531,8 @@ export interface WindowsClient extends EnvApi {
    * save's state. Call it once the instance is ready and before using the guest; asking again
    * joins the restore already running. The guest signs the user out and back in at the end, which
    * viewers do not see. Resolves with the final progress event; `onProgress` sees every event, with
-   * byte counts while downloading. An instance whose image keeps no snapshots rejects with
-   * `WindowsSnapshotUnavailableError`.
+   * byte counts while downloading. An instance whose image keeps no snapshots, or one that is
+   * gone, rejects with `WindowsSnapshotUnavailableError`.
    */
   restoreSnapshot(options: WindowsSnapshotRestoreOptions): Promise<WindowsSnapshotProgress>;
 }
@@ -565,10 +565,15 @@ export interface WindowsSnapshotRestoreOptions {
 /** A restore's progress, as the instance reports it. */
 export type WindowsSnapshotProgress = DesktopSnapshotProgress;
 
-/** `restoreSnapshot` reached an instance whose image keeps no disk snapshots. */
+/**
+ * The instance answered the snapshot request with 404: its image keeps no disk snapshots, or the
+ * instance is gone. Nothing was restored, and the instance saves nothing.
+ */
 export class WindowsSnapshotUnavailableError extends LimrunError {
   constructor() {
-    super('This Windows instance keeps no disk snapshots: its image does not support them.');
+    super(
+      'This Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone.',
+    );
     this.name = 'WindowsSnapshotUnavailableError';
   }
 }
