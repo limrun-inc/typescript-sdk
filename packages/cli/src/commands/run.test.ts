@@ -467,11 +467,15 @@ describe('Android project selection', () => {
 });
 
 describe('lim run windows', () => {
+  let dir: string;
   beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-windows-'));
+    jest.spyOn(process, 'cwd').mockReturnValue(dir);
     jest.replaceProperty(process, 'env', {});
     jest.mocked(ensureLoggedIn).mockClear();
   });
   afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
     jest.restoreAllMocks();
   });
 
@@ -483,16 +487,18 @@ describe('lim run windows', () => {
     expect(windowsInstances.get).toHaveBeenCalledWith('windows_test');
   });
 
-  it('reads the project key before deciding whether sign-in is needed', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-windows-'));
-    try {
-      fs.writeFileSync(path.join(dir, '.env'), 'LIM_API_KEY=project-key\n');
-      jest.spyOn(process, 'cwd').mockReturnValue(dir);
-      await windows().run('https://example.com/app.msi', 'windows_test');
-      expect(ensureLoggedIn).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'project-key' }));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+  it.each([
+    ['from-startup', 'project-key'],
+    [undefined, 'project-key'],
+    ['external-key', 'external-key'],
+  ])('applies the project override before choosing credentials with %s', async (current, expected) => {
+    fs.writeFileSync(path.join(dir, '.env'), 'LIM_API_KEY=from-startup\n');
+    fs.writeFileSync(path.join(dir, '.env.local'), 'LIM_API_KEY=project-key\n');
+    if (current) process.env['LIM_API_KEY'] = current;
+    process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED'] = 'true';
+    await windows().run('https://example.com/app.msi', 'windows_test');
+    expect(process.env['LIM_API_KEY']).toBe(expected);
+    expect(ensureLoggedIn).toHaveBeenCalledWith(expect.objectContaining({ apiKey: expected }));
   });
 
   it('stops before creating a VM if sign-in fails', async () => {
