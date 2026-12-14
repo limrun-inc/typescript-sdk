@@ -2397,6 +2397,81 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
   });
 }
 
+/** Where an instance's runtime answers, and the token it accepts. */
+type InstanceAddress = { apiUrl: string; token: string };
+
+// The instance ends a profiling tool that overruns `serverSeconds`; the extra ten seconds
+// let its own answer arrive before this side gives up.
+async function profileApp<T>(
+  address: InstanceAddress,
+  operation: string,
+  path: string,
+  body: object,
+  serverSeconds: number,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), (serverSeconds + 10) * 1000);
+  try {
+    const response = await nodeProxyTransport.fetch(`${address.apiUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${address.token}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    } as any);
+    if (response.status === 404) {
+      throw new AppProfilingUnavailableError();
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      // The instance answers JSON with a message; a proxy in between may answer anything.
+      let message: string | undefined;
+      try {
+        message = (JSON.parse(text) as { message?: string }).message;
+      } catch {}
+      message ||= `${operation} failed: ${response.status} ${text.trim().slice(0, 200)}`.trim();
+      throw Object.assign(new Error(message), { status: response.status, body: text });
+    }
+    return (await response.json()) as T;
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`${operation} got no answer from the instance within ${serverSeconds + 10} seconds`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Samples a running app's call stacks with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.sampleStacks}.
+ */
+export async function sampleStacks(options: SampleStacksOptions & InstanceAddress): Promise<StackSample> {
+  const durationSeconds = options.durationSeconds ?? 5;
+  if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 30) {
+    throw new Error('durationSeconds must be an integer between 1 and 30');
+  }
+  return profileApp(
+    options,
+    'sampleStacks',
+    '/performance/stacks',
+    { bundleId: options.bundleId, durationSeconds },
+    durationSeconds + 30,
+  );
+}
+
+/**
+ * Reports a running app's memory with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.memoryReport}.
+ */
+export async function memoryReport(options: MemoryReportOptions & InstanceAddress): Promise<MemoryReport> {
+  // The instance runs three tools, each with a minute to finish.
+  return profileApp(options, 'memoryReport', '/performance/memory', { bundleId: options.bundleId }, 180);
+}
+
 /**
  * Creates a client for interacting with a Limrun iOS instance
  * @param options Configuration options including webrtcUrl, token and log level
@@ -3312,69 +3387,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       await sendRequest<void>('stopPerformanceCapture', {}, undefined, captureStopTimeoutMs);
     };
 
-    // The instance ends a profiling tool that overruns `serverSeconds`; the extra ten seconds
-    // let its own answer arrive before this side gives up.
-    const profileApp = async <T>(
-      operation: string,
-      path: string,
-      body: object,
-      serverSeconds: number,
-    ): Promise<T> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), (serverSeconds + 10) * 1000);
-      try {
-        const response = await nodeProxyTransport.fetch(`${options.apiUrl}${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        } as any);
-        if (response.status === 404) {
-          throw new AppProfilingUnavailableError();
-        }
-        if (!response.ok) {
-          const text = await response.text();
-          // The instance answers JSON with a message; a proxy in between may answer anything.
-          let message: string | undefined;
-          try {
-            message = (JSON.parse(text) as { message?: string }).message;
-          } catch {}
-          message ||= `${operation} failed: ${response.status} ${text.trim().slice(0, 200)}`.trim();
-          throw Object.assign(new Error(message), { status: response.status, body: text });
-        }
-        return (await response.json()) as T;
-      } catch (err) {
-        if (controller.signal.aborted) {
-          throw new Error(
-            `${operation} got no answer from the instance within ${serverSeconds + 10} seconds`,
-          );
-        }
-        throw err;
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-
-    const sampleStacks = async (opts: SampleStacksOptions = {}): Promise<StackSample> => {
-      const durationSeconds = opts.durationSeconds ?? 5;
-      if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 30) {
-        throw new Error('durationSeconds must be an integer between 1 and 30');
-      }
-      return profileApp(
-        'sampleStacks',
-        '/performance/stacks',
-        { bundleId: opts.bundleId, durationSeconds },
-        durationSeconds + 30,
-      );
-    };
-
-    // The instance runs three tools, each with a minute to finish.
-    const memoryReport = async (opts: MemoryReportOptions = {}): Promise<MemoryReport> =>
-      profileApp('memoryReport', '/performance/memory', { bundleId: opts.bundleId }, 180);
-
     const tailSession = <T extends { ts: number }>(
       stream: 'applogs' | 'events',
       onEntry: (entry: T) => void,
@@ -4134,8 +4146,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       startPerformanceCapture,
       stopPerformanceCapture,
       streamPerformance: streamClientPerformance,
-      sampleStacks,
-      memoryReport,
+      sampleStacks: (opts?: SampleStacksOptions) =>
+        sampleStacks({ ...opts, apiUrl: options.apiUrl, token: options.token }),
+      memoryReport: (opts?: MemoryReportOptions) =>
+        memoryReport({ ...opts, apiUrl: options.apiUrl, token: options.token }),
       playOnMicrophone,
       stopMicrophonePlayback,
       microphoneStatus,
