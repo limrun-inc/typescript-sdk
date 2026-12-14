@@ -23,8 +23,13 @@ token or file. Point `NODE_EXTRA_CA_CERTS` at the proxy's certificate authority 
 
 The CLI exchanges the JWT for a Limrun token and renews before expiry, reading the file
 again each time. A token in `LIMRUN_WORKLOAD_IDENTITY_TOKEN` is used as is, so commands
-fail once that JWT expires; it takes precedence over the file. Explicit `--api-key` and `LIM_API_KEY` values take
-precedence over workload identity, which takes precedence over a saved login.
+fail once that JWT expires. The token takes precedence over the file.
+
+An explicit `--api-key` or a `LIM_API_KEY` you export in the shell takes precedence over
+workload identity. When the environment supplies a workload identity, the CLI ignores
+API keys in project files and the saved login. `lim run` leaves the project's `.env`
+unchanged when it uses workload identity.
+
 The exchange goes to `https://sts.limrun.com` unless `LIMRUN_STS_BASE_URL` or `STS_URL` names
 another token service; inside a Limrun instance, `STS_URL` is set to the instance's region.
 See [workload identity federation](https://docs.limrun.com/docs/platform/workload-identity-federation)

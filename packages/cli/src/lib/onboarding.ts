@@ -3,7 +3,7 @@ import path from 'path';
 import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 
-import { parseEnv } from './load-env';
+import { parseEnv, usesWorkloadIdentity } from './load-env';
 import { readConfig } from './config';
 import {
   AGENTS,
@@ -145,6 +145,7 @@ export async function ensureLoggedIn({ version, apiKey, log }: EnsureLoggedInOpt
 }
 
 export function applyProjectEnvApiKey(projectRoot: string): ProjectEnvApiKeyResult {
+  if (usesWorkloadIdentity()) return {};
   const result = readProjectEnvApiKey(projectRoot);
   if (!result.apiKey) {
     return result;

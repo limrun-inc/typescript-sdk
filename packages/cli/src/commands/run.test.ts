@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import Run from './run';
 import { registerCreatedInstance } from '../lib/config';
+import { loadEnvFile } from '../lib/load-env';
 import { SAMPLE_APPS, ensureLoggedIn } from '../lib/onboarding';
 
 jest.mock('../lib/onboarding', () => ({
@@ -349,6 +350,9 @@ describe('lim run android', () => {
         LIM_DISABLE_TELEMETRY: '1',
         LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED: 'true',
       });
+      fs.writeFileSync(path.join(dir, '.env'), 'LIM_API_KEY=project-key\n');
+      fs.writeFileSync(path.join(dir, '.env.local'), 'LIM_API_KEY=local-key\n');
+      loadEnvFile(path.join(dir, '.env'));
       jest.mocked(ensureLoggedIn).mockClear();
       const cmd = new Run([], {} as never);
       const output = jest.fn();
@@ -366,7 +370,8 @@ describe('lim run android', () => {
         streamUrl: 'https://console.example/android',
       });
       expect(ensureLoggedIn).not.toHaveBeenCalled();
-      expect(fs.existsSync(path.join(dir, '.env'))).toBe(false);
+      expect(process.env['LIM_API_KEY']).toBeUndefined();
+      expect(fs.readFileSync(path.join(dir, '.env'), 'utf8')).toBe('LIM_API_KEY=project-key\n');
     } finally {
       jest.restoreAllMocks();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -517,8 +522,10 @@ describe('lim run windows', () => {
 
   it('keeps injected identity instead of requesting a browser login', async () => {
     process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED'] = 'true';
+    fs.writeFileSync(path.join(dir, '.env.local'), 'LIM_API_KEY=local-key\n');
     const { run, windowsInstances } = windows();
     await run('https://example.com/app.msi', 'windows_test');
+    expect(process.env['LIM_API_KEY']).toBeUndefined();
     expect(ensureLoggedIn).not.toHaveBeenCalled();
     expect(windowsInstances.get).toHaveBeenCalledWith('windows_test');
   });
@@ -531,7 +538,7 @@ describe('lim run windows', () => {
     fs.writeFileSync(path.join(dir, '.env'), 'LIM_API_KEY=from-startup\n');
     fs.writeFileSync(path.join(dir, '.env.local'), 'LIM_API_KEY=project-key\n');
     if (current) process.env['LIM_API_KEY'] = current;
-    process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED'] = 'true';
+    if (current === 'external-key') process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED'] = 'true';
     await windows().run('https://example.com/app.msi', 'windows_test');
     expect(process.env['LIM_API_KEY']).toBe(expected);
     expect(ensureLoggedIn).toHaveBeenCalledWith(expect.objectContaining({ apiKey: expected }));
