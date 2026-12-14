@@ -760,6 +760,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       showFrame &&
       (platform === 'macos' ||
         (platform === 'windows' && !!platformAssets?.frame && !!platformAssets.screen));
+    // A Windows laptop has no built-in model, so it shows the 2D and 3D switch, and leaves room for
+    // it, only when the assets carry one.
+    const macbookSwitch = macbookVisible && (platform === 'macos' || !!platformAssets?.model);
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
     const macbookImage =
@@ -2221,14 +2224,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           // The image keeps its shape, and the stream keeps its own inside the image's opening,
           // with black bars where the two differ.
           const imageAspect = macbookFrame.naturalWidth / macbookFrame.naturalHeight;
-          const roomHeight = container.clientHeight - MACBOOK_TOOLBAR_SPACE;
+          const toolbarSpace = macbookSwitch ? MACBOOK_TOOLBAR_SPACE : 0;
+          const roomHeight = container.clientHeight - toolbarSpace;
           const frameWidth =
             container.clientHeight > 0 ?
               Math.min(container.clientWidth, roomHeight * imageAspect)
             : container.clientWidth;
           if (frameWidth <= 0) return;
           const frameHeight = frameWidth / imageAspect;
-          const shift = container.clientHeight > 0 ? MACBOOK_TOOLBAR_SPACE / 2 : 0;
+          const shift = container.clientHeight > 0 ? toolbarSpace / 2 : 0;
           const { screen } = macbookImage;
           const notch = screen.notch ?? 0;
           // The opening, in pixels from the frame's top left.
@@ -2407,7 +2411,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         macbookFrameImage?.removeEventListener('load', updateVideoPosition);
       };
       // The 2D MacBook's image comes back with the 2D view, and its load must lay it out again.
-    }, [config, frameVisible, macbookVisible, macbookImage?.src, macbook3dShown, url, deviceModel]);
+    }, [
+      config,
+      frameVisible,
+      macbookVisible,
+      macbookSwitch,
+      macbookImage?.src,
+      macbook3dShown,
+      url,
+      deviceModel,
+    ]);
 
     // Reset overlay selection when inspection is disabled; place the overlay when it starts.
     useEffect(() => {
@@ -2683,8 +2696,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             />
           </Suspense>
         )}
-        {/* A Windows laptop has no built-in model, so it offers 3D only with a prepared one. */}
-        {macbookVisible && (platform === 'macos' || !!platformAssets?.model) && (
+        {macbookSwitch && (
           <DeviceModeToggle
             view={macbookView}
             label={platform === 'windows' ? 'Laptop rendering' : 'MacBook rendering'}
