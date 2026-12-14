@@ -94,9 +94,9 @@ export interface SnapshotGuest {
  * A guest restores at most once. A request to a guest that already ran its restore, such as a
  * reused instance, gets that restore's outcome as its first event; the disk is left as it is.
  *
- * A request the instance refused before restoring anything, such as an image without snapshots,
- * leaves the guest as it booted, so it is a warning and the create goes on. Any other error may
- * leave a restore running, so it is thrown for the caller to stop at.
+ * An instance that takes no snapshot requests, such as one whose image keeps none, is left as it
+ * booted, so that is a warning and the create goes on. Any other error may leave a restore
+ * running, so it is thrown for the caller to stop at.
  */
 export async function restoreDesktopSnapshot(
   platform: DesktopPlatform,
@@ -143,7 +143,7 @@ export async function restoreDesktopSnapshot(
   } catch (err) {
     if (!refusedBeforeRestore(err)) throw err;
     const message = String((err as Error).message ?? err).replace(/\.$/, '');
-    warn(`Disk snapshot: the instance refused the request: ${message}. Nothing is restored.`);
+    warn(`Disk snapshot: ${message}. Nothing is restored.`);
     return { phase: 'failed', message };
   }
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -172,16 +172,15 @@ export async function restoreDesktopSnapshot(
   return result;
 }
 
-/** Whether the instance answered the snapshot request without starting a restore. */
+/**
+ * Whether the instance takes no snapshot requests at all, so no restore can be running. An error
+ * with an HTTP status can come after the instance accepted the request, or from a reused instance
+ * that is still restoring other keys, so it is not one.
+ */
 function refusedBeforeRestore(err: unknown): boolean {
-  if (
-    err instanceof WindowsSnapshotUnavailableError ||
-    err instanceof MacosSnapshotEncryptionUnsupportedError
-  ) {
-    return true;
-  }
-  const status = (err as { status?: number }).status;
-  return status === 400 || status === 409;
+  return (
+    err instanceof WindowsSnapshotUnavailableError || err instanceof MacosSnapshotEncryptionUnsupportedError
+  );
 }
 
 const SAVE_TERMINAL = new Set(['published', 'skipped', 'failed', 'timed_out']);
