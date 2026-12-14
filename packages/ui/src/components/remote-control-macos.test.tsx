@@ -419,6 +419,8 @@ async function renderMacbookImage(screen: {
 // 2D and 3D switch.
 it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3D switch', async () => {
   stubContainerSize(1000, 2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -447,6 +449,8 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
     expect(host.querySelector('video')!.classList).not.toContain('rc-video-frameless');
     expect(host.querySelector('[aria-label="Laptop rendering"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    // The laptop sits below the switch, as the MacBook does.
+    expect(image.style.transform).toBe('translateY(22px)');
     // Without a prepared model a laptop stays 2D: only the MacBook has a built-in one.
     await act(async () =>
       root.render(
@@ -457,8 +461,11 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
         />,
       ),
     );
-    expect(host.querySelector('img.rc-macbook-image')).not.toBeNull();
+    const image2d = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    await act(async () => image2d.dispatchEvent(new Event('load')));
     expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    // With no switch above it, the laptop needs no room for one and sits centered.
+    expect(image2d.style.transform).toBe('');
   } finally {
     await act(async () => root.unmount());
     host.remove();
