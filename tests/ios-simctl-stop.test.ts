@@ -64,7 +64,9 @@ describe('iOS simctl stop', () => {
   it('ends the command on the simulator and rejects wait when the signal fires', async () => {
     const client = await connect();
     const controller = new AbortController();
-    const result = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { signal: controller.signal }).wait();
+    const result = client
+      .simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { signal: controller.signal })
+      .wait();
 
     controller.abort(new Error('cancelled'));
 
@@ -75,7 +77,9 @@ describe('iOS simctl stop', () => {
 
   it('ends the command on the simulator and rejects wait after timeoutMs', async () => {
     const client = await connect();
-    const result = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 10 }).wait();
+    const result = client
+      .simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 10 })
+      .wait();
 
     await expect(result).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(terminated()).toEqual(started());
