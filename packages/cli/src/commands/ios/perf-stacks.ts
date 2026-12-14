@@ -63,7 +63,7 @@ export default class IosPerfStacks extends BaseCommand {
           process.stdout.write(sample.report);
         } catch (err) {
           if (err instanceof Ios.AppProfilingUnavailableError) {
-            await this.explainIosRuntime404(
+            await this.explainRuntime404(
               resolvedInstance,
               'This instance runs a runtime from before stack samples. Create a new instance to profile its apps.',
             );

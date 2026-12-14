@@ -1061,6 +1061,19 @@ describe('android perf', () => {
     expect(stdout).toBe('');
   });
 
+  test('reports a 404 from a terminated instance as not found', async () => {
+    const c = command('android/perf');
+    // Get serves a deleted instance's record with its final state rather than a 404.
+    c.client.androidInstances.get.mockResolvedValue({
+      ...instance,
+      status: { ...instance.status, state: 'terminated' },
+    });
+    const run = c.run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+  });
+
   describe('--battery', () => {
     const battery = (ts: number, drawMilliamps: number, usedMilliampHours: number) => ({
       ts,
@@ -1193,6 +1206,18 @@ describe('ios perf', () => {
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
     await expect(run).rejects.toBe(gone);
+  });
+
+  test('reports a 404 from a terminated instance as not found', async () => {
+    const c = command('ios/perf');
+    c.client.iosInstances.get.mockResolvedValue({
+      ...instance,
+      status: { ...instance.status, state: 'terminated' },
+    });
+    const run = c.run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
   });
 
   // Runtimes without the replayed event keep streaming once a second, so the pause that ends the

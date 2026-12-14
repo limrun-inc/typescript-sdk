@@ -59,7 +59,7 @@ export default class IosPerfMemory extends BaseCommand {
           );
         } catch (err) {
           if (err instanceof Ios.AppProfilingUnavailableError) {
-            await this.explainIosRuntime404(
+            await this.explainRuntime404(
               resolvedInstance,
               'This instance runs a runtime from before memory reports. Create a new instance to profile its apps.',
             );

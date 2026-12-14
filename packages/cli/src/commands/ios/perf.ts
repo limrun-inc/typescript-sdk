@@ -81,10 +81,8 @@ export default class IosPerf extends BaseCommand {
           });
         } catch (err) {
           if (err instanceof SessionStreamRejectedError && err.status === 404) {
-            // The router answers 404 for a deleted instance, and a runtime for a stream it lacks. The
-            // API tells which: a deleted instance throws NotFoundError here, which withAuth reports.
-            await this.client.iosInstances.get(resolvedInstance.id);
-            this.error(
+            await this.explainRuntime404(
+              resolvedInstance,
               'This instance runs a runtime from before app performance. Create a new instance to measure its apps.',
             );
           }
