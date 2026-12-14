@@ -365,7 +365,7 @@ lim run
 - In a Mac-only project, it builds with Xcode and runs the app on macOS.
 - Without a detected project or a platform choice, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
 
-After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, use `lim skills install`.
+After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, install the skills with `npx skills add limrun-inc/skills --skill '*' -y`.
 
 ---
 
