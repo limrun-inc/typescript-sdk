@@ -1605,6 +1605,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         }
         updateStatus('Received: ' + message.type);
         switch (message.type) {
+          case 'clipboardChanged':
+            if (typeof message.text === 'string') {
+              safeInvoke('onClipboardChange', options.onClipboardChange, message.text);
+            }
+            break;
           case 'performActionsResult':
           case 'foldStateResult':
           case 'foldStateChanged': {
