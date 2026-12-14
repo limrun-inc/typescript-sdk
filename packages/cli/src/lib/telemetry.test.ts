@@ -6,6 +6,7 @@ import {
   captureTelemetry,
   claimInstallationIdForLogin,
   getOrCreateInstallationId,
+  resetInstallationId,
   sanitizeTelemetryProperties,
   telemetryIntentForCommand,
 } from './telemetry';
@@ -60,6 +61,16 @@ describe('CLI telemetry', () => {
       installationId: SECOND_UUID,
       sentToLogin: true,
     });
+  });
+
+  it('starts a new installation ID after a reset', () => {
+    const filePath = path.join(tempDir, 'telemetry.json');
+    const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
+    const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
+
+    expect(claimInstallationIdForLogin({ filePath, uuid })).toBe(UUID);
+    resetInstallationId({ filePath });
+    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
   });
 
   it('is a no-op when configuration is unavailable or telemetry is disabled', async () => {

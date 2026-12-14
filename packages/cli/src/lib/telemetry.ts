@@ -123,6 +123,17 @@ export function claimInstallationIdForLogin(options: InstallationIdOptions = {})
   return installationId;
 }
 
+// Logging out forgets the ID, as PostHog's reset() does, so later events are not the old account's.
+export function resetInstallationId(options: Pick<InstallationIdOptions, 'filePath'> = {}): void {
+  const filePath = options.filePath ?? installationFilePath();
+  installationStateCache.delete(filePath);
+  try {
+    fs.rmSync(filePath, { force: true });
+  } catch {
+    // Telemetry state must never affect the CLI command.
+  }
+}
+
 export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env['LIM_DISABLE_TELEMETRY']);
 }
