@@ -2643,6 +2643,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
               video={videoRef.current}
               aspect={macbookAspect}
               model={(platform === 'macos' ? macbookModelUrl : undefined) ?? platformAssets?.model}
+              device={platform === 'windows' ? 'laptop' : 'macbook'}
               animateLid={animateLid}
               watchOnly={watchOnly}
               onReady={macbookView.onReady}
@@ -2682,7 +2683,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             />
           </Suspense>
         )}
-        {macbookVisible && (
+        {/* A Windows laptop has no built-in model, so it offers 3D only with a prepared one. */}
+        {macbookVisible && (platform === 'macos' || !!platformAssets?.model) && (
           <DeviceModeToggle
             view={macbookView}
             label={platform === 'windows' ? 'Laptop rendering' : 'MacBook rendering'}

@@ -130,10 +130,8 @@ const beauty = capture();
 
 // Where the screen shows: white for the screen, black for everything in front of or around it.
 const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
-const materials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
 model.traverse((object) => {
   if (object instanceof THREE.Mesh) {
-    materials.set(object, object.material);
     object.material = object === screen ? new THREE.MeshBasicMaterial({ color: 0xffffff }) : black;
   }
 });

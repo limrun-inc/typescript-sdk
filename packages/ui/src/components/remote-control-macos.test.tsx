@@ -436,7 +436,7 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
       <RemoteControl
         url="wss://example.com/v1/windows_eu_test/endpointWebSocket"
         token="t"
-        assets={{ windows: { frame: 'data:image/webp;base64,', screen } }}
+        assets={{ windows: { frame: 'data:image/webp;base64,', screen, model: 'laptop.glb' } }}
       />,
     ),
   );
@@ -447,6 +447,18 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
     expect(host.querySelector('video')!.classList).not.toContain('rc-video-frameless');
     expect(host.querySelector('[aria-label="Laptop rendering"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    // Without a prepared model a laptop stays 2D: only the MacBook has a built-in one.
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/v1/windows_eu_test/endpointWebSocket"
+          token="t"
+          assets={{ windows: { frame: 'data:image/webp;base64,', screen } }}
+        />,
+      ),
+    );
+    expect(host.querySelector('img.rc-macbook-image')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();
