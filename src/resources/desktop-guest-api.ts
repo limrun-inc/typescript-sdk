@@ -16,6 +16,8 @@ import { nodeProxyTransport } from '../internal/proxy-transport';
 import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   deriveBasisCache,
   type BuildRunOptions,
   type SyncResult,
@@ -75,7 +77,7 @@ export interface DesktopSshAccess {
  * The guest routes macOS and Windows instances serve alike: commands, files, folder sync, port
  * forwarding and SSH. Each client documents them for its platform.
  */
-export interface DesktopGuestApi {
+export interface DesktopGuestApi extends EnvApi {
   run(commandLine: string, options?: BuildRunOptions): ExecChildProcess;
   enableSsh(publicKey: string): Promise<DesktopSshAccess>;
   startPortForward(
@@ -117,6 +119,7 @@ export function desktopGuestApi({
 
   return {
     run: createBuildRun({ apiUrl, token, log }),
+    ...createEnvApi({ apiUrl, token }),
 
     enableSsh(publicKey) {
       return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));

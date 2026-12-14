@@ -1,4 +1,4 @@
-import { delegatedPermissionsFromFlags } from '../lib/delegated-permissions';
+import { creationPermissionFlag, delegatedPermissionsFromFlags } from '../lib/delegated-permissions';
 import os from 'os';
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
@@ -6,7 +6,14 @@ import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
 import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
-import { detectProject, hasIosTarget, hasMacosTarget, type ProjectDetection } from '../lib/project-detection';
+import {
+  androidSyncRoot,
+  detectAndroidProject,
+  detectProject,
+  hasIosTarget,
+  hasMacosTarget,
+  type ProjectDetection,
+} from '../lib/project-detection';
 import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
@@ -19,8 +26,8 @@ import {
   type SkillInstallResult,
 } from '../lib/onboarding';
 import { captureTelemetry, telemetryErrorCategory, type TelemetryProperties } from '../lib/telemetry';
-import { snapshotFlags } from '../lib/cache-flags';
-import { wantsRestore } from '../lib/cache';
+import { gradleSnapshotFlags, snapshotFlags } from '../lib/cache-flags';
+import { gradleSnapshotConfig, gradleSnapshotPermissions, wantsRestore } from '../lib/cache';
 import type { MacosInstance } from '@limrun/api/resources/macos-instances';
 
 const VERSION = require('../../package.json').version;
@@ -29,9 +36,15 @@ const XCODE_SKILL = 'limrun-xcode';
 const IOS_SIMULATOR_SKILL = 'limrun-ios-simulator';
 const EXPO_SKILL = 'limrun-expo-development';
 const MACOS_SKILL = 'limrun-macos';
+const GRADLE_SKILL = 'limrun-gradle';
+const INSTALL_WARNING_PREFIX = 'Warning: failed to sync APK to emulator: ';
+const ANDROID_EMULATOR_SKILL = 'limrun-android-emulator';
 type DetectedProject = Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>;
+// A project lim run builds: an Xcode or Expo project, or a native Android app.
+type RunProject = DetectedProject | { kind: 'android'; projectDir: string };
+type RunProjectKind = ProjectDetection['kind'] | 'android' | 'unknown';
 type RunFlow = 'existing_project' | 'sample' | 'unknown';
-const RUN_PLATFORMS = ['ios', 'macos'] as const;
+const RUN_PLATFORMS = ['ios', 'macos', 'android', 'windows'] as const;
 type RunPlatform = (typeof RUN_PLATFORMS)[number];
 type RunFailureStage =
   | 'initialization'
@@ -47,6 +60,7 @@ type RunFailureStage =
   | 'build'
   | 'simulator_attach'
   | 'macos_attach'
+  | 'emulator_attach'
   | 'stream_url'
   | 'unknown';
 type BuildAndLaunchOptions = {
@@ -63,6 +77,7 @@ export default class Run extends BaseCommand {
   static baseFlags = {
     'api-key': BaseCommand.baseFlags['api-key'],
     quiet: BaseCommand.baseFlags.quiet,
+    json: BaseCommand.baseFlags.json,
   } as unknown as typeof BaseCommand.baseFlags;
   static args = {
     platform: Args.string({
@@ -75,9 +90,13 @@ export default class Run extends BaseCommand {
   static flags = {
     ...BaseCommand.permissionFlags,
     ...snapshotFlags,
+    'snapshot-encryption-key': gradleSnapshotFlags['snapshot-encryption-key'],
+    'install-url': Flags.string({
+      description: 'Windows only. URL of an MSI or unattended EXE installer to run on the instance.',
+    }),
     id: Flags.string({
       description:
-        'Existing instance to run the app on, such as the one open in the console: an iOS simulator or a macOS instance. Without it, one is created.',
+        'Existing instance to run the app on, such as the one open in the console: an iOS simulator, a macOS instance, an Android emulator or a Windows instance. Without it, one is created.',
     }),
     // Kept for the console's onboarding prompt and older docs: lim run ios --id <id>.
     'ios-id': Flags.string({
@@ -89,22 +108,25 @@ export default class Run extends BaseCommand {
   static hiddenAliases = ['go'];
   static summary = 'Get started with Limrun';
   static description =
-    'Build your app, or a working sample when the folder has no project, and run it on a Limrun iOS simulator or macOS instance. Installs the Limrun agent skills for the platform.';
+    'Build your app, or a working sample when the folder has no project, and run it on a Limrun iOS simulator, macOS instance or Android emulator. For Windows, pass an installer with --install-url.';
   static examples = [
     '<%= config.bin %> run',
     '<%= config.bin %> run ios --id ios_abc123',
     '<%= config.bin %> run macos --id macos_abc123',
     '<%= config.bin %> run macos',
+    '<%= config.bin %> run android --id android_abc123',
+    '<%= config.bin %> run windows --install-url https://example.com/app.msi',
   ];
   private reporter = new ProgressReporter(() => this.shouldSuppressInfo());
   private runFailureStage: RunFailureStage = 'initialization';
   private platform: RunPlatform = 'ios';
   private iosInstanceId: string | undefined;
   private macosInstanceId: string | undefined;
+  private androidInstanceId: string | undefined;
 
   async run(): Promise<void> {
     const startedAt = Date.now();
-    let projectKind: ProjectDetection['kind'] | 'unknown' = 'unknown';
+    let projectKind: RunProjectKind = 'unknown';
     let flow: RunFlow = 'unknown';
     let quiet = false;
     try {
@@ -114,54 +136,67 @@ export default class Run extends BaseCommand {
 
       this.runFailureStage = 'project_detection';
       const detection = detectProject(process.cwd());
-      projectKind = detection.kind;
+      const androidDir = detectAndroidProject(process.cwd());
       const instanceId = flags.id ?? flags['ios-id'];
       this.platform = this.resolvePlatform({
         requested: (args.platform as RunPlatform | undefined) ?? (flags['ios-id'] ? 'ios' : undefined),
         instanceId,
         detection,
+        androidDir,
       });
+      if (flags['ios-id'] && this.platform !== 'ios') this.error('--ios-id requires the iOS platform.');
+      if (this.platform === 'windows') {
+        await this.runWindows(flags['install-url'], instanceId, flags['api-key']);
+        await captureTelemetry(
+          'cli_run_completed',
+          this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
+        );
+        return;
+      }
+      if (flags['install-url']) this.error('--install-url requires lim run windows.');
+      if (this.platform === 'android' && flags['snapshot-paths'])
+        this.error('--snapshot-paths applies only to Xcode builds.');
       if (this.platform === 'macos') this.macosInstanceId = instanceId;
+      else if (this.platform === 'android') this.androidInstanceId = instanceId;
       else this.iosInstanceId = instanceId;
+      const project = this.projectForPlatform(detection, androidDir);
+      projectKind = project?.kind ?? 'sample';
       await captureTelemetry('cli_run_started', {
         project_kind: projectKind,
         platform: this.platform,
         quiet,
         explicit_simulator: Boolean(this.iosInstanceId),
         explicit_macos: Boolean(this.macosInstanceId),
+        explicit_emulator: Boolean(this.androidInstanceId),
       });
 
       this.runFailureStage = 'project_selection';
-      if (detection.kind !== 'sample') {
-        this.ensureProjectTargetsPlatform(detection);
+      if (project) {
+        this.ensureProjectTargetsPlatform(project);
       }
-      const useDetectedProject =
-        detection.kind !== 'sample' ? await this.shouldUseDetectedProject(detection) : false;
-      flow = detection.kind !== 'sample' && useDetectedProject ? 'existing_project' : 'sample';
-      const envRoot =
-        detection.kind !== 'sample' && useDetectedProject ? detection.projectDir : process.cwd();
+      const useDetectedProject = project ? await this.shouldUseDetectedProject(project) : false;
+      flow = project && useDetectedProject ? 'existing_project' : 'sample';
+      const envRoot = project && useDetectedProject ? project.projectDir : process.cwd();
       const projectEnvApiKey = flags['api-key'] ? undefined : applyProjectEnvApiKey(envRoot).apiKey;
 
       this.runFailureStage = 'authentication';
-      await ensureLoggedIn({
-        version: VERSION,
-        apiKey: flags['api-key'],
-        log: (message) => this.info(message),
-      });
-
-      const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
-      if (this.platform === 'macos' && detection.kind === 'native-ios' && useDetectedProject) {
-        await this.setupExistingProject(detection, [XCODE_SKILL, MACOS_SKILL], allowAuthRetry);
-      } else if (detection.kind === 'native-ios' && useDetectedProject) {
-        await this.setupExistingProject(detection, [XCODE_SKILL, IOS_SIMULATOR_SKILL], allowAuthRetry);
-      } else if (detection.kind === 'expo' && useDetectedProject) {
-        await this.setupExistingProject(
-          detection,
-          [XCODE_SKILL, IOS_SIMULATOR_SKILL, EXPO_SKILL],
-          allowAuthRetry,
-        );
+      // A workload may have permission to build without permission to list iOS instances.
+      // Let the build check its own grants.
+      if (!this.usesWorkloadIdentity()) {
+        await ensureLoggedIn({
+          version: VERSION,
+          apiKey: flags['api-key'],
+          log: (message) => this.info(message),
+        });
+        const allowRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
+        this.runFailureStage = 'access_check';
+        await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowRetry));
+        this.saveFlagApiKey();
+      }
+      if (project && useDetectedProject) {
+        await this.setupExistingProject(project, this.projectSkills(project));
       } else {
-        await this.runSampleFlow(allowAuthRetry);
+        await this.runSampleFlow();
       }
 
       await captureTelemetry(
@@ -178,9 +213,60 @@ export default class Run extends BaseCommand {
     }
   }
 
+  private async runWindows(url: string | undefined, id?: string, apiKey?: string): Promise<void> {
+    if (!url || !URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) {
+      this.error('Pass an installer URL with lim run windows --install-url https://example.com/app.msi');
+    }
+    const roleFlag = creationPermissionFlag(this.parsedFlags);
+    if (id && roleFlag) this.error(`${roleFlag} applies only when creating a Windows instance.`);
+    this.runFailureStage = 'authentication';
+    if (!apiKey) applyProjectEnvApiKey(process.cwd());
+    if (!apiKey && !this.usesWorkloadIdentity()) {
+      await ensureLoggedIn({
+        version: VERSION,
+        apiKey: process.env['LIM_API_KEY'],
+        log: (message) => this.info(message),
+      });
+    }
+    this.runFailureStage = 'instance_create';
+    await this.withAuth(async () => {
+      const instance =
+        id ?
+          await this.client.windowsInstances.get(id)
+        : await this.client.windowsInstances.create({
+            wait: true,
+            spec: { role: { permissions: delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [] } },
+          });
+      const instanceId = instance.metadata.id;
+      try {
+        const guest = await this.client.windowsInstances.createClient({ instance, logLevel: 'warn' });
+        try {
+          const result = await guest.installApp(url, { launchMode: 'ForegroundIfRunning' });
+          if (!result.bundleId) this.error('The installer added no launchable Windows app.');
+        } finally {
+          guest.disconnect();
+        }
+      } catch (err) {
+        if (id) throw err;
+        try {
+          await this.client.windowsInstances.delete(instanceId);
+        } catch {
+          const message = err instanceof Error ? err.message : String(err);
+          throw new Error(
+            `${message} Could not confirm cleanup. Check the VM with lim windows get ${instanceId}.`,
+          );
+        }
+        throw err;
+      }
+      registerCreatedInstance(instance);
+      const consoleUrl = this.consoleStreamUrl(instanceId);
+      this.outputResult({ platform: 'windows', instanceId, consoleUrl }, consoleUrl);
+    });
+  }
+
   private runTelemetryProperties(
     startedAt: number,
-    projectKind: ProjectDetection['kind'] | 'unknown',
+    projectKind: RunProjectKind,
     flow: RunFlow,
     quiet: boolean,
   ): TelemetryProperties {
@@ -192,19 +278,30 @@ export default class Run extends BaseCommand {
     };
   }
 
-  private async setupExistingProject(
-    detection: Extract<ProjectDetection, { kind: 'native-ios' | 'expo' }>,
-    skillNames: string[],
-    allowAuthRetry: boolean,
-  ): Promise<void> {
+  // The project this platform builds: an Android run prefers a native Android
+  // app over an Xcode project next to it, and builds an Expo app with Gradle.
+  private projectForPlatform(
+    detection: ProjectDetection,
+    androidDir: string | undefined,
+  ): RunProject | undefined {
+    if (this.platform === 'android') {
+      if (detection.kind === 'expo') return detection;
+      if (androidDir) return { kind: 'android', projectDir: androidDir };
+    }
+    return detection.kind === 'sample' ? undefined : detection;
+  }
+
+  private projectSkills(project: RunProject): string[] {
+    const expo = project.kind === 'expo' ? [EXPO_SKILL] : [];
+    if (this.platform === 'android') return [GRADLE_SKILL, ANDROID_EMULATOR_SKILL, ...expo];
+    if (this.platform === 'macos') return [XCODE_SKILL, MACOS_SKILL];
+    return [XCODE_SKILL, IOS_SIMULATOR_SKILL, ...expo];
+  }
+
+  private async setupExistingProject(detection: RunProject, skillNames: string[]): Promise<void> {
     const projectRoot = detection.projectDir;
     const projectPath = humanPath(projectRoot);
-    this.runFailureStage = 'access_check';
-    await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
-    this.saveFlagApiKey();
-    this.reporter.success(
-      `Detected ${this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo'} project at ${projectPath}`,
-    );
+    this.reporter.success(`Detected ${projectLabel(detection, this.platform)} project at ${projectPath}`);
     this.runFailureStage = 'skills_install';
     const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
       installProjectSkills({ projectRoot, skillNames }),
@@ -224,6 +321,7 @@ export default class Run extends BaseCommand {
       recoveryFromDir: process.cwd(),
     });
 
+    if (this.isJsonEnabled()) return this.outputJson({ platform: this.platform, streamUrl });
     this.output('');
     this.output('✨ Click here to see your app:');
     this.output(streamUrl);
@@ -236,10 +334,12 @@ export default class Run extends BaseCommand {
     requested,
     instanceId,
     detection,
+    androidDir,
   }: {
     requested: RunPlatform | undefined;
     instanceId: string | undefined;
     detection: ProjectDetection;
+    androidDir?: string | undefined;
   }): RunPlatform {
     const fromId = instanceId ? platformFromInstanceId(instanceId) : undefined;
     if (requested && fromId && requested !== fromId) {
@@ -248,10 +348,11 @@ export default class Run extends BaseCommand {
       );
     }
     if (requested) return requested;
+    if (instanceId && !fromId)
+      this.error(
+        `Can't tell the platform of ${instanceId}. Use an iOS, Android, macOS or Windows instance ID.`,
+      );
     if (fromId) return fromId;
-    if (instanceId) {
-      this.error(`Can't tell the platform of ${instanceId}. Pass it: lim run ios|macos --id ${instanceId}.`);
-    }
     if (
       detection.kind === 'native-ios' &&
       hasMacosTarget(detection.projectDir) &&
@@ -259,14 +360,25 @@ export default class Run extends BaseCommand {
     ) {
       return 'macos';
     }
+    // A folder with only an Android app runs on Android; an Xcode or Expo
+    // project keeps the iOS default.
+    if (detection.kind === 'sample' && androidDir) return 'android';
     return 'ios';
   }
 
   // Stop before anything is created when the project can't be built for the
   // platform: cloning the Mac sample into someone's iOS or Expo project, or
   // building a Mac-only project for a simulator, is never what they meant.
-  private ensureProjectTargetsPlatform(detection: DetectedProject): void {
+  private ensureProjectTargetsPlatform(detection: RunProject): void {
     const projectPath = userFacingAbsolutePath(detection.projectDir);
+    if (this.platform === 'android') {
+      if (detection.kind === 'android' || detection.kind === 'expo') return;
+      this.error(
+        `Found an iOS project at ${projectPath} with no Android app. Add one, or run this command from ` +
+          'an empty folder to clone the Android sample app.',
+      );
+    }
+    if (detection.kind === 'android') return;
     if (this.platform === 'macos') {
       if (detection.kind === 'native-ios' && hasMacosTarget(detection.projectDir)) return;
       const kind = detection.kind === 'expo' ? 'an Expo' : 'an iOS';
@@ -287,12 +399,12 @@ export default class Run extends BaseCommand {
     }
   }
 
-  private async shouldUseDetectedProject(detection: DetectedProject): Promise<boolean> {
+  private async shouldUseDetectedProject(detection: RunProject): Promise<boolean> {
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
       return true;
     }
     const projectPath = interactivePathLabel(humanPath(detection.projectDir));
-    const projectKind = this.platform === 'macos' ? 'a Mac' : 'an iOS/Expo';
+    const projectKind = projectLabel(detection, this.platform);
     const response = await prompts(
       {
         type: 'select',
@@ -354,8 +466,8 @@ export default class Run extends BaseCommand {
   }
 
   private async promptSampleKind(): Promise<SampleKind> {
-    if (this.platform === 'macos') {
-      return 'macos';
+    if (this.platform === 'macos' || this.platform === 'android') {
+      return this.platform;
     }
     if (this.shouldSuppressInfo() || !process.stdin.isTTY || !process.stderr.isTTY) {
       return DEFAULT_SAMPLE_KIND;
@@ -380,13 +492,10 @@ export default class Run extends BaseCommand {
     return response.kind as SampleKind;
   }
 
-  private async runSampleFlow(allowAuthRetry: boolean): Promise<void> {
+  private async runSampleFlow(): Promise<void> {
     const cwd = process.cwd();
     this.runFailureStage = 'sample_selection';
     const sampleApp = SAMPLE_APPS[await this.promptSampleKind()];
-    this.runFailureStage = 'access_check';
-    await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
-    this.saveFlagApiKey();
     this.runFailureStage = 'sample_setup';
     const sample = await this.reporter.withProgress('Setting up sample app', () =>
       ensureSampleRepo({ cwd, sample: sampleApp }),
@@ -394,12 +503,16 @@ export default class Run extends BaseCommand {
     const samplePathFromStart = humanPath(sample.path, cwd);
     this.reporter.success(`${sample.reused ? 'Using existing' : 'Cloned'} ${samplePathFromStart}`);
     process.chdir(sample.path);
-    if (sampleApp.platform === 'macos') {
-      // The iOS samples ship their skills; refresh the Mac ones so the agent
-      // that opens the sample next has the current build and macOS workflows.
+    if (sampleApp.platform !== 'ios') {
+      // The iOS samples ship their skills; install the Mac or Android ones so
+      // the agent that opens the sample next has the current workflows.
       this.runFailureStage = 'skills_install';
+      const skillNames =
+        sampleApp.platform === 'android' ?
+          [GRADLE_SKILL, ANDROID_EMULATOR_SKILL]
+        : [XCODE_SKILL, MACOS_SKILL];
       const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
-        installProjectSkills({ projectRoot: sample.path, skillNames: [XCODE_SKILL, MACOS_SKILL] }),
+        installProjectSkills({ projectRoot: sample.path, skillNames }),
       );
       this.printSkillSummary(results);
     }
@@ -411,16 +524,21 @@ export default class Run extends BaseCommand {
         name: 'lim-go-sample',
         repo: sampleApp.dir,
       },
-      progressLabel: buildProgressLabel(sampleApp.kind === 'expo56' ? 'expo' : 'native-ios'),
+      progressLabel: buildProgressLabel(
+        sampleApp.kind === 'expo56' ? 'expo'
+        : sampleApp.platform === 'android' ? 'android'
+        : 'native-ios',
+      ),
       failureLabel: 'Sample build failed',
       recoveryPath: sample.path,
       recoveryFromDir: cwd,
     });
 
+    if (this.isJsonEnabled()) return this.outputJson({ platform: this.platform, streamUrl });
     this.output('');
     this.output('✨ Click here to see your app:');
     this.output(streamUrl);
-    this.outputNextSteps(sample.path, samplePrompt());
+    this.outputNextSteps(sample.path, samplePrompt(sampleApp));
   }
 
   private async buildAndLaunchProject({
@@ -432,6 +550,17 @@ export default class Run extends BaseCommand {
     recoveryPath,
     recoveryFromDir,
   }: BuildAndLaunchOptions): Promise<string> {
+    if (this.platform === 'android') {
+      return this.buildAndLaunchAndroid({
+        projectRoot,
+        displayName,
+        labels,
+        progressLabel,
+        failureLabel,
+        recoveryPath,
+        recoveryFromDir,
+      });
+    }
     this.snapshotProjectPath = projectRoot;
     const cache = this.cacheConfigFromFlags();
     let recoveryPrinted = false;
@@ -577,6 +706,157 @@ export default class Run extends BaseCommand {
     }
   }
 
+  // The Gradle counterpart of the Xcode flow: build in a Gradle sandbox, then
+  // install on the emulator through the sandbox's emulator attachment.
+  private async buildAndLaunchAndroid({
+    projectRoot,
+    displayName,
+    labels,
+    progressLabel,
+    failureLabel,
+    recoveryPath,
+    recoveryFromDir,
+  }: BuildAndLaunchOptions): Promise<string> {
+    this.snapshotProjectPath = projectRoot;
+    const config = this.cacheConfigFromFlags('gradle');
+    const request = this.gradleSnapshotRequestFromFlags(config);
+    const snapshot = request ? undefined : gradleSnapshotConfig(config);
+    let recoveryPrinted = false;
+    try {
+      return await this.withAuth(async () => {
+        // A supplied emulator is attached before building so each build
+        // installs on it; a new one is created only after a successful build.
+        this.runFailureStage = 'emulator_attach';
+        let emulator =
+          this.androidInstanceId ? await this.client.androidInstances.get(this.androidInstanceId) : undefined;
+        this.runFailureStage = 'instance_create';
+        const sandbox = await this.reporter.withProgress('Preparing a Limrun Gradle build sandbox', () =>
+          this.client.gradleInstances.create({
+            wait: true,
+            spec: {
+              role: {
+                permissions: [
+                  ...(delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? []),
+                  ...(request ? gradleSnapshotPermissions(request) : []),
+                ],
+              },
+              ...(snapshot ? { snapshot } : {}),
+            },
+            metadata: { displayName, labels },
+          }),
+        );
+        registerCreatedInstance(sandbox);
+        const gradle = await this.client.gradleInstances.createClient({
+          instance: sandbox,
+          logLevel: 'warn',
+        });
+
+        if (request) await this.requestGradleSnapshot(sandbox.metadata.id, gradle, request);
+        else if (wantsRestore(snapshot)) await this.awaitCacheRestore(sandbox.metadata.id, 'gradle');
+
+        if (emulator) {
+          this.runFailureStage = 'emulator_attach';
+          await this.reporter.withProgress('Attaching your Android emulator before building', () =>
+            gradle.attachEmulator(emulator!),
+          );
+          // An installError here belongs to an older build on a reused sandbox.
+        }
+
+        this.runFailureStage = 'sync';
+        const root = androidSyncRoot(projectRoot);
+        await this.reporter.withProgress('Syncing project to the sandbox', () =>
+          gradle.sync(root, { watch: false }),
+        );
+
+        this.runFailureStage = 'build';
+        const build = gradle.gradlebuild(
+          root === projectRoot ? undefined : { projectPath: path.relative(root, projectRoot) },
+        );
+        this.reporter.start(progressLabel);
+        build.stdout.on('data', (line: string) => this.reporter.appendLog(line));
+        let installWarning: string | undefined;
+        build.stderr.on('data', (line: string) => {
+          // The sandbox installs on an attached emulator before the build
+          // exits, and reports a failed install only as this warning.
+          if (line.startsWith(INSTALL_WARNING_PREFIX))
+            installWarning = line.slice(INSTALL_WARNING_PREFIX.length);
+          this.reporter.appendLog(line);
+        });
+        const buildStart = Date.now();
+        let result: Awaited<typeof build>;
+        try {
+          result = await build;
+        } catch (err) {
+          this.reporter.stop('failure');
+          throw err;
+        }
+        const snapshotTip = await this.buildSnapshotTip(sandbox.metadata.id, 'gradle');
+        if (result.exitCode !== 0) {
+          this.reporter.stop('failure');
+          this.outputProjectRecovery(recoveryPath, recoveryFromDir);
+          recoveryPrinted = true;
+          const reason =
+            result.timedOut && result.incomplete ?
+              `: ${result.incomplete.message}`
+            : ` with exit code ${result.exitCode}`;
+          this.error(`${failureLabel}${reason}${snapshotTip}`, {
+            exit: result.exitCode,
+          });
+        }
+        this.reporter.stop('success', `Built in ${formatDurationMs(Date.now() - buildStart)}`);
+        if (snapshotTip) this.info(snapshotTip.trim());
+
+        this.runFailureStage = 'emulator_attach';
+        this.reporter.start('Installing app on a Limrun Android emulator');
+        const installStart = Date.now();
+        try {
+          let status;
+          if (emulator) {
+            // The attached emulator received the build before it exited.
+            status = {
+              ...(await gradle.getEmulator()),
+              ...(installWarning && { installError: installWarning }),
+            };
+          } else {
+            emulator = await this.client.androidInstances.create({
+              spec: { role: { permissions: [] } },
+              wait: true,
+              metadata: { displayName, labels },
+            });
+            registerCreatedInstance(emulator);
+            // Attaching installs the APK the sandbox just built.
+            status = await gradle.attachEmulator(emulator);
+          }
+          if (status.installError) {
+            throw new Error(
+              `Failed to install the built app on the emulator: ${status.installError}` +
+                installHint(status.installError, emulator.metadata.id),
+            );
+          }
+          if (!status.installedLastBuild) {
+            throw new Error('The emulator is attached, but the built app was not installed on it.');
+          }
+        } catch (err) {
+          this.reporter.stop('failure');
+          // Only clean up this workflow's emulator; a supplied one belongs to the caller.
+          if (emulator && !this.androidInstanceId) {
+            await this.client.androidInstances.delete(emulator.metadata.id).catch(() => {});
+          }
+          throw err;
+        }
+        this.reporter.stop('success', `Installed app in ${formatDurationMs(Date.now() - installStart)}`);
+
+        this.runFailureStage = 'stream_url';
+        return this.signedStreamUrl(emulator.status) ?? this.consoleStreamUrl(emulator.metadata.id);
+      });
+    } catch (err) {
+      if (!recoveryPrinted) {
+        this.outputProjectRecovery(recoveryPath, recoveryFromDir);
+      }
+      throw err;
+    }
+  }
+
   // Created before building, unlike a simulator: a Mac build installs only on
   // a Mac that is already attached.
   private async createMacosInstance(
@@ -624,7 +904,7 @@ function platformFromInstanceId(id: string): RunPlatform | undefined {
 }
 
 function platformLabel(platform: RunPlatform): string {
-  return platform === 'macos' ? 'a macOS' : 'an iOS';
+  return { macos: 'a macOS', ios: 'an iOS', android: 'an Android', windows: 'a Windows' }[platform];
 }
 
 function iosSampleApps(): SampleApp[] {
@@ -658,14 +938,34 @@ function interactivePathLabel(value: string): string {
   return value === '.' ? 'current directory' : value;
 }
 
-function buildProgressLabel(kind: DetectedProject['kind']): string {
+// A debug build from another sandbox carries another debug key, and Android
+// refuses to update an app signed with a different one.
+function installHint(error: string, emulatorId: string): string {
+  const pkg = error.match(/Existing package (\S+) signatures do not match/)?.[1];
+  if (!pkg) return '';
+  return `\nThe app on the emulator was signed by another build. Remove it, then rerun:\n  lim android adb-shell --id ${emulatorId} -- pm uninstall ${pkg}`;
+}
+
+function projectLabel(project: RunProject, platform: RunPlatform): string {
+  if (project.kind === 'android') return 'an Android';
+  if (project.kind === 'expo') return 'an Expo';
+  return platform === 'macos' ? 'a Mac' : 'an iOS';
+}
+
+function buildProgressLabel(kind: RunProject['kind']): string {
   if (kind === 'expo') {
     return 'Building app (est. 5-10m)';
+  }
+  if (kind === 'android') {
+    return 'Building app (est. 1-5m)';
   }
   return 'Building app (est. 30s-5m)';
 }
 
-function samplePrompt(): string {
+function samplePrompt(sample: SampleApp): string {
+  if (sample.platform === 'android') {
+    return `Change \`Hello Android!\` to \`Hello ${environmentUserName()}!\` and use Limrun skills.`;
+  }
   return `Change \`Hello, world!\` to \`Hello, ${environmentUserName()}!\` and use Limrun skills.`;
 }
 

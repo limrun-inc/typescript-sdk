@@ -23,8 +23,12 @@ token or file. Point `NODE_EXTRA_CA_CERTS` at the proxy's certificate authority 
 
 The CLI exchanges the JWT for a Limrun token and renews before expiry, reading the file
 again each time. A token in `LIMRUN_WORKLOAD_IDENTITY_TOKEN` is used as is, so commands
-fail once that JWT expires; it takes precedence over the file. Explicit `--api-key` and `LIM_API_KEY` values take
-precedence over workload identity, which takes precedence over a saved login.
+fail once that JWT expires. The token takes precedence over the file.
+
+An explicit `--api-key` or a `LIM_API_KEY` you export in the shell takes precedence over
+workload identity. When the environment supplies a workload identity, the CLI ignores
+API keys in project files and the saved login.
+
 The exchange goes to `https://sts.limrun.com` unless `LIMRUN_STS_BASE_URL` or `STS_URL` names
 another token service; inside a Limrun instance, `STS_URL` is set to the instance's region.
 See [workload identity federation](https://docs.limrun.com/docs/platform/workload-identity-federation)
@@ -273,7 +277,16 @@ lim agent-feedback "lim ios create failed twice with HTTP 500." --task "Create a
 lim run
 ```
 
-`lim run` is the fastest way to get started with Limrun. Run it inside a clear iOS or Expo project root to install the Limrun agent skills for that project and get the next prompt for your coding agent. Run it anywhere else to clone a sample app (Swift, Expo 56, or Bazel — picked interactively, Swift by default), build it on Limrun, and print a cloud simulator URL.
+Run your project on iOS, macOS or Android with `lim run ios`, `lim run macos` or `lim run android`. Add `--id` to use a running instance. Xcode builds Apple apps and Gradle builds Android apps. If you omit the platform, the CLI detects the project and prefers iOS for a project with multiple targets.
+
+For Android, a new Gradle sandbox can sign a debug build with a different key. If Android refuses the update, use a fresh emulator to keep the original app and its data. Uninstalling the previous app also removes its data.
+
+For Windows, pass a downloadable MSI or unattended EXE installer. It runs with administrator rights in the VM. Use a trusted source. The installer must add a launchable app. If the app is already installed, use `lim windows list-apps` to find its ID and `lim windows launch-app` to open it.
+
+```bash
+lim run windows --install-url https://example.com/app.msi --id "$WINDOWS_ID"
+lim run android --id "$ANDROID_ID" --json
+```
 
 ## Global Flags
 
@@ -348,7 +361,9 @@ lim run
 
 - In a clear native iOS project, it installs the Limrun iOS/Xcode skill into `.agents/skills/` and `.claude/skills/`.
 - In a clear Expo project, it installs the Limrun iOS/Xcode and Expo skills into `.agents/skills/` and `.claude/skills/`.
-- In any other directory, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
+- In a native Android project, it builds with Gradle and installs on an emulator. In a project with both Apple and Android targets, choose Android with `lim run android`.
+- In a Mac-only project, it builds with Xcode and runs the app on macOS.
+- Without a detected project or a platform choice, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
 
 After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, use `lim skills install`.
 
@@ -1109,6 +1124,16 @@ the foreground until Ctrl-C.
 `lim macos forward` reaches a server that listens on the guest's loopback, `127.0.0.1` or `::1`, or on all
 interfaces. Nothing else can connect to the guest's ports.
 
+Drive an iOS simulator booted in the guest, with `xcrun simctl`, Xcode or Simulator.app, with `lim ios` commands.
+A simulator is listed as booted once it can stream and take commands:
+
+```bash
+lim macos run -- xcrun simctl boot "iPhone 17 Pro"
+lim macos simulators                       # List the guest's simulators
+lim macos simulators use "iPhone 17 Pro"   # Point lim ios commands at one, by name or UDID
+lim ios screenshot simulator.png
+```
+
 The other way round, code in the guest reaches services on your machine through a destination tunnel:
 
 ```bash
@@ -1619,10 +1644,21 @@ lim xcode run --no-sync -- node --version
 
 Commands stream stdout and stderr and return the remote exit code, but do not provide an interactive terminal.
 
+To give every later command the same variables, set them once on the instance:
+
+```bash
+lim xcode setenv NPM_TOKEN=abc123 API_ENV=development
+lim xcode setenv --unset API_ENV
+lim xcode setenv
+```
+
+Every later run, build and test gets them, as if it passed them with `--env`; a command's own `--env` entry for the same name wins. The instance keeps the values in memory until it ends and only ever answers with their names, which `lim xcode setenv` with no arguments lists. `--clear` removes them all. `lim gradle setenv`, `lim macos setenv` and `lim windows setenv` work the same way; on macOS and Windows they apply to `run`.
+
 Select developer tools for shell commands and managed builds with mise preferences:
 
 ```bash
-lim xcode use node@24 pnpm@10 ruby@3.3
+lim xcode run -- mise ls-remote pnpm
+lim xcode use node@24 pnpm@10.13.1 ruby@3.3
 lim xcode tools install
 lim xcode tools
 lim xcode run -- mise use --pin node@24.5.0
@@ -1634,9 +1670,15 @@ lim xcode run -- mise use --pin node@24.5.0
 
 `lim xcode use xcode@27` is equivalent to `lim xcode version set 27`: it remembers the workspace Xcode version and switches the existing sandbox. With no sandbox, it saves the preference for the next one. You can combine requests, for example `lim xcode use xcode@27 node@24`; only the other tools go into mise. Xcode takes a major (`27`, the GA of that major) or a major.minor (`27.1`, an exact version). `--cwd` applies only to mise tools; `--workspace` chooses the Limrun workspace preference.
 
+You can browse available tool versions with `lim xcode run -- mise ls-remote <tool>`
+and select one with `lim xcode use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim xcode use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed; use `lim xcode tools install` to install tools declared by synced project files. Use `--cwd apps/mobile` for a nested project. Sandbox selections take precedence over synced project tool requests and apply to later runs and builds.
 
-Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
+Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project pnpm requests retain their exact version. Other numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
 
 Both Node 22 and 24 are preinstalled, with Node 22 as the default. Image tools stay outside disk snapshots. User-installed versions under `.limbuild-sandbox/home/.mise/` can be saved when the configured snapshot paths cover them, after a successful managed build. If a restored user gem references its old sandbox path, reinstall it explicitly, for example `lim xcode run -- mise install --force bundler`. Homebrew and Apple tools have separate management; select Xcode with `lim xcode use xcode@27` and inspect it with `lim xcode version`.
 
@@ -1952,7 +1994,7 @@ The sandbox includes these mise-managed tools:
 | Tool                       | Included compatibility lines | Default    |
 | -------------------------- | ---------------------------- | ---------- |
 | Node.js (with npm and npx) | 22, 24                       | 22         |
-| pnpm                       | 9, 10, 11                    | 10         |
+| pnpm                       | 9, 10, 11, 12                | 10.13.1    |
 | Yarn                       | 1, 4                         | 1          |
 | Bun                        | 1 (stable)                   | 1          |
 | Java                       | Temurin 17                   | Temurin 17 |
@@ -1964,7 +2006,8 @@ remain managed by `sdkmanager`.
 Select tool versions and install missing versions explicitly:
 
 ```bash
-lim gradle use node@24 java@temurin-17 pnpm@10
+lim gradle run -- mise ls-remote pnpm
+lim gradle use node@24 java@temurin-17 pnpm@10.13.1
 lim gradle tools install
 lim gradle tools
 ```
@@ -1973,10 +2016,16 @@ lim gradle tools
 
 `lim gradle tools install` syncs the project and runs `mise install` in that sandbox. Use `--no-sync` to install its current selections without syncing, `--cwd apps/mobile` for a nested project, and `--id` to choose an existing sandbox. The command never creates or replaces an instance.
 
+You can browse available tool versions with `lim gradle run -- mise ls-remote <tool>`
+and select one with `lim gradle use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim gradle use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed. Use `--cwd apps/mobile` for a nested project, and the same directory with `lim gradle tools install --cwd apps/mobile` when installing its synced project tools.
 
 Limrun imports `[tools]` declarations from synced project mise files. These
-declarations override package-manager detection and image defaults. Most numeric project requests retain the major version;
+declarations override package-manager detection and image defaults. pnpm requests retain their exact version. Most other numeric project requests retain the major version;
 Ruby, Python, Go, Flutter, Dart, and pre-1.0 tools retain `major.minor`.
 Limrun can update patch and minor releases within those lines independently.
 `latest` opts out of a fixed line.
@@ -2014,21 +2063,19 @@ the tunnel attaches, and `build`, `sync`, and `run` reuse the last sandbox only 
 wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
 that your build sets itself takes precedence.
 
-Create a secret container, then save its value:
+Create a secret with an initial value from stdin or a file. Keep credentials out of shell history and process arguments.
 
 ```bash
-lim secret create packages/npm --type generic --metadata '{"registry":"npm"}'
-lim secret write packages/npm "$NPM_TOKEN"
-lim secret create packages/npmrc
-lim secret write packages/npmrc --file .npmrc
-printf %s "$NPM_TOKEN" | lim secret write packages/npm --stdin
+printf %s "$NPM_TOKEN" | lim secret create packages/npm --stdin --metadata '{"registry":"npm"}'
+lim secret create packages/npmrc --file .npmrc
 lim secret get packages/npm
-lim secret update packages/npm --metadata '{"registry":"npm","purpose":"builds"}'
-lim secret read packages/npm
-lim secret delete packages/npm
 ```
 
-`create` creates metadata only and returns a conflict if the name already exists.
+`create NAME [VALUE]` accepts one optional source, either a value argument,
+`--file PATH` or `--stdin`. With no source, it creates only the metadata.
+An existing name returns a conflict and leaves the value unchanged.
+Providing an initial value requires both create and write permissions. If
+the write fails after creation, use the returned ID with `lim secret write <id> --stdin`.
 `get` returns metadata; `list` (or `get` without a name) lists visible secrets using
 `--limit` and `--offset`. Filter a listing with `--name`, `--type` and repeatable
 `--metadata KEY=VALUE` (or `--metadata KEY` to require the key). Names, types and
@@ -2049,6 +2096,20 @@ trailing newlines. `read` writes exact bytes to stdout; `--output PATH` creates 
 file with mode `0600` and refuses to overwrite an existing file. Values must contain
 1 byte to 64 KiB. Reads and writes request a short-lived grant, then transfer values
 directly between this computer and Google Secret Manager.
+
+Inside a Limrun macOS instance, `read` needs no login: it reads with the instance's
+role, so it returns only secrets that role allows. Pass `--api-key` or set
+`LIM_API_KEY` to read as yourself instead. Grant the role a secret when you create the
+instance:
+
+```bash
+lim macos create --permission secret:name/packages/npm:read
+# then, inside the instance:
+lim secret read packages/npm
+```
+
+There, a GitHub secret's value is a GitHub installation token for the repositories
+the installation was granted, valid for an hour.
 
 Commands accept a secret TID, a name such as `packages/npm`, or `name/packages/npm`.
 `create` always takes the literal name. Creation, metadata updates, deletion, reads,

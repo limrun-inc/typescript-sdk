@@ -3,6 +3,7 @@ import { type WindowsInstanceCreateParams } from '@limrun/api/resources/windows-
 import { BaseCommand } from '../../base-command';
 import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
+import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 
@@ -17,10 +18,12 @@ export default class WindowsCreate extends BaseCommand {
     '<%= config.bin %> windows create --jurisdiction eu',
     '<%= config.bin %> windows create --label env=dev --display-name review-pc --inactivity-timeout 30m',
     '<%= config.bin %> windows create --name team/preview --reuse-if-exists',
+    "<%= config.bin %> windows create --permission 'idtoken:*:create'",
   ];
 
   static flags = {
     ...BaseCommand.baseFlags,
+    ...BaseCommand.permissionFlags,
     name: Flags.string({
       description:
         'Immutable name that works like a folder path, for example team/preview. A permission can target the ' +
@@ -72,8 +75,7 @@ export default class WindowsCreate extends BaseCommand {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
-          // A Windows instance reads no assets, so its role delegates nothing.
-          role: { permissions: [] },
+          role: { permissions: delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [] },
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),

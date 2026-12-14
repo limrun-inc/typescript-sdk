@@ -69,9 +69,9 @@ export interface ImperativeKeyboardEvent {
 
 /**
  * An iOS simulator that the user of a macOS instance booted inside it, with `xcrun simctl`,
- * Xcode or Simulator.app, as `useGuestSimulators` and `watchGuestSimulators` report it. Once it is
- * booted, it streams into `RemoteControl` with `url`, `deviceModel`, `framed` and the macOS
- * instance's token, as an iOS instance does.
+ * Xcode or Simulator.app, as `useGuestSimulators` and `watchGuestSimulators` report it. It streams
+ * into `RemoteControl` with `url`, `deviceModel`, `framed` and the macOS instance's token, as an iOS
+ * instance does, from its boot screen on.
  */
 export interface GuestSimulator {
   udid: string;
@@ -81,7 +81,10 @@ export interface GuestSimulator {
   deviceType: string;
   /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
   runtime: string;
-  /** A simulator streams once it is booted. */
+  /**
+   * `booted` once iOS has finished booting and the simulator takes every request. A booting one
+   * streams too: its stream waits for the screen to come up.
+   */
   state: 'booting' | 'booted';
   /** The simulator's stream, for `RemoteControl`'s `url`. */
   url: string;

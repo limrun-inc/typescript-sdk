@@ -33,6 +33,8 @@ import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-
 import { createIgnoreFn } from '../folder-sync-ignore';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
   deriveBasisCache,
@@ -110,7 +112,7 @@ export type EmulatorStatus = {
   installError?: string;
 };
 
-export type GradleClient = {
+export type GradleClient = EnvApi & {
   /** Attach an emulator, install the latest retained APK, and auto-install future builds. */
   attachEmulator(emulator: AndroidInstance | { apiUrl: string; token: string }): Promise<EmulatorStatus>;
   getEmulator(): Promise<EmulatorStatus>;
@@ -288,6 +290,7 @@ class GradleInstancesHelpers extends GradleInstances {
       },
 
       run: createBuildRun({ apiUrl, token, log }),
+      ...createEnvApi({ apiUrl, token }),
 
       gradlebuild(options?: GradleBuildOptions): ExecChildProcess {
         const request: GradleBuildExecRequest = {
