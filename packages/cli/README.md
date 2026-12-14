@@ -27,8 +27,7 @@ fail once that JWT expires. The token takes precedence over the file.
 
 An explicit `--api-key` or a `LIM_API_KEY` you export in the shell takes precedence over
 workload identity. When the environment supplies a workload identity, the CLI ignores
-API keys in project files and the saved login. `lim run` leaves the project's `.env`
-unchanged when it uses workload identity.
+API keys in project files and the saved login.
 
 The exchange goes to `https://sts.limrun.com` unless `LIMRUN_STS_BASE_URL` or `STS_URL` names
 another token service; inside a Limrun instance, `STS_URL` is set to the instance's region.
@@ -366,7 +365,7 @@ lim run
 - In a Mac-only project, it builds with Xcode and runs the app on macOS.
 - Without a detected project or a platform choice, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
 
-After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, use `lim skills install`.
+After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, install the skills with `npx -y skills add limrun-inc/skills -y`.
 
 ---
 

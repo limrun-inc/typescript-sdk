@@ -5,7 +5,7 @@ import { Args, Flags } from '@oclif/core';
 import prompts from 'prompts';
 import { BaseCommand } from '../base-command';
 import { ProgressReporter } from '../lib/progress';
-import { readConfig, registerCreatedInstance } from '../lib/config';
+import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import {
   androidSyncRoot,
   detectAndroidProject,
@@ -18,7 +18,6 @@ import {
   applyProjectEnvApiKey,
   DEFAULT_SAMPLE_KIND,
   ensureLoggedIn,
-  ensureProjectEnvApiKey,
   ensureSampleRepo,
   installProjectSkills,
   SAMPLE_APPS,
@@ -54,7 +53,6 @@ type RunFailureStage =
   | 'authentication'
   | 'access_check'
   | 'skills_install'
-  | 'env_setup'
   | 'sample_selection'
   | 'sample_setup'
   | 'instance_create'
@@ -183,8 +181,7 @@ export default class Run extends BaseCommand {
 
       this.runFailureStage = 'authentication';
       // A workload may have permission to build without permission to list iOS instances.
-      // Let the build check its own grants and keep any saved login out of the project.
-      let apiKey: string | undefined;
+      // Let the build check its own grants.
       if (!this.usesWorkloadIdentity()) {
         await ensureLoggedIn({
           version: VERSION,
@@ -194,12 +191,12 @@ export default class Run extends BaseCommand {
         const allowRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
         this.runFailureStage = 'access_check';
         await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowRetry));
-        apiKey = flags['api-key'] || readConfig().apiKey;
+        this.saveFlagApiKey();
       }
       if (project && useDetectedProject) {
-        await this.setupExistingProject(project, this.projectSkills(project), apiKey);
+        await this.setupExistingProject(project, this.projectSkills(project));
       } else {
-        await this.runSampleFlow(apiKey);
+        await this.runSampleFlow();
       }
 
       await captureTelemetry(
@@ -301,11 +298,7 @@ export default class Run extends BaseCommand {
     return [XCODE_SKILL, IOS_SIMULATOR_SKILL, ...expo];
   }
 
-  private async setupExistingProject(
-    detection: RunProject,
-    skillNames: string[],
-    apiKey?: string,
-  ): Promise<void> {
+  private async setupExistingProject(detection: RunProject, skillNames: string[]): Promise<void> {
     const projectRoot = detection.projectDir;
     const projectPath = humanPath(projectRoot);
     this.reporter.success(`Detected ${projectLabel(detection, this.platform)} project at ${projectPath}`);
@@ -314,7 +307,6 @@ export default class Run extends BaseCommand {
       installProjectSkills({ projectRoot, skillNames }),
     );
     this.printSkillSummary(results);
-    if (apiKey !== undefined) this.configureProjectEnv(projectRoot, apiKey);
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot,
@@ -453,14 +445,6 @@ export default class Run extends BaseCommand {
     }
   }
 
-  private configureProjectEnv(projectRoot: string, apiKey: string): void {
-    this.runFailureStage = 'env_setup';
-    for (const warning of ensureProjectEnvApiKey(projectRoot, apiKey).warnings) {
-      this.info(`Warning: ${warning}`);
-    }
-    this.reporter.success('Configured .env for Limrun');
-  }
-
   private async validateAuth(allowRetry: boolean): Promise<void> {
     const check = async () => {
       await this.client.iosInstances.list({ state: 'ready' } as any);
@@ -470,6 +454,15 @@ export default class Run extends BaseCommand {
       return;
     }
     await check();
+  }
+
+  /** Saves a working --api-key when no key is stored, so later commands use the same account. */
+  private saveFlagApiKey(): void {
+    const flagApiKey = this.parsedFlags?.['api-key'];
+    if (typeof flagApiKey === 'string' && flagApiKey && !readConfig().apiKey) {
+      writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
+      this.info(`Saved the API key for later ${this.config.bin} commands.`);
+    }
   }
 
   private async promptSampleKind(): Promise<SampleKind> {
@@ -499,7 +492,7 @@ export default class Run extends BaseCommand {
     return response.kind as SampleKind;
   }
 
-  private async runSampleFlow(apiKey?: string): Promise<void> {
+  private async runSampleFlow(): Promise<void> {
     const cwd = process.cwd();
     this.runFailureStage = 'sample_selection';
     const sampleApp = SAMPLE_APPS[await this.promptSampleKind()];
@@ -523,7 +516,6 @@ export default class Run extends BaseCommand {
       );
       this.printSkillSummary(results);
     }
-    if (apiKey !== undefined) this.configureProjectEnv(sample.path, apiKey);
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot: process.cwd(),

@@ -16,20 +16,21 @@ export default class AndroidGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AndroidGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastAndroidInstance()) {
+    if (!requestedId && !loadLastAndroidInstance()) {
       this.info('No recent Android instance found. Listing Android instances instead.');
       await this.runListFallback('android:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const resolvedInstance = this.resolveAndroidInstance(args.id);
+      const resolvedInstance = this.resolveAndroidInstance(requestedId);
       const instance = await this.client.androidInstances.get(resolvedInstance.id);
       if (flags.json) {
         this.outputJson(instance);

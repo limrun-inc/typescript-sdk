@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import Run from './run';
-import { registerCreatedInstance } from '../lib/config';
+import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import { loadEnvFile } from '../lib/load-env';
 import { SAMPLE_APPS, ensureLoggedIn } from '../lib/onboarding';
 
@@ -16,7 +16,9 @@ jest.mock('../lib/onboarding', () => ({
 
 jest.mock('../lib/config', () => ({
   ...jest.requireActual('../lib/config'),
+  readConfig: jest.fn(jest.requireActual('../lib/config').readConfig),
   registerCreatedInstance: jest.fn(),
+  writeConfig: jest.fn(),
 }));
 
 const sandbox = { metadata: { id: 'xcode_test' } };
@@ -258,6 +260,43 @@ describe('platform selection', () => {
 it('keeps the macOS and Android samples out of the iOS sample picker', () => {
   const ios = Object.values(SAMPLE_APPS).filter((sample) => sample.platform === 'ios');
   expect(ios.map((sample) => sample.kind)).toEqual(['swift', 'expo56', 'bazel']);
+});
+
+describe('lim run --api-key', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-run-key-'));
+    jest.spyOn(process, 'cwd').mockReturnValue(dir);
+    jest.replaceProperty(process, 'env', { HOME: dir, LIM_DISABLE_TELEMETRY: '1' });
+    jest.mocked(readConfig).mockReturnValue({ apiKey: '', apiEndpoint: '', consoleEndpoint: '' });
+    jest.mocked(writeConfig).mockClear();
+  });
+  afterEach(() => {
+    jest.mocked(readConfig).mockImplementation(jest.requireActual('../lib/config').readConfig);
+    jest.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Runs lim run --api-key in an empty folder up to the sample flow.
+  function keyRun(list: jest.Mock) {
+    const cmd = new Run([], {} as never);
+    Object.defineProperty(cmd, 'client', { value: { iosInstances: { list } } });
+    Object.assign(cmd, {
+      parse: async () => ({ args: { platform: 'ios' }, flags: { json: true, 'api-key': 'lim_flag' } }),
+      runSampleFlow: async () => {},
+    });
+    return cmd.run();
+  }
+
+  it('does not save a key the access check rejects', async () => {
+    await expect(keyRun(jest.fn().mockRejectedValue(new Error('401')))).rejects.toThrow('401');
+    expect(writeConfig).not.toHaveBeenCalled();
+  });
+
+  it('saves a key that passes the access check', async () => {
+    await keyRun(jest.fn().mockResolvedValue([]));
+    expect(writeConfig).toHaveBeenCalledWith({ [CONFIG_KEYS.apiKey]: 'lim_flag' });
+  });
 });
 
 const readyEmulator = {
