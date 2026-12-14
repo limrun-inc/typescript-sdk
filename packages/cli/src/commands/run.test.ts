@@ -10,6 +10,7 @@ import { SAMPLE_APPS, ensureLoggedIn } from '../lib/onboarding';
 jest.mock('../lib/onboarding', () => ({
   ...jest.requireActual('../lib/onboarding'),
   ensureLoggedIn: jest.fn().mockResolvedValue(undefined),
+  installProjectSkills: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock('../lib/config', () => ({
@@ -337,6 +338,41 @@ function androidRun({
 }
 
 describe('lim run android', () => {
+  it('uses the injected identity without a login, an iOS grant or a key in the Android project', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-run-identity-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'settings.gradle'), "rootProject.name = 'example'");
+      fs.writeFileSync(path.join(dir, 'build.gradle'), "plugins { id 'com.android.application' }");
+      jest.spyOn(process, 'cwd').mockReturnValue(dir);
+      jest.replaceProperty(process, 'env', {
+        HOME: dir,
+        LIM_DISABLE_TELEMETRY: '1',
+        LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED: 'true',
+      });
+      jest.mocked(ensureLoggedIn).mockClear();
+      const cmd = new Run([], {} as never);
+      const output = jest.fn();
+      Object.defineProperty(cmd, 'client', { value: {} });
+      Object.assign(cmd, {
+        parse: async () => ({ args: { platform: 'android' }, flags: { json: true, daemon: false } }),
+        buildAndLaunchProject: async () => 'https://console.example/android',
+        outputJson: output,
+      });
+
+      await cmd.run();
+
+      expect(output).toHaveBeenCalledWith({
+        platform: 'android',
+        streamUrl: 'https://console.example/android',
+      });
+      expect(ensureLoggedIn).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(dir, '.env'))).toBe(false);
+    } finally {
+      jest.restoreAllMocks();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('attaches the emulator before building and checks the install the build made', async () => {
     const { client, gradle, calls, launch } = androidRun();
 
@@ -551,6 +587,12 @@ describe('lim run windows', () => {
     await expect(run('app.msi')).rejects.toThrow('installer URL');
     expect(windowsInstances.create).not.toHaveBeenCalled();
   });
+  it('reports both the install failure and the VM to check if cleanup fails', async () => {
+    const { run, windowsInstances } = windows(true);
+    windowsInstances.delete.mockRejectedValueOnce(new Error('request timed out'));
+    await expect(run('https://example.com/app.exe')).rejects.toThrow(/installer failed.*windows_test/);
+  });
+
   it.each([undefined, 'windows_test'])('on failure deletes only a new VM (id %s)', async (id) => {
     const { run, windowsInstances, guest } = windows(true);
     await expect(run('https://example.com/app.exe', id)).rejects.toThrow('installer failed');

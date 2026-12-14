@@ -182,18 +182,24 @@ export default class Run extends BaseCommand {
       const projectEnvApiKey = flags['api-key'] ? undefined : applyProjectEnvApiKey(envRoot).apiKey;
 
       this.runFailureStage = 'authentication';
-      await ensureLoggedIn({
-        version: VERSION,
-        apiKey: flags['api-key'],
-        log: (message) => this.info(message),
-      });
-
-      const apiKey = flags['api-key'] || readConfig().apiKey;
-      const allowAuthRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
+      // A workload may have permission to build without permission to list iOS instances.
+      // Let the build check its own grants and keep any saved login out of the project.
+      let apiKey: string | undefined;
+      if (!this.usesWorkloadIdentity()) {
+        await ensureLoggedIn({
+          version: VERSION,
+          apiKey: flags['api-key'],
+          log: (message) => this.info(message),
+        });
+        const allowRetry = !flags['api-key'] && !projectEnvApiKey && !process.env['LIM_API_KEY'];
+        this.runFailureStage = 'access_check';
+        await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowRetry));
+        apiKey = flags['api-key'] || readConfig().apiKey;
+      }
       if (project && useDetectedProject) {
-        await this.setupExistingProject(project, this.projectSkills(project), apiKey, allowAuthRetry);
+        await this.setupExistingProject(project, this.projectSkills(project), apiKey);
       } else {
-        await this.runSampleFlow(apiKey, allowAuthRetry);
+        await this.runSampleFlow(apiKey);
       }
 
       await captureTelemetry(
@@ -244,7 +250,15 @@ export default class Run extends BaseCommand {
           guest.disconnect();
         }
       } catch (err) {
-        if (!id) await this.client.windowsInstances.delete(instanceId);
+        if (id) throw err;
+        try {
+          await this.client.windowsInstances.delete(instanceId);
+        } catch {
+          const message = err instanceof Error ? err.message : String(err);
+          throw new Error(
+            `${message} Could not confirm cleanup. Check the VM with lim windows get ${instanceId}.`,
+          );
+        }
         throw err;
       }
       registerCreatedInstance(instance);
@@ -290,22 +304,17 @@ export default class Run extends BaseCommand {
   private async setupExistingProject(
     detection: RunProject,
     skillNames: string[],
-    apiKey: string,
-    allowAuthRetry: boolean,
+    apiKey?: string,
   ): Promise<void> {
     const projectRoot = detection.projectDir;
     const projectPath = humanPath(projectRoot);
-    this.runFailureStage = 'access_check';
-    await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
     this.reporter.success(`Detected ${projectLabel(detection, this.platform)} project at ${projectPath}`);
     this.runFailureStage = 'skills_install';
     const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
       installProjectSkills({ projectRoot, skillNames }),
     );
     this.printSkillSummary(results);
-    this.runFailureStage = 'env_setup';
-    this.printEnvWarnings(ensureProjectEnvApiKey(projectRoot, apiKey).warnings);
-    this.reporter.success('Configured .env for Limrun');
+    if (apiKey !== undefined) this.configureProjectEnv(projectRoot, apiKey);
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot,
@@ -444,10 +453,12 @@ export default class Run extends BaseCommand {
     }
   }
 
-  private printEnvWarnings(warnings: string[]): void {
-    for (const warning of warnings) {
+  private configureProjectEnv(projectRoot: string, apiKey: string): void {
+    this.runFailureStage = 'env_setup';
+    for (const warning of ensureProjectEnvApiKey(projectRoot, apiKey).warnings) {
       this.info(`Warning: ${warning}`);
     }
+    this.reporter.success('Configured .env for Limrun');
   }
 
   private async validateAuth(allowRetry: boolean): Promise<void> {
@@ -488,12 +499,10 @@ export default class Run extends BaseCommand {
     return response.kind as SampleKind;
   }
 
-  private async runSampleFlow(apiKey: string, allowAuthRetry: boolean): Promise<void> {
+  private async runSampleFlow(apiKey?: string): Promise<void> {
     const cwd = process.cwd();
     this.runFailureStage = 'sample_selection';
     const sampleApp = SAMPLE_APPS[await this.promptSampleKind()];
-    this.runFailureStage = 'access_check';
-    await this.reporter.withProgress('Checking Limrun access', () => this.validateAuth(allowAuthRetry));
     this.runFailureStage = 'sample_setup';
     const sample = await this.reporter.withProgress('Setting up sample app', () =>
       ensureSampleRepo({ cwd, sample: sampleApp }),
@@ -514,9 +523,7 @@ export default class Run extends BaseCommand {
       );
       this.printSkillSummary(results);
     }
-    this.runFailureStage = 'env_setup';
-    this.printEnvWarnings(ensureProjectEnvApiKey(sample.path, apiKey).warnings);
-    this.reporter.success('Configured .env for Limrun');
+    if (apiKey !== undefined) this.configureProjectEnv(sample.path, apiKey);
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot: process.cwd(),
