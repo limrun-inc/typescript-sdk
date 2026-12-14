@@ -181,7 +181,7 @@ export async function runAndroidAdbShell(
 }
 
 /** Where an iOS instance's daemon answers, and the token it accepts. */
-export type IosConnection = Pick<Ios.PerformanceStreamOptions, 'apiUrl' | 'token'>;
+export type IosConnection = Ios.InstanceAddress;
 
 /** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
 export async function resolveIosConnection(lim: Limrun, target: LastIosInstance): Promise<IosConnection> {
