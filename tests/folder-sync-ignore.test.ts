@@ -180,8 +180,8 @@ describe('createIgnoreFn without xcodeDefaults (app-install legacy mode)', () =>
   });
 });
 
-// An unanchored --ignore regex like '.build' also matches 'android/build.gradle.kts'
-// ('.' matches '/'), which broke a monorepo gradle build without any message.
+// An unanchored --ignore regex like '.build' also matches 'android/build.gradle.kts',
+// because '.' matches '/'.
 describe('createIgnoreFn --ignore dropping tracked files', () => {
   let dir: string;
 
@@ -190,6 +190,7 @@ describe('createIgnoreFn --ignore dropping tracked files', () => {
     fs.mkdirSync(path.join(dir, 'android', 'app'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'android', 'build.gradle.kts'), '');
     fs.writeFileSync(path.join(dir, 'android', 'app', 'build.gradle.kts'), '');
+    fs.writeFileSync(path.join(dir, 'android', 'local.properties'), '');
     execFileSync('git', ['init', '-q'], { cwd: dir });
     execFileSync('git', ['add', '.'], { cwd: dir });
   });
@@ -214,5 +215,21 @@ describe('createIgnoreFn --ignore dropping tracked files', () => {
     expect(ignore('android/app/build.gradle.kts')).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("'android/build.gradle.kts', which is tracked in git");
+  });
+
+  test('builtinExcludes drop tracked paths without the warning, and include overrides them', async () => {
+    const warnings: string[] = [];
+    const ignore = await createIgnoreFn(dir, {
+      basisCacheDir: path.join(os.tmpdir(), 'some-other-place'),
+      builtinExcludes: (rel) => rel.endsWith('local.properties'),
+      include: (rel) => rel === 'android/app/local.properties',
+      log: (level, msg) => {
+        if (level === 'warn') warnings.push(msg);
+      },
+    });
+
+    expect(ignore('android/local.properties')).toBe(true);
+    expect(ignore('android/app/local.properties')).toBe(false);
+    expect(warnings).toEqual([]);
   });
 });

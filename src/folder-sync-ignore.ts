@@ -35,6 +35,12 @@ export type IgnoreFnOptions = {
    */
   xcodeDefaults?: boolean;
   /**
+   * The caller's own default excludes, such as Gradle's root build/ and
+   * local.properties. --include overrides them, and they never trigger the
+   * tracked-file warning that `additional` gives.
+   */
+  builtinExcludes?: IgnoreFn;
+  /**
    * Honor .gitignore files in nested directories, not just the project root.
    * Defaults to whatever `xcodeDefaults` is, so existing callers are unchanged;
    * a caller can enable it independently (e.g. gradle sync, whose nested module
@@ -111,7 +117,7 @@ const XCODE_DEFAULT_EXCLUDE_PREFIXES = [
  *  2. User include (--include): explicit intent beats --ignore and every
  *     overridable exclusion.
  *  3. User ignore (--ignore): explicit exclusion beats built-in force-includes.
- *  4. `.git` and `.DS_Store`.
+ *  4. `.git`, `.DS_Store` and the caller's builtinExcludes.
  *  5. Default Xcode/dependency excludes (when xcodeDefaults is set).
  *  6. Built-in force-include: `*.xcconfig` and `.env` files (gitignored
  *     xcconfigs and env files are still required to reproduce the build
@@ -230,19 +236,20 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
       if (!warnedAdditional && isTracked(withoutTrailingSlash)) {
         warnedAdditional = true;
         warn(
-          `--ignore is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. --ignore takes an unanchored regular expression, so '.' matches any character: write '^\\.next/' rather than '.next'. Later tracked paths dropped by --ignore are not reported.`,
+          `Ignore pattern (--ignore) is dropping '${withoutTrailingSlash}', which is tracked in git, so it will not sync. The pattern is an unanchored regular expression: '.' matches any character and the match can start anywhere in the path. Escape dots and anchor it, for example '^\\.next/'. Later tracked paths dropped by an ignore pattern are not reported.`,
         );
       }
       return true;
     }
-    // 4. Built-in excludes.
+    // 4. Built-in excludes, including the caller's.
     if (
       withoutTrailingSlash === '.git' ||
       withoutTrailingSlash.startsWith('.git/') ||
       withoutTrailingSlash.endsWith('/.git') ||
       withoutTrailingSlash.includes('/.git/') ||
       withoutTrailingSlash === '.DS_Store' ||
-      withoutTrailingSlash.endsWith('/.DS_Store')
+      withoutTrailingSlash.endsWith('/.DS_Store') ||
+      options.builtinExcludes?.(normalized)
     ) {
       return true;
     }

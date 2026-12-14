@@ -16,7 +16,7 @@ export const syncFlags = {
   }),
   include: Flags.string({
     description:
-      'Regular expression to force-sync matching relative paths even when matched by --ignore, excluded by a built-in rule, or ignored by .gitignore (for example --include "^\\\\.git/" or --include "^ios/GeneratedKit/"). The client-side basis cache is never included. If a parent directory is itself excluded, the pattern must also match that directory (e.g. use "^ios/" not "GeneratedKit/") or the subtree stays pruned. Repeat for multiple patterns.',
+      'Unanchored regular expression to force-sync matching relative paths even when matched by --ignore, excluded by a built-in rule, or ignored by .gitignore (for example --include "^\\\\.git/" or --include "^ios/GeneratedKit/"). The client-side basis cache is never included. If a parent directory is itself excluded, the pattern must also match that directory (e.g. use "^ios/" not "GeneratedKit/") or the subtree stays pruned. Repeat for multiple patterns.',
     multiple: true,
     multipleNonGreedy: true,
   }),
