@@ -633,7 +633,7 @@ describe('headless device stream', () => {
     },
   );
 
-  it.each(['macos', 'windows'])(
+  it.each(['macos', 'windows', 'linuxchrome'])(
     'sends imperative keys to a %s guest as Mac key codes, with their modifiers around them',
     async (platform) => {
       const client = create({ url: `wss://host/v1/${platform}_test/endpointWebSocket`, token: 'secret' });
@@ -658,6 +658,22 @@ describe('headless device stream', () => {
         [41, 0, 0x37],
         [41, 0, 0x3c],
       ]);
+    },
+  );
+
+  // A desktop guest serves no element tree, so inspect mode has nothing to poll.
+  it.each(['macos', 'windows', 'linuxchrome'])(
+    'requests no element tree from a %s guest in inspect mode',
+    async (platform) => {
+      const client = create({
+        url: `wss://host/v1/${platform}_test/endpointWebSocket`,
+        token: 'secret',
+        inspectMode: true,
+      });
+      const { socket, peer } = await handshake(client);
+      peer.connected();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(socket.sent.some((message) => message.type === 'elementTree')).toBe(false);
     },
   );
 

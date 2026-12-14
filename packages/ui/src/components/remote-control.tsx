@@ -456,7 +456,7 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
 
 // Device-specific configuration for frame sizing and video positioning
 // Video position percentages are relative to the frame image dimensions
-// A virtual machine's display is a desktop display.
+// A virtual machine's display, or a browser's, is a desktop display.
 const desktopConfig: DeviceConfig = {
   videoBorderRadiusMultiplier: 0,
   loadingLogoSize: '10%',
@@ -490,6 +490,8 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   // assets carry its image, and streams without a frame otherwise.
   macos: desktopConfig,
   windows: desktopConfig,
+  // A Linux Chrome instance is a browser window with no device around it, so it has no frame.
+  linuxchrome: desktopConfig,
 };
 
 // The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
@@ -754,7 +756,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // whatever showFrame says.
     // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
     // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
-    // image, as in the lite entry, it streams frameless.
+    // image, as in the lite entry, it streams frameless. Linux Chrome always does.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
     const macbookVisible =
       showFrame &&
