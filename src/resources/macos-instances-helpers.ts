@@ -4,7 +4,7 @@ import { type ConnectionState, type ConnectionStateCallback } from '../internal/
 import { instanceToken } from '../instance-token';
 import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
-import { type BuildRunOptions, type LogLevel } from './daemon-client-shared';
+import { type BuildRunOptions, type EnvApi, type LogLevel } from './daemon-client-shared';
 import {
   connectDesktopClient,
   type DesktopLaunchAppOptions,
@@ -376,7 +376,10 @@ export interface MacosSimulator {
   deviceType: string;
   /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
   runtime: string;
-  /** A simulator streams once it is booted. */
+  /**
+   * `booted` once iOS has finished booting and the simulator takes every request. A booting one
+   * streams once its screen is up.
+   */
   state: 'booting' | 'booted';
 }
 
@@ -429,7 +432,7 @@ export type MacosSshAccess = DesktopSshAccess;
  * Commands go over the instance's signaling WebSocket, as on iOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
  */
-export interface MacosClient {
+export interface MacosClient extends EnvApi {
   /** Close the signaling WebSocket. Pending commands fail. */
   disconnect(): void;
 
@@ -547,8 +550,7 @@ export interface MacosClient {
   /**
    * A booted simulator's URLs and token, in the shape an iOS instance gives them. Pass it to
    * `Ios.createInstanceClient` to drive the simulator as an iOS instance, or stream
-   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`. The instance starts the
-   * simulator's stream on the first connection.
+   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`.
    */
   simulatorConnection(udid: string): MacosSimulatorConnection;
 

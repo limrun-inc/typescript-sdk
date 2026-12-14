@@ -10,7 +10,13 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 - Human messages and SDK diagnostics never go to stdout in JSON mode. Diagnostics may appear on stderr. `--quiet --json` has the same JSON result as `--json`.
 - Check the process exit status. Nonzero means failure. Execution commands can return a structured result with a nonzero `exitCode` or `code`; receiving JSON alone does not mean success. A failed mutation does not emit a success acknowledgement.
 - CLI, validation, and API errors emit `{"error":{"code":"CLI_ERROR","message":"..."}}` on stderr. A specific error code replaces `CLI_ERROR` when available; HTTP errors also include numeric `status`. iOS, macOS and Windows device commands use the instance's code, such as `no_focused_element`, `element_not_found`, `action_failed`, or `timeout` from `ax wait-for`, and iOS `type`, `ax set-value` and `press-key` add `written`: `none` when nothing reached the app, `unknown` when input had started. stderr may also contain diagnostics, so do not parse the whole stream as one JSON document. Explicit process exits after an execution result preserve the exit status without adding another result.
-- Pass the CLI's `--json` before `--`. Flags after `--` belong to the invoked tool. Interactive commands that do not advertise JSON, including `login` and the onboarding `run`, reject it.
+- Pass the CLI's `--json` before `--`. Flags after `--` belong to the invoked tool. Interactive commands such as `login` reject `--json` when their help omits it.
+
+## Run an app
+
+`lim run --json` writes one object after the app launches. For iOS, macOS and Android, the object contains `platform` and `streamUrl`. Treat the URL as sensitive because it can include a signed token. For Windows, the object contains `platform`, `instanceId` and `consoleUrl`.
+
+Pass `--id` to target a running instance. Check the exit status before reading the result. If installation fails, the CLI reports the error on stderr.
 
 ## Identity
 

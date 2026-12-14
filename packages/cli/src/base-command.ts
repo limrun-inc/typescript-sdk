@@ -1,5 +1,5 @@
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
-import { delegatedPermissionsFromFlags } from './lib/delegated-permissions';
+import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
 import { Command, Flags } from '@oclif/core';
 import Limrun, {
@@ -35,6 +35,7 @@ import {
   type LastMacosInstance,
   type LastWindowsInstance,
 } from './lib/config';
+import { usesWorkloadIdentity } from './lib/load-env';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
 import { envInstanceTarget } from './lib/set-instance';
@@ -151,8 +152,13 @@ export abstract class BaseCommand extends Command {
   static permissionFlags = {
     permission: Flags.string({
       description:
-        'Asset permission to add to a newly created instance, repeatable. Upload destinations add their required permissions automatically.',
+        "Permission to add to a newly created instance's role, such as an asset grant or idtoken:*:create, repeatable. Upload destinations add their required permissions automatically.",
       multiple: true,
+    }),
+    'enable-identity-token': Flags.boolean({
+      description:
+        'Give a newly created instance short-lived identity tokens for your own cloud, by adding idtoken:*:create to its role. A running instance cannot gain them.',
+      default: false,
     }),
   };
 
@@ -202,16 +208,8 @@ export abstract class BaseCommand extends Command {
     return this._client;
   }
 
-  private usesWorkloadIdentity(): boolean {
-    return Boolean(
-      !this.parsedFlags?.['api-key'] &&
-        !process.env['LIM_API_KEY'] &&
-        (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
-          process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
-          // The SDK turns injection on only for 1 or true, so any other value keeps the saved login.
-          /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
-          process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
-    );
+  protected usesWorkloadIdentity(): boolean {
+    return !this.parsedFlags?.['api-key'] && usesWorkloadIdentity();
   }
 
   private _parsedFlags?: Record<string, unknown>;
@@ -451,6 +449,13 @@ export abstract class BaseCommand extends Command {
             !/^(?:macos|windows)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
+            // A target set by URL and token, such as a simulator in a macOS instance, has no
+            // record a replacement could stand in for.
+            if (/^[a-z]+_local_/.test(instanceId)) {
+              this.error(
+                `${instanceId} is gone; it may have shut down. A target set by URL and token is never replaced. Set another one.`,
+              );
+            }
             if (!replaceable) {
               this.error(
                 `Instance ${instanceId} was not found; it may have ended. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
@@ -762,9 +767,10 @@ export abstract class BaseCommand extends Command {
   // across this resolver, resolveSimulatorBackedXcodeTargetOrCreate and resolveGradleTargetOrCreate.
   // A new creation-time flag then changes one place instead of every resolver.
   protected async resolveXcodeTargetOrCreate(providedId: string | undefined): Promise<XcodeTarget> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
+    const roleFlag = creationPermissionFlag(this.parsedFlags);
+    if (roleFlag && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation. An existing instance keeps its delegated permissions.`,
       );
     }
     const tunnel = this.creationTunnel('xcode', providedId);
@@ -822,9 +828,10 @@ export abstract class BaseCommand extends Command {
   protected async resolveSimulatorBackedXcodeTargetOrCreate(
     providedId: string | undefined,
   ): Promise<XcodeTarget> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('xcode'))) {
+    const roleFlag = creationPermissionFlag(this.parsedFlags);
+    if (roleFlag && (providedId || envInstanceTarget('xcode'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation. An existing instance keeps its delegated permissions.`,
       );
     }
 
@@ -1896,6 +1903,17 @@ export abstract class BaseCommand extends Command {
       createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
     },
   ): Promise<C> {
+    const { apiUrl, token } = await this.desktopConnection(target, instances);
+    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
+    this.desktopClients.push(client);
+    return client;
+  }
+
+  /** A macOS or Windows instance's apiUrl and token, from the cache or, failing that, the API. */
+  protected async desktopConnection(
+    target: LastMacosInstance | LastWindowsInstance,
+    instances: { get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }> },
+  ): Promise<{ apiUrl: string; token: string }> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
@@ -1911,9 +1929,7 @@ export abstract class BaseCommand extends Command {
         `${label} instance ${target.id} is not ready yet. Check it with: lim ${target.type} get ${target.id}`,
       );
     }
-    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
-    this.desktopClients.push(client);
-    return client;
+    return { apiUrl, token };
   }
 
   /** macOS and Windows clients this command opened; their signaling sockets close when it finishes. */
@@ -1977,9 +1993,10 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async resolveGradleTargetOrCreate(providedId: string | undefined): Promise<LastGradleInstance> {
-    if (this.parsedFlags?.permission && (providedId || envInstanceTarget('gradle'))) {
+    const roleFlag = creationPermissionFlag(this.parsedFlags);
+    if (roleFlag && (providedId || envInstanceTarget('gradle'))) {
       throw new Error(
-        '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+        `${roleFlag} applies at instance creation. An existing instance keeps its delegated permissions.`,
       );
     }
     const tunnel = this.creationTunnel('gradle', providedId);

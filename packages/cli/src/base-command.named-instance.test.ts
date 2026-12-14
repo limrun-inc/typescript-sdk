@@ -119,6 +119,19 @@ test('an instance pinned by env fails when gone instead of being replaced', asyn
   expect(cmd.replace).not.toHaveBeenCalled();
 });
 
+test('a target set by URL and token fails when gone instead of being replaced', async () => {
+  const simulator = {
+    id: 'ios_local_0123456789ab',
+    type: 'ios' as const,
+    apiUrl: 'https://eu.example.test/v1/macos_euna_01h455vb4pex5vsknk084sn02q/api/simulators/4A5191B7',
+    token: 'mac-token',
+  };
+  remembered.ios.mockReturnValue(simulator as never);
+  const cmd = new TestCommand('ios');
+  await expect(cmd.workOn((c) => c.ios())).rejects.toThrow('A target set by URL and token is never replaced');
+  expect(cmd.replace).not.toHaveBeenCalled();
+});
+
 test('a remembered instance that is gone is still replaced', async () => {
   const remembered = { id: 'gradle_euna_01h455vb4pex5vsknk084sn02q', type: 'gradle' as const };
   const replacement = { id: 'gradle_euna_01h455vb4pex5vsknk084sn02r', type: 'gradle' as const };

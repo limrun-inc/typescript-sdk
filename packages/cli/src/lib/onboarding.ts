@@ -3,7 +3,7 @@ import path from 'path';
 import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 
-import { parseEnv } from './load-env';
+import { parseEnv, usesWorkloadIdentity } from './load-env';
 import { readConfig } from './config';
 import {
   AGENTS,
@@ -24,8 +24,8 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-export type SampleKind = 'swift' | 'expo56' | 'bazel' | 'macos';
-export type SamplePlatform = 'ios' | 'macos';
+export type SampleKind = 'swift' | 'expo56' | 'bazel' | 'macos' | 'android';
+export type SamplePlatform = 'ios' | 'macos' | 'android';
 
 export interface SampleApp {
   kind: SampleKind;
@@ -63,6 +63,13 @@ export const SAMPLE_APPS: Record<SampleKind, SampleApp> = {
     displayName: 'SwiftUI (native macOS)',
     repo: 'https://github.com/limrun-inc/sample-macos-app',
     dir: 'sample-macos-app',
+  },
+  android: {
+    kind: 'android',
+    platform: 'android',
+    displayName: 'Kotlin (native Android)',
+    repo: 'https://github.com/limrun-inc/sample-kotlin-minapi-33',
+    dir: 'sample-kotlin-minapi-33',
   },
 };
 
@@ -138,6 +145,7 @@ export async function ensureLoggedIn({ version, apiKey, log }: EnsureLoggedInOpt
 }
 
 export function applyProjectEnvApiKey(projectRoot: string): ProjectEnvApiKeyResult {
+  if (usesWorkloadIdentity()) return {};
   const result = readProjectEnvApiKey(projectRoot);
   if (!result.apiKey) {
     return result;

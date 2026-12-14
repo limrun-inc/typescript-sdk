@@ -1,4 +1,4 @@
-import './load-env';
+import { usesWorkloadIdentity } from './load-env';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -58,7 +58,7 @@ function writeRawConfig(config: Record<string, string>): void {
 export function readConfig(): LimConfig {
   const raw = readRawConfig();
   return {
-    apiKey: process.env['LIM_API_KEY'] || raw[CONFIG_KEYS.apiKey] || '',
+    apiKey: usesWorkloadIdentity() ? '' : process.env['LIM_API_KEY'] || raw[CONFIG_KEYS.apiKey] || '',
     apiEndpoint:
       process.env['LIM_API_ENDPOINT'] || raw[CONFIG_KEYS.apiEndpoint] || DEFAULTS[CONFIG_KEYS.apiEndpoint]!,
     consoleEndpoint:

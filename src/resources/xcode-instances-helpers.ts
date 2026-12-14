@@ -62,6 +62,8 @@ import { createIgnoreFn } from '../folder-sync-ignore';
 import { projectFolderName } from '../project-identity';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
   deriveBasisCache,
@@ -581,7 +583,7 @@ export type RbeBuildSummary = {
   error?: string | null;
 };
 
-export type XcodeClient = {
+export type XcodeClient = EnvApi & {
   /** Stream a regular file to disk. Paths may be absolute or relative to the synced project root. */
   pullFile(remotePath: string, localPath: string): Promise<void>;
   /**
@@ -1222,6 +1224,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       },
 
       run: createBuildRun({ apiUrl, token, log }),
+      ...createEnvApi({ apiUrl, token }),
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
       },

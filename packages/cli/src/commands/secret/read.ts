@@ -1,12 +1,14 @@
 import { Args, Flags } from '@oclif/core';
 import { writeFile } from 'node:fs/promises';
 import { BaseCommand } from '../../base-command';
+import { macosGuestAgent, readMacosGuestSecret } from '../../lib/macos-guest-secrets';
 import { secretTarget } from '../../lib/secret-input';
 
 export default class SecretRead extends BaseCommand {
   static summary = 'Read a secret value directly from Google';
   static description =
-    'Writes exact bytes to stdout with no added newline, or creates a private file with --output. --json returns base64 data. Requires secret read permission; values never pass through Limrun APIs.';
+    'Writes exact bytes to stdout with no added newline, or creates a private file with --output. --json returns base64 data. Requires secret read permission; values never pass through Limrun APIs. ' +
+    "Inside a Limrun macOS instance, reads with the instance's role and needs no login; --api-key reads as yourself instead.";
   static args = { target: Args.string({ required: true, description: 'Secret ID or exact name' }) };
   static flags = {
     ...BaseCommand.readOnlyFlags,
@@ -20,8 +22,7 @@ export default class SecretRead extends BaseCommand {
     const { args, flags } = await this.parse(SecretRead);
     this.setParsedFlags(flags);
     const target = secretTarget(args.target);
-    await this.withAuth(async () => {
-      const bytes = await this.client.secrets.read(target);
+    const write = async (bytes: Uint8Array) => {
       try {
         if (flags.output) {
           await writeFile(flags.output, bytes, { mode: 0o600, flag: 'wx' });
@@ -35,6 +36,17 @@ export default class SecretRead extends BaseCommand {
       } finally {
         bytes.fill(0);
       }
-    });
+    };
+    const agent = macosGuestAgent(flags['api-key']);
+    if (agent) {
+      let bytes: Buffer;
+      try {
+        bytes = await readMacosGuestSecret(agent, target);
+      } catch (err) {
+        return this.error(err instanceof Error ? err.message : String(err));
+      }
+      return write(bytes);
+    }
+    await this.withAuth(async () => write(await this.client.secrets.read(target)));
   }
 }

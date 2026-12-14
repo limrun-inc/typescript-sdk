@@ -1308,37 +1308,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       scale: ctx.actualWidth > 0 ? ctx.videoWidth / ctx.actualWidth : 1,
     });
 
-    // Windows draws its cursor into the frames it streams, so the page's pointer hides over its
-    // screen while it drives the guest, and shows everywhere else and in every other state. A macOS
-    // guest's cursor is a hardware cursor that its stream leaves out, so the page's pointer stays.
-    const updatePagePointer = (event: React.MouseEvent, ctx: VideoMappingContext | null) => {
-      const container = containerRef.current;
-      if (!container) return;
-      let hidden = false;
-      if (
-        ctx &&
-        platform === 'windows' &&
-        !watchOnly &&
-        inspectMode !== true &&
-        event.type !== 'mouseleave' &&
-        clientRef.current?.getState().controlReady
-      ) {
-        const x = event.clientX - ctx.videoRect.left - ctx.offsetX;
-        const y = event.clientY - ctx.videoRect.top - ctx.offsetY;
-        hidden = x >= 0 && x <= ctx.actualWidth && y >= 0 && y <= ctx.actualHeight;
-      }
-      container.style.cursor = hidden ? 'none' : '';
-    };
-
     // Unified handler for both mouse and touch interactions
     const handleInteraction = (event: React.MouseEvent | React.TouchEvent) => {
       // The Duo and the 3D MacBook take their own input, and their controls, such as a slider,
       // need the browser's default handling.
-      const ownInput = isDuo || macbook3dRef.current;
-      // Compute mapping context once per event (reused for all pointers)
-      const ctx = ownInput ? null : computeVideoMappingContext();
-      if (!('touches' in event)) updatePagePointer(event, ctx);
-      if (ownInput) return;
+      if (isDuo || macbook3dRef.current) return;
+      const ctx = computeVideoMappingContext();
       event.preventDefault();
       event.stopPropagation();
 

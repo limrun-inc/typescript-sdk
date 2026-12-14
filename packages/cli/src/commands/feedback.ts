@@ -35,7 +35,7 @@ export default class Feedback extends BaseCommand {
     const headers = { 'Idempotency-Key': requestId };
     let id: string | null;
     let followUp: string;
-    if (!flags.guest && (flags['api-key'] || config.apiKey)) {
+    if (!flags.guest && (flags['api-key'] || config.apiKey || this.usesWorkloadIdentity())) {
       if (flags.email)
         this.error('Use --guest with --email, or omit --email to submit to your organization.');
       try {

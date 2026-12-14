@@ -26,7 +26,9 @@ describe.each(platforms)('%s create permissions', (Command, resource) => {
     { permissions: [], reuse: true },
     { permissions: ['asset:name/fixtures/*:read'], reuse: false },
     { permissions: ['asset:name/fixtures/*:read'], reuse: true },
-  ])('sends explicit grants %j', async ({ permissions, reuse }) => {
+    { permissions: [], reuse: false, identity: true },
+    { permissions: ['asset:name/fixtures/*:read'], reuse: false, identity: true },
+  ])('sends explicit grants %j', async ({ permissions, reuse, identity = false }) => {
     const stop = new Error('stop after capturing create');
     const create = jest.fn().mockRejectedValue(stop);
     const command = new Command([], {} as never);
@@ -37,6 +39,7 @@ describe.each(platforms)('%s create permissions', (Command, resource) => {
           'reuse-if-exists': reuse,
           ...(resource === 'xcodeInstances' && { 'no-snapshot': true }),
           ...(permissions.length && { permission: permissions }),
+          ...(identity && { 'enable-identity-token': true }),
         },
       }),
       withAuth: async (fn: () => Promise<void>) => fn(),
@@ -49,7 +52,9 @@ describe.each(platforms)('%s create permissions', (Command, resource) => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         reuseIfExists: reuse ? true : undefined,
-        spec: expect.objectContaining({ role: { permissions } }),
+        spec: expect.objectContaining({
+          role: { permissions: identity ? [...permissions, 'idtoken:*:create'] : permissions },
+        }),
       }),
     );
   });
@@ -57,6 +62,7 @@ describe.each(platforms)('%s create permissions', (Command, resource) => {
 
 test.each([Run, XcodeSync, XcodeTest, GradleSync])('%s exposes creation-time permissions', (Command) => {
   expect(Command.flags.permission).toBe(BaseCommand.permissionFlags.permission);
+  expect(Command.flags['enable-identity-token']).toBe(BaseCommand.permissionFlags['enable-identity-token']);
 });
 
 test.each([
