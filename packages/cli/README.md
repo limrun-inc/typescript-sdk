@@ -2070,6 +2070,20 @@ file with mode `0600` and refuses to overwrite an existing file. Values must con
 1 byte to 64 KiB. Reads and writes request a short-lived grant, then transfer values
 directly between this computer and Google Secret Manager.
 
+Inside a Limrun macOS instance, `read` needs no login: it reads with the instance's
+role, so it returns only secrets that role allows. Pass `--api-key` or set
+`LIM_API_KEY` to read as yourself instead. Grant the role a secret when you create the
+instance:
+
+```bash
+lim macos create --permission secret:name/packages/npm:read
+# then, inside the instance:
+lim secret read packages/npm
+```
+
+There, a GitHub secret's value is a GitHub installation token for the repositories
+the installation was granted, valid for an hour.
+
 Commands accept a secret TID, a name such as `packages/npm`, or `name/packages/npm`.
 `create` always takes the literal name. Creation, metadata updates, deletion, reads,
 and writes use their corresponding secret permissions. Read-only and write-only
