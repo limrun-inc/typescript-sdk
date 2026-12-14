@@ -45,6 +45,16 @@ The MacBook Pro image and model come from
 jackbaeten, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its wallpaper
 and lettering are removed, its lid is posed on its hinge, and its textures and meshes are compressed.
 
+A Windows instance gets the same treatment in a laptop: the default entry frames its stream in a
+2D image of a dark grey laptop, with the same 2D and 3D switch and a 3D model of about 1 MB, or 0.36 MB gzipped, that
+loads only when a viewer picks 3D. The lite entry streams Windows without a frame.
+`scripts/prepare-laptop-model.mjs` and `scripts/render-laptop-frame.ts` make the model and the image.
+
+The laptop image and model come from
+[Laptop](https://sketchfab.com/3d-models/laptop-f40e8dab87e34b1194d0a183f337961c) by keskin, licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its textures are removed, its body is
+recoloured, its lid is posed on its hinge, and its meshes are compressed.
+
 ## Reconnecting
 
 `RemoteControl` and `createDeviceStream` automatically retry a dropped session by

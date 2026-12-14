@@ -403,17 +403,18 @@ export type RemoteControlPlatformAssets = {
   /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
   modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
   /**
-   * Where a macOS frame image's screen opening sits, as fractions of the image's width and height
-   * from its top left. A macOS `frame` needs it; without both, the MacBook is drawn in CSS. `notch`
+   * Where a macOS or Windows frame image's screen opening sits, as fractions of the image's width
+   * and height from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in
+   * CSS and Windows streams frameless. `notch`
    * is the share of the opening's height a notch takes at its top: the stream then starts at the
    * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
    * MacBook.
    */
   screen?: { left: number; top: number; width: number; height: number; notch?: number };
   /**
-   * The prepared GLB the platform's 3D device draws: the iPhone Duo for iOS, and the MacBook for
-   * macOS, whose nodes scripts/prepare-macbook-model.mjs describes. The default entry's load only
-   * when the 3D view appears.
+   * The prepared GLB the platform's 3D device draws: the iPhone Duo for iOS, the MacBook for macOS
+   * and the laptop for Windows, whose nodes scripts/prepare-macbook-model.mjs and
+   * prepare-laptop-model.mjs describe. The default entry's load only when the 3D view appears.
    */
   model?: RemoteControlModel;
   loadingLogo?: string;
@@ -485,7 +486,8 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
     },
   },
   // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
-  // display has; see MACBOOK below. A Windows virtual machine streams without a frame.
+  // display has; see MACBOOK below. A Windows virtual machine's laptop takes the same layout when the
+  // assets carry its image, and streams without a frame otherwise.
   macos: desktopConfig,
   windows: desktopConfig,
 };
@@ -750,10 +752,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    // A desktop guest has no phone frame: macOS has a MacBook, laid out around its own screen
-    // opening below, and Windows streams frameless.
+    // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
+    // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
+    // image, as in the lite entry, it streams frameless.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
-    const macbookVisible = platform === 'macos' && showFrame;
+    const macbookVisible =
+      showFrame &&
+      (platform === 'macos' ||
+        (platform === 'windows' && !!platformAssets?.frame && !!platformAssets.screen));
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
     const macbookImage =
@@ -2636,7 +2642,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             <MacbookFrame
               video={videoRef.current}
               aspect={macbookAspect}
-              model={macbookModelUrl ?? platformAssets?.model}
+              model={(platform === 'macos' ? macbookModelUrl : undefined) ?? platformAssets?.model}
               animateLid={animateLid}
               watchOnly={watchOnly}
               onReady={macbookView.onReady}
@@ -2676,7 +2682,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             />
           </Suspense>
         )}
-        {macbookVisible && <DeviceModeToggle view={macbookView} label="MacBook rendering" />}
+        {macbookVisible && (
+          <DeviceModeToggle
+            view={macbookView}
+            label={platform === 'windows' ? 'Laptop rendering' : 'MacBook rendering'}
+          />
+        )}
         <audio ref={audioRef} muted hidden />
         {isDuo && platform === 'ios' && (
           <video

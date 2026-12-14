@@ -293,11 +293,14 @@ export default function MacbookFrame(props: MacbookFrameProps) {
         return;
       }
       resources.push(...loaded);
-      const importedBase = imported.getObjectByName('macbook-base');
-      const importedLid = imported.getObjectByName('macbook-lid');
-      const importedScreen = imported.getObjectByName('macbook-screen');
+      // A MacBook's parts are macbook-, a Windows laptop's laptop-; both keep the same contract.
+      const part = (name: string) =>
+        imported.getObjectByName(`macbook-${name}`) ?? imported.getObjectByName(`laptop-${name}`);
+      const importedBase = part('base');
+      const importedLid = part('lid');
+      const importedScreen = part('screen');
       if (!importedBase || !importedLid || !(importedScreen instanceof THREE.Mesh)) {
-        throw new Error('it has no macbook-base, macbook-lid or macbook-screen');
+        throw new Error('it has no base, lid or screen part');
       }
       for (const child of [...model.children]) if (child !== lid) model.remove(child);
       lid.clear();
@@ -318,9 +321,7 @@ export default function MacbookFrame(props: MacbookFrameProps) {
       loadModel(modelSource)
         .catch((reason) => {
           if (!disposed)
-            setError(
-              `The MacBook model could not load: ${reason instanceof Error ? reason.message : reason}`,
-            );
+            setError(`The laptop model could not load: ${reason instanceof Error ? reason.message : reason}`);
         })
         .finally(() => {
           if (!disposed) show();

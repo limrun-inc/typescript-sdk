@@ -415,6 +415,45 @@ async function renderMacbookImage(screen: {
   return { host, root, image, video: host.querySelector('video')! };
 }
 
+// The default entry's assets carry a laptop for Windows, which takes the MacBook's layout and its
+// 2D and 3D switch.
+it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3D switch', async () => {
+  stubContainerSize(1000, 2000);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+  await act(async () =>
+    root.render(
+      <RemoteControl
+        url="wss://example.com/v1/windows_eu_test/endpointWebSocket"
+        token="t"
+        assets={{ windows: { frame: 'data:image/webp;base64,', screen } }}
+      />,
+    ),
+  );
+  try {
+    const image = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    expect(image).not.toBeNull();
+    await act(async () => image.dispatchEvent(new Event('load')));
+    expect(host.querySelector('video')!.classList).not.toContain('rc-video-frameless');
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
 // Pixel offsets from the container's center in a translate(calc(-50% + x), calc(-50% + y)).
 const offsets = (transform: string) => [...transform.matchAll(/([-\d.]+)px/g)].map((m) => Number(m[1]));
 
