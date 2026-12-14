@@ -1307,12 +1307,11 @@ class MacosInstancesHelpers extends MacosInstances {
 
       async restoreSnapshot(options: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
         try {
-          return await restoreDesktopSnapshot(
-            apiUrl,
-            token,
-            options,
-            () => new MacosSnapshotRequestUnavailableError(),
-          );
+          return await restoreDesktopSnapshot(apiUrl, token, options, {
+            // Past limacvm's own fifteen-minute bound on a restore.
+            defaultTimeoutMs: 20 * 60 * 1000,
+            unavailableError: () => new MacosSnapshotRequestUnavailableError(),
+          });
         } catch (error) {
           // An instance from before POST /snapshot takes the request over signaling only.
           if (!(error instanceof MacosSnapshotRequestUnavailableError)) throw error;
