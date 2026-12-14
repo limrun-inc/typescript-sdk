@@ -275,7 +275,9 @@ lim run
 
 Run your project on iOS, macOS or Android with `lim run ios`, `lim run macos` or `lim run android`. Add `--id` to use a running instance. Xcode builds Apple apps and Gradle builds Android apps. If you omit the platform, the CLI detects the project and prefers iOS for a project with multiple targets.
 
-For Windows, pass a downloadable MSI or unattended EXE installer. It runs with administrator rights in the VM. Use a trusted source.
+For Android, a new Gradle sandbox can sign a debug build with a different key. If Android refuses the update, use a fresh emulator to keep the original app and its data. Uninstalling the previous app also removes its data.
+
+For Windows, pass a downloadable MSI or unattended EXE installer. It runs with administrator rights in the VM. Use a trusted source. The installer must add a launchable app. If the app is already installed, use `lim windows list-apps` to find its ID and `lim windows launch-app` to open it.
 
 ```bash
 lim run windows --install-url https://example.com/app.msi --id "$WINDOWS_ID"
