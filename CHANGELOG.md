@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.96.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.95.0...v0.96.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** --enable-identity-token gives a new instance identity tokens ([#939](https://github.com/limrun-inc/typescript-sdk/issues/939)) ([fef6ccb](https://github.com/limrun-inc/typescript-sdk/commit/fef6ccb921c051b2e93665876a86f5e322534d4e))
+* **cli:** read secrets with a macOS instance's role inside the instance ([#868](https://github.com/limrun-inc/typescript-sdk/issues/868)) ([ce0b523](https://github.com/limrun-inc/typescript-sdk/commit/ce0b523090b81dffd11060b033207df7bd26a9e4))
+* **windows:** an element's actions include the text actions ([3904cd4](https://github.com/limrun-inc/typescript-sdk/commit/3904cd4f82d176c10b83833b0101aaa290e1c04b))
+
+
+### Bug Fixes
+
+* **cli:** lim windows create accepts --permission ([#937](https://github.com/limrun-inc/typescript-sdk/issues/937)) ([6854b3e](https://github.com/limrun-inc/typescript-sdk/commit/6854b3e9dcf00fda541c88bddaa178c3bd6a8692))
+* **sync:** warn when --ignore drops a file tracked in git ([#944](https://github.com/limrun-inc/typescript-sdk/issues/944)) ([99549d9](https://github.com/limrun-inc/typescript-sdk/commit/99549d902b267f6974e76159ec8eddb803840556))
+* **ui:** keep the browser pointer visible over Windows streams, release 0.25.2 ([#935](https://github.com/limrun-inc/typescript-sdk/issues/935)) ([221559e](https://github.com/limrun-inc/typescript-sdk/commit/221559e9302170afacdecfe3836e67f404cc05ca))
+
+
+### Chores
+
+* **cli:** release 0.78.1 with SDK 0.95.0 ([#932](https://github.com/limrun-inc/typescript-sdk/issues/932)) ([e7ff865](https://github.com/limrun-inc/typescript-sdk/commit/e7ff86552ff386bbe5f5d84ccddedbf6f8f9b3ac))
+
 ## [0.95.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.94.0...v0.95.0) (2026-12-12)
 
 
