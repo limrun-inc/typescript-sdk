@@ -363,9 +363,10 @@ export abstract class BaseCommand extends Command {
    * Whether the API says an instance is gone. A runtime's 404 can mean a deleted instance or an
    * operation the runtime predates, and only the API tells them apart. Get still serves a deleted
    * instance's record, so its state decides. Instances this run created are taken at their word,
-   * and targets pinned through the environment or `set-instance` have no record to ask about.
+   * since the API may not list them yet. Environment pins and `set-instance` records with a
+   * synthetic `_local_` id have no record to ask about.
    */
-  private async instanceGone(target: { id: string; type: 'ios' | 'android' | 'xcode' | 'gradle' }) {
+  protected async instanceGone(target: { id: string; type: 'ios' | 'android' | 'xcode' | 'gradle' }) {
     if (
       this.wasCreatedThisRun(target.id) ||
       envInstanceTarget(target.type)?.id === target.id ||
@@ -1443,7 +1444,7 @@ export abstract class BaseCommand extends Command {
     return this.resolveXcodeTarget(providedId);
   }
 
-  private notFound(id: string): NotFoundError {
+  protected notFound(id: string): NotFoundError {
     return new NotFoundError(404, { message: `Instance ${id} was not found` }, undefined, new Headers());
   }
 
