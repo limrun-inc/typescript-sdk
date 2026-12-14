@@ -25,7 +25,7 @@ export default class IosDefaults extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosDefaults as any);
+    const parsed = await this.parsePassthrough(IosDefaults as any);
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);

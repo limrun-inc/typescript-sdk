@@ -25,7 +25,7 @@ function setup(argv: string[]) {
   };
   jest.mocked(getIosInstanceClient).mockResolvedValue({ client, disconnect: jest.fn() } as never);
   const command = Object.assign(Object.create(IosSimctl.prototype), {
-    parse: async () => ({ argv, flags: { id: 'ios_test' } }),
+    parsePassthrough: async () => ({ argv, flags: { id: 'ios_test' } }),
     ensureSecretPermissions: jest.fn().mockResolvedValue(undefined),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),

@@ -59,7 +59,7 @@ export default class IosSimctl extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosSimctl as any);
+    const parsed = await this.parsePassthrough(IosSimctl as any);
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);
