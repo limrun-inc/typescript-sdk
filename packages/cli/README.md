@@ -1642,7 +1642,8 @@ Every later run, build and test gets them, as if it passed them with `--env`; a 
 Select developer tools for shell commands and managed builds with mise preferences:
 
 ```bash
-lim xcode use node@24 pnpm@10 ruby@3.3
+lim xcode run -- mise ls-remote pnpm
+lim xcode use node@24 pnpm@10.13.1 ruby@3.3
 lim xcode tools install
 lim xcode tools
 lim xcode run -- mise use --pin node@24.5.0
@@ -1654,9 +1655,15 @@ lim xcode run -- mise use --pin node@24.5.0
 
 `lim xcode use xcode@27` is equivalent to `lim xcode version set 27`: it remembers the workspace Xcode version and switches the existing sandbox. With no sandbox, it saves the preference for the next one. You can combine requests, for example `lim xcode use xcode@27 node@24`; only the other tools go into mise. Xcode takes a major (`27`, the GA of that major) or a major.minor (`27.1`, an exact version). `--cwd` applies only to mise tools; `--workspace` chooses the Limrun workspace preference.
 
+You can browse available tool versions with `lim xcode run -- mise ls-remote <tool>`
+and select one with `lim xcode use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim xcode use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed; use `lim xcode tools install` to install tools declared by synced project files. Use `--cwd apps/mobile` for a nested project. Sandbox selections take precedence over synced project tool requests and apply to later runs and builds.
 
-Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
+Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project pnpm requests retain their exact version. Other numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
 
 Both Node 22 and 24 are preinstalled, with Node 22 as the default. Image tools stay outside disk snapshots. User-installed versions under `.limbuild-sandbox/home/.mise/` can be saved when the configured snapshot paths cover them, after a successful managed build. If a restored user gem references its old sandbox path, reinstall it explicitly, for example `lim xcode run -- mise install --force bundler`. Homebrew and Apple tools have separate management; select Xcode with `lim xcode use xcode@27` and inspect it with `lim xcode version`.
 
@@ -1972,7 +1979,7 @@ The sandbox includes these mise-managed tools:
 | Tool                       | Included compatibility lines | Default    |
 | -------------------------- | ---------------------------- | ---------- |
 | Node.js (with npm and npx) | 22, 24                       | 22         |
-| pnpm                       | 9, 10, 11                    | 10         |
+| pnpm                       | 9, 10, 11, 12                | 10.13.1    |
 | Yarn                       | 1, 4                         | 1          |
 | Bun                        | 1 (stable)                   | 1          |
 | Java                       | Temurin 17                   | Temurin 17 |
@@ -1984,7 +1991,8 @@ remain managed by `sdkmanager`.
 Select tool versions and install missing versions explicitly:
 
 ```bash
-lim gradle use node@24 java@temurin-17 pnpm@10
+lim gradle run -- mise ls-remote pnpm
+lim gradle use node@24 java@temurin-17 pnpm@10.13.1
 lim gradle tools install
 lim gradle tools
 ```
@@ -1993,10 +2001,16 @@ lim gradle tools
 
 `lim gradle tools install` syncs the project and runs `mise install` in that sandbox. Use `--no-sync` to install its current selections without syncing, `--cwd apps/mobile` for a nested project, and `--id` to choose an existing sandbox. The command never creates or replaces an instance.
 
+You can browse available tool versions with `lim gradle run -- mise ls-remote <tool>`
+and select one with `lim gradle use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim gradle use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed. Use `--cwd apps/mobile` for a nested project, and the same directory with `lim gradle tools install --cwd apps/mobile` when installing its synced project tools.
 
 Limrun imports `[tools]` declarations from synced project mise files. These
-declarations override package-manager detection and image defaults. Most numeric project requests retain the major version;
+declarations override package-manager detection and image defaults. pnpm requests retain their exact version. Most other numeric project requests retain the major version;
 Ruby, Python, Go, Flutter, Dart, and pre-1.0 tools retain `major.minor`.
 Limrun can update patch and minor releases within those lines independently.
 `latest` opts out of a fixed line.
