@@ -201,6 +201,32 @@ test('sampleStacks and memoryReport post the app to the instance and return its 
   }
 });
 
+// The standalone calls need no WebSocket, so a caller that only profiles skips its handshake.
+test('Ios.sampleStacks and Ios.memoryReport post with only the apiUrl and token', async () => {
+  const { sampleStacks, memoryReport, AppProfilingUnavailableError } = await import('../src/ios-client');
+  const address = { apiUrl: 'https://ios.example.test', token: 'test-token' };
+  nodeProxyTransport.fetch = jest.fn(async () => Response.json({ bundleId: 'com.example.app', pid: 7 }));
+  await sampleStacks({ ...address, bundleId: 'com.example.app', durationSeconds: 3 });
+  await memoryReport(address);
+  expect(postedTo(nodeProxyTransport.fetch)).toEqual([
+    {
+      url: 'https://ios.example.test/performance/stacks',
+      method: 'POST',
+      authorization: 'Bearer test-token',
+      body: { bundleId: 'com.example.app', durationSeconds: 3 },
+    },
+    {
+      url: 'https://ios.example.test/performance/memory',
+      method: 'POST',
+      authorization: 'Bearer test-token',
+      body: {},
+    },
+  ]);
+
+  nodeProxyTransport.fetch = jest.fn(async () => new Response('Not Found', { status: 404 }));
+  await expect(sampleStacks(address)).rejects.toBeInstanceOf(AppProfilingUnavailableError);
+});
+
 // A runtime from before these operations has no such route, which is the one case a caller can fix
 // by creating a new instance.
 test('a 404 from the instance says its runtime cannot profile apps', async () => {
