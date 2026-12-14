@@ -7,9 +7,12 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
-import { parseSnapshotConfig, splitList } from '../../lib/cache';
-import { macosSnapshotPermissions, restoreMacosSnapshot } from '../../lib/macos-snapshot';
-import { macosSnapshotFlags } from '../../lib/cache-flags';
+import {
+  desktopSnapshotFromFlags,
+  desktopSnapshotPermissions,
+  restoreDesktopSnapshot,
+} from '../../lib/desktop-snapshot';
+import { desktopSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
@@ -40,7 +43,7 @@ export default class MacosCreate extends BaseCommand {
   static flags = {
     ...BaseCommand.baseFlags,
     ...BaseCommand.permissionFlags,
-    ...macosSnapshotFlags,
+    ...desktopSnapshotFlags('macos'),
     'display-name': Flags.string({
       description: 'Human-friendly display name shown in listings and the console',
     }),
@@ -165,12 +168,7 @@ export default class MacosCreate extends BaseCommand {
     this.setParsedFlags(flags);
     // A macOS snapshot is an asset: the instance's role grants it, and the CLI restores it once the
     // instance is ready and names the key the instance saves under at termination.
-    const parsed = parseSnapshotConfig({
-      'snapshot-key': flags['snapshot-key'],
-      'snapshot-restore-keys': flags['snapshot-restore-keys'],
-    });
-    const excludePaths = splitList(flags['snapshot-exclude-paths']);
-    const snapshot = parsed && { ...parsed, ...(excludePaths && { excludePaths }) };
+    const snapshot = desktopSnapshotFromFlags(flags);
     if (snapshot && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the permissions it was created with.');
     }
@@ -251,7 +249,7 @@ export default class MacosCreate extends BaseCommand {
           role: {
             permissions: [
               ...(delegatedPermissions ?? []),
-              ...(snapshot ? macosSnapshotPermissions(snapshot) : []),
+              ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
             ],
           },
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
@@ -287,7 +285,7 @@ export default class MacosCreate extends BaseCommand {
         try {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
-          if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));
+          if (snapshot) await restoreDesktopSnapshot('macos', guest, snapshot, (line) => this.info(line));
           // After the restore, so a restored home folder never replaces the apps.
           for (const app of apps) {
             const label = 'name' in app ? app.name : app.url;

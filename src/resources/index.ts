@@ -174,6 +174,9 @@ export {
   type WindowsSyncResult,
   type WindowsFileEntry,
   type WindowsSshAccess,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
 } from './windows-instances-helpers';
 
 export {

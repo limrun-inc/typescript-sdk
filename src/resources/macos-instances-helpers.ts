@@ -69,7 +69,7 @@ import {
 } from './desktop-accessibility';
 import { LimrunError } from '../core/error';
 import { nodeProxyTransport } from '../internal/proxy-transport';
-import { followDaemonSnapshot } from '../internal/daemon-snapshot';
+import { restoreDesktopSnapshot, type DesktopSnapshotProgress } from './desktop-snapshot';
 import {
   EGRESS_HEADERS_LABEL,
   egressHeadersLabelValue,
@@ -926,23 +926,7 @@ export interface MacosSnapshotRestoreOptions {
 }
 
 /** A restore's progress, as the instance reports it. */
-export interface MacosSnapshotProgress {
-  /**
-   * The restore's phase. A request with neither `key` nor `restoreKeys` restores nothing and
-   * reports the save the instance runs when it terminates instead: the phase is then the save's,
-   * such as `idle`.
-   */
-  phase: 'resolving' | 'downloading' | 'extracting' | 'restored' | 'skipped' | 'failed' | string;
-  /** The asset name the restore matched. */
-  key?: string;
-  matchKind?: 'exact_hit' | 'prefix_hit' | string;
-  /** Whether the bytes came through the regional accelerator or straight from storage. */
-  source?: 'tag' | 'direct' | string;
-  totalBytes?: number;
-  doneBytes?: number;
-  reason?: string;
-  message?: string;
-}
+export type MacosSnapshotProgress = DesktopSnapshotProgress;
 
 declare module './macos-instances' {
   namespace MacosInstanceCreateParams {
@@ -1321,57 +1305,30 @@ class MacosInstancesHelpers extends MacosInstances {
         await stopDestinationTunnel(apiUrl, token, tunnelId);
       },
 
-      async restoreSnapshot({
-        onProgress,
-        key,
-        restoreKeys,
-        encryptionKey,
-        excludePaths,
-        timeoutMs = MACOS_RESTORE_TIMEOUT_MS,
-      }: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
-        const request = {
-          ...(key !== undefined && { key }),
-          ...(restoreKeys !== undefined && { restoreKeys }),
-          ...(encryptionKey !== undefined && { encryptionKey }),
-          ...(excludePaths !== undefined && { excludePaths }),
-        };
-        // A request for no restore reports the save, as signaling does.
-        const restores = (restoreKeys ?? (key !== undefined ? [key] : [])).length > 0;
-        let last: MacosSnapshotProgress | undefined;
-        let reported = '';
+      async restoreSnapshot(options: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
         try {
-          await followDaemonSnapshot<MacosSnapshotReport>({
+          return await restoreDesktopSnapshot(
             apiUrl,
             token,
-            request,
-            timeoutMs,
-            onStatus: (report) => {
-              last = macosSnapshotProgress(report, restores);
-              const seen = `${last.phase}/${last.reason ?? ''}/${last.doneBytes ?? ''}`;
-              if (seen !== reported) {
-                reported = seen;
-                onProgress?.(last);
-              }
-              return !restores || MACOS_RESTORE_TERMINAL.has(report.restore.phase);
-            },
-            unavailableError: () => new MacosSnapshotRequestUnavailableError(),
-            timeoutError: () =>
-              new Error(
-                `Timed out after ${Math.round(
-                  timeoutMs / 1000,
-                )}s waiting for the disk snapshot restore to finish` +
-                  (last ? ` (last phase: ${last.phase})` : ''),
-              ),
-          });
-          return last!;
+            options,
+            () => new MacosSnapshotRequestUnavailableError(),
+          );
         } catch (error) {
           // An instance from before POST /snapshot takes the request over signaling only.
           if (!(error instanceof MacosSnapshotRequestUnavailableError)) throw error;
         }
+        const { key, restoreKeys, encryptionKey, excludePaths, onProgress } = options;
         // Every instance that encrypts snapshots takes POST /snapshot. An older one would ignore
         // the key and save the guest unencrypted, so it gets no request at all.
         if (encryptionKey !== undefined) throw new MacosSnapshotEncryptionUnsupportedError();
-        return restoreOverSignaling(request, onProgress);
+        return restoreOverSignaling(
+          {
+            ...(key !== undefined && { key }),
+            ...(restoreKeys !== undefined && { restoreKeys }),
+            ...(excludePaths !== undefined && { excludePaths }),
+          },
+          onProgress,
+        );
       },
 
       // Apple's actions with no counterpart on Windows.
@@ -1490,11 +1447,6 @@ function validateRecordingId(recordingId: string): void {
   }
 }
 
-/** Waits past the instance's own fifteen-minute bound on a restore before giving up on it. */
-const MACOS_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
-
-const MACOS_RESTORE_TERMINAL = new Set(['disabled', 'restored', 'skipped', 'failed']);
-
 /** POST /snapshot answered 404, so the instance predates it or keeps no snapshots. */
 class MacosSnapshotRequestUnavailableError extends Error {}
 
@@ -1509,45 +1461,4 @@ export class MacosSnapshotEncryptionUnsupportedError extends LimrunError {
     );
     this.name = 'MacosSnapshotEncryptionUnsupportedError';
   }
-}
-
-/** The status limacvm answers POST and GET /snapshot with. */
-type MacosSnapshotReport = {
-  restore: {
-    phase: string;
-    key?: string;
-    matchKind?: string;
-    source?: string;
-    bytes?: number;
-    doneBytes?: number;
-    reason?: string;
-    message?: string;
-  };
-  save: { phase: string; key?: string; reason?: string; message?: string };
-};
-
-/** The report in the shape signaling's progress events have, which `restoreSnapshot` returns. */
-function macosSnapshotProgress(
-  { restore, save }: MacosSnapshotReport,
-  restores: boolean,
-): MacosSnapshotProgress {
-  if (!restores) {
-    return {
-      phase: save.phase,
-      ...(save.key && { key: save.key }),
-      ...(save.reason && { reason: save.reason }),
-      ...(save.message && { message: save.message }),
-    };
-  }
-  return {
-    phase: restore.phase,
-    ...(restore.key && { key: restore.key }),
-    ...(restore.matchKind && { matchKind: restore.matchKind }),
-    ...(restore.source && { source: restore.source }),
-    ...(restore.bytes && { totalBytes: restore.bytes, doneBytes: restore.doneBytes ?? 0 }),
-    // A download that has not learned its total yet still reports its progress.
-    ...(!restore.bytes && restore.doneBytes && { doneBytes: restore.doneBytes }),
-    ...(restore.reason && { reason: restore.reason }),
-    ...(restore.message && { message: restore.message }),
-  };
 }

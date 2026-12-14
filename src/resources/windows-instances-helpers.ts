@@ -43,6 +43,8 @@ import {
   type DesktopTapElementResult,
 } from './desktop-accessibility';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
+import { restoreDesktopSnapshot, type DesktopSnapshotProgress } from './desktop-snapshot';
+import { LimrunError } from '../core/error';
 import { type ElementTreeFrame } from '../ios-client';
 
 export type { PullResult } from '../internal/file-transfer';
@@ -516,6 +518,59 @@ export interface WindowsClient extends EnvApi {
     selector: WindowsSelector,
     options?: WindowsAxWaitOptions,
   ): Promise<WindowsElementTreeNode | null>;
+
+  /**
+   * Restore a disk snapshot into the guest and set the key the instance saves under when it
+   * terminates. A snapshot is an asset of kind `WindowsSnapshot`, so the instance's role needs read
+   * on the restore keys' asset names, and create, upload and update on `key`'s. A role that grants
+   * no asset permission at all fails the restore and the save.
+   *
+   * Each restore key is tried in order: its exact name first, then the newest asset whose name
+   * starts with it, skipping snapshots saved on another Windows build or image lineage. Without
+   * `restoreKeys`, `key` is restored. Without either, nothing is restored and it resolves with the
+   * save's state. Call it once the instance is ready and before using the guest; asking again
+   * joins the restore already running. The guest signs the user out and back in at the end, which
+   * viewers do not see. Resolves with the final progress event; `onProgress` sees every event, with
+   * byte counts while downloading. An instance whose image keeps no snapshots rejects with
+   * `WindowsSnapshotUnavailableError`.
+   */
+  restoreSnapshot(options: WindowsSnapshotRestoreOptions): Promise<WindowsSnapshotProgress>;
+}
+
+export interface WindowsSnapshotRestoreOptions {
+  /** The asset name the instance saves its changes under when it terminates. Set once. */
+  key?: string;
+  /** Asset names, or name prefixes, to restore from, in order. Defaults to `key`. */
+  restoreKeys?: string[];
+  /**
+   * A base64 AES-256 key, 32 random bytes, that encrypts the save and decrypts the restore. Limrun
+   * stores no copy, so a lost key makes the snapshot unreadable. Generate one with
+   * `openssl rand -base64 32`.
+   */
+  encryptionKey?: string;
+  /**
+   * Guest paths the save under `key` leaves out, each with everything under it, such as build
+   * output or secrets. A path is absolute on `C:`, such as `C:\work\build`, or relative to the
+   * logged-on user's profile folder, written with or without a leading `~`. A segment may use `*`,
+   * `?` and `[...]`, and a `**` segment matches any number of folders, as in `~\**\node_modules`.
+   * Case is ignored. Up to 100. They need `key` and are fixed with it.
+   */
+  excludePaths?: string[];
+  /** Called once per distinct state, and again as the download progresses. */
+  onProgress?: (progress: WindowsSnapshotProgress) => void;
+  /** How long to wait for the restore to end. Defaults to twenty minutes. */
+  timeoutMs?: number;
+}
+
+/** A restore's progress, as the instance reports it. */
+export type WindowsSnapshotProgress = DesktopSnapshotProgress;
+
+/** `restoreSnapshot` reached an instance whose image keeps no disk snapshots. */
+export class WindowsSnapshotUnavailableError extends LimrunError {
+  constructor() {
+    super('This Windows instance keeps no disk snapshots: its image does not support them.');
+    this.name = 'WindowsSnapshotUnavailableError';
+  }
 }
 
 declare module './windows-instances' {
@@ -578,6 +633,10 @@ class WindowsInstancesHelpers extends WindowsInstances {
 
       addCaCertificate(pem) {
         return postTrustedCaCertificate<{ sha256: string }>(`${apiUrl}/trusted-cas`, token, pem);
+      },
+
+      restoreSnapshot(options) {
+        return restoreDesktopSnapshot(apiUrl, token, options, () => new WindowsSnapshotUnavailableError());
       },
     };
   }

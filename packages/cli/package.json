@@ -100,13 +100,16 @@
         "description": "Let a macOS instance reach destinations on this machine: status, stop"
       },
       "windows": {
-        "description": "Execute any task on remote Windows virtual machines: create, list, get, delete, set-instance, run (exec), ssh, sync, ls, push-file, pull, delete-file, forward, list-apps, launch-app, terminate-app, install, screenshot, tap, type, press-key, scroll, drag (swipe), ax, ca"
+        "description": "Execute any task on remote Windows virtual machines: create, list, get, delete, set-instance, run (exec), ssh, sync, ls, push-file, pull, delete-file, forward, list-apps, launch-app, terminate-app, install, screenshot, tap, type, press-key, scroll, drag (swipe), ax, ca, snapshot"
       },
       "windows:ax": {
         "description": "Read and drive the windows in front through Windows UI Automation, by element selectors from its tree: tree, focused, tap, set-value, increment, decrement, action, focus, select, expand, collapse, select-text, replace-text, find-text, window-frame, window-state, menu, wait-for"
       },
       "windows:ca": {
         "description": "Trust CA certificates on a running Windows instance: add"
+      },
+      "windows:snapshot": {
+        "description": "List, inspect and delete Windows disk snapshots: list, get, delete"
       },
       "ios": {
         "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"

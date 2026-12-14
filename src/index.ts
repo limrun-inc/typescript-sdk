@@ -268,6 +268,9 @@ export {
   type WindowsAxMenuSelection,
   type WindowsAxMenuItem,
   type WindowsAxWaitOptions,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
 } from './resources/windows-instances-helpers';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
