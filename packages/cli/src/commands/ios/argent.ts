@@ -39,7 +39,7 @@ export default class IosArgent extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosArgent as any);
+    const parsed = await this.parsePassthrough(IosArgent as any);
     const flags = parsed.flags as Record<string, any>;
     const passthroughArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);

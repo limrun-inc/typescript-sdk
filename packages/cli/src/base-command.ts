@@ -1,7 +1,7 @@
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
-import { Command, Flags } from '@oclif/core';
+import { Command, Flags, type Interfaces } from '@oclif/core';
 import Limrun, {
   APIError,
   DeviceDetachUnavailableError,
@@ -357,6 +357,25 @@ export abstract class BaseCommand extends Command {
       outputJson: (value) => this.outputJson(value),
       isJsonEnabled: () => this.isJsonEnabled(),
     };
+  }
+
+  /**
+   * Parses a command that forwards the arguments after `--` to a remote tool. oclif's argv moves a
+   * repeated token, such as a second `--es`, next to its first occurrence. The arguments after `--`
+   * therefore come from the raw argv, in the order the user typed them.
+   */
+  protected async parsePassthrough<
+    F extends Record<string, any>,
+    B extends Record<string, any>,
+    A extends Record<string, any>,
+  >(options: Interfaces.Input<F, B, A>): Promise<Interfaces.ParserOutput<F, B, A>> {
+    const delimiter = this.argv.indexOf('--');
+    if (delimiter < 0) {
+      return this.parse(options);
+    }
+    const passthrough = this.argv.slice(delimiter + 1);
+    const parsed = await this.parse(options, this.argv.slice(0, delimiter));
+    return { ...parsed, argv: [...parsed.argv, ...passthrough] };
   }
 
   /**
