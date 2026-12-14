@@ -251,7 +251,6 @@ class GradleInstancesHelpers extends GradleInstances {
       },
       async sync(localCodePath: string, opts?: GradleSyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
-        const userIgnore = opts?.ignore;
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
@@ -266,7 +265,8 @@ class GradleInstancesHelpers extends GradleInstances {
             // .kotlin, so without this a locally-built project would sync its
             // nested build/ artifact trees.
             nestedGitignore: true,
-            additional: userIgnore ? (p) => gradleDefaultIgnore(p) || userIgnore(p) : gradleDefaultIgnore,
+            builtinExcludes: gradleDefaultIgnore,
+            ...(opts?.ignore ? { additional: opts.ignore } : {}),
             ...(opts?.include ? { include: opts.include } : {}),
           }),
           basisCacheDir,
