@@ -151,7 +151,7 @@ export abstract class BaseCommand extends Command {
   static permissionFlags = {
     permission: Flags.string({
       description:
-        'Asset permission to add to a newly created instance, repeatable. Upload destinations add their required permissions automatically.',
+        "Permission to add to a newly created instance's role, such as an asset grant or idtoken:*:create, repeatable. Upload destinations add their required permissions automatically.",
       multiple: true,
     }),
   };
