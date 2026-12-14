@@ -61,6 +61,14 @@ A Linux Chrome instance is a browser window with no device around it, so both en
 without a frame, whatever `showFrame` says. It takes the same desktop input as macOS and Windows
 guests: a pointer with hover and every button, wheel scrolling, and every key as pressed.
 
+A Linux Chrome instance reports the text it copies or cuts, and `RemoteControl` puts that text on
+the viewer's clipboard, so a viewer copies in the stream and pastes on their own computer. A browser
+takes the write only from a page its user is working in: Chrome wants the page focused, and Firefox
+and Safari want a click or key press in the last few seconds, which copying in the stream is. A copy
+nobody at the viewer made, as a script in the instance makes, may be refused; the stream carries on
+either way. A page that embeds the stream in an iframe gives the frame `allow="clipboard-write"`.
+`createDeviceStream` passes the text to `onClipboardChange` and leaves the clipboard to its host.
+
 ## Reconnecting
 
 `RemoteControl` and `createDeviceStream` automatically retry a dropped session by
