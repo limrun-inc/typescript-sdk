@@ -24,8 +24,8 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-export type SampleKind = 'swift' | 'expo56' | 'bazel' | 'macos';
-export type SamplePlatform = 'ios' | 'macos';
+export type SampleKind = 'swift' | 'expo56' | 'bazel' | 'macos' | 'android';
+export type SamplePlatform = 'ios' | 'macos' | 'android';
 
 export interface SampleApp {
   kind: SampleKind;
@@ -63,6 +63,13 @@ export const SAMPLE_APPS: Record<SampleKind, SampleApp> = {
     displayName: 'SwiftUI (native macOS)',
     repo: 'https://github.com/limrun-inc/sample-macos-app',
     dir: 'sample-macos-app',
+  },
+  android: {
+    kind: 'android',
+    platform: 'android',
+    displayName: 'Kotlin (native Android)',
+    repo: 'https://github.com/limrun-inc/sample-kotlin-minapi-33',
+    dir: 'sample-kotlin-minapi-33',
   },
 };
 
