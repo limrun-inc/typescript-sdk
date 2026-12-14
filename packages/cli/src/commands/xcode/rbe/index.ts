@@ -16,6 +16,7 @@ import {
   type RbeWorkspaceFiles,
 } from '@limrun/api';
 import { BaseCommand } from '../../../base-command';
+import { creationPermissionFlag } from '../../../lib/delegated-permissions';
 import { clearLastInstanceId } from '../../../lib/config';
 import { ProgressReporter } from '../../../lib/progress';
 import { resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../../lib/xcode-version';
@@ -98,6 +99,7 @@ export default class XcodeRbe extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(XcodeRbe);
     this.setParsedFlags(flags);
+    const roleFlag = creationPermissionFlag(flags);
     const requestedXcode = resolveRequestedXcodeVersion(flags['xcode-version']);
     // Empty string would be treated as "off" by every truthiness check below,
     // silently starting a tunnel without the uploads the user asked for.
@@ -113,9 +115,9 @@ export default class XcodeRbe extends BaseCommand {
     // generated the workspace config; this process only holds the tunnel and
     // tears the stack down on exit. Requires --id (the parent always passes it).
     if (flags.serve) {
-      if (flags.permission) {
+      if (roleFlag) {
         this.error(
-          '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+          `${roleFlag} applies at instance creation. An existing instance keeps its delegated permissions.`,
         );
       }
       if (!flags.id) {
@@ -174,9 +176,9 @@ export default class XcodeRbe extends BaseCommand {
             'Stop it with `lim xcode rbe --stop` and re-run.',
         );
       }
-      if (flags.permission) {
+      if (roleFlag) {
         this.error(
-          `${running} The requested --permission values were not applied. ` +
+          `${running} The requested ${roleFlag} flag had no effect. ` +
             'Stop it with `lim xcode rbe --stop` and re-run to create an instance with those permissions.',
         );
       }
