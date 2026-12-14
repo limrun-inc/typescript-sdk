@@ -677,6 +677,19 @@ describe('headless device stream', () => {
     },
   );
 
+  it('reports the text a guest copied, and nothing for a frame without text', async () => {
+    const onClipboardChange = vi.fn();
+    const client = create({
+      url: 'wss://host/v1/linuxchrome_test/endpointWebSocket',
+      token: 'secret',
+      onClipboardChange,
+    });
+    const { socket } = await handshake(client);
+    socket.message({ type: 'clipboardChanged' });
+    socket.message({ type: 'clipboardChanged', text: 'héllo\n✓' });
+    expect(onClipboardChange.mock.calls).toEqual([['héllo\n✓']]);
+  });
+
   it('leaves token permission inference to the host when using core directly', async () => {
     const token = `lim_st_header.${btoa(JSON.stringify({ scopes: ['ios:ios_test:watch'] }))}.signature`;
     const client = create({ url: 'wss://host/ios_test', token });

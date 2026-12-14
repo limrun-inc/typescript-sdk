@@ -9,6 +9,7 @@ import {
   safeInvoke,
   type DevicePlatform,
 } from '../core/stream-utils';
+import { GuestClipboard } from './guest-clipboard';
 import { MACBOOK, MACBOOK_EXTRA_HEIGHT, MACBOOK_SCREEN_RAISE, MACBOOK_WIDTH } from './macbook-geometry';
 import type {
   ScreenshotData,
@@ -794,6 +795,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const textKeysRef = useRef(new Set<string>());
     // Whether a macOS guest's V is part of a Command-V, whose keys go out as a paste.
     const macPasteKeyRef = useRef(false);
+    const [guestClipboard] = useState(() => new GuestClipboard());
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
@@ -1855,6 +1857,20 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
+      // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
+      // some browsers let the page write the viewer's clipboard only inside this key press. Only a
+      // Linux Chrome instance reports its clipboard.
+      if (
+        platform === 'linuxchrome' &&
+        event.type === 'keydown' &&
+        !event.repeat &&
+        (event.code === 'KeyC' || event.code === 'KeyX') &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey
+      ) {
+        guestClipboard.expectCopy();
+      }
+
       // A desktop guest gets every key as pressed, modifiers included, so its own
       // shortcuts work. The guest repeats a held key itself, so the browser's repeats
       // are dropped.
@@ -2094,6 +2110,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
+        onClipboardChange: (text) => {
+          if (active) guestClipboard.receive(text);
+        },
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -2106,6 +2125,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       client.start();
       return () => {
         active = false;
+        guestClipboard.cancel();
         client.dispose();
         detach?.();
         detachAudio?.();

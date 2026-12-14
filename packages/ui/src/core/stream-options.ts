@@ -52,6 +52,11 @@ export interface DeviceStreamLiveOptions {
   onCameraStats?: (stats: CameraStreamStats | null) => void;
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
   /**
+   * The guest copied or cut this text. `RemoteControl` puts it on the viewer's clipboard. An
+   * instance that does not report its clipboard never calls it.
+   */
+  onClipboardChange?: (text: string) => void;
+  /**
    * False asks the device to send its speaker output, which
    * elements passed to `attachAudio` play in sync with the screen. Defaults to
    * true, so a stream nobody listens to carries no sound. Muting those
