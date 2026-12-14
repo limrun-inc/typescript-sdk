@@ -1,7 +1,13 @@
 import { parseSecretEnv, parseSecretFiles, secretReadPermissions } from './secret-env';
 import { parseHeaderSecrets } from './tunnel-headers';
+
 /** The permission that gives an instance identity tokens for the customer's own cloud. */
 export const identityTokenPermission = 'idtoken:*:create';
+
+export function creationPermissionFlag(flags?: Record<string, unknown>): string | undefined {
+  if (flags?.['enable-identity-token']) return '--enable-identity-token';
+  return flags?.['permission'] ? '--permission' : undefined;
+}
 
 /** Resolve creation-time grants before sending the instance request. */
 export function delegatedPermissionsFromFlags(flags: Record<string, unknown>): string[] | undefined {
