@@ -68,7 +68,7 @@ export const safeInvoke = <Args extends unknown[]>(
   }
 };
 
-export type DevicePlatform = 'ios' | 'android' | 'macos' | 'windows' | 'linuxchrome';
+export type DevicePlatform = 'ios' | 'android' | 'macos' | 'windows' | 'chrome';
 
 export const detectPlatform = (url: string): DevicePlatform => {
   // A simulator inside a macOS instance; see watchGuestSimulators.
@@ -84,8 +84,8 @@ export const detectPlatform = (url: string): DevicePlatform => {
   if (url.includes('/windows_')) {
     return 'windows';
   }
-  if (url.includes('/linuxchrome_')) {
-    return 'linuxchrome';
+  if (url.includes('/chrome_')) {
+    return 'chrome';
   }
   // Default to iOS if no Android pattern is found
   return 'ios';
@@ -93,13 +93,11 @@ export const detectPlatform = (url: string): DevicePlatform => {
 
 /**
  * A desktop guest takes a desktop pointer, wheel scrolling and keys by macOS virtual key code.
- * Windows and Linux Chrome instances speak the macOS instance's input protocol and map those keys
+ * Windows and Chrome instances speak the macOS instance's input protocol and map those keys
  * to a PC keyboard.
  */
-export const isDesktopPlatform = (
-  platform: DevicePlatform,
-): platform is 'macos' | 'windows' | 'linuxchrome' =>
-  platform === 'macos' || platform === 'windows' || platform === 'linuxchrome';
+export const isDesktopPlatform = (platform: DevicePlatform): platform is 'macos' | 'windows' | 'chrome' =>
+  platform === 'macos' || platform === 'windows' || platform === 'chrome';
 
 // The endpoint may already carry query parameters, and the token may contain URL syntax.
 export const withAuthenticationToken = (url: string, token: string): string => {

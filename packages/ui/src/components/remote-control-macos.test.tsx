@@ -725,11 +725,11 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
   }
 });
 
-// Windows and Linux Chrome instances speak the macOS input protocol, so their URLs get the desktop
+// Windows and Chrome instances speak the macOS input protocol, so their URLs get the desktop
 // pointer and Mac key codes, with no MacBook around their screens.
 it.each([
   ['Windows', 'windows'],
-  ['Linux Chrome', 'linuxchrome'],
+  ['Chrome', 'chrome'],
 ])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind) => {
   vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
   vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
