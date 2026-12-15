@@ -580,6 +580,7 @@ export default class Run extends BaseCommand {
               this.createMacosInstance(displayName, labels),
             );
         this.runFailureStage = 'instance_create';
+        const requestedAt = Date.now();
         const sandbox = await this.reporter.withProgress('Preparing a Limrun Xcode build sandbox', () =>
           this.client.xcodeInstances.create({
             wait: true,
@@ -596,9 +597,10 @@ export default class Run extends BaseCommand {
         );
         registerCreatedInstance(sandbox);
         if (encryptionKey) {
-          // Reuse matches only this project's labels, so a reused sandbox belongs to the same
-          // workflow and is deleted like a new one.
-          await this.sendXcodeSnapshotKey(sandbox, encryptionKey, undefined, true);
+          // Create does not say whether it reused, so the creation time decides, with slack for
+          // clock skew. Reuse matches only this project's labels.
+          const created = Date.parse(sandbox.metadata.createdAt) >= requestedAt - 30_000;
+          await this.sendXcodeSnapshotKey(sandbox, encryptionKey, undefined, created ? 'created' : 'reused');
         } else if (wantsRestore(cache)) {
           await this.awaitCacheRestore(sandbox.metadata.id);
         }

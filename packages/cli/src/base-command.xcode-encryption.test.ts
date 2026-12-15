@@ -64,8 +64,8 @@ class TestCommand extends BaseCommand {
   apply() {
     return this.applyBuildCacheToTarget(target, undefined);
   }
-  send(owned: boolean) {
-    return this.sendXcodeSnapshotKey(instance as never, encryptionKey, undefined, owned);
+  send(owner?: 'created' | 'reused') {
+    return this.sendXcodeSnapshotKey(instance as never, encryptionKey, undefined, owner);
   }
 }
 
@@ -142,22 +142,18 @@ test("a sandbox with nothing to restore reports director's reason", async () => 
   );
 });
 
-// lim run reuses a sandbox by its project's labels, so it owns one it did not create too.
+// lim run tracks its sandbox itself: it may have created it or reused one of its project's.
 test.each([
-  [true, 1],
-  [false, 0],
-])('an owned sandbox that cannot take the key is deleted: %s', async (owned, deletes) => {
+  ['created', new XcodeSnapshotRequestUnavailableError(), 1],
+  ['created', new Error('connection reset'), 1],
+  ['reused', new XcodeSnapshotRequestUnavailableError(), 1],
+  ['reused', new Error('connection reset'), 0],
+  [undefined, new XcodeSnapshotRequestUnavailableError(), 0],
+] as const)('a %s sandbox that fails with %s is deleted %i times', async (owner, err, deletes) => {
   const cmd = command([], {});
-  cmd.restoreSnapshot.mockRejectedValue(new XcodeSnapshotRequestUnavailableError());
-  await expect(cmd.send(owned)).rejects.toThrow('predates encrypted disk snapshots');
+  cmd.restoreSnapshot.mockRejectedValue(err);
+  await expect(cmd.send(owner)).rejects.toThrow();
   expect(cmd.remove).toHaveBeenCalledTimes(deletes);
-});
-
-test('a reused sandbox that refuses the key for another reason is kept', async () => {
-  const cmd = command([], {});
-  cmd.restoreSnapshot.mockRejectedValue(new Error('connection reset'));
-  await expect(cmd.send(true)).rejects.toThrow('connection reset');
-  expect(cmd.remove).not.toHaveBeenCalled();
 });
 
 test('a wrong key warns that the sandbox saves nothing', async () => {
