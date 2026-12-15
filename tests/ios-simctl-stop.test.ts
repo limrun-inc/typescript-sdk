@@ -31,11 +31,13 @@ jest.mock('ws', () => {
         );
       }
       if (message.type === 'simctlTerminate') {
-        process.nextTick(() =>
-          this['emit'](
-            'message',
-            Buffer.from(JSON.stringify({ type: 'simctlStream', id: message.id, exitCode: 143 })),
-          ),
+        setTimeout(
+          () =>
+            this['emit'](
+              'message',
+              Buffer.from(JSON.stringify({ type: 'simctlStream', id: message.id, exitCode: 143 })),
+            ),
+          50,
         );
       }
       callback?.();
@@ -105,10 +107,10 @@ describe('iOS simctl stop', () => {
     client.disconnect();
   });
 
-  it('ends a stopped command on the simulator, and its timeout no longer fires', async () => {
+  it('ends a stopped command on the simulator, even when its timeout passes before the exit', async () => {
     const client = await connect();
     const execution = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], {
-      timeoutMs: 50,
+      timeoutMs: 10,
     });
     const errors: unknown[] = [];
     execution.on('error', (error) => errors.push(error));
@@ -117,7 +119,6 @@ describe('iOS simctl stop', () => {
     execution.stop();
 
     await expect(result).resolves.toMatchObject({ code: 143 });
-    await new Promise((resolve) => setTimeout(resolve, 80));
     expect(errors).toEqual([]);
     expect(terminated()).toEqual(started());
     client.disconnect();

@@ -1979,7 +1979,7 @@ export class SimctlExecution extends EventEmitter {
   private completed = false;
   private waitPromise: Promise<{ code: number; stdout: string; stderr: string }> | null = null;
   private stopCallback: (() => void) | null = null;
-  private endCallback: (() => void) | null = null;
+  private disarmCallback: (() => void) | null = null;
   private encoding: BufferEncoding;
 
   public get isRunning(): boolean {
@@ -2061,23 +2061,29 @@ export class SimctlExecution extends EventEmitter {
 
   /**
    * Stop the running command on the simulator. The execution then ends with an `exit` event,
-   * and `wait()` resolves with the exit code of the stopped command.
+   * and `wait()` resolves with the exit code of the stopped command. Its timeout and signal no
+   * longer apply.
    */
   stop(): void {
+    this.disarm();
     if (this.stopCallback) {
       this.stopCallback();
     }
   }
 
-  /** @internal - Runs once when the execution exits or fails */
-  _onEnd(callback: () => void): void {
-    this.endCallback = callback;
+  /** @internal - Runs once, when the execution is stopped, exits or fails */
+  _onDisarm(callback: () => void): void {
+    this.disarmCallback = callback;
+  }
+
+  private disarm(): void {
+    this.disarmCallback?.();
+    this.disarmCallback = null;
   }
 
   private markEnded(): void {
     this.completed = true;
-    this.endCallback?.();
-    this.endCallback = null;
+    this.disarm();
   }
 
   /** @internal - Handle stdout data from server */
@@ -3338,7 +3344,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           execution._handleError(signal.reason);
         };
         signal.addEventListener('abort', onAbort, { once: true });
-        execution._onEnd(() => signal.removeEventListener('abort', onAbort));
+        execution._onDisarm(() => signal.removeEventListener('abort', onAbort));
       }
 
       // Send request asynchronously
