@@ -10,8 +10,8 @@ import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 export interface DesktopSnapshotConfig {
   /**
    * The asset name the instance saves its changes under when it terminates: 1 to 128 letters,
-   * digits or `. _ @ : + -`, starting with a letter or digit. Each save replaces the snapshot.
-   * Omit it to restore without saving.
+   * digits or `. _ @ : + - /`, starting with a letter or digit. Slashes group keys, such as
+   * `mac/main`. Each save replaces the snapshot. Omit it to restore without saving.
    */
   key?: string;
   /**
