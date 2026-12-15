@@ -9,7 +9,11 @@ import { createDaemonLogger, type LogLevel } from './daemon-client-shared';
 import { CommandError } from '../ios-client';
 
 /** Where a desktop client connects: a running instance, or its API URL and a token for it. */
-export type DesktopClientParams = { logLevel?: LogLevel } & (
+export type DesktopClientParams = {
+  logLevel?: LogLevel;
+  /** Application identifier sent before the SDK's own User-Agent on the instance's WebSockets, for example "my-app/1.0". */
+  userAgent?: string;
+} & (
   | { instance: { metadata: { id: string }; status: { apiUrl?: string; token?: string } } }
   | { apiUrl: string; token: string }
 );
@@ -81,6 +85,7 @@ export async function connectDesktopClient(
   const transport = await openSignalingTransport({
     apiUrl,
     token,
+    ...(params.userAgent ? { userAgent: params.userAgent } : {}),
     logger: {
       debug: (...args) => log('debug', args.map(String).join(' ')),
       info: (...args) => log('info', args.map(String).join(' ')),
@@ -99,7 +104,15 @@ export async function connectDesktopClient(
     timeoutMs?: number,
   ): Promise<T> => transport.request<T>(type, fields, transform ?? ((() => undefined) as () => T), timeoutMs);
 
-  return { apiUrl, token, log, transport, send, commands: desktopCommands(transport, send) };
+  return {
+    apiUrl,
+    token,
+    userAgent: params.userAgent,
+    log,
+    transport,
+    send,
+    commands: desktopCommands(transport, send),
+  };
 }
 
 function desktopCommands(transport: SignalingTransport, send: DesktopSend) {

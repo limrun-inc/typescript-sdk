@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { WebSocket, Data } from 'ws';
 import { nodeProxyTransport } from './proxy-transport';
+import { sdkUserAgent } from './user-agent';
 import { isNonRetryableError } from '../tunnel';
 
 /**
@@ -28,6 +29,8 @@ export interface SignalingTransportOptions {
   apiUrl: string;
   token: string;
   logger: SignalingLogger;
+  /** Application identifier sent before the SDK's User-Agent, for example "my-app/1.0". */
+  userAgent?: string;
   /** Reconnect attempts after the socket drops. Defaults to 6. */
   maxReconnectAttempts?: number;
   /** First reconnect delay in milliseconds, doubled per attempt. Defaults to 1000. */
@@ -292,7 +295,10 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(url);
       let opened = false;
       let handshakeError: Error | undefined;
-      const socket = new WebSocket(url, proxyAgent ? { agent: proxyAgent } : {});
+      const socket = new WebSocket(url, {
+        headers: { 'User-Agent': sdkUserAgent(options.userAgent) },
+        ...(proxyAgent ? { agent: proxyAgent } : {}),
+      });
       ws = socket;
       // A socket inactivity timeout allows a slow TLS peer to keep the first command waiting.
       handshakeDeadline = setTimeout(() => {

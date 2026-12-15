@@ -1,6 +1,7 @@
 import os from 'os';
 import { WebSocket, type RawData } from 'ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { sdkUserAgent } from './internal/user-agent';
 import { deriveDestinationTunnelURL, deriveTunnelConnectURL } from './internal/destination-tunnel-url';
 import {
   getDestinationTunnelStatus,
@@ -76,6 +77,8 @@ export interface TunnelConnectorOptions {
   hostname?: string;
   /** Reported to the platform. Defaults to the SDK version. */
   clientVersion?: string;
+  /** Application identifier sent before the SDK's own User-Agent, for example "my-app/1.0". */
+  userAgent?: string;
   /** Log level of the per-instance tunnels. Defaults to 'warn'. */
   logLevel?: LogLevel;
   onEvent?: (event: TunnelConnectorEvent) => void;
@@ -246,6 +249,7 @@ export function runTunnel(options: TunnelConnectorOptions): TunnelConnector {
       options.logLevel ?? 'warn',
     ),
     ...(tunnelName === undefined ? {} : { name: tunnelName }),
+    ...(options.userAgent ? { userAgent: options.userAgent } : {}),
   });
 
   const tokenUsable = (attachment: InstanceAttachment): boolean =>
@@ -571,7 +575,7 @@ export function runTunnel(options: TunnelConnectorOptions): TunnelConnector {
     if (stopped) return;
     const proxyAgent = nodeProxyTransport.getWebSocketAgent(controlURL);
     const socket = new WebSocket(controlURL, {
-      headers: { Authorization: `Bearer ${options.token}` },
+      headers: { Authorization: `Bearer ${options.token}`, 'User-Agent': sdkUserAgent(options.userAgent) },
       ...(proxyAgent ? { agent: proxyAgent } : {}),
       perMessageDeflate: false,
       // A stalled upgrade, such as after a laptop wakes, would otherwise

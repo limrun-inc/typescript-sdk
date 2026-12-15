@@ -1,17 +1,18 @@
 import { WebSocketServer } from 'ws';
 import { openSignalingTransport } from '../src/internal/signaling-transport';
+import { VERSION } from '../src/version';
 
 const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 async function withServer(
   onMessage: (ws: import('ws').WebSocket, msg: Record<string, any>) => void,
   run: (apiUrl: string) => Promise<void>,
-  onConnection?: () => void,
+  onConnection?: (request: import('http').IncomingMessage) => void,
 ): Promise<void> {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/signaling' });
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-  server.on('connection', (ws) => {
-    onConnection?.();
+  server.on('connection', (ws, request) => {
+    onConnection?.(request);
     ws.on('message', (data) => onMessage(ws, JSON.parse(data.toString())));
   });
   try {
@@ -198,4 +199,24 @@ test('request ids are random UUIDs', async () => {
   for (const id of ids)
     expect(id).toMatch(/^ts-client-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   expect(ids[0]).not.toBe(ids[1]);
+});
+
+test('sends the SDK User-Agent, after the caller prefix when one is set', async () => {
+  const userAgents: (string | undefined)[] = [];
+  await withServer(
+    () => {},
+    async (apiUrl) => {
+      for (const userAgent of [undefined, ' my-app/1.0 ']) {
+        const transport = await openSignalingTransport({
+          apiUrl,
+          token: 't',
+          logger: quiet,
+          ...(userAgent ? { userAgent } : {}),
+        });
+        transport.disconnect();
+      }
+    },
+    (request) => userAgents.push(request.headers['user-agent']),
+  );
+  expect(userAgents).toEqual([`Limrun/JS ${VERSION}`, `my-app/1.0 Limrun/JS ${VERSION}`]);
 });

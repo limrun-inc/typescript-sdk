@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import * as net from 'net';
 import { WebSocket } from 'ws';
+import { sdkUserAgent } from './internal/user-agent';
 import { nodeProxyTransport } from './internal/proxy-transport';
 
 /**
@@ -81,6 +82,10 @@ export interface TcpTunnelOptions {
    * @default 'singleton'
    */
   mode?: TunnelMode;
+  /**
+   * Application identifier sent before the SDK's own User-Agent, for example "my-app/1.0".
+   */
+  userAgent?: string;
 }
 
 export interface ReverseTcpTunnelOptions {
@@ -119,6 +124,10 @@ export interface ReverseTcpTunnelOptions {
    * @default 10000
    */
   connectTimeoutMs?: number;
+  /**
+   * Application identifier sent before the SDK's own User-Agent, for example "my-app/1.0".
+   */
+  userAgent?: string;
 }
 
 /**
@@ -535,7 +544,7 @@ export async function startReverseTcpTunnel(
     const url = new URL(remoteURL);
     const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
     ws = new WebSocket(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': sdkUserAgent(options?.userAgent) },
       ...(proxyAgent ? { agent: proxyAgent } : {}),
       perMessageDeflate: false,
     });
@@ -738,7 +747,7 @@ async function startSingletonTcpTunnel(
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
       ws = new WebSocket(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, 'User-Agent': sdkUserAgent(options?.userAgent) },
         ...(proxyAgent ? { agent: proxyAgent } : {}),
         perMessageDeflate: false,
       });
@@ -1081,7 +1090,7 @@ async function startMultiplexedTcpTunnel(
 
         const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
         ws = new WebSocket(url.toString(), {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${token}`, 'User-Agent': sdkUserAgent(options?.userAgent) },
           ...(proxyAgent ? { agent: proxyAgent } : {}),
           perMessageDeflate: false,
         });

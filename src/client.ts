@@ -15,10 +15,10 @@ export type { Logger, LogLevel } from './internal/utils/log';
 import { castToError, isAbortError } from './internal/errors';
 import type { APIResponseProps } from './internal/parse';
 import { getPlatformHeaders } from './internal/detect-platform';
+import { sdkUserAgent } from './internal/user-agent';
 import * as Shims from './internal/shims';
 import * as Opts from './internal/request-options';
 import { stringifyQuery } from './internal/utils/query';
-import { VERSION } from './version';
 import * as Errors from './core/error';
 import * as Pagination from './core/pagination';
 import { AbstractPage, type ItemsParams, ItemsResponse } from './core/pagination';
@@ -437,9 +437,7 @@ export class Limrun {
   }
 
   private getUserAgent(): string {
-    const sdkUserAgent = `${this.constructor.name}/JS ${VERSION}`;
-    const userAgent = this._options.userAgent?.trim();
-    return userAgent ? `${userAgent} ${sdkUserAgent}` : sdkUserAgent;
+    return sdkUserAgent(this._options.userAgent, this.constructor.name);
   }
 
   protected defaultIdempotencyKey(): string {

@@ -3,6 +3,7 @@ import net from 'net';
 import tls from 'tls';
 import { WebSocket, type RawData } from 'ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { sdkUserAgent } from './internal/user-agent';
 import { toBuffer } from './internal/destination-tunnel-wire-reader';
 import {
   startDestinationTunnelInspectionStream,
@@ -95,6 +96,8 @@ export interface DestinationTcpTunnelOptions {
   connectTimeoutMs?: number;
   handshakeTimeoutMs?: number;
   livenessTimeoutMs?: number;
+  /** Application identifier sent before the SDK's own User-Agent, for example "my-app/1.0". */
+  userAgent?: string;
 }
 
 /** Destination tunnel options the iOS and Android instance clients accept. */
@@ -235,7 +238,7 @@ export async function startDestinationTcpTunnel(
     const url = new URL(remoteURL);
     const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
     const ws = new WebSocket(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': sdkUserAgent(options.userAgent) },
       ...(proxyAgent ? { agent: proxyAgent } : {}),
       perMessageDeflate: false,
     });
