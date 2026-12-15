@@ -195,6 +195,10 @@ describe('CLI telemetry', () => {
         reuse_requested: true,
       },
     });
+    expect(telemetryIntentForCommand('chrome:create', {})?.properties).toMatchObject({
+      platform: 'chrome',
+      create_kind: 'chrome',
+    });
     expect(
       telemetryIntentForCommand('xcode:build', {
         id: 'sandbox_secret',

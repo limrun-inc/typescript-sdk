@@ -34,6 +34,7 @@ produces the same output.
 | `android create`, `ios create`, `xcode create`, `gradle create`, `windows create` | The created instance resource, including `metadata`, `spec`, and `status`. Existing attachment fields on iOS/Xcode creation are retained. |
 | `android get`, `ios get`, `gradle get`, `windows get`                             | The instance resource. With no explicit or remembered instance, the existing fallback returns the corresponding list.                     |
 | `xcode get`                                                                       | The existing resolved Xcode target fields plus `simulator` status.                                                                        |
+| `chrome create`, `chrome get`                                                     | The instance resource and, while the instance runs, a top-level `cdpUrl`. `chrome get` has the same list fallback as the other `get`s.    |
 | Instance `list` commands                                                          | Array of instance resources.                                                                                                              |
 | Instance `delete`, `asset delete`, `tunnel delete`                                | `{"ok":true,"id":"..."}`. The ID identifies the resource deleted. Instance deletion remains idempotent for an already-missing instance.   |
 | `asset push`                                                                      | The uploaded asset resource, including `id`, `name`, and any API-provided expiry and URLs.                                                |
@@ -43,6 +44,8 @@ produces the same output.
 `assets` aliases use the same contract as `asset`.
 
 Compatibility change: instance creation commands omit `status.signedStreamUrl` from JSON output, including nested instances created with `ios create --xcode` and `xcode create --ios`. Other resource fields and attachment results retain their meanings. Creation includes a top-level `consoleUrl` in JSON, also on nested created instances. Device URLs open the authenticated console; Gradle URLs open its builds page. iOS and Android creation open the Console URL by default. `--no-open`, `--quiet`, and `--json` suppress browser opening.
+
+Chrome creation has no `consoleUrl`. `cdpUrl` is the Chrome DevTools Protocol WebSocket of the instance, which takes `status.token` as a Bearer `Authorization` header.
 
 Android creation returns the same instance resource with or without `--connect`. The default still starts a background ADB tunnel. `--no-connect` skips it; JSON mode suppresses browser opening. Foreground connection modes return the resource after starting the tunnel, before waiting for shutdown.
 
