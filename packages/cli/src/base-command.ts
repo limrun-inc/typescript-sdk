@@ -1426,6 +1426,10 @@ export abstract class BaseCommand extends Command {
       }
       throw err;
     }
+    if (state.restore.phase === 'disabled') {
+      // Nothing matched at create, so the sandbox has nothing to restore and cannot say why; director can.
+      state = (await this.client.xcodeInstances.getCache(id).catch(() => undefined)) ?? state;
+    }
     this.reportRestoreOutcome(state, Date.now() - start);
     const reason = state.restore.reason;
     if (state.restore.phase === 'failed' && (reason === 'key_missing' || reason === 'key_mismatch')) {

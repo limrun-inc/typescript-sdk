@@ -34,9 +34,13 @@ class TestCommand extends BaseCommand {
   remove = jest.fn();
   follow = jest.fn().mockResolvedValue({ cache: restored });
   restoreSnapshot = jest.fn().mockResolvedValue(restored);
+  getCache = jest.fn();
+  lines: string[] = [];
   override warn = jest.fn();
   async run(): Promise<void> {}
-  protected override info(): void {}
+  protected override info(line: string): void {
+    this.lines.push(line);
+  }
   protected override get client(): BaseCommand['client'] {
     return {
       xcodeInstances: {
@@ -44,6 +48,7 @@ class TestCommand extends BaseCommand {
         get: this.get,
         delete: this.remove,
         followCache: this.follow,
+        getCache: this.getCache,
         bindCacheKey: jest.fn(),
         createClient: jest.fn().mockResolvedValue({ restoreSnapshot: this.restoreSnapshot }),
       },
@@ -116,6 +121,22 @@ test('a sandbox whose image cannot take the key is deleted, so it never saves un
   cmd.restoreSnapshot.mockRejectedValue(new XcodeSnapshotRequestUnavailableError());
   await expect(cmd.resolve()).rejects.toThrow('predates encrypted disk snapshots');
   expect(cmd.remove).toHaveBeenCalledWith(target.id);
+});
+
+// When nothing matched at create, the sandbox restores nothing and only director knows why.
+test("a sandbox with nothing to restore reports director's reason", async () => {
+  const cmd = command(['--snapshot-encryption-key', encryptionKey], {
+    'snapshot-encryption-key': encryptionKey,
+  });
+  cmd.restoreSnapshot.mockResolvedValue({ restore: { phase: 'disabled' }, save: { phase: 'idle' } });
+  cmd.getCache.mockResolvedValue({
+    restore: { phase: 'skipped', reason: 'no_match' },
+    save: { phase: 'idle' },
+  });
+  await cmd.resolve();
+  expect(cmd.lines).toContain(
+    'No disk snapshot restored — no archive matched the restore keys. Continuing with a cold workspace.',
+  );
 });
 
 test('a wrong key warns that the sandbox saves nothing', async () => {

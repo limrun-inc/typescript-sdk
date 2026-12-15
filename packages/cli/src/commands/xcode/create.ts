@@ -295,7 +295,7 @@ export default class XcodeCreate extends BaseCommand {
         }
       }
 
-      if (wantsRestore(cache)) {
+      if (wantsRestore(cache) && !encryptionKey) {
         await this.awaitCacheRestore(instance.metadata.id);
       }
 
