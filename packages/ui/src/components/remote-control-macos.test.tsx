@@ -125,6 +125,49 @@ it("puts the viewer's clipboard on a macOS guest's before its Command-V", async 
   }
 });
 
+// A Chrome instance pastes with Control-V, and with Command-V, which it takes as Control.
+it.each([
+  ['Control', 'ControlLeft', 0x3b, { ctrlKey: true }],
+  ['Command', 'MetaLeft', 0x37, { metaKey: true }],
+])(
+  "puts the viewer's clipboard on a Chrome instance's before its %s-V",
+  async (_name, code, keyCode, mods) => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => 'héllo ✓' } });
+    const { host, root, video } = await renderInstance(
+      'wss://example.com/v1/chrome_eu_test/endpointWebSocket',
+    );
+    try {
+      await act(async () => video.focus());
+      await act(async () => {
+        video.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, ...mods, bubbles: true }));
+      });
+      expect(macKeys()).toEqual([[MAC_INPUT_ACTION.DOWN, keyCode]]);
+      sendControl.mockClear();
+      await act(async () => {
+        video.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', ...mods, bubbles: true }));
+      });
+      await act(async () => {
+        video.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', ...mods, bubbles: true }));
+      });
+      // The clipboard goes first, then V under the modifier the viewer holds.
+      expect(sendControl.mock.calls.map(([data]) => new DataView(data as ArrayBuffer).getUint8(0))).toEqual([
+        CONTROL_MSG_TYPE.SET_CLIPBOARD,
+        CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+        CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+      ]);
+      expect(clipboardTexts()).toEqual([[0, 'héllo ✓']]);
+      expect(macKeys()).toEqual([
+        [MAC_INPUT_ACTION.DOWN, 0x09],
+        [MAC_INPUT_ACTION.UP, 0x09],
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it("pastes a macOS guest's own clipboard when the browser's is unreadable", async () => {
   vi.stubGlobal('navigator', {
     ...navigator,
