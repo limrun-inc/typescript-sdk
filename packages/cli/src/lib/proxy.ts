@@ -1,0 +1,117 @@
+import Limrun, { type Proxy } from '@limrun/api';
+
+import { parseTunnelSelectors } from './tunnel-process';
+
+/** What the proxy username carries to give each instance its own provider session. */
+export const instancePlaceholder = '{instance}';
+
+/** The one domain entry of a proxy that takes all traffic. */
+const allTraffic = '*';
+
+/** What a macOS instance sends through a proxy that takes all traffic, and what it does not. */
+export const allTrafficNote =
+  'Every TCP connection the Mac opens to a public address goes through the proxy. UDP other than DNS ' +
+  'is dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6. If the proxy fails, ' +
+  'connections fail: nothing leaves directly.';
+
+/** Checks a proxy name the way the API does: a lowercase DNS label. */
+export function checkProxyName(value: string): string {
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(value) || value.length > 63) {
+    throw new Error(
+      'The proxy name takes lowercase letters, digits and dashes, at most 63 characters, starting and ending with a letter or digit.',
+    );
+  }
+  return value;
+}
+
+/** Checks a proxy URL the way the API does on save. */
+export function checkProxyUrl(value: string): string {
+  let url: URL | undefined;
+  try {
+    url = new URL(value);
+  } catch {
+    // Reported below with the same message as a wrong scheme.
+  }
+  if (url?.protocol !== 'https:') {
+    throw new Error(
+      '--url must be an https address such as https://gate.example.com:7000. Plain http and SOCKS5 are not supported.',
+    );
+  }
+  // Credentials in the URL would be stored and listed with the address.
+  if (url.username || url.password) {
+    throw new Error(
+      '--url must not carry a username or password. Pass the username with --username or ' +
+        '--username-secret, and name the secret that holds the password with --password-secret.',
+    );
+  }
+  return value;
+}
+
+export function checkProxyUsername(value: string): string {
+  if (!/^[!-9;-~]+$/.test(value)) {
+    throw new Error('--username must be the proxy username, without spaces or colons.');
+  }
+  return value;
+}
+
+/** The secrets a proxy uses belong to the host they were saved for. */
+export function sameProxyHost(a: string, b: string): boolean {
+  return new URL(a).hostname === new URL(b).hostname;
+}
+
+/**
+ * The domains a proxy is saved with: the single entry `*` for all traffic, or names and `*.`
+ * wildcards. A proxy cannot reach a host:port route in a private network.
+ */
+export function parseProxyDomains(values: readonly string[] | undefined, all: boolean): string[] {
+  if (all) {
+    if (values?.length) throw new Error('--all-traffic cannot be combined with --domain.');
+    return [allTraffic];
+  }
+  if (values?.some((value) => value.trim() === allTraffic)) {
+    throw new Error('--domain takes names and *. wildcards. To send all traffic, pass --all-traffic.');
+  }
+  const domains = [...parseTunnelSelectors(values ?? [])];
+  const route = domains.find((domain) => domain.includes(':'));
+  if (route) {
+    throw new Error(`A proxy takes domains only: ${route} is a host:port route.`);
+  }
+  return domains;
+}
+
+export function takesAllTraffic(domains: readonly string[]): boolean {
+  return domains.length === 1 && domains[0] === allTraffic;
+}
+
+/** What a proxy carries, for people: its domains, or that it takes everything. */
+export function proxyTraffic(domains: readonly string[], separator = ' '): string {
+  return takesAllTraffic(domains) ? 'all traffic' : domains.join(separator);
+}
+
+/** A proxy's address without the scheme, which is always https. */
+export function proxyAddress(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** The username as far as the caller may see it. A secret's value is never shown. */
+export function proxyUsername(proxy: Pick<Proxy, 'username' | 'usernameSecret'>): string {
+  if (proxy.usernameSecret) return 'kept in a secret';
+  return proxy.username ?? '';
+}
+
+/** The proxy an instance recorded at create, as one line of `get` output. */
+export function instanceProxyLine(proxy: { name: string; domains: string[] }): string {
+  return `Proxy: ${proxy.name} (${proxyTraffic(proxy.domains, ', ')})`;
+}
+
+/** Finds an organization's proxy by the name instances use. */
+export async function findProxy(client: Limrun, organizationId: string, name: string): Promise<Proxy> {
+  const { proxies } = await client.proxies.list({ organizationId });
+  const proxy = proxies.find((candidate) => candidate.name === name);
+  if (!proxy) throw new Error(`Proxy ${name} does not exist.`);
+  return proxy;
+}

@@ -211,3 +211,16 @@ test.each(['iphone-16-pro-max', 'ipad-pro-13'])('creates a simulator with --mode
 test('iOS create exposes the supported iOS versions', () => {
   expect(IosCreate.flags['os-version'].options).toEqual(['17', '18', '26', '27']);
 });
+
+test('--proxy names the proxy in the instance spec, apart from any tunnel', async () => {
+  const { command, create } = setup({ proxy: 'residential' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
+  );
+});
+
+test('--proxy and --tunnel cannot be combined', async () => {
+  const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], { flags: IosCreate.flags });
+  await expect(parse).rejects.toThrow(/cannot also be provided/);
+});

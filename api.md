@@ -153,6 +153,43 @@ Methods:
 `scopedTokens` remains available for compatibility and continues to call the legacy URL.
 API keys (`apiKey`, `LIM_API_KEY`) remain valid. Both are sent using Bearer authentication.
 
+# Proxies
+
+Types:
+
+```ts
+import {
+  Proxy,
+  ProxyCreateParams,
+  ProxyInstance,
+  ProxyListResponse,
+  ProxyUpdateParams,
+} from '@limrun/api/resources/proxies';
+```
+
+Methods:
+
+- `client.proxies.create({ name, url, username?, usernameSecret?, passwordSecret?, domains }) -> Proxy` — `POST /v1/organizations/{organizationId}/proxies`
+- `client.proxies.list() -> ProxyListResponse` — `GET /v1/organizations/{organizationId}/proxies`
+- `client.proxies.update(id, { url?, username?, usernameSecret?, passwordSecret?, domains? }) -> Proxy` — `PATCH /v1/organizations/{organizationId}/proxies/{id}`
+- `client.proxies.delete(id) -> void` — `DELETE /v1/organizations/{organizationId}/proxies/{id}`
+
+Each method takes `{ organizationId }` in its options. Without it, the organization of the API key is used.
+
+A proxy is your own forward proxy, reached over `https`. Give `username` or `usernameSecret`, and name
+the password's secret in `passwordSecret`; secrets are referenced by ID or as `name/<secret name>`, and
+their values are never sent or returned here. Android, iOS and macOS instances name a proxy in
+`spec.proxy` at create, in place of `spec.tunnel`, and report it back as `spec.proxy: { id, name, domains }`.
+
+`domains` lists exact names and `*.` wildcards. The single entry `*` sends all traffic through the proxy:
+
+- Only macOS instances can name such a proxy. Android and iOS creates refuse it.
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
+
 # ScopedTokens
 
 Types:

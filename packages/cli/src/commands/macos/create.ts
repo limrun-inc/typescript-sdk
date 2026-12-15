@@ -86,6 +86,13 @@ export default class MacosCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
+        'through for its whole life. A proxy saved with --all-traffic carries everything the Mac sends. An instance takes a private tunnel or a proxy, not both.',
+      exclusive: ['tunnel'],
     }),
     'tunnel-header': Flags.string({
       description:
@@ -256,6 +263,7 @@ export default class MacosCreate extends BaseCommand {
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
+          ...(flags.proxy && { proxy: flags.proxy }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           // The SDK sends these to the ready instance, before create returns, and labels the

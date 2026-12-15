@@ -114,6 +114,28 @@ export namespace IosInstance {
      * holds it, and the instance becomes ready only after the tunnel attaches.
      */
     tunnel?: string;
+
+    /**
+     * The proxy the instance named at create, as recorded then. The instance sends
+     * these domains through this proxy for its whole life.
+     */
+    proxy?: IosInstance.Spec.Proxy;
+  }
+
+  export namespace Spec {
+    export interface Proxy {
+      /**
+       * The proxy's ID. A proxy made again under the same name is another proxy.
+       */
+      id: string;
+
+      name: string;
+
+      /**
+       * The proxy's domains when the instance was created.
+       */
+      domains: Array<string>;
+    }
   }
 
   export interface Status {
@@ -368,6 +390,17 @@ export namespace IosInstanceCreateParams {
      * holds it, and the instance becomes ready only after the tunnel attaches.
      */
     tunnel?: string;
+
+    /**
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The instance sends the
+     * proxy's domains through it for its whole life and everything else as usual; a
+     * connection to one of those domains fails if the proxy cannot carry it, and
+     * never falls back to a direct one. Domains added to the proxy later apply to
+     * new instances only. A proxy that takes all traffic is refused here: only a
+     * macOS instance can name one. An instance takes a proxy or a tunnel, not both.
+     */
+    proxy?: string;
 
     /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected

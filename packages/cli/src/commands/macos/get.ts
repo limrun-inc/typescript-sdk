@@ -1,5 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { instanceProxyLine } from '../../lib/proxy';
 import { loadLastMacosInstance } from '../../lib/config';
 import { envInstanceTarget } from '../../lib/set-instance';
 
@@ -48,6 +49,7 @@ export default class MacosGet extends BaseCommand {
           ],
         ],
       );
+      if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
     });
   }
 }

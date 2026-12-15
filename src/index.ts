@@ -385,3 +385,4 @@ export { isDirectInstanceHttpError, type DirectInstanceHttpError } from './inter
 export { type AssetUpload, type BuildUpload } from './lib/asset-permissions';
 
 export * from './resources/secrets';
+export * from './resources/proxies';

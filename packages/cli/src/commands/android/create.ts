@@ -105,6 +105,13 @@ export default class AndroidCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
+        'through for its whole life. A proxy that takes all traffic is for macOS instances only. An instance takes a private tunnel or a proxy, not both.',
+      exclusive: ['tunnel'],
     }),
     'tunnel-header': Flags.string({
       description:
@@ -270,6 +277,7 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      if (flags.proxy) params.spec!.proxy = flags.proxy;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];

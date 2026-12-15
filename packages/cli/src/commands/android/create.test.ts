@@ -1,3 +1,4 @@
+import { Parser } from '@oclif/core';
 import { createInstanceClient } from '@limrun/api';
 import { startDetached } from '../../lib/detached';
 import AndroidCreate, { androidDeviceSelection } from './create';
@@ -259,4 +260,19 @@ describe('--connect in the foreground without adb', () => {
       on.mockRestore();
     }
   });
+});
+
+test('--proxy names the proxy in the instance spec, apart from any tunnel', async () => {
+  const { command, create } = setup({ proxy: 'residential' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
+  );
+});
+
+test('--proxy and --tunnel cannot be combined', async () => {
+  const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], {
+    flags: AndroidCreate.flags,
+  });
+  await expect(parse).rejects.toThrow(/cannot also be provided/);
 });

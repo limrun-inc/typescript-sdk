@@ -1,3 +1,4 @@
+import { Parser } from '@oclif/core';
 import MacosCreate from './create';
 import { openInBrowser } from '../../lib/browser';
 import { MacosEgressHeadersError } from '@limrun/api';
@@ -363,4 +364,17 @@ describe('macos create --open', () => {
     await command.run();
     expect(openInBrowser).not.toHaveBeenCalled();
   });
+});
+
+test('--proxy names the proxy in the instance spec, apart from any tunnel', async () => {
+  const { command, create } = setup({ proxy: 'residential' });
+  await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
+  );
+});
+
+test('--proxy and --tunnel cannot be combined', async () => {
+  const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], { flags: MacosCreate.flags });
+  await expect(parse).rejects.toThrow(/cannot also be provided/);
 });
