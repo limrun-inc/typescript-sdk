@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.99.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.98.0...v0.99.0) (2026-12-15)
+
+
+### Features
+
+* **chrome:** rename Linux Chrome instances to Chrome instances ([#965](https://github.com/limrun-inc/typescript-sdk/issues/965)) ([5e7aacd](https://github.com/limrun-inc/typescript-sdk/commit/5e7aacd35702597ded118f1c03daf97da6cc24f3))
+* **ios:** configure simulator snapshots as spec.snapshot, like Xcode and Gradle ([#798](https://github.com/limrun-inc/typescript-sdk/issues/798)) ([d8516a7](https://github.com/limrun-inc/typescript-sdk/commit/d8516a7935e4ac96f81f145d9dabfe0ebf90796b))
+* **ios:** encrypt simulator snapshots with a key the caller holds ([#968](https://github.com/limrun-inc/typescript-sdk/issues/968)) ([835313c](https://github.com/limrun-inc/typescript-sdk/commit/835313c6cce4d23f052359a5bbefabce17cb594a))
+* **linux-chrome:** Linux Chrome instances in the SDK ([#961](https://github.com/limrun-inc/typescript-sdk/issues/961)) ([b847bd5](https://github.com/limrun-inc/typescript-sdk/commit/b847bd52a41a44ea0e9ca018f0c77d1335b645e4))
+* send chosen domains, or all of a Mac's traffic, through your own proxy ([#964](https://github.com/limrun-inc/typescript-sdk/issues/964)) ([87d2546](https://github.com/limrun-inc/typescript-sdk/commit/87d254675f6373c7b041c20eb6df1348b0f6fdf0))
+* **ui:** drive Linux Chrome instances with desktop input, release 0.27.0 ([#959](https://github.com/limrun-inc/typescript-sdk/issues/959)) ([2cc88af](https://github.com/limrun-inc/typescript-sdk/commit/2cc88afb0ab6b6a2d17205f97509a39eb5049b57))
+* **ui:** put text copied in a guest on the viewer's clipboard, release 0.28.0 ([#962](https://github.com/limrun-inc/typescript-sdk/issues/962)) ([c406cc8](https://github.com/limrun-inc/typescript-sdk/commit/c406cc81be704aa1a1caab004e3b91f39a2117c1))
+* **ui:** stream Chrome instances under their new chrome_ IDs, release 0.29.0 ([#966](https://github.com/limrun-inc/typescript-sdk/issues/966)) ([29d97af](https://github.com/limrun-inc/typescript-sdk/commit/29d97af75ee323d6c0d0d7a2bf5f8c908f3b0b24))
+
+
+### Bug Fixes
+
+* **cli:** keep repeated arguments after -- in the order typed ([7ac2e88](https://github.com/limrun-inc/typescript-sdk/commit/7ac2e88a5180b310c52750d3e58b92e55d0d9c91))
+* **cli:** sample stacks and report memory without the control WebSocket ([21e17cc](https://github.com/limrun-inc/typescript-sdk/commit/21e17cc0fe405df48134e568206ef8fc1d7885f2))
+* **cli:** type the iOS connection as the SDK's InstanceAddress ([37063c4](https://github.com/limrun-inc/typescript-sdk/commit/37063c479bf83a92c0f6019ec65cda774f95e0a9))
+
+
+### Chores
+
+* **cli:** release 0.79.1 with SDK 0.98.0 ([53fd4d3](https://github.com/limrun-inc/typescript-sdk/commit/53fd4d37dd9a984f710c83d93e2f93611fbc8fb4))
+
 ## [0.98.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.97.0...v0.98.0) (2026-12-14)
 
 
