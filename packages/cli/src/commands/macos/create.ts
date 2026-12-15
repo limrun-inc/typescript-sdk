@@ -17,7 +17,7 @@ import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
 import { proxyMismatch } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
-import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
+import { appDownload, uploadApp } from '../../lib/app-upload';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -242,12 +242,12 @@ export default class MacosCreate extends BaseCommand {
       // The instance needs no read grant either way.
       const apps: Array<{ name: string } | { url: string }> = [];
       for (const name of flags['install-asset'] ?? []) {
-        await macAppDownload(this.client, name);
+        await appDownload(this.client, name);
         apps.push({ name });
       }
       for (const url of flags['install-url'] ?? []) apps.push({ url });
       for (const file of flags.install ?? []) {
-        const asset = await uploadMacApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
+        const asset = await uploadApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
         apps.push({ name: asset.name });
       }
       const launchMode = flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning' | undefined;
@@ -320,7 +320,7 @@ export default class MacosCreate extends BaseCommand {
             const label = 'name' in app ? app.name : app.url;
             try {
               const download: { url: string; md5?: string } =
-                'name' in app ? await macAppDownload(this.client, app.name) : app;
+                'name' in app ? await appDownload(this.client, app.name) : app;
               const installed = await guest.installApp(download.url, {
                 ...(download.md5 && { md5: download.md5 }),
                 ...(launchMode && { launchMode }),

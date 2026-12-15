@@ -1,50 +1,80 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { appDownload, uploadApp } from '../../lib/app-upload';
 
 export default class WindowsInstall extends BaseCommand {
   static aliases = ['windows:install-app'];
 
   static summary = 'Install an app on a running Windows instance';
   static description =
-    'Install an app from the URL of an .msi or .exe installer. The instance downloads it and runs it as the ' +
-    'logged-on user with administrator rights: an .msi silently, an .exe as is, so pass an .exe that installs ' +
-    'without a prompt. Local files and asset names are not supported; pass a URL the instance can download.';
+    "Install an app from an .msi or .exe installer, or from a zip or tar.gz of the app's folder, given as a local " +
+    'file or folder, an asset name, or a URL. The instance runs an installer as the logged-on user with ' +
+    'administrator rights: an .msi silently, an .exe as is, so pass an .exe that installs without a prompt. It ' +
+    "unpacks an archive into the user's %LOCALAPPDATA%\\Programs and adds the app to the Start menu. A local " +
+    'folder is archived, and local files are uploaded to asset storage first.';
 
   static examples = [
-    '<%= config.bin %> windows install https://example.com/MyApp.msi',
-    '<%= config.bin %> windows install https://example.com/MyAppSetup.exe --launch-mode ForegroundIfRunning',
-    '<%= config.bin %> windows install https://example.com/MyApp.msi --md5 <digest> --id <instance-ID>',
+    '<%= config.bin %> windows install ./dist/MyApp --launch-mode ForegroundIfRunning',
+    '<%= config.bin %> windows install ./MyApp.msi',
+    '<%= config.bin %> windows install --asset-name preview/my-app/pr-12-windows',
+    '<%= config.bin %> windows install https://example.com/MyAppSetup.exe --md5 <digest> --id <instance-ID>',
   ];
 
   static args = {
-    url: Args.string({ description: 'URL of an .msi or .exe installer', required: true }),
+    path_or_url: Args.string({
+      description: 'Local installer, archive or app folder, or a URL of an installer or archive',
+      required: false,
+    }),
   };
 
   static flags = {
     ...BaseCommand.baseFlags,
+    'asset-name': Flags.string({
+      description: 'Install an existing asset by exact name.',
+      exclusive: ['asset-ttl'],
+    }),
     id: Flags.string({ description: 'Windows instance ID. Defaults to the last created Windows instance.' }),
     md5: Flags.string({
-      description: 'MD5 digest of the installer, which the instance checks the download against.',
+      description: "MD5 digest of a URL's download, which the instance checks the download against.",
     }),
     'launch-mode': Flags.string({
       description: 'Open the app the install added once it is installed. Omit to leave it closed.',
       options: ['ForegroundIfRunning', 'RelaunchIfRunning'],
+    }),
+    'asset-ttl': Flags.string({
+      description:
+        'When uploading a local file, set its asset time-to-live as a Go duration (e.g. "24h", min 1m). Defaults to no expiry.',
     }),
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsInstall);
     this.setParsedFlags(flags);
-    if (!/^https?:\/\//i.test(args.url)) {
-      this.error(
-        `Expected the http or https URL of an .msi or .exe installer, got ${args.url}. ` +
-          'Windows instances do not install local files or assets: host the installer where the instance can download it and pass that URL.',
-      );
+    const source = args.path_or_url;
+    if (Boolean(source) === Boolean(flags['asset-name'])) {
+      this.error('Provide a local path or URL, or --asset-name, but not both.');
     }
     await this.withAuth(async () => {
+      // Named and uploaded apps install from a signed URL, so the instance needs no read grant.
+      let download: { url: string; md5?: string };
+      if (flags['asset-name']) {
+        download = await appDownload(this.client, flags['asset-name']);
+      } else if (/^https?:\/\//i.test(source!)) {
+        download = { url: source! };
+      } else {
+        const asset = await uploadApp(
+          this.client,
+          source!,
+          flags['asset-ttl'],
+          (line) => this.info(line),
+          'windows',
+        );
+        download = { url: asset.signedDownloadUrl, ...(asset.md5 && { md5: asset.md5 }) };
+      }
+      const md5 = flags.md5 ?? download.md5;
       const { client } = await this.resolveWindowsClient(flags.id);
-      const result = await client.installApp(args.url, {
-        ...(flags.md5 && { md5: flags.md5 }),
+      const result = await client.installApp(download.url, {
+        ...(md5 && { md5 }),
         ...(flags['launch-mode'] && {
           launchMode: flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning',
         }),

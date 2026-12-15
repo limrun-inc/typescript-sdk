@@ -1,7 +1,7 @@
 import nodePath from 'path';
 
 import { type ExecChildProcess } from '../exec-client';
-import { assetSourceFields } from '../internal/asset-source';
+import { assetSourceFields, type AssetSource } from '../internal/asset-source';
 import { directInstanceHttpError } from '../internal/direct-instance-errors';
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
@@ -87,13 +87,13 @@ export interface WindowsInstalledApp {
 }
 
 export interface WindowsInstallAppOptions {
-  /** The installer's MD5. The instance checks the download against it. */
+  /** The download's MD5. The instance checks the download against it. */
   md5?: string;
   /** Opens the app the install added once it is installed. Omit it to leave the app closed. */
   launchMode?: WindowsLaunchMode;
   /**
-   * Defaults to 35 minutes, past the instance's own 30-minute bound on downloading and running the
-   * installer.
+   * Defaults to 35 minutes, past the instance's own 30-minute bound on downloading and installing
+   * the app.
    */
   timeoutMs?: number;
 }
@@ -104,6 +104,10 @@ export interface WindowsInstallAppResult {
    * several. Absent when the installer added no app.
    */
   bundleId?: string;
+  /** The supplied URL, when installed from one. */
+  url?: string;
+  /** The supplied asset name, when installed from one. */
+  assetName?: string;
 }
 
 /** Options of {@link WindowsClient.exec}. */
@@ -411,11 +415,17 @@ export interface WindowsClient extends EnvApi {
   terminateApp(app: string): Promise<void>;
 
   /**
-   * Install an app from the URL of an `.msi` or `.exe` installer. The instance downloads it and runs
-   * it as the logged-on user with administrator rights: an `.msi` silently, an `.exe` as is, so it
-   * should be one that installs without a prompt.
+   * Install an app from an `.msi` or `.exe` installer, or from a zip or tar.gz of the app's folder.
+   * The instance runs an installer as the logged-on user with administrator rights: an `.msi`
+   * silently, an `.exe` as is, so it should be one that installs without a prompt. It unpacks an
+   * archive into the user's `%LOCALAPPDATA%\Programs`, replacing an earlier copy, and adds the app
+   * to the Start menu. The source is a URL, or `{ assetName }`, which the instance resolves with its
+   * role's asset read permission.
    */
-  installApp(url: string, options?: WindowsInstallAppOptions): Promise<WindowsInstallAppResult>;
+  installApp(source: AssetSource, options?: WindowsInstallAppOptions): Promise<WindowsInstallAppResult>;
+
+  /** Install an app by exact asset name using the instance role. */
+  installAppByName(assetName: string, options?: WindowsInstallAppOptions): Promise<WindowsInstallAppResult>;
 
   /**
    * Trust a PEM-encoded CA certificate machine-wide in the guest, for example the CA of an
@@ -590,6 +600,25 @@ declare module './windows-instances' {
 class WindowsInstancesHelpers extends WindowsInstances {
   override async createClient(params: WindowsCreateClientParams): Promise<WindowsClient> {
     const { apiUrl, token, log, send, commands } = await connectDesktopClient(params, '[WindowsInstance]');
+    // limulator's appInstallation, which the instance takes for an installer or an app archive.
+    const installApp = (
+      source: AssetSource,
+      options?: WindowsInstallAppOptions,
+    ): Promise<WindowsInstallAppResult> =>
+      send(
+        'appInstallation',
+        {
+          ...assetSourceFields(source),
+          ...(options?.md5 !== undefined && { md5: options.md5 }),
+          ...(options?.launchMode !== undefined && { launchMode: options.launchMode }),
+        },
+        (msg): WindowsInstallAppResult => ({
+          ...(msg['bundleId'] && { bundleId: msg['bundleId'] }),
+          ...(msg['url'] !== undefined && { url: msg['url'] }),
+          ...(msg['assetName'] !== undefined && { assetName: msg['assetName'] }),
+        }),
+        options?.timeoutMs ?? installAppTimeoutMs,
+      );
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
@@ -623,17 +652,10 @@ class WindowsInstancesHelpers extends WindowsInstances {
         return (await response.json()) as WindowsExecResult;
       },
 
-      installApp(url, options) {
-        return send(
-          'appInstallation',
-          {
-            ...assetSourceFields(url),
-            ...(options?.md5 !== undefined && { md5: options.md5 }),
-            ...(options?.launchMode !== undefined && { launchMode: options.launchMode }),
-          },
-          (msg): WindowsInstallAppResult => ({ ...(msg['bundleId'] && { bundleId: msg['bundleId'] }) }),
-          options?.timeoutMs ?? installAppTimeoutMs,
-        );
+      installApp,
+
+      installAppByName(assetName, options) {
+        return installApp({ assetName }, options);
       },
 
       addCaCertificate(pem) {
