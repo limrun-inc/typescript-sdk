@@ -83,7 +83,7 @@ export type XcodeDaemonSnapshotReport = {
     key?: string;
     source?: string;
   };
-  save: Omit<XcodeCacheSaveStatus, 'phase'> & { phase: string };
+  save: Omit<XcodeCacheSaveStatus, 'phase' | 'cacheKey'> & { phase: string; key?: string };
 };
 
 const DAEMON_RESTORE_PHASES: Record<string, XcodeCacheRestorePhase> = {
@@ -101,6 +101,7 @@ const DAEMON_REASONS: Record<string, string> = {
  */
 export function cacheFromDaemon({ restore, save }: XcodeDaemonSnapshotReport): XcodeInstanceCache {
   const { key, phase, reason, source, ...rest } = restore;
+  const { key: cacheKey, ...saved } = save;
   return {
     restore: {
       ...rest,
@@ -110,9 +111,10 @@ export function cacheFromDaemon({ restore, save }: XcodeDaemonSnapshotReport): X
       ...(source && { source: (source === 'direct' ? 'tigris' : source) as 'tag' | 'tigris' }),
     },
     save: {
-      ...save,
+      ...saved,
       phase: (save.phase === 'requested' ? 'quiescing' : save.phase) as XcodeCacheSavePhase,
       ...(save.reason && { reason: DAEMON_REASONS[save.reason] ?? save.reason }),
+      ...(cacheKey && { cacheKey }),
     },
   };
 }

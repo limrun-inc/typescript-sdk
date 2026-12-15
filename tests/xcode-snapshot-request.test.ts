@@ -74,6 +74,23 @@ test('the key goes to limbuild alone, and its report reads like getSnapshot', as
   });
 });
 
+test("the save's key reads as getCache's cacheKey", async () => {
+  const report = {
+    restore: { phase: 'restored', key: 'myapp-main' },
+    save: { phase: 'published', key: 'myapp-main', reason: 'save_deadline' },
+  };
+  await withDaemon([{ status: 200, body: JSON.stringify(report) }], async (apiUrl) => {
+    const lim = new Limrun({ apiKey: 'management-key' });
+    const client = await lim.xcodeInstances.createClient({ apiUrl, token: 'xcode-token' });
+    const result = await client.restoreSnapshot({ encryptionKey });
+    expect(result.save).toEqual({
+      phase: 'published',
+      snapshotKey: 'myapp-main',
+      reason: 'publish_deadline',
+    });
+  });
+});
+
 test('a restore that failed on the key ends the wait with its reason', async () => {
   const report = { restore: { phase: 'failed', reason: 'key_mismatch' }, save: { phase: 'idle' } };
   await withDaemon([{ status: 200, body: JSON.stringify(report) }], async (apiUrl) => {
