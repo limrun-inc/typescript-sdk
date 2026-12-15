@@ -9,14 +9,16 @@ import { followDaemonSnapshot } from '../internal/daemon-snapshot';
  */
 export interface DesktopSnapshotConfig {
   /**
-   * The asset name the instance saves its changes under when it terminates: 1 to 128 letters,
-   * digits or `. _ @ : + - /`, starting with a letter or digit. Slashes group keys, such as
-   * `mac/main`. Each save replaces the snapshot. Omit it to restore without saving.
+   * The asset name the instance saves its changes under when it terminates: 1 to 255 letters,
+   * digits or `. _ - + / : @ #`. Slashes separate folders, as in `mac/main`, so the key neither
+   * starts nor ends with one and has no empty, `.` or `..` folder. Each save replaces the
+   * snapshot. Omit it to restore without saving.
    */
   key?: string;
   /**
    * Asset names the instance restores from, tried in order: the exact name first, then the newest
-   * snapshot whose name starts with it. Up to 10. Defaults to `key`.
+   * snapshot whose name starts with it. A restore key may end with a slash to name a folder, as
+   * in `mac/`. Up to 10. Defaults to `key`.
    */
   restoreKeys?: string[];
 }
