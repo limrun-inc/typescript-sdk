@@ -90,8 +90,9 @@ export default class IosCreate extends BaseCommand {
         'A snapshot keeps installed apps, their data, the keychain and privacy permissions. Keys are shared by your ' +
         'organization and the last save wins. Manage them with lim ios snapshot.',
     }),
+    // No env binding: macOS, Windows and Gradle users already set LIM_SNAPSHOT_ENCRYPTION_KEY, and
+    // reading it here would switch their existing iOS snapshots to encrypted ones without a word.
     'snapshot-encryption-key': Flags.string({
-      env: 'LIM_SNAPSHOT_ENCRYPTION_KEY',
       description:
         'Base64 AES-256 key, 32 random bytes, that encrypts the simulator snapshot --snapshot-key saves and ' +
         'decrypts the one it restores. Generate one with: openssl rand -base64 32. Limrun stores no copy, so a ' +
@@ -264,8 +265,7 @@ export default class IosCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
     // An encrypted snapshot is restored through the instance's own snapshot request, so its key
-    // stays off the spec. Without --snapshot-key the key goes nowhere: it may come from
-    // LIM_SNAPSHOT_ENCRYPTION_KEY, which other commands read too, so that is not an error.
+    // stays off the spec.
     const snapshotRequest =
       flags['snapshot-key'] && flags['snapshot-encryption-key'] ?
         { key: flags['snapshot-key'], encryptionKey: flags['snapshot-encryption-key'] }
@@ -411,9 +411,19 @@ export default class IosCreate extends BaseCommand {
           requested = await snapshotClient.restoreSnapshot(snapshotRequest);
         } catch (err) {
           // The instance does not save without a restore that ended, so the saved snapshot is safe.
+          const failure = `Simulator snapshot restore failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`;
+          if (flags.rm) {
+            await this.client.iosInstances.delete(instance.metadata.id).then(
+              () => this.info(`${instance.metadata.id} is deleted`),
+              (e) => this.info(`Failed to delete instance: ${e}`),
+            );
+            this.error(failure);
+          }
           // It runs and bills, so name it and leave the choice to the caller.
           this.error(
-            `Simulator snapshot restore failed: ${err instanceof Error ? err.message : String(err)}\n` +
+            `${failure}\n` +
               `iOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
               `Delete it with: lim ios delete ${instance.metadata.id}`,
           );

@@ -374,4 +374,19 @@ describe('--snapshot-encryption-key', () => {
     });
     await expect(command.run()).rejects.toThrow('Delete it with: lim ios delete ios_test');
   });
+
+  test('a restore that fails with --rm deletes the instance', async () => {
+    const restore = jest.fn().mockRejectedValue(new Error('Disk snapshot request failed: 409'));
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, rm: true },
+      restore,
+    );
+    const del = jest.fn().mockResolvedValue(undefined);
+    Object.assign(command.client.iosInstances, { delete: del });
+    command.error = jest.fn((message: string) => {
+      throw new Error(message);
+    });
+    await expect(command.run()).rejects.toThrow('Simulator snapshot restore failed');
+    expect(del).toHaveBeenCalledWith('ios_test');
+  });
 });
