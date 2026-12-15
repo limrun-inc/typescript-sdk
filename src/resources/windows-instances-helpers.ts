@@ -44,6 +44,11 @@ import {
 } from './desktop-accessibility';
 import { WindowsInstances, type WindowsInstance } from './windows-instances';
 import { restoreDesktopSnapshot, type DesktopSnapshotProgress } from './desktop-snapshot';
+import {
+  desktopRecording,
+  type DesktopRecordingDestination,
+  type DesktopRecordingOptions,
+} from './desktop-recording';
 import { LimrunError } from '../core/error';
 import { type ElementTreeFrame } from '../ios-client';
 
@@ -105,6 +110,15 @@ export interface WindowsInstallAppResult {
    */
   bundleId?: string;
 }
+
+/**
+ * Options of {@link WindowsClient.startRecording}. A Windows recording has no sound, and is not
+ * persisted yet; download it or upload it at stop.
+ */
+export type WindowsRecordingOptions = Pick<DesktopRecordingOptions, 'recordingId' | 'quality'>;
+
+/** Where a stopped recording goes, besides the instance's own download URL. */
+export type WindowsRecordingDestination = DesktopRecordingDestination;
 
 /** Options of {@link WindowsClient.exec}. */
 export interface WindowsExecOptions {
@@ -418,6 +432,18 @@ export interface WindowsClient extends EnvApi {
   installApp(url: string, options?: WindowsInstallAppOptions): Promise<WindowsInstallAppResult>;
 
   /**
+   * Start recording the screen, without sound, and return the recording's ID. Up to eight
+   * recordings may be active or finishing at once.
+   */
+  startRecording(options?: WindowsRecordingOptions): Promise<string>;
+
+  /**
+   * Stop a recording, or the latest active one when `recordingId` is omitted, and return its
+   * download URL, which takes the instance token and lasts while the instance runs.
+   */
+  stopRecording(recordingId?: string, saveTo?: WindowsRecordingDestination): Promise<string>;
+
+  /**
    * Trust a PEM-encoded CA certificate machine-wide in the guest, for example the CA of an
    * intercepting proxy you record traffic with. Resolves with the SHA-256 of its DER encoding.
    */
@@ -593,6 +619,7 @@ class WindowsInstancesHelpers extends WindowsInstances {
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.win32 }),
+      ...desktopRecording({ apiUrl, token, send }),
       ...desktopAccessibility<WindowsElementTreeNode, WindowsSelector, WindowsAxAction, WindowsAxWindowState>(
         send,
       ).methods,

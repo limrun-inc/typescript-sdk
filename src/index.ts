@@ -239,6 +239,8 @@ export {
   type WindowsInstalledApp,
   type WindowsInstallAppOptions,
   type WindowsInstallAppResult,
+  type WindowsRecordingOptions,
+  type WindowsRecordingDestination,
   type WindowsExecOptions,
   type WindowsExecResult,
   type WindowsRunOptions,
