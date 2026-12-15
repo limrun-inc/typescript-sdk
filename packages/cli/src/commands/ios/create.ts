@@ -276,6 +276,20 @@ export default class IosCreate extends BaseCommand {
       } catch (error) {
         this.error(error instanceof Error ? error.message : String(error));
       }
+      // Initial apps and keychains land before the simulator is ready, and the restore runs after,
+      // so it would replace them or refuse to run over them.
+      const initial = (
+        ['install', 'install-asset', 'install-url', 'keychain', 'keychain-url'] as const
+      ).filter((name) => flags[name]?.length);
+      if (initial.length) {
+        this.error(
+          `--snapshot-encryption-key cannot be combined with ${initial
+            .map((name) => `--${name}`)
+            .join(', ')}: ` +
+            'the encrypted snapshot restores after the simulator is ready. Install apps after the restore with ' +
+            'lim ios install.',
+        );
+      }
     }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
     await this.withAuth(async () => {
@@ -379,6 +393,13 @@ export default class IosCreate extends BaseCommand {
       if (snapshotRequest) {
         if (!instance.status.apiUrl) {
           this.error(`Instance ${instance.metadata.id} has no apiUrl yet, cannot restore its snapshot.`);
+        }
+        // A reused instance keeps the role it was created with, which may not grant the snapshot.
+        if (flags['reuse-if-exists']) {
+          await this.ensureInstancePermissions(
+            instance.metadata.id,
+            iosSnapshotPermissions(snapshotRequest.key),
+          );
         }
         this.info(`Restoring simulator snapshot ${snapshotRequest.key}...`);
         const snapshotClient = await Ios.createInstanceClient({
@@ -587,6 +608,7 @@ export default class IosCreate extends BaseCommand {
               { xcode: createdInstanceOutput(createdXcode, this.consoleStreamUrl(createdXcode.metadata.id)) }
             : {}),
             attach: simulatorAttachJson(instance.metadata.id, attachedXcodeId, attachResult),
+            ...(requested ? { snapshotRequest: requested } : {}),
           });
         } else {
           this.outputJson({

@@ -281,6 +281,51 @@ describe('--snapshot-encryption-key', () => {
     expect(command.info).toHaveBeenCalledWith('  Simulator snapshot myapp-main (encrypted): restored');
   });
 
+  test('initial apps and keychains fail before the instance is created', async () => {
+    const { command, create } = encrypted(
+      {
+        'snapshot-key': 'myapp-main',
+        'snapshot-encryption-key': encryptionKey,
+        'install-url': ['https://x/app.zip'],
+      },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow('cannot be combined with --install-url');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('a reused instance gets the snapshot permissions before the restore', async () => {
+    const restore = jest.fn().mockResolvedValue(restored);
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, 'reuse-if-exists': true },
+      restore,
+    );
+    const update = jest.fn().mockResolvedValue({});
+    const get = jest.fn().mockReturnValue({
+      withResponse: async () => ({
+        data: { spec: { role: { permissions: ['asset:name/fixtures/*:read'] } }, status: { state: 'ready' } },
+        response: { headers: new Headers({ etag: '"v1"' }) },
+      }),
+    });
+    Object.assign(command.client.iosInstances, { get, update });
+    await command.run();
+    expect(update).toHaveBeenCalledWith('ios_test', {
+      ifMatch: '"v1"',
+      spec: {
+        role: {
+          permissions: [
+            'asset:name/fixtures/*:read',
+            'asset:name/shared/myapp-main:read',
+            'asset:name/shared/myapp-main:create',
+            'asset:name/shared/myapp-main:upload',
+            'asset:name/shared/myapp-main:update',
+          ],
+        },
+      },
+    });
+    expect(update.mock.invocationCallOrder[0]).toBeLessThan(restore.mock.invocationCallOrder[0]);
+  });
+
   test('a malformed key fails before the instance is created', async () => {
     const { command, create } = encrypted(
       { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': Buffer.alloc(16).toString('base64') },
