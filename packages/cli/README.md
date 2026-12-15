@@ -340,6 +340,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Run](#run) — Get started with Limrun on your project or the sample app
 - [iOS](#ios) — Create, manage, and interact with iOS instances
 - [Android](#android) — Create, manage, and interact with Android instances
+- [Proxies](#proxies): Send chosen domains, or all of a Mac's traffic, through your own proxy
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
 - [Windows](#windows): Create, manage and drive Windows virtual machines
@@ -908,6 +909,77 @@ lim android connect --id android_abc123 --adb-path /usr/local/bin/adb
 
 The tunnel runs in a background process and the command returns once it is up, printing the PID; stop it with
 `kill <pid>`. Pass `--no-detach` to keep it in the foreground until Ctrl+C. While connected, you can use `adb` commands.
+
+---
+
+### Proxies
+
+Save your own forward proxy, such as a residential proxy provider's endpoint, and Android, iOS and
+macOS instances created with it reach the domains you choose from the proxy's address. Everything
+else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends.
+
+```bash
+# The password lives in a secret. No proxy command takes or prints it.
+lim secret create provider/password
+printf %s "$PROXY_PASSWORD" | lim secret write provider/password --stdin
+
+# Save a proxy for chosen domains.
+lim proxy create residential \
+  --url https://gate.example.com:7000 \
+  --username 'acct-session-{instance}' \
+  --password-secret provider/password \
+  --domain example.com --domain '*.example.org'
+
+# Keep the username in a secret too, when your provider's username is itself a key.
+lim proxy create residential --url https://gate.example.com:7000 \
+  --username-secret provider/username --domain example.com
+
+# Save a proxy for all traffic of a macOS instance.
+lim proxy create everything --url https://gate.example.com:7000 \
+  --username acct --password-secret provider/password --all-traffic
+
+# Start an instance that uses one.
+lim android create --proxy residential
+lim ios create --proxy residential
+lim macos create --proxy everything
+
+lim proxy list
+lim proxy update residential --domain example.com --domain example.net
+lim proxy update residential --password-secret provider/new-password
+lim proxy delete residential
+```
+
+- The URL must be `https`. `--domain` takes exact names and `*.` wildcards; pass `--all-traffic`
+  instead for everything.
+- Give `--username` or `--username-secret`, not both. `--username` needs `--password-secret`.
+  A provider that takes only a username needs `--username-secret` alone. Secrets are named by ID
+  or exact name, and saving a proxy needs read permission on each one.
+- `{instance}` in the username is optional. Limrun replaces it with a stable key for each
+  instance, which a provider that supports sessions uses to keep one session on one IP. Without
+  it, all instances share one session.
+- `lim proxy list` shows each proxy's address, what it carries and how many running instances use
+  it. The username is shown only to those who may change the proxy, and reads "kept in a secret"
+  when it is.
+- The proxy is fixed for an instance's whole life, and `get` shows the one it recorded. A domain
+  added with `lim proxy update` applies to instances created afterwards; a domain removed stops
+  working for running instances too. `--url` cannot move a proxy to another host: create a new
+  proxy for that.
+- An instance takes a private tunnel (`--tunnel`) or a proxy (`--proxy`), not both.
+- `--reuse-if-exists` returns only an instance on the same proxy with the same domains. A create
+  that names another proxy, or none, starts a new instance instead.
+- If the proxy is unreachable or rejects the credentials, connections it should carry fail. They
+  do not fall back to a direct connection.
+- This is not the device proxy of `lim android proxy set`, which points a running device's
+  system proxy at a host and port and takes no credentials.
+
+What `--all-traffic` covers:
+
+- macOS instances only. `lim android create` and `lim ios create` refuse such a proxy.
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
 
 ---
 

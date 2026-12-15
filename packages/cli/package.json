@@ -135,6 +135,9 @@
       "skills": {
         "description": "Install Limrun skills for AI coding agents (Claude Code, Cursor, Codex). Run `lim skills install` to set up."
       },
+      "proxy": {
+        "description": "Send chosen domains, or all of a macOS instance's traffic, through your own proxy: create, list, update, delete"
+      },
       "tunnel": {
         "description": "Manage and run private tunnels that instances name at create time: create, list, update, rotate, delete, run"
       },

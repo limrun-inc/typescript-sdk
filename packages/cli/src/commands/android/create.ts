@@ -10,6 +10,7 @@ import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseDurationSeconds } from '../../lib/duration';
+import { proxyMismatch } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { type AndroidInstanceCreateParams } from '@limrun/api/resources/android-instances';
@@ -105,6 +106,14 @@ export default class AndroidCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
+        'through for its whole life. A proxy that takes all traffic is for macOS instances only. An instance takes a private tunnel or a proxy, not both. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['tunnel'],
     }),
     'tunnel-header': Flags.string({
       description:
@@ -270,6 +279,7 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      if (flags.proxy) params.spec!.proxy = flags.proxy;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
@@ -283,6 +293,8 @@ export default class AndroidCreate extends BaseCommand {
 
       const start = Date.now();
       const instance = await this.client.androidInstances.create(params);
+      const mismatch = proxyMismatch('android', instance, flags.proxy);
+      if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 

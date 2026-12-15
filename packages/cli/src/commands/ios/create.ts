@@ -13,6 +13,7 @@ import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { formatDurationMs } from '../../lib/duration';
 import { parseDurationSeconds } from '../../lib/duration';
+import { proxyMismatch } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { Ios, type SimulatorAttachResult } from '@limrun/api';
@@ -90,6 +91,14 @@ export default class IosCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
+        'through for its whole life. A proxy that takes all traffic is for macOS instances only. An instance takes a private tunnel or a proxy, not both. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['tunnel'],
     }),
     'tunnel-header': Flags.string({
       description:
@@ -312,6 +321,7 @@ export default class IosCreate extends BaseCommand {
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags['force-bundle-id']) params.spec!.forceBundleId = flags['force-bundle-id'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      if (flags.proxy) params.spec!.proxy = flags.proxy;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
@@ -327,6 +337,8 @@ export default class IosCreate extends BaseCommand {
       const createStart = Date.now();
       const instance = await this.client.iosInstances.create(params);
       const createDurationMs = Date.now() - createStart;
+      const mismatch = proxyMismatch('ios', instance, flags.proxy);
+      if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
