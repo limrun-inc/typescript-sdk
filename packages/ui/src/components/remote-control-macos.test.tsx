@@ -519,6 +519,39 @@ it('frames a Chrome instance in the browser window its assets carry', async () =
   }
 });
 
+// Only the MacBook and the laptop have a 3D view. A Chrome window shows no switch even with a model
+// in its assets, and a control that showed a MacBook in 3D shows the window in 2D.
+it('keeps a Chrome instance in 2D, whatever view the control showed before', async () => {
+  stubContainerSize(1114, 2000);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
+  const { host, root } = await renderMacOS({ animateLid: false });
+  try {
+    const deep = host.querySelectorAll<HTMLButtonElement>('[aria-label="MacBook rendering"] button')[1]!;
+    await act(async () => deep.click());
+    await vi.waitFor(() => expect(host.querySelector('.rc-duo-hinge')).not.toBeNull());
+    const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/v1/chrome_eu_test/endpointWebSocket"
+          token="t"
+          assets={{ chrome: { frame: 'data:image/webp;base64,', screen, model: 'browser.glb' } }}
+        />,
+      ),
+    );
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    expect(host.querySelector('.rc-duo-hinge')).toBeNull();
+    expect(host.querySelector('img.rc-macbook-image')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
 // Pixel offsets from the container's center in a translate(calc(-50% + x), calc(-50% + y)).
 const offsets = (transform: string) => [...transform.matchAll(/([-\d.]+)px/g)].map((m) => Number(m[1]));
 

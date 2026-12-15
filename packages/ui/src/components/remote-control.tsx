@@ -760,12 +760,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // CSS, so without the assets' image, as in the lite entry, the others stream frameless.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
     const macbookVisible =
-      showFrame &&
-      desktop &&
-      (platform === 'macos' || (!!platformAssets?.frame && !!platformAssets.screen));
-    // A laptop or browser window has no built-in model, so it shows the 2D and 3D switch, and leaves
-    // room for it, only when the assets carry one.
-    const macbookSwitch = macbookVisible && (platform === 'macos' || !!platformAssets?.model);
+      showFrame && desktop && (platform === 'macos' || (!!platformAssets?.frame && !!platformAssets.screen));
+    // Only the MacBook and the laptop have a 3D view. A laptop has no built-in model, so it shows the
+    // 2D and 3D switch, and leaves room for it, only when the assets carry one.
+    const macbookSwitch =
+      macbookVisible && (platform === 'macos' || (platform === 'windows' && !!platformAssets?.model));
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
     const macbookImage =
@@ -774,15 +773,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       : undefined;
     const macbookImageRef = useRef<HTMLImageElement>(null);
     // The viewer picked 3D, so the 3D MacBook loads; and it is on screen, taking input. Until it is,
-    // the 2D one stays and takes input.
-    const macbook3d = macbookVisible && macbookView.mode === '3d';
-    const macbook3dShown = macbookVisible && macbookView.shown === '3d';
+    // the 2D one stays and takes input. A frame with no switch has no 3D view to show.
+    const macbook3d = macbookSwitch && macbookView.mode === '3d';
+    const macbook3dShown = macbookSwitch && macbookView.shown === '3d';
     macbook3dRef.current = macbook3dShown;
-    // A MacBook that goes away, with the frame turned off, comes back in 2D.
+    // A 3D view that goes away, with the frame turned off or a guest with no 3D view, comes back in 2D.
     const chooseMacbookView = macbookView.choose;
     useEffect(() => {
-      if (!macbookVisible) chooseMacbookView('2d');
-    }, [macbookVisible, chooseMacbookView]);
+      if (!macbookSwitch) chooseMacbookView('2d');
+    }, [macbookSwitch, chooseMacbookView]);
 
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
