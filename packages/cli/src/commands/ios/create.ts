@@ -4,7 +4,12 @@ import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
 import { xcodeSnapshotFlags, xcodeSnapshotMessage, xcodeSnapshotOptions } from '../../lib/cache-flags';
-import { parseSnapshotConfig, wantsRestore } from '../../lib/cache';
+import {
+  checkSnapshotEncryptionKey,
+  iosSnapshotPermissions,
+  parseSnapshotConfig,
+  wantsRestore,
+} from '../../lib/cache';
 import { Args, Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
@@ -16,7 +21,7 @@ import { parseDurationSeconds } from '../../lib/duration';
 import { proxyMismatch } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
-import { Ios, type SimulatorAttachResult } from '@limrun/api';
+import { Ios, type IosSnapshotRequestStatus, type SimulatorAttachResult } from '@limrun/api';
 import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instances';
 import { instanceToken } from '@limrun/api/instance-token';
 import { IOS_MODELS, IOS_OS_VERSIONS, iosDeviceSelection } from '../../lib/ios-device-selection';
@@ -41,6 +46,7 @@ export default class IosCreate extends BaseCommand {
     "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> ios create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     '<%= config.bin %> ios create --snapshot-key myapp-main',
+    '<%= config.bin %> ios create --snapshot-key myapp-main --snapshot-encryption-key "$(cat snapshot.key)"',
     "<%= config.bin %> ios create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> ios create --record --events --app-logs com.example.myapp --persist-ttl 24h',
     '<%= config.bin %> ios create --perf --persist-ttl 24h',
@@ -83,6 +89,15 @@ export default class IosCreate extends BaseCommand {
         'Simulator snapshot key to restore before the instance becomes ready and to save back to when it terminates. ' +
         'A snapshot keeps installed apps, their data, the keychain and privacy permissions. Keys are shared by your ' +
         'organization and the last save wins. Manage them with lim ios snapshot.',
+    }),
+    // No env binding: macOS, Windows and Gradle users already set LIM_SNAPSHOT_ENCRYPTION_KEY, and
+    // reading it here would switch their existing iOS snapshots to encrypted ones without a word.
+    'snapshot-encryption-key': Flags.string({
+      description:
+        'Base64 AES-256 key, 32 random bytes, that encrypts the simulator snapshot --snapshot-key saves and ' +
+        'decrypts the one it restores. Generate one with: openssl rand -base64 32. Limrun stores no copy, so a ' +
+        'lost key makes the snapshot unreadable. The key goes only to the instance, which keeps it in memory. ' +
+        'Used only with --snapshot-key.',
     }),
     'force-bundle-id': Flags.string({
       description: 'Lock the simulator to this app after it first enters the foreground',
@@ -249,6 +264,43 @@ export default class IosCreate extends BaseCommand {
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
+    // An encrypted snapshot is restored through the instance's own snapshot request, so its key
+    // stays off the spec.
+    // An empty value, such as "$(cat snapshot.key)" with no file, is refused rather than read as
+    // no key, which would save the snapshot unencrypted.
+    let snapshotRequest: { key: string; encryptionKey: string } | undefined;
+    if (flags['snapshot-encryption-key'] !== undefined) {
+      if (!flags['snapshot-key']) {
+        this.error(
+          '--snapshot-encryption-key needs --snapshot-key: it encrypts the snapshot that key names.',
+        );
+      }
+      try {
+        checkSnapshotEncryptionKey(flags['snapshot-encryption-key']);
+      } catch (error) {
+        this.error(error instanceof Error ? error.message : String(error));
+      }
+      snapshotRequest = { key: flags['snapshot-key'], encryptionKey: flags['snapshot-encryption-key'] };
+      // Reuse matches labels, not snapshots, so it can return a simulator already in use that
+      // never restored this one; the restore would then replace its state.
+      if (flags['reuse-if-exists']) {
+        this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
+      }
+      // Initial apps and keychains land before the simulator is ready, and the restore runs after,
+      // so it would replace them or refuse to run over them.
+      const initial = (
+        ['install', 'install-asset', 'install-url', 'keychain', 'keychain-url'] as const
+      ).filter((name) => flags[name]?.length);
+      if (initial.length) {
+        this.error(
+          `--snapshot-encryption-key cannot be combined with ${initial
+            .map((name) => `--${name}`)
+            .join(', ')}: ` +
+            'the encrypted snapshot restores after the simulator is ready. Install apps after the restore with ' +
+            'lim ios install.',
+        );
+      }
+    }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
     await this.withAuth(async () => {
       const attachTarget = flags.attach ? await this.resolveXcodeTarget(args.xcodeId) : undefined;
@@ -278,7 +330,12 @@ export default class IosCreate extends BaseCommand {
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
-          role: { permissions: delegatedPermissions ?? [] },
+          role: {
+            permissions: [
+              ...(delegatedPermissions ?? []),
+              ...(snapshotRequest ? iosSnapshotPermissions(snapshotRequest.key) : []),
+            ],
+          },
         },
       };
 
@@ -325,7 +382,7 @@ export default class IosCreate extends BaseCommand {
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
-      if (flags['snapshot-key']) params.spec!.deviceState = { key: flags['snapshot-key'] };
+      if (flags['snapshot-key'] && !snapshotRequest) params.spec!.snapshot = { key: flags['snapshot-key'] };
 
       const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
@@ -341,6 +398,43 @@ export default class IosCreate extends BaseCommand {
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
+
+      let requested: IosSnapshotRequestStatus | undefined;
+      if (snapshotRequest) {
+        this.info(`Restoring simulator snapshot ${snapshotRequest.key}...`);
+        let snapshotClient: Awaited<ReturnType<typeof Ios.createInstanceClient>> | undefined;
+        try {
+          if (!instance.status.apiUrl) {
+            throw new Error('the instance has no apiUrl yet');
+          }
+          snapshotClient = await Ios.createInstanceClient({
+            apiUrl: instance.status.apiUrl,
+            token: instanceToken(instance),
+            logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
+          });
+          requested = await snapshotClient.restoreSnapshot(snapshotRequest);
+        } catch (err) {
+          // The instance does not save without a restore that ended, so the saved snapshot is safe.
+          const failure = `Simulator snapshot restore failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`;
+          if (flags.rm) {
+            await this.client.iosInstances.delete(instance.metadata.id).then(
+              () => this.info(`${instance.metadata.id} is deleted`),
+              (e) => this.info(`Failed to delete instance: ${e}`),
+            );
+            this.error(failure);
+          }
+          // It runs and bills, so name it and leave the choice to the caller.
+          this.error(
+            `${failure}\n` +
+              `iOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+              `Delete it with: lim ios delete ${instance.metadata.id}`,
+          );
+        } finally {
+          snapshotClient?.disconnect();
+        }
+      }
 
       if (wantsCaptures) {
         if (!instance.status.apiUrl) {
@@ -472,12 +566,27 @@ export default class IosCreate extends BaseCommand {
       this.info(`  Console URL: ${consoleUrl}`);
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
-      const deviceState = instance.status.deviceState;
-      if (flags['snapshot-key'] && deviceState) {
-        const restore = deviceState.restore;
+      const snapshot = instance.status.snapshot;
+      if (snapshotRequest && requested) {
+        const restore = requested.restore;
+        const phase = restore.phase === 'skipped' ? 'empty' : restore.phase;
+        const detail = restore.message ? `: ${restore.message}` : '';
+        this.info(`  Simulator snapshot ${snapshotRequest.key} (encrypted): ${phase}${detail}`);
+        if (restore.phase === 'failed') {
+          this.warn(
+            'Saving is disabled for this instance, so the previous snapshot stays when it terminates.' +
+              (restore.reason === 'key_mismatch' || restore.reason === 'key_missing' ?
+                ' Check --snapshot-encryption-key: it does not open the saved snapshot.'
+              : ''),
+          );
+        } else {
+          this.info('  The snapshot is saved, encrypted, when the instance terminates.');
+        }
+      } else if (flags['snapshot-key'] && snapshot) {
+        const restore = snapshot.restore;
         const detail = restore.message ? `: ${restore.message}` : '';
         this.info(`  Simulator snapshot ${flags['snapshot-key']}: ${restore.phase}${detail}`);
-        if (deviceState.save.phase === 'disabled') {
+        if (snapshot.save.phase === 'disabled') {
           this.warn(
             'Saving is disabled for this instance, so the previous snapshot stays when it terminates.',
           );
@@ -513,9 +622,13 @@ export default class IosCreate extends BaseCommand {
               { xcode: createdInstanceOutput(createdXcode, this.consoleStreamUrl(createdXcode.metadata.id)) }
             : {}),
             attach: simulatorAttachJson(instance.metadata.id, attachedXcodeId, attachResult),
+            ...(requested ? { snapshotRequest: requested } : {}),
           });
         } else {
-          this.outputJson(createdInstanceOutput(instance, consoleUrl));
+          this.outputJson({
+            ...createdInstanceOutput(instance, consoleUrl),
+            ...(requested ? { snapshotRequest: requested } : {}),
+          });
         }
       } else if (this.isQuietEnabled()) {
         this.output(instance.metadata.id);

@@ -18,6 +18,14 @@ import { runXctestStream, type IosXctestEvent, type RunXctestRequest } from './i
 export type { IosXctestEvent, RunXctestRequest } from './internal/xctest-run';
 import { prepareAppBundlePath, watchAppArchive } from './app-archive';
 import { downloadFileToLocalPath } from './internal/download-file';
+import { followDaemonSnapshot } from './internal/daemon-snapshot';
+import {
+  isIosRequestRestoreTerminal,
+  IosSnapshotRequestUnavailableError,
+  IosSnapshotTimeoutError,
+  type IosSnapshotRequestStatus,
+  type IosSnapshotRestoreOptions,
+} from './ios-snapshot';
 import { sleep } from './internal/utils/sleep';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { pullQuery, pullTarget, pullToLocalPath, type PullResult } from './internal/file-transfer';
@@ -997,6 +1005,9 @@ export type IosMicrophoneStatus = {
   filePath?: string;
 };
 
+/** A requested restore waits past the simulator's own bound on a download before giving up. */
+const SNAPSHOT_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
+
 /**
  * A client for interacting with a Limrun iOS instance
  */
@@ -1935,6 +1946,16 @@ export type InstanceClient = {
   deviceInfo: DeviceInfo;
   /** Fetch current device info without reading the accessibility tree; refreshes deviceInfo. */
   getDeviceInfo: () => Promise<DeviceInfo>;
+
+  /**
+   * Give the simulator its snapshot key and encryption key, restore, and resolve with the
+   * restore's final state. Create the instance without `spec.snapshot` and call this before
+   * changing anything on the simulator. Asking again with the same key answers with the restore
+   * that already ran; another key is refused with HTTP 409. A restore that failed for its
+   * encryption key may be retried with another one. The status is read from the simulator itself,
+   * because these keys never reach the instance's spec.
+   */
+  restoreSnapshot: (options: IosSnapshotRestoreOptions) => Promise<IosSnapshotRequestStatus>;
 };
 
 /**
@@ -3585,6 +3606,34 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return sendRequest<DeviceInfo>('deviceInfo');
     };
 
+    const restoreSnapshot = async ({
+      onUpdate,
+      timeoutMs = SNAPSHOT_RESTORE_TIMEOUT_MS,
+      key,
+      encryptionKey,
+    }: IosSnapshotRestoreOptions): Promise<IosSnapshotRequestStatus> => {
+      let reported = '';
+      return followDaemonSnapshot<IosSnapshotRequestStatus>({
+        apiUrl: options.apiUrl,
+        token: options.token,
+        request: {
+          ...(key !== undefined && { key }),
+          ...(encryptionKey !== undefined && { encryptionKey }),
+        },
+        timeoutMs,
+        onStatus: (status) => {
+          const seen = `${status.restore.phase}/${status.restore.reason ?? ''}`;
+          if (seen !== reported) {
+            reported = seen;
+            onUpdate?.(status);
+          }
+          return isIosRequestRestoreTerminal(status.restore.phase);
+        },
+        unavailableError: () => new IosSnapshotRequestUnavailableError(),
+        timeoutError: (last) => new IosSnapshotTimeoutError(timeoutMs, last),
+      });
+    };
+
     const getDeviceInfo = async (): Promise<DeviceInfo> => {
       return Object.assign(cachedDeviceInfo, await fetchDeviceInfo());
     };
@@ -4194,6 +4243,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       lsof,
       deviceInfo: cachedDeviceInfo,
       getDeviceInfo,
+      restoreSnapshot,
     };
   }
 }
