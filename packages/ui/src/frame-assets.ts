@@ -21,6 +21,8 @@ import macbookFrame from './assets/macbook_pro_frame.webp';
 // (https://sketchfab.com/3d-models/laptop-f40e8dab87e34b1194d0a183f337961c), recoloured and without
 // its textures.
 import laptopFrame from './assets/laptop_frame.webp';
+// Drawn by scripts/draw-browser-frame.swift.
+import browserFrame from './assets/browser_window_frame.webp';
 
 export const defaultRemoteControlAssets: RemoteControlAssets = {
   ios: {
@@ -51,5 +53,10 @@ export const defaultRemoteControlAssets: RemoteControlAssets = {
     // The render's screen opening, which render-laptop-frame.ts reports.
     screen: { left: 0.020979, top: 0.044977, width: 0.957362, height: 0.838233 },
     model: () => import('./laptop-model').then((module) => module.default),
+  },
+  chrome: {
+    frame: browserFrame,
+    // The drawing's screen opening, which draw-browser-frame.swift reports.
+    screen: { left: 0.001558, top: 0.045238, width: 0.996885, height: 0.952381 },
   },
 };

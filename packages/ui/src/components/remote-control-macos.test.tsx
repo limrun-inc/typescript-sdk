@@ -473,6 +473,85 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
   }
 });
 
+// The default entry's assets carry a browser window for Chrome, which takes the laptop's layout.
+// With no model there is no 3D view, so no switch either.
+it('frames a Chrome instance in the browser window its assets carry', async () => {
+  stubContainerSize(1000, 2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+  const assets = { chrome: { frame: 'data:image/webp;base64,', screen } };
+  const url = 'wss://example.com/v1/chrome_eu_test/endpointWebSocket';
+  await act(async () => root.render(<RemoteControl url={url} token="t" assets={assets} />));
+  try {
+    const image = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    expect(image).not.toBeNull();
+    await act(async () => image.dispatchEvent(new Event('load')));
+    const video = host.querySelector('video')!;
+    expect(video.classList).not.toContain('rc-video-frameless');
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    // With no switch above it, the window sits centered, and the stream fills its opening.
+    expect(image.style.width).toBe('1000px');
+    expect(image.style.transform).toBe('');
+    expect(video.style.width).toBe('500px');
+    // showFrame={false} streams it bare.
+    await act(async () =>
+      root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />),
+    );
+    expect(host.querySelector('img.rc-macbook-image')).toBeNull();
+    expect(host.querySelector('video')!.classList).toContain('rc-video-frameless');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+// Only the MacBook and the laptop have a 3D view. A Chrome window shows no switch even with a model
+// in its assets, and a control that showed a MacBook in 3D shows the window in 2D.
+it('keeps a Chrome instance in 2D, whatever view the control showed before', async () => {
+  stubContainerSize(1114, 2000);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
+  const { host, root } = await renderMacOS({ animateLid: false });
+  try {
+    const deep = host.querySelectorAll<HTMLButtonElement>('[aria-label="MacBook rendering"] button')[1]!;
+    await act(async () => deep.click());
+    await vi.waitFor(() => expect(host.querySelector('.rc-duo-hinge')).not.toBeNull());
+    const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/v1/chrome_eu_test/endpointWebSocket"
+          token="t"
+          assets={{ chrome: { frame: 'data:image/webp;base64,', screen, model: 'browser.glb' } }}
+        />,
+      ),
+    );
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    expect(host.querySelector('.rc-duo-hinge')).toBeNull();
+    expect(host.querySelector('img.rc-macbook-image')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
 // Pixel offsets from the container's center in a translate(calc(-50% + x), calc(-50% + y)).
 const offsets = (transform: string) => [...transform.matchAll(/([-\d.]+)px/g)].map((m) => Number(m[1]));
 
@@ -726,7 +805,8 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
 });
 
 // Windows and Chrome instances speak the macOS input protocol, so their URLs get the desktop
-// pointer and Mac key codes, with no MacBook around their screens.
+// pointer and Mac key codes. Without a frame image in the assets, as in the lite entry, they get no
+// MacBook around their screens.
 it.each([
   ['Windows', 'windows'],
   ['Chrome', 'chrome'],

@@ -404,9 +404,9 @@ export type RemoteControlPlatformAssets = {
   /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
   modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
   /**
-   * Where a macOS or Windows frame image's screen opening sits, as fractions of the image's width
-   * and height from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in
-   * CSS and Windows streams frameless. `notch`
+   * Where a desktop frame image's screen opening sits, as fractions of the image's width and height
+   * from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in CSS and
+   * Windows and Chrome stream frameless. `notch`
    * is the share of the opening's height a notch takes at its top: the stream then starts at the
    * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
    * MacBook.
@@ -488,10 +488,10 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   },
   // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
   // display has; see MACBOOK below. A Windows virtual machine's laptop takes the same layout when the
-  // assets carry its image, and streams without a frame otherwise.
+  // assets carry its image, and streams without a frame otherwise. So does a Chrome instance's
+  // browser window.
   macos: desktopConfig,
   windows: desktopConfig,
-  // A Chrome instance is a browser window with no device around it, so it has no frame.
   chrome: desktopConfig,
 };
 
@@ -755,17 +755,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
-    // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
-    // image, as in the lite entry, it streams frameless. Chrome always does.
+    // A desktop guest has no phone frame: macOS has a MacBook, Windows a laptop and Chrome a browser
+    // window, laid out around their own screen openings below. Only the MacBook is also drawn in
+    // CSS, so without the assets' image, as in the lite entry, the others stream frameless.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
     const macbookVisible =
-      showFrame &&
-      (platform === 'macos' ||
-        (platform === 'windows' && !!platformAssets?.frame && !!platformAssets.screen));
-    // A Windows laptop has no built-in model, so it shows the 2D and 3D switch, and leaves room for
-    // it, only when the assets carry one.
-    const macbookSwitch = macbookVisible && (platform === 'macos' || !!platformAssets?.model);
+      showFrame && desktop && (platform === 'macos' || (!!platformAssets?.frame && !!platformAssets.screen));
+    // Only the MacBook and the laptop have a 3D view. A laptop has no built-in model, so it shows the
+    // 2D and 3D switch, and leaves room for it, only when the assets carry one.
+    const macbookSwitch =
+      macbookVisible && (platform === 'macos' || (platform === 'windows' && !!platformAssets?.model));
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
     const macbookImage =
@@ -774,15 +773,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       : undefined;
     const macbookImageRef = useRef<HTMLImageElement>(null);
     // The viewer picked 3D, so the 3D MacBook loads; and it is on screen, taking input. Until it is,
-    // the 2D one stays and takes input.
-    const macbook3d = macbookVisible && macbookView.mode === '3d';
-    const macbook3dShown = macbookVisible && macbookView.shown === '3d';
+    // the 2D one stays and takes input. A frame with no switch has no 3D view to show.
+    const macbook3d = macbookSwitch && macbookView.mode === '3d';
+    const macbook3dShown = macbookSwitch && macbookView.shown === '3d';
     macbook3dRef.current = macbook3dShown;
-    // A MacBook that goes away, with the frame turned off, comes back in 2D.
+    // A 3D view that goes away, with the frame turned off or a guest with no 3D view, comes back in 2D.
     const chooseMacbookView = macbookView.choose;
     useEffect(() => {
-      if (!macbookVisible) chooseMacbookView('2d');
-    }, [macbookVisible, chooseMacbookView]);
+      if (!macbookSwitch) chooseMacbookView('2d');
+    }, [macbookSwitch, chooseMacbookView]);
 
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
