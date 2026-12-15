@@ -12,7 +12,7 @@ test('detects a macOS instance by its ID prefix', () => {
 
 // An instance kind the detection does not know falls back to iOS and gets touch input, which a
 // desktop guest ignores.
-test.each(['macos', 'windows', 'linuxchrome'] as const)(
+test.each(['macos', 'windows', 'chrome'] as const)(
   'detects a %s instance by its ID prefix as a desktop guest',
   (kind) => {
     const platform = detectPlatform(`wss://node.example/v1/${kind}_eu_01h/endpointWebSocket`);

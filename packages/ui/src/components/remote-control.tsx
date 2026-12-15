@@ -491,8 +491,8 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   // assets carry its image, and streams without a frame otherwise.
   macos: desktopConfig,
   windows: desktopConfig,
-  // A Linux Chrome instance is a browser window with no device around it, so it has no frame.
-  linuxchrome: desktopConfig,
+  // A Chrome instance is a browser window with no device around it, so it has no frame.
+  chrome: desktopConfig,
 };
 
 // The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
@@ -757,7 +757,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // whatever showFrame says.
     // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
     // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
-    // image, as in the lite entry, it streams frameless. Linux Chrome always does.
+    // image, as in the lite entry, it streams frameless. Chrome always does.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
     const macbookVisible =
       showFrame &&
@@ -1859,9 +1859,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
 
       // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
       // some browsers let the page write the viewer's clipboard only inside this key press. Only a
-      // Linux Chrome instance reports its clipboard.
+      // Chrome instance reports its clipboard.
       if (
-        platform === 'linuxchrome' &&
+        platform === 'chrome' &&
         event.type === 'keydown' &&
         !event.repeat &&
         (event.code === 'KeyC' || event.code === 'KeyX') &&
