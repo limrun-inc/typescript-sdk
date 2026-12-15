@@ -1,6 +1,12 @@
 import { Parser } from '@oclif/core';
+import { Ios } from '@limrun/api';
 import IosCreate from './create';
 import { iosDeviceSelection } from '../../lib/ios-device-selection';
+
+jest.mock('@limrun/api', () => {
+  const actual = jest.requireActual('@limrun/api');
+  return { ...actual, Ios: { ...actual.Ios, createInstanceClient: jest.fn() } };
+});
 
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
@@ -233,4 +239,153 @@ test('--proxy fails when a reused instance does not use that proxy', async () =>
 test('--proxy and --tunnel cannot be combined', async () => {
   const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], { flags: IosCreate.flags });
   await expect(parse).rejects.toThrow(/cannot also be provided/);
+});
+
+describe('--snapshot-encryption-key', () => {
+  const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+  const restored = { restore: { phase: 'restored', key: 'myapp-main' }, save: { phase: 'idle' } };
+
+  function encrypted(flags: Record<string, unknown>, restore: jest.Mock) {
+    const env = setup(flags);
+    env.create.mockResolvedValue({
+      metadata: { id: 'ios_test' },
+      spec: { region: 'eu-north1' },
+      status: { state: 'ready', apiUrl: 'https://instance.example.test/ios/api', token: 'instance-token' },
+    });
+    (Ios.createInstanceClient as jest.Mock).mockResolvedValue({
+      restoreSnapshot: restore,
+      disconnect: jest.fn(),
+    });
+    return env;
+  }
+
+  afterEach(() => (Ios.createInstanceClient as jest.Mock).mockReset());
+
+  test('sends the key to the simulator, never the spec, and grants the snapshot asset', async () => {
+    const restore = jest.fn().mockResolvedValue(restored);
+    const { command, create } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey },
+      restore,
+    );
+    await command.run();
+    const params = create.mock.calls[0][0];
+    expect(params.spec).not.toHaveProperty('snapshot');
+    expect(JSON.stringify(params)).not.toContain(encryptionKey);
+    expect(params.spec.role.permissions).toEqual([
+      'asset:name/shared/myapp-main:read',
+      'asset:name/shared/myapp-main:create',
+      'asset:name/shared/myapp-main:upload',
+      'asset:name/shared/myapp-main:update',
+    ]);
+    expect(restore).toHaveBeenCalledWith({ key: 'myapp-main', encryptionKey });
+    expect(command.info).toHaveBeenCalledWith('  Simulator snapshot myapp-main (encrypted): restored');
+  });
+
+  test('initial apps and keychains fail before the instance is created', async () => {
+    const { command, create } = encrypted(
+      {
+        'snapshot-key': 'myapp-main',
+        'snapshot-encryption-key': encryptionKey,
+        'install-url': ['https://x/app.zip'],
+      },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow('cannot be combined with --install-url');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('--reuse-if-exists fails before the instance is created', async () => {
+    const { command, create } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, 'reuse-if-exists': true },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow('cannot be combined with --reuse-if-exists');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('an empty key fails before the instance is created', async () => {
+    const { command, create } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': '' },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow('--snapshot-encryption-key');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('a malformed key fails before the instance is created', async () => {
+    const { command, create } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': Buffer.alloc(16).toString('base64') },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow(
+      '--snapshot-encryption-key must be 32 bytes in standard base64',
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('without --snapshot-key the key fails before the instance is created', async () => {
+    const { command, create } = encrypted({ 'snapshot-encryption-key': encryptionKey }, jest.fn());
+    await expect(command.run()).rejects.toThrow('--snapshot-encryption-key needs --snapshot-key');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('a wrong key warns that the earlier snapshot is kept', async () => {
+    const restore = jest.fn().mockResolvedValue({
+      restore: {
+        phase: 'failed',
+        reason: 'key_mismatch',
+        message: 'the encryption key does not open the snapshot',
+      },
+      save: { phase: 'idle' },
+    });
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey },
+      restore,
+    );
+    command.warn = jest.fn();
+    await command.run();
+    expect(command.warn).toHaveBeenCalledWith(expect.stringContaining('Check --snapshot-encryption-key'));
+  });
+
+  test('a restore that fails names the running instance', async () => {
+    const restore = jest.fn().mockRejectedValue(new Error('Disk snapshot request failed: 409'));
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey },
+      restore,
+    );
+    command.error = jest.fn((message: string) => {
+      throw new Error(message);
+    });
+    await expect(command.run()).rejects.toThrow('Delete it with: lim ios delete ios_test');
+  });
+
+  test('a restore that cannot start with --rm deletes the instance', async () => {
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, rm: true },
+      jest.fn(),
+    );
+    (Ios.createInstanceClient as jest.Mock).mockRejectedValue(new Error('connect ECONNREFUSED'));
+    const del = jest.fn().mockResolvedValue(undefined);
+    Object.assign(command.client.iosInstances, { delete: del });
+    command.error = jest.fn((message: string) => {
+      throw new Error(message);
+    });
+    await expect(command.run()).rejects.toThrow('Simulator snapshot restore failed: connect ECONNREFUSED');
+    expect(del).toHaveBeenCalledWith('ios_test');
+  });
+
+  test('a restore that fails with --rm deletes the instance', async () => {
+    const restore = jest.fn().mockRejectedValue(new Error('Disk snapshot request failed: 409'));
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, rm: true },
+      restore,
+    );
+    const del = jest.fn().mockResolvedValue(undefined);
+    Object.assign(command.client.iosInstances, { delete: del });
+    command.error = jest.fn((message: string) => {
+      throw new Error(message);
+    });
+    await expect(command.run()).rejects.toThrow('Simulator snapshot restore failed');
+    expect(del).toHaveBeenCalledWith('ios_test');
+  });
 });
