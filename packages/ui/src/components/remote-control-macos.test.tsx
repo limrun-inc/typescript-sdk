@@ -473,6 +473,52 @@ it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3
   }
 });
 
+// The default entry's assets carry a browser window for Chrome, which takes the laptop's layout.
+// With no model there is no 3D view, so no switch either.
+it('frames a Chrome instance in the browser window its assets carry', async () => {
+  stubContainerSize(1000, 2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+  const assets = { chrome: { frame: 'data:image/webp;base64,', screen } };
+  const url = 'wss://example.com/v1/chrome_eu_test/endpointWebSocket';
+  await act(async () => root.render(<RemoteControl url={url} token="t" assets={assets} />));
+  try {
+    const image = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    expect(image).not.toBeNull();
+    await act(async () => image.dispatchEvent(new Event('load')));
+    const video = host.querySelector('video')!;
+    expect(video.classList).not.toContain('rc-video-frameless');
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    // With no switch above it, the window sits centered, and the stream fills its opening.
+    expect(image.style.width).toBe('1000px');
+    expect(image.style.transform).toBe('');
+    expect(video.style.width).toBe('500px');
+    // showFrame={false} streams it bare.
+    await act(async () =>
+      root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />),
+    );
+    expect(host.querySelector('img.rc-macbook-image')).toBeNull();
+    expect(host.querySelector('video')!.classList).toContain('rc-video-frameless');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
 // Pixel offsets from the container's center in a translate(calc(-50% + x), calc(-50% + y)).
 const offsets = (transform: string) => [...transform.matchAll(/([-\d.]+)px/g)].map((m) => Number(m[1]));
 
@@ -726,23 +772,21 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
 });
 
 // Windows and Chrome instances speak the macOS input protocol, so their URLs get the desktop
-// pointer and Mac key codes. Windows has no laptop without the assets' image, and Chrome's browser
-// window goes with showFrame.
+// pointer and Mac key codes. Without a frame image in the assets, as in the lite entry, they get no
+// MacBook around their screens.
 it.each([
-  ['Windows', 'windows', true],
-  ['Chrome', 'chrome', false],
-])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind, showFrame) => {
+  ['Windows', 'windows'],
+  ['Chrome', 'chrome'],
+])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind) => {
   vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
   vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
   const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
   const { host, root, video } = await renderInstance(
     `wss://example.com/v1/${kind}_eu_test/endpointWebSocket`,
-    { showFrame },
   );
   try {
     expect(host.querySelector('.rc-macbook')).toBeNull();
-    expect(host.querySelector('.rc-browser')).toBeNull();
     expect(video.classList).toContain('rc-video-frameless');
     expect(video.classList).toContain('rc-video-loading-desktop');
 
@@ -802,47 +846,6 @@ it("keeps the page's pointer over a macOS guest's screen", async () => {
       CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
     );
     expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    vi.restoreAllMocks();
-  }
-});
-
-it('draws a window around a Chrome instance, fitted to the container', async () => {
-  stubContainerSize(1002, 2000);
-  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
-  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
-  const { host, root, video } = await renderInstance('wss://example.com/v1/chrome_eu_test/endpointWebSocket');
-  try {
-    await act(async () => video.dispatchEvent(new Event('loadedmetadata')));
-    const window = host.querySelector<HTMLElement>('.rc-browser')!;
-    // A 1-pixel border on each side leaves 1000 pixels for the browser, below the title bar.
-    expect(video.style.width).toBe('1000px');
-    expect(video.style.height).toBe('625px');
-    expect(window.style.width).toBe('1002px');
-    expect(window.style.height).toBe('654px');
-    // The browser sits below the 28-pixel title bar: half of it, less half the bottom border, off center.
-    expect(video.style.transform).toBe('translate(-50%, calc(-50% + 13.5px))');
-    expect(video.classList).not.toContain('rc-video-frameless');
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    vi.restoreAllMocks();
-  }
-});
-
-it("fits a Chrome instance's window to a short container by its height", async () => {
-  stubContainerSize(2000, 529);
-  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
-  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
-  const { host, root, video } = await renderInstance('wss://example.com/v1/chrome_eu_test/endpointWebSocket');
-  try {
-    await act(async () => video.dispatchEvent(new Event('loadedmetadata')));
-    // 529 pixels less the title bar and the bottom border leave a 500-pixel browser, 800 wide.
-    expect(video.style.height).toBe('500px');
-    expect(video.style.width).toBe('800px');
-    expect(host.querySelector<HTMLElement>('.rc-browser')!.style.height).toBe('529px');
   } finally {
     await act(async () => root.unmount());
     host.remove();

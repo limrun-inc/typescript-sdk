@@ -404,9 +404,9 @@ export type RemoteControlPlatformAssets = {
   /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
   modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
   /**
-   * Where a macOS or Windows frame image's screen opening sits, as fractions of the image's width
-   * and height from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in
-   * CSS and Windows streams frameless. `notch`
+   * Where a desktop frame image's screen opening sits, as fractions of the image's width and height
+   * from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in CSS and
+   * Windows and Chrome stream frameless. `notch`
    * is the share of the opening's height a notch takes at its top: the stream then starts at the
    * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
    * MacBook.
@@ -488,10 +488,10 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   },
   // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
   // display has; see MACBOOK below. A Windows virtual machine's laptop takes the same layout when the
-  // assets carry its image, and streams without a frame otherwise.
+  // assets carry its image, and streams without a frame otherwise. So does a Chrome instance's
+  // browser window.
   macos: desktopConfig,
   windows: desktopConfig,
-  // A Chrome instance is a browser, framed by a browser window drawn in CSS; see BROWSER below.
   chrome: desktopConfig,
 };
 
@@ -524,11 +524,6 @@ const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
 const MACBOOK_PLACEHOLDER_ASPECT = 16 / 10;
 // Room above the MacBook for its 2D and 3D switch, which would otherwise cover the guest's menu bar.
 const MACBOOK_TOOLBAR_SPACE = 44;
-
-// A window around a Chrome instance's stream, in pixels: its title bar above the browser and its
-// border on the other sides. The stream already shows Chrome's tabs and address bar, so the title
-// bar only carries the window's buttons. The lengths must match .rc-browser in remote-control.css.
-const BROWSER = { titleBar: 28, border: 1, radius: 10 };
 
 // The tablet artwork has a 1600 × 2560 screen opening in an 1837 × 2798 frame.
 // Phone insets enlarge the video behind its wider bezel and hide the screen edges.
@@ -638,7 +633,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [videoStyle, setVideoStyle] = useState<React.CSSProperties>({});
     const [homeButtonStyle, setHomeButtonStyle] = useState<React.CSSProperties | null>(null);
     const [macbookStyle, setMacbookStyle] = useState<React.CSSProperties | null>(null);
-    const [browserStyle, setBrowserStyle] = useState<React.CSSProperties | null>(null);
     // The black glass of the 2D MacBook's screen, behind the stream, where a stream of another shape
     // leaves bars.
     const [macbookScreenStyle, setMacbookScreenStyle] = useState<React.CSSProperties | null>(null);
@@ -761,17 +755,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
-    // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
-    // image, as in the lite entry, it streams frameless. Chrome has a browser window, drawn in CSS.
+    // A desktop guest has no phone frame: macOS has a MacBook, Windows a laptop and Chrome a browser
+    // window, laid out around their own screen openings below. Only the MacBook is also drawn in
+    // CSS, so without the assets' image, as in the lite entry, the others stream frameless.
     const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
-    const browserVisible = showFrame && platform === 'chrome';
     const macbookVisible =
       showFrame &&
-      (platform === 'macos' ||
-        (platform === 'windows' && !!platformAssets?.frame && !!platformAssets.screen));
-    // A Windows laptop has no built-in model, so it shows the 2D and 3D switch, and leaves room for
-    // it, only when the assets carry one.
+      desktop &&
+      (platform === 'macos' || (!!platformAssets?.frame && !!platformAssets.screen));
+    // A laptop or browser window has no built-in model, so it shows the 2D and 3D switch, and leaves
+    // room for it, only when the assets carry one.
     const macbookSwitch = macbookVisible && (platform === 'macos' || !!platformAssets?.model);
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
@@ -2237,8 +2230,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         setHomeButtonStyle((current) => (current && next && sameStyle(current, next) ? current : next));
       const updateMacbookStyle = (next: React.CSSProperties | null) =>
         setMacbookStyle((current) => (current && next && sameStyle(current, next) ? current : next));
-      const updateBrowserStyle = (next: React.CSSProperties | null) =>
-        setBrowserStyle((current) => (current && next && sameStyle(current, next) ? current : next));
 
       const updateVideoPosition = () => {
         const hasVideoSize = video.videoWidth > 0 && video.videoHeight > 0;
@@ -2338,34 +2329,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           return;
         }
         updateMacbookStyle(null);
-        // The window takes the stream's shape, so the largest stream whose window fits the container
-        // sets both sizes. The stream sits below the title bar, off the window's center.
-        if (browserVisible && container) {
-          const aspect = size ? size.width / size.height : MACBOOK_PLACEHOLDER_ASPECT;
-          const { titleBar, border, radius } = BROWSER;
-          const roomWidth = container.clientWidth - 2 * border;
-          const roomHeight = container.clientHeight - titleBar - border;
-          // A container whose height follows its content puts no limit on the height.
-          const browserWidth = container.clientHeight > 0 ? Math.min(roomWidth, roomHeight * aspect) : roomWidth;
-          if (browserWidth <= 0) return;
-          const browserHeight = browserWidth / aspect;
-          const inner = `${radius - border}px`;
-          updateVideoStyle({
-            aspectRatio: `${aspect}`,
-            width: `${browserWidth}px`,
-            height: `${browserHeight}px`,
-            borderRadius: `0 0 ${inner} ${inner}`,
-            transform: `translate(-50%, calc(-50% + ${(titleBar - border) / 2}px))`,
-          });
-          updateBrowserStyle({
-            width: `${browserWidth + 2 * border}px`,
-            height: `${browserHeight + titleBar + border}px`,
-          });
-          updateHomeButtonStyle(null);
-          recomputeOverlayGeometry();
-          return;
-        }
-        updateBrowserStyle(null);
 
         // If no frame, just refresh overlay geometry; no inset/letterbox math
         // is needed since the video element is its own size.
@@ -2476,7 +2439,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       macbookVisible,
       macbookSwitch,
       macbookImage?.src,
-      browserVisible,
       macbook3dShown,
       url,
       deviceModel,
@@ -2634,15 +2596,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             draggable={false}
           />
         )}
-        {browserVisible && browserStyle && (
-          <div className="rc-browser" style={browserStyle} aria-hidden="true">
-            <div className="rc-browser-title-bar">
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
-        )}
         {macbookVisible && !macbookImage && macbookStyle && !macbook3dShown && (
           <div className="rc-macbook" style={macbookStyle} aria-hidden="true">
             <div className="rc-macbook-lid">
@@ -2681,7 +2634,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           ref={videoRef}
           className={[
             'rc-video',
-            !frameVisible && !macbookVisible && !browserVisible && 'rc-video-frameless',
+            !frameVisible && !macbookVisible && 'rc-video-frameless',
             !videoLoaded && (desktop ? 'rc-video-loading-desktop' : 'rc-video-loading'),
           ]
             .filter(Boolean)
