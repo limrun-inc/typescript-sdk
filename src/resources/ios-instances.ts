@@ -4,7 +4,12 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
-import type { IosInstanceSnapshot, IosSnapshotConfig } from '../ios-snapshot';
+import type {
+  IosInstanceSnapshot,
+  IosSnapshotConfig,
+  IosSnapshotRestoreStatus,
+  IosSnapshotSaveStatus,
+} from '../ios-snapshot';
 
 export class IosInstances extends APIResource {
   /**
@@ -213,6 +218,13 @@ export namespace IosInstance {
   export namespace Status {
     /** @deprecated Use IosInstanceSnapshot instead. */
     export type DeviceState = IosInstanceSnapshot;
+
+    export namespace DeviceState {
+      /** @deprecated Use IosSnapshotRestoreStatus instead. */
+      export type Restore = IosSnapshotRestoreStatus;
+      /** @deprecated Use IosSnapshotSaveStatus instead. */
+      export type Save = IosSnapshotSaveStatus;
+    }
   }
 }
 
