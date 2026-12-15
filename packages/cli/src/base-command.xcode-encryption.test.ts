@@ -153,6 +153,13 @@ test.each([
   expect(cmd.remove).toHaveBeenCalledTimes(deletes);
 });
 
+test('a reused sandbox that refuses the key for another reason is kept', async () => {
+  const cmd = command([], {});
+  cmd.restoreSnapshot.mockRejectedValue(new Error('connection reset'));
+  await expect(cmd.send(true)).rejects.toThrow('connection reset');
+  expect(cmd.remove).not.toHaveBeenCalled();
+});
+
 test('a wrong key warns that the sandbox saves nothing', async () => {
   const cmd = command(['--snapshot-encryption-key', encryptionKey], {
     'snapshot-encryption-key': encryptionKey,
