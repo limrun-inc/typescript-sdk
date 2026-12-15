@@ -115,3 +115,25 @@ export async function findProxy(client: Limrun, organizationId: string, name: st
   if (!proxy) throw new Error(`Proxy ${name} does not exist.`);
   return proxy;
 }
+
+/**
+ * Why an instance that create returned is not on the proxy the caller named, or on one when the
+ * caller named none; undefined when it is as asked. The API reuses only an instance on the same
+ * proxy with the same domains, so this fails loudly should a reused instance ever differ: its
+ * traffic would leave somewhere the caller did not choose.
+ */
+export function proxyMismatch(
+  platform: 'android' | 'ios' | 'macos',
+  instance: { metadata: { id: string }; spec?: { proxy?: { name: string } } },
+  wanted: string | undefined,
+): string | undefined {
+  const recorded = instance.spec?.proxy?.name;
+  if (recorded === wanted) return undefined;
+  const id = instance.metadata.id;
+  return (
+    `Instance ${id} uses ${recorded ? `proxy ${recorded}` : 'no proxy'}, ` +
+    `${wanted ? `not ${wanted}` : 'and none was asked for'}. ` +
+    'An instance keeps the proxy it was created with.\n' +
+    `Delete it with: lim ${platform} delete ${id}`
+  );
+}

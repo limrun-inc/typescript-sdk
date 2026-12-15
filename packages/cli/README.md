@@ -965,6 +965,8 @@ lim proxy delete residential
   working for running instances too. `--url` cannot move a proxy to another host: create a new
   proxy for that.
 - An instance takes a private tunnel (`--tunnel`) or a proxy (`--proxy`), not both.
+- `--reuse-if-exists` returns only an instance on the same proxy with the same domains. A create
+  that names another proxy, or none, starts a new instance instead.
 - If the proxy is unreachable or rejects the credentials, connections it should carry fail. They
   do not fall back to a direct connection.
 - This is not the device proxy of `lim android proxy set`, which points a running device's

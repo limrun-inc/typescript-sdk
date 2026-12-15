@@ -366,12 +366,50 @@ describe('macos create --open', () => {
   });
 });
 
-test('--proxy names the proxy in the instance spec, apart from any tunnel', async () => {
-  const { command, create } = setup({ proxy: 'residential' });
-  await command.run();
-  expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
-  );
+describe('--proxy', () => {
+  const recorded = (proxy?: string) => ({
+    metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+    spec: { region: 'us-west2', ...(proxy && { proxy: { id: 'proxy_1', name: proxy, domains: ['*'] } }) },
+    status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
+  });
+  const failing = (flags: Record<string, unknown>) => {
+    const made = setup(flags);
+    Object.assign(made.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return made;
+  };
+
+  test('names the proxy in the instance spec, apart from any tunnel', async () => {
+    const { command, create } = setup({ proxy: 'residential' });
+    create.mockResolvedValue(recorded('residential'));
+    await command.run();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
+    );
+  });
+
+  test('a reused instance without the proxy is an error, not a success', async () => {
+    const { command, create } = failing({ proxy: 'residential', 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded());
+    await expect(command.run()).rejects.toThrow('macos_test uses no proxy, not residential');
+  });
+
+  test('a reused instance on a proxy nobody asked for is an error', async () => {
+    const { command, create } = failing({ 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded('other'));
+    await expect(command.run()).rejects.toThrow('macos_test uses proxy other, and none was asked for');
+  });
+
+  test('a reused instance on another proxy is an error that says how to replace it', async () => {
+    const { command, create } = failing({ proxy: 'residential', 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded('other'));
+    await expect(command.run()).rejects.toThrow(
+      /uses proxy other, not residential[\s\S]*lim macos delete macos_test/,
+    );
+  });
 });
 
 test('--proxy and --tunnel cannot be combined', async () => {

@@ -264,10 +264,20 @@ describe('--connect in the foreground without adb', () => {
 
 test('--proxy names the proxy in the instance spec, apart from any tunnel', async () => {
   const { command, create } = setup({ proxy: 'residential' });
+  create.mockResolvedValue({
+    metadata: { id: 'android_test' },
+    spec: { proxy: { id: 'proxy_1', name: 'residential', domains: ['example.com'] } },
+    status: { state: 'ready' },
+  });
   await command.run();
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
   );
+});
+
+test('--proxy fails when a reused instance does not use that proxy', async () => {
+  const { command } = setup({ proxy: 'residential', 'reuse-if-exists': true });
+  await expect(command.run()).rejects.toThrow('android_test uses no proxy, not residential');
 });
 
 test('--proxy and --tunnel cannot be combined', async () => {
