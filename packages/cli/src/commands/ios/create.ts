@@ -266,15 +266,25 @@ export default class IosCreate extends BaseCommand {
     }
     // An encrypted snapshot is restored through the instance's own snapshot request, so its key
     // stays off the spec.
-    const snapshotRequest =
-      flags['snapshot-key'] && flags['snapshot-encryption-key'] ?
-        { key: flags['snapshot-key'], encryptionKey: flags['snapshot-encryption-key'] }
-      : undefined;
-    if (snapshotRequest) {
+    // An empty value, such as "$(cat snapshot.key)" with no file, is refused rather than read as
+    // no key, which would save the snapshot unencrypted.
+    let snapshotRequest: { key: string; encryptionKey: string } | undefined;
+    if (flags['snapshot-encryption-key'] !== undefined) {
+      if (!flags['snapshot-key']) {
+        this.error(
+          '--snapshot-encryption-key needs --snapshot-key: it encrypts the snapshot that key names.',
+        );
+      }
       try {
-        checkSnapshotEncryptionKey(snapshotRequest.encryptionKey);
+        checkSnapshotEncryptionKey(flags['snapshot-encryption-key']);
       } catch (error) {
         this.error(error instanceof Error ? error.message : String(error));
+      }
+      snapshotRequest = { key: flags['snapshot-key'], encryptionKey: flags['snapshot-encryption-key'] };
+      // Reuse matches labels, not snapshots, so it can return a simulator already in use that
+      // never restored this one; the restore would then replace its state.
+      if (flags['reuse-if-exists']) {
+        this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
       }
       // Initial apps and keychains land before the simulator is ready, and the restore runs after,
       // so it would replace them or refuse to run over them.
@@ -391,23 +401,17 @@ export default class IosCreate extends BaseCommand {
 
       let requested: IosSnapshotRequestStatus | undefined;
       if (snapshotRequest) {
-        if (!instance.status.apiUrl) {
-          this.error(`Instance ${instance.metadata.id} has no apiUrl yet, cannot restore its snapshot.`);
-        }
-        // A reused instance keeps the role it was created with, which may not grant the snapshot.
-        if (flags['reuse-if-exists']) {
-          await this.ensureInstancePermissions(
-            instance.metadata.id,
-            iosSnapshotPermissions(snapshotRequest.key),
-          );
-        }
         this.info(`Restoring simulator snapshot ${snapshotRequest.key}...`);
-        const snapshotClient = await Ios.createInstanceClient({
-          apiUrl: instance.status.apiUrl,
-          token: instanceToken(instance),
-          logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
-        });
+        let snapshotClient: Awaited<ReturnType<typeof Ios.createInstanceClient>> | undefined;
         try {
+          if (!instance.status.apiUrl) {
+            throw new Error('the instance has no apiUrl yet');
+          }
+          snapshotClient = await Ios.createInstanceClient({
+            apiUrl: instance.status.apiUrl,
+            token: instanceToken(instance),
+            logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
+          });
           requested = await snapshotClient.restoreSnapshot(snapshotRequest);
         } catch (err) {
           // The instance does not save without a restore that ended, so the saved snapshot is safe.
@@ -428,7 +432,7 @@ export default class IosCreate extends BaseCommand {
               `Delete it with: lim ios delete ${instance.metadata.id}`,
           );
         } finally {
-          snapshotClient.disconnect();
+          snapshotClient?.disconnect();
         }
       }
 

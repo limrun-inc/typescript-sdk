@@ -294,36 +294,22 @@ describe('--snapshot-encryption-key', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('a reused instance gets the snapshot permissions before the restore', async () => {
-    const restore = jest.fn().mockResolvedValue(restored);
-    const { command } = encrypted(
+  test('--reuse-if-exists fails before the instance is created', async () => {
+    const { command, create } = encrypted(
       { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, 'reuse-if-exists': true },
-      restore,
+      jest.fn(),
     );
-    const update = jest.fn().mockResolvedValue({});
-    const get = jest.fn().mockReturnValue({
-      withResponse: async () => ({
-        data: { spec: { role: { permissions: ['asset:name/fixtures/*:read'] } }, status: { state: 'ready' } },
-        response: { headers: new Headers({ etag: '"v1"' }) },
-      }),
-    });
-    Object.assign(command.client.iosInstances, { get, update });
-    await command.run();
-    expect(update).toHaveBeenCalledWith('ios_test', {
-      ifMatch: '"v1"',
-      spec: {
-        role: {
-          permissions: [
-            'asset:name/fixtures/*:read',
-            'asset:name/shared/myapp-main:read',
-            'asset:name/shared/myapp-main:create',
-            'asset:name/shared/myapp-main:upload',
-            'asset:name/shared/myapp-main:update',
-          ],
-        },
-      },
-    });
-    expect(update.mock.invocationCallOrder[0]).toBeLessThan(restore.mock.invocationCallOrder[0]);
+    await expect(command.run()).rejects.toThrow('cannot be combined with --reuse-if-exists');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test('an empty key fails before the instance is created', async () => {
+    const { command, create } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': '' },
+      jest.fn(),
+    );
+    await expect(command.run()).rejects.toThrow('--snapshot-encryption-key');
+    expect(create).not.toHaveBeenCalled();
   });
 
   test('a malformed key fails before the instance is created', async () => {
@@ -337,12 +323,10 @@ describe('--snapshot-encryption-key', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  test('without --snapshot-key the key is not used', async () => {
-    const restore = jest.fn();
-    const { command, create } = encrypted({ 'snapshot-encryption-key': encryptionKey }, restore);
-    await command.run();
-    expect(create.mock.calls[0][0].spec).toEqual({ role: { permissions: [] } });
-    expect(restore).not.toHaveBeenCalled();
+  test('without --snapshot-key the key fails before the instance is created', async () => {
+    const { command, create } = encrypted({ 'snapshot-encryption-key': encryptionKey }, jest.fn());
+    await expect(command.run()).rejects.toThrow('--snapshot-encryption-key needs --snapshot-key');
+    expect(create).not.toHaveBeenCalled();
   });
 
   test('a wrong key warns that the earlier snapshot is kept', async () => {
@@ -373,6 +357,21 @@ describe('--snapshot-encryption-key', () => {
       throw new Error(message);
     });
     await expect(command.run()).rejects.toThrow('Delete it with: lim ios delete ios_test');
+  });
+
+  test('a restore that cannot start with --rm deletes the instance', async () => {
+    const { command } = encrypted(
+      { 'snapshot-key': 'myapp-main', 'snapshot-encryption-key': encryptionKey, rm: true },
+      jest.fn(),
+    );
+    (Ios.createInstanceClient as jest.Mock).mockRejectedValue(new Error('connect ECONNREFUSED'));
+    const del = jest.fn().mockResolvedValue(undefined);
+    Object.assign(command.client.iosInstances, { delete: del });
+    command.error = jest.fn((message: string) => {
+      throw new Error(message);
+    });
+    await expect(command.run()).rejects.toThrow('Simulator snapshot restore failed: connect ECONNREFUSED');
+    expect(del).toHaveBeenCalledWith('ios_test');
   });
 
   test('a restore that fails with --rm deletes the instance', async () => {
