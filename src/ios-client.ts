@@ -1975,6 +1975,7 @@ export class SimctlExecution extends EventEmitter {
   private stdoutLineBuffer = '';
   private stderrLineBuffer = '';
   private exitCodeValue: number | null = null;
+  private failure: Error | null = null;
   private completed = false;
   private waitPromise: Promise<{ code: number; stdout: string; stderr: string }> | null = null;
   private stopCallback: (() => void) | null = null;
@@ -2029,6 +2030,10 @@ export class SimctlExecution extends EventEmitter {
     }
 
     this.waitPromise = new Promise((resolve, reject) => {
+      if (this.failure) {
+        reject(this.failure);
+        return;
+      }
       if (this.completed) {
         resolve({
           code: this.exitCodeValue!,
@@ -2055,8 +2060,8 @@ export class SimctlExecution extends EventEmitter {
   }
 
   /**
-   * Stop the running simctl command (if supported by server).
-   * This cleans up the execution tracking.
+   * Stop the running command on the simulator. The execution then ends with an `exit` event,
+   * and `wait()` resolves with the exit code of the stopped command.
    */
   stop(): void {
     if (this.stopCallback) {
@@ -2067,12 +2072,6 @@ export class SimctlExecution extends EventEmitter {
   /** @internal - Runs once when the execution exits or fails */
   _onEnd(callback: () => void): void {
     this.endCallback = callback;
-  }
-
-  /** @internal - Runs when the caller stops the command, so its timeout or signal no longer fires */
-  _markStopped(): void {
-    if (this.completed) return;
-    this.markEnded();
   }
 
   private markEnded(): void {
@@ -2117,6 +2116,8 @@ export class SimctlExecution extends EventEmitter {
 
   /** @internal - Handle exit code from server */
   _handleExit(code: number): void {
+    if (this.completed) return;
+
     // Emit any remaining partial lines before exit
     if (this.stdoutLineBuffer) {
       this.emit('line-stdout', this.stdoutLineBuffer);
@@ -2127,7 +2128,6 @@ export class SimctlExecution extends EventEmitter {
       this.stderrLineBuffer = '';
     }
 
-    if (this.completed) return;
     this.exitCodeValue = code;
     this.markEnded();
     this.emit('exit', code);
@@ -2137,6 +2137,7 @@ export class SimctlExecution extends EventEmitter {
   _handleError(error: Error): void {
     // An execution ends once: a late send failure after a stop must not emit a second error.
     if (this.completed) return;
+    this.failure = error;
     this.markEnded();
     this.emit('error', error);
   }
@@ -3363,14 +3364,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return execution;
     };
 
-    /** Forgets a stopped command, and disconnects when its caller asked for that. */
-    const stopExecution = (id: string, disconnectOnExit: boolean | undefined) => () => {
-      simctlExecutions.delete(id);
-      if (disconnectOnExit) {
-        logger.debug(`Execution ${id} cancelled, disconnecting due to disconnectOnExit`);
-        disconnect();
+    /**
+     * Asks the instance to end a streamed command. The command stays tracked: the instance answers
+     * with its exit, which is what ends `wait()`.
+     */
+    const stopExecution = (id: string, execution: SimctlExecution): void => {
+      if (!execution.isRunning) return;
+      if (!transport.send({ type: 'simctlTerminate', id })) {
+        // Without a connection the instance has already ended the command and cannot say so.
+        simctlExecutions.delete(id);
+        execution._handleExit(143);
       }
-      logger.debug(`Execution ${id} cancelled`);
     };
 
     const simctl = (args: string[], opts: SimctlOptions = {}): SimctlExecution => {
@@ -3386,11 +3390,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         opts.signal,
         opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
       ].filter((s) => s !== undefined);
-      const stop = stopExecution(id, opts.disconnectOnExit);
-      const execution: SimctlExecution = new SimctlExecution(() => {
-        stop();
-        execution._markStopped();
-      });
+      const execution: SimctlExecution = new SimctlExecution(() => stopExecution(id, execution));
       return startExecution(
         id,
         execution,
@@ -3411,16 +3411,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           ...(close && { close }),
         });
       };
-      const execution: LldbExecution = new LldbExecution(() => {
-        // The session stays tracked: the instance answers with the exit of LLDB, which is what
-        // ends `wait()`. A session dropped without `end` would otherwise keep the app stopped.
-        if (!execution.isRunning) return;
-        if (!transport.send({ type: 'simctlTerminate', id })) {
-          // Without a connection the instance has already ended the session and cannot say so.
-          simctlExecutions.delete(id);
-          execution._handleExit(143);
-        }
-      }, sendInput);
+      // A session dropped without `end` would otherwise keep the app stopped.
+      const execution: LldbExecution = new LldbExecution(() => stopExecution(id, execution), sendInput);
       const request: LldbRequest = {
         type: 'lldb',
         id,

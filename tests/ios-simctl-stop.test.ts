@@ -2,7 +2,7 @@ export {};
 
 const sentMessages: Record<string, unknown>[] = [];
 
-// A simulator whose simctl commands never exit on their own, like `notifyutil -w`.
+// A simulator whose simctl commands exit only when told to stop, like `notifyutil -w`.
 jest.mock('ws', () => {
   const { EventEmitter } = require('events');
 
@@ -27,6 +27,14 @@ jest.mock('ws', () => {
             Buffer.from(
               JSON.stringify({ type: 'deviceInfoResult', id: message.id, udid: 'u', model: 'iphone' }),
             ),
+          ),
+        );
+      }
+      if (message.type === 'simctlTerminate') {
+        process.nextTick(() =>
+          this['emit'](
+            'message',
+            Buffer.from(JSON.stringify({ type: 'simctlStream', id: message.id, exitCode: 143 })),
           ),
         );
       }
@@ -86,19 +94,32 @@ describe('iOS simctl stop', () => {
     client.disconnect();
   });
 
-  it('keeps a stopped command quiet when its timeout passes', async () => {
+  it('rejects a wait that starts after the timeout', async () => {
     const client = await connect();
     const execution = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], {
       timeoutMs: 10,
     });
+    await new Promise((resolve) => execution.once('error', resolve));
+
+    await expect(execution.wait()).rejects.toMatchObject({ name: 'TimeoutError' });
+    client.disconnect();
+  });
+
+  it('ends a stopped command on the simulator, and its timeout no longer fires', async () => {
+    const client = await connect();
+    const execution = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], {
+      timeoutMs: 50,
+    });
     const errors: unknown[] = [];
     execution.on('error', (error) => errors.push(error));
+    const result = execution.wait();
 
     execution.stop();
-    await new Promise((resolve) => setTimeout(resolve, 30));
 
+    await expect(result).resolves.toMatchObject({ code: 143 });
+    await new Promise((resolve) => setTimeout(resolve, 80));
     expect(errors).toEqual([]);
-    expect(terminated()).toEqual([]);
+    expect(terminated()).toEqual(started());
     client.disconnect();
   });
 
