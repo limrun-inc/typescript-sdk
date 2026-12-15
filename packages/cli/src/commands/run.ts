@@ -596,7 +596,9 @@ export default class Run extends BaseCommand {
         );
         registerCreatedInstance(sandbox);
         if (encryptionKey) {
-          await this.sendXcodeSnapshotKey(sandbox, encryptionKey);
+          // Reuse matches only this project's labels, so a reused sandbox belongs to the same
+          // workflow and is deleted like a new one.
+          await this.sendXcodeSnapshotKey(sandbox, encryptionKey, undefined, true);
         } else if (wantsRestore(cache)) {
           await this.awaitCacheRestore(sandbox.metadata.id);
         }

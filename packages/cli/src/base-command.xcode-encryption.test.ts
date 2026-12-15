@@ -31,7 +31,7 @@ const restored = {
 class TestCommand extends BaseCommand {
   create = jest.fn().mockResolvedValue(instance);
   get = jest.fn().mockResolvedValue(instance);
-  remove = jest.fn();
+  remove = jest.fn().mockResolvedValue(undefined);
   follow = jest.fn().mockResolvedValue({ cache: restored });
   restoreSnapshot = jest.fn().mockResolvedValue(restored);
   getCache = jest.fn();
@@ -63,6 +63,9 @@ class TestCommand extends BaseCommand {
   }
   apply() {
     return this.applyBuildCacheToTarget(target, undefined);
+  }
+  send(owned: boolean) {
+    return this.sendXcodeSnapshotKey(instance as never, encryptionKey, undefined, owned);
   }
 }
 
@@ -137,6 +140,17 @@ test("a sandbox with nothing to restore reports director's reason", async () => 
   expect(cmd.lines).toContain(
     'No disk snapshot restored — no archive matched the restore keys. Continuing with a cold workspace.',
   );
+});
+
+// lim run reuses a sandbox by its project's labels, so it owns one it did not create too.
+test.each([
+  [true, 1],
+  [false, 0],
+])('an owned sandbox that cannot take the key is deleted: %s', async (owned, deletes) => {
+  const cmd = command([], {});
+  cmd.restoreSnapshot.mockRejectedValue(new XcodeSnapshotRequestUnavailableError());
+  await expect(cmd.send(owned)).rejects.toThrow('predates encrypted disk snapshots');
+  expect(cmd.remove).toHaveBeenCalledTimes(deletes);
 });
 
 test('a wrong key warns that the sandbox saves nothing', async () => {

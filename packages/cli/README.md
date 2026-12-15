@@ -1091,8 +1091,8 @@ To encrypt the Xcode snapshot with a key only you hold, pass
 `openssl rand -base64 32`) to `lim xcode create`, `build`, `sync` and `run`,
 and to `lim run` for an iOS project; `lim ios create --xcode` takes
 `--xcode-snapshot-encryption-key`. The CLI sends the key to the sandbox after
-it is created and waits for the restore. Pass it again to every command that
-names the sandbox, since a restarted sandbox forgets it. The Xcode flags never
+it is created and waits for the restore. Pass it again to every build, sync and
+run command, since a restarted sandbox forgets it and saves nothing without it. The Xcode flags never
 read `LIM_SNAPSHOT_ENCRYPTION_KEY`. A wrong key fails the restore with
 `key_mismatch`, and the sandbox then saves nothing, so the stored snapshot stays
 as it was. `--reuse-if-exists` cannot be combined with the key.

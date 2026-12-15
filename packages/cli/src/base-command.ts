@@ -1390,12 +1390,13 @@ export abstract class BaseCommand extends Command {
    * Gives an Xcode sandbox the key of its encrypted disk snapshot and reports the restore. A restore
    * that failed on the key runs again with it, so the outcome printed is the one builds get. A
    * sandbox this run created that cannot take the key is deleted rather than left to build and
-   * save its snapshot unencrypted.
+   * save its snapshot unencrypted. `owned` deletes it even when the create reused it.
    */
   protected async sendXcodeSnapshotKey(
     instance: XcodeInstance,
     encryptionKey: string,
     flag = '--snapshot-encryption-key',
+    owned = false,
   ): Promise<void> {
     const id = instance.metadata.id;
     const start = Date.now();
@@ -1414,7 +1415,13 @@ export abstract class BaseCommand extends Command {
         },
       });
     } catch (err) {
-      const deleted = await this.deleteCreatedInstance(id);
+      const deleted =
+        owned ?
+          await this.client.xcodeInstances.delete(id).then(
+            () => true,
+            () => false,
+          )
+        : await this.deleteCreatedInstance(id);
       const outcome = deleted ? ` Deleted Xcode sandbox ${id}.` : '';
       if (err instanceof XcodeSnapshotRequestUnavailableError) {
         this.error(
