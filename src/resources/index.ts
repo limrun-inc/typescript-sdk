@@ -52,13 +52,13 @@ export {
   type MacosInstancesItems,
 } from './macos-instances';
 export {
-  LinuxChromeInstances,
-  type LinuxChromeInstance,
-  type LinuxChromeInstanceUpdateParams,
-  type LinuxChromeInstanceCreateParams,
-  type LinuxChromeInstanceListParams,
-  type LinuxChromeInstancesItems,
-} from './linux-chrome-instances';
+  ChromeInstances,
+  type ChromeInstance,
+  type ChromeInstanceUpdateParams,
+  type ChromeInstanceCreateParams,
+  type ChromeInstanceListParams,
+  type ChromeInstancesItems,
+} from './chrome-instances';
 export {
   WindowsInstances,
   type WindowsInstance,

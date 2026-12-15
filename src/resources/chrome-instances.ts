@@ -9,13 +9,13 @@ import { path } from '../internal/utils/path';
  * One Chrome browser on Linux. Scripts drive it through the DevTools protocol at
  * `<status.apiUrl>/cdp`, and people watch and control it through RemoteControl from @limrun/ui.
  */
-export class LinuxChromeInstances extends APIResource {
+export class ChromeInstances extends APIResource {
   /**
-   * Create a Linux Chrome instance
+   * Create a Chrome instance
    */
-  create(params: LinuxChromeInstanceCreateParams, options?: RequestOptions): APIPromise<LinuxChromeInstance> {
+  create(params: ChromeInstanceCreateParams, options?: RequestOptions): APIPromise<ChromeInstance> {
     const { reuseIfExists, wait, ...body } = params;
-    return this._client.post('/v1/linux_chrome_instances', {
+    return this._client.post('/v1/chrome_instances', {
       query: { reuseIfExists, wait },
       body,
       ...options,
@@ -23,32 +23,32 @@ export class LinuxChromeInstances extends APIResource {
   }
 
   /**
-   * List Linux Chrome instances
+   * List Chrome instances
    */
   list(
-    query: LinuxChromeInstanceListParams | null | undefined = {},
+    query: ChromeInstanceListParams | null | undefined = {},
     options?: RequestOptions,
-  ): PagePromise<LinuxChromeInstancesItems, LinuxChromeInstance> {
-    return this._client.getAPIList('/v1/linux_chrome_instances', Items<LinuxChromeInstance>, {
+  ): PagePromise<ChromeInstancesItems, ChromeInstance> {
+    return this._client.getAPIList('/v1/chrome_instances', Items<ChromeInstance>, {
       query,
       ...options,
     });
   }
 
   /**
-   * Delete Linux Chrome instance with given ID
+   * Delete Chrome instance with given ID
    */
   delete(id: string, options?: RequestOptions): APIPromise<void> {
-    return this._client.delete(path`/v1/linux_chrome_instances/${id}`, {
+    return this._client.delete(path`/v1/chrome_instances/${id}`, {
       ...options,
       headers: buildHeaders([{ Accept: '*/*' }, options?.headers]),
     });
   }
 
   /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
-  update(id: string, params: LinuxChromeInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+  update(id: string, params: ChromeInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
     const { ifMatch, ...body } = params;
-    return this._client.patch(path`/v1/linux_chrome_instances/${id}`, {
+    return this._client.patch(path`/v1/chrome_instances/${id}`, {
       ...options,
       body,
       headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
@@ -56,24 +56,24 @@ export class LinuxChromeInstances extends APIResource {
   }
 
   /**
-   * Get Linux Chrome instance with given ID
+   * Get Chrome instance with given ID
    */
-  get(id: string, options?: RequestOptions): APIPromise<LinuxChromeInstance> {
-    return this._client.get(path`/v1/linux_chrome_instances/${id}`, options);
+  get(id: string, options?: RequestOptions): APIPromise<ChromeInstance> {
+    return this._client.get(path`/v1/chrome_instances/${id}`, options);
   }
 }
 
-export type LinuxChromeInstancesItems = Items<LinuxChromeInstance>;
+export type ChromeInstancesItems = Items<ChromeInstance>;
 
-export interface LinuxChromeInstance {
-  metadata: LinuxChromeInstance.Metadata;
+export interface ChromeInstance {
+  metadata: ChromeInstance.Metadata;
 
-  spec: LinuxChromeInstance.Spec;
+  spec: ChromeInstance.Spec;
 
-  status: LinuxChromeInstance.Status;
+  status: ChromeInstance.Status;
 }
 
-export namespace LinuxChromeInstance {
+export namespace ChromeInstance {
   export interface Metadata {
     id: string;
 
@@ -159,7 +159,7 @@ export namespace LinuxChromeInstance {
   }
 }
 
-export interface LinuxChromeInstanceUpdateParams {
+export interface ChromeInstanceUpdateParams {
   /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
   ifMatch: string;
   /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
@@ -172,7 +172,7 @@ export interface LinuxChromeInstanceUpdateParams {
   };
 }
 
-export interface LinuxChromeInstanceCreateParams {
+export interface ChromeInstanceCreateParams {
   /**
    * Query param: Return a running instance instead of creating a new one when the
    * request names it, by metadata.name, by exactly equal metadata.labels, or both.
@@ -188,15 +188,15 @@ export interface LinuxChromeInstanceCreateParams {
   /**
    * Body param
    */
-  metadata?: LinuxChromeInstanceCreateParams.Metadata;
+  metadata?: ChromeInstanceCreateParams.Metadata;
 
   /**
    * Body param
    */
-  spec?: LinuxChromeInstanceCreateParams.Spec;
+  spec?: ChromeInstanceCreateParams.Spec;
 }
 
-export namespace LinuxChromeInstanceCreateParams {
+export namespace ChromeInstanceCreateParams {
   export interface Metadata {
     displayName?: string;
 
@@ -218,7 +218,7 @@ export namespace LinuxChromeInstanceCreateParams {
     clues?: Array<Spec.Clue>;
 
     /**
-     * Maximum runtime regardless of activity. Omit to use the organization's Linux Chrome
+     * Maximum runtime regardless of activity. Omit to use the organization's Chrome
      * default. Set to "0" to disable the hard timeout.
      */
     hardTimeout?: string;
@@ -226,7 +226,7 @@ export namespace LinuxChromeInstanceCreateParams {
     /**
      * After how long without input or API calls the instance is terminated, counted
      * from when it becomes ready. Example values 1m, 10m, 3h. Omitting it, or passing
-     * a non-positive duration, uses the organization's Linux Chrome default.
+     * a non-positive duration, uses the organization's Chrome default.
      */
     inactivityTimeout?: string;
 
@@ -279,7 +279,7 @@ export namespace LinuxChromeInstanceCreateParams {
   }
 }
 
-export interface LinuxChromeInstanceListParams extends ItemsParams {
+export interface ChromeInstanceListParams extends ItemsParams {
   /**
    * Labels filter to apply to instances to return. Expects a comma-separated list of
    * key=value pairs (e.g., env=prod,region=us-west).
@@ -287,7 +287,7 @@ export interface LinuxChromeInstanceListParams extends ItemsParams {
   labelSelector?: string;
 
   /**
-   * State filter to apply to Linux Chrome instances to return. Each comma-separated
+   * State filter to apply to Chrome instances to return. Each comma-separated
    * state will be used as part of an OR clause, e.g. "assigned,ready" will return all
    * instances that are either assigned or ready.
    *
@@ -296,12 +296,12 @@ export interface LinuxChromeInstanceListParams extends ItemsParams {
   state?: string;
 }
 
-export declare namespace LinuxChromeInstances {
+export declare namespace ChromeInstances {
   export {
-    type LinuxChromeInstance as LinuxChromeInstance,
-    type LinuxChromeInstancesItems as LinuxChromeInstancesItems,
-    type LinuxChromeInstanceUpdateParams as LinuxChromeInstanceUpdateParams,
-    type LinuxChromeInstanceCreateParams as LinuxChromeInstanceCreateParams,
-    type LinuxChromeInstanceListParams as LinuxChromeInstanceListParams,
+    type ChromeInstance as ChromeInstance,
+    type ChromeInstancesItems as ChromeInstancesItems,
+    type ChromeInstanceUpdateParams as ChromeInstanceUpdateParams,
+    type ChromeInstanceCreateParams as ChromeInstanceCreateParams,
+    type ChromeInstanceListParams as ChromeInstanceListParams,
   };
 }
