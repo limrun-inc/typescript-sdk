@@ -55,6 +55,7 @@ import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers'
 import type { WindowsClient } from '@limrun/api/resources/windows-instances-helpers';
 import { desktopLabels, type DesktopPlatform } from './lib/desktop-platform';
 import {
+  checkSnapshotEncryptionKey,
   gradleSnapshotConfig,
   gradleSnapshotPermissions,
   gradleSnapshotRequest,
@@ -70,6 +71,8 @@ import {
   type CacheFlags,
 } from './lib/cache';
 import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
+import { XcodeSnapshotRequestUnavailableError } from '@limrun/api';
+import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
@@ -1354,6 +1357,85 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
+   * The key --snapshot-encryption-key gives an Xcode sandbox, checked before anything is created.
+   * Only a key typed on the command line counts: `lim run` takes the flag from
+   * LIM_SNAPSHOT_ENCRYPTION_KEY for Gradle, and reading that variable for Xcode would switch existing
+   * Xcode snapshots to encrypted ones without a word. A sandbox this run creates needs `cache`, the
+   * disk snapshot the key encrypts.
+   */
+  protected xcodeSnapshotEncryptionKey(
+    cache: BuildSnapshotConfig | undefined,
+    { creates, flag = 'snapshot-encryption-key' }: { creates: boolean; flag?: string },
+  ): string | undefined {
+    const key = this.parsedFlags?.[flag];
+    if (typeof key !== 'string' || !key) return undefined;
+    const end = this.argv.indexOf('--');
+    const typed = (end < 0 ? this.argv : this.argv.slice(0, end)).some(
+      (arg) => arg === `--${flag}` || arg.startsWith(`--${flag}=`),
+    );
+    if (!typed) return undefined;
+    if (creates && !wantsRestore(cache)) {
+      throw new Error(
+        `--${flag} needs a disk snapshot: pass --${flag.replace(
+          'encryption-key',
+          'key',
+        )}, or run from a Git checkout the key derives from.`,
+      );
+    }
+    checkSnapshotEncryptionKey(key);
+    return key;
+  }
+
+  /**
+   * Gives an Xcode sandbox the key of its encrypted disk snapshot and reports the restore. A restore
+   * that failed on the key runs again with it, so the outcome printed is the one builds get. A
+   * sandbox this run created that cannot take the key is deleted rather than left to build and
+   * save its snapshot unencrypted.
+   */
+  protected async sendXcodeSnapshotKey(
+    instance: XcodeInstance,
+    encryptionKey: string,
+    flag = '--snapshot-encryption-key',
+  ): Promise<void> {
+    const id = instance.metadata.id;
+    const start = Date.now();
+    this.info('Restoring disk snapshot...');
+    let state: SnapshotState;
+    let lastPhase = '';
+    try {
+      const xcode = await this.client.xcodeInstances.createClient({ instance, logLevel: 'warn' });
+      state = await xcode.restoreSnapshot({
+        encryptionKey,
+        onUpdate: (snapshot) => {
+          if (snapshot.restore.phase === lastPhase) return;
+          lastPhase = snapshot.restore.phase;
+          const line = restoreProgressLine(snapshot);
+          if (line) this.info(line);
+        },
+      });
+    } catch (err) {
+      const deleted = await this.deleteCreatedInstance(id);
+      const outcome = deleted ? ` Deleted Xcode sandbox ${id}.` : '';
+      if (err instanceof XcodeSnapshotRequestUnavailableError) {
+        this.error(
+          `Xcode sandbox ${id} cannot take ${flag}: its image predates encrypted disk snapshots.${outcome}`,
+        );
+      }
+      if (isDirectInstanceHttpError(err, 400) || isDirectInstanceHttpError(err, 409)) {
+        this.error(`Disk snapshot: ${err.body.trim()}.${outcome}`);
+      }
+      throw err;
+    }
+    this.reportRestoreOutcome(state, Date.now() - start);
+    const reason = state.restore.reason;
+    if (state.restore.phase === 'failed' && (reason === 'key_missing' || reason === 'key_mismatch')) {
+      this.warn(
+        `Xcode sandbox ${id} saves no disk snapshot, so the stored one stays as it was. Check ${flag}.`,
+      );
+    }
+  }
+
+  /**
    * Applies cache flags to a target a command is about to build on. An instance this
    * invocation created already carries the whole configuration from its create, so all that is
    * left for an existing one is the destination key: restore keys and paths are settled when
@@ -1364,6 +1446,13 @@ export abstract class BaseCommand extends Command {
     cache: BuildSnapshotConfig | undefined,
     kind: SnapshotKind = 'xcode',
   ): Promise<void> {
+    if (kind === 'xcode' && !this.wasCreatedThisRun(target.id)) {
+      // A sandbox restarted since its create holds no key, so every command that names it sends it.
+      const encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: false });
+      if (encryptionKey) {
+        await this.sendXcodeSnapshotKey(await this.client.xcodeInstances.get(target.id), encryptionKey);
+      }
+    }
     if (!cache || this.wasCreatedThisRun(target.id)) {
       return;
     }
@@ -1783,6 +1872,7 @@ export abstract class BaseCommand extends Command {
     const inactivityTimeout = this.autoCreateInactivityTimeout();
     const tunnel = this.autoCreateTunnel();
     const cache = this.cacheConfigFromFlags();
+    const encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
     const instance = await this.client.xcodeInstances.create({
       wait: true,
       spec: {
@@ -1794,7 +1884,9 @@ export abstract class BaseCommand extends Command {
     });
     this._instancesCreatedThisRun.add(instance.metadata.id);
     registerCreatedInstance(instance);
-    if (wantsRestore(cache)) {
+    if (encryptionKey) {
+      await this.sendXcodeSnapshotKey(instance, encryptionKey);
+    } else if (wantsRestore(cache)) {
       await this.awaitCacheRestore(instance.metadata.id);
     }
     const target = loadLastXcodeInstance();

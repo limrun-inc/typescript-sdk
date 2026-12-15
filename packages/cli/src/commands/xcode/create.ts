@@ -113,6 +113,16 @@ export default class XcodeCreate extends BaseCommand {
     if (cache && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
+    let encryptionKey: string | undefined;
+    try {
+      encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
+    if (encryptionKey && flags['reuse-if-exists']) {
+      // A reused sandbox may already have built without the key.
+      this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
+    }
 
     await this.withAuth(async () => {
       const labels = parseLabels(flags.label);
@@ -164,6 +174,11 @@ export default class XcodeCreate extends BaseCommand {
       const instance = await this.client.xcodeInstances.create(params);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
+      if (encryptionKey) {
+        // Before an Xcode selection or an attach, which would count as work and end the restore.
+        this._instancesCreatedThisRun.add(instance.metadata.id);
+        await this.sendXcodeSnapshotKey(instance, encryptionKey);
+      }
       let attachResult: SimulatorAttachResult | undefined;
       let attachedSimulator = simulator;
       let createdSimulator = false;

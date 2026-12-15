@@ -228,12 +228,23 @@ export default class IosCreate extends BaseCommand {
     this.setParsedFlags(flags);
     const xcodeSnapshot = xcodeSnapshotOptions(flags);
     let cache: ReturnType<typeof parseSnapshotConfig>;
+    let xcodeEncryptionKey: string | undefined;
     try {
       if (!flags.xcode && (parseSnapshotConfig(xcodeSnapshot) || xcodeSnapshot['no-snapshot'])) {
         this.error('--xcode-snapshot-* options configure the Xcode sandbox and require --xcode.');
       }
       cache =
         flags.xcode ? this.cacheConfigFromFlags('xcode', xcodeSnapshot, '--xcode-snapshot-key') : undefined;
+      if (!flags.xcode && flags['xcode-snapshot-encryption-key']) {
+        this.error('--xcode-snapshot-encryption-key configures the Xcode sandbox and requires --xcode.');
+      }
+      xcodeEncryptionKey = this.xcodeSnapshotEncryptionKey(cache, {
+        creates: true,
+        flag: 'xcode-snapshot-encryption-key',
+      });
+      if (xcodeEncryptionKey && flags['reuse-if-exists']) {
+        this.error('--xcode-snapshot-encryption-key cannot be combined with --reuse-if-exists.');
+      }
     } catch (error) {
       if (!(error instanceof Error) || 'oclif' in error) throw error;
       this.error(xcodeSnapshotMessage(error.message));
@@ -526,7 +537,13 @@ export default class IosCreate extends BaseCommand {
             },
           });
           registerCreatedInstance(createdXcode);
-          if (wantsRestore(cache)) {
+          if (xcodeEncryptionKey) {
+            await this.sendXcodeSnapshotKey(
+              createdXcode,
+              xcodeEncryptionKey,
+              '--xcode-snapshot-encryption-key',
+            );
+          } else if (wantsRestore(cache)) {
             await this.awaitCacheRestore(createdXcode.metadata.id);
           }
           const xcodeClient = await this.client.xcodeInstances.createClient({

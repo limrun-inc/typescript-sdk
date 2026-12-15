@@ -73,8 +73,7 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
 
       await this.withAuth(async () => {
         const { target, client } = await this.resolveBuildToolClient(platform, flags.id);
-        const snapshot = parseSnapshotConfig(flags);
-        if (snapshot) await this.applyBuildCacheToTarget(target, snapshot, platform);
+        await this.applyBuildCacheToTarget(target, parseSnapshotConfig(flags), platform);
         const envFromSecret = parseSecretEnv(flags['env-from-secret']);
         const fileFromSecret = parseSecretFiles(flags['file-from-secret']);
         await this.ensureSecretPermissions(target.id, envFromSecret, fileFromSecret);

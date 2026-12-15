@@ -34,9 +34,20 @@ export const gradleSnapshotFlags = {
   }),
 };
 
-/** Xcode also supports saving selected workspace paths. */
+/**
+ * The key of an encrypted Xcode snapshot. It takes no environment variable: macOS, Windows and Gradle
+ * users may already set LIM_SNAPSHOT_ENCRYPTION_KEY, and reading it would switch their existing Xcode
+ * snapshots to encrypted ones without a word.
+ */
+const xcodeSnapshotEncryptionKeyFlag = Flags.string({
+  description:
+    'Base64 AES-256 key, 32 random bytes, that encrypts the disk snapshot the Xcode sandbox saves and decrypts the one it restores. Generate one with: openssl rand -base64 32. Limrun stores no copy, so a lost key makes the snapshot unreadable. The key goes only to the sandbox, which keeps it in memory. Not read from LIM_SNAPSHOT_ENCRYPTION_KEY.',
+});
+
+/** Xcode also supports saving selected workspace paths, and encrypting the snapshot. */
 export const snapshotFlags = {
   ...buildSnapshotFlags,
+  'snapshot-encryption-key': xcodeSnapshotEncryptionKeyFlag,
   'snapshot-paths': Flags.string({
     aliases: ['cache-paths'],
     exclusive: ['no-snapshot'],
@@ -73,6 +84,7 @@ export const xcodeSnapshotFlags = {
     description:
       'Comma-separated disk snapshot keys the Xcode sandbox restores from, tried in this order: exact match first, then keys starting with the given prefix, newest archive first.',
   }),
+  'xcode-snapshot-encryption-key': xcodeSnapshotEncryptionKeyFlag,
   'xcode-snapshot-paths': Flags.string({
     aliases: ['cache-paths'],
     description:

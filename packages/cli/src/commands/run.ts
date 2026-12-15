@@ -563,6 +563,7 @@ export default class Run extends BaseCommand {
     }
     this.snapshotProjectPath = projectRoot;
     const cache = this.cacheConfigFromFlags();
+    const encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
     let recoveryPrinted = false;
     try {
       return await this.withAuth(async () => {
@@ -594,7 +595,9 @@ export default class Run extends BaseCommand {
           }),
         );
         registerCreatedInstance(sandbox);
-        if (wantsRestore(cache)) {
+        if (encryptionKey) {
+          await this.sendXcodeSnapshotKey(sandbox, encryptionKey);
+        } else if (wantsRestore(cache)) {
           await this.awaitCacheRestore(sandbox.metadata.id);
         }
 
