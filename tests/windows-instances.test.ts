@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import Limrun, { WindowsSnapshotUnavailableError } from '@limrun/api';
 
 const instance = {
@@ -129,6 +132,9 @@ describe('Windows client', () => {
           assetName: msg['assetName'],
           bundleId: msg['url']?.endsWith('driver.msi') ? '' : 'C:\\App\\app.exe',
         });
+      case 'startVideoRecordingSession':
+      case 'stopVideoRecordingSession':
+        return send({ id, recordingId: msg['recordingId'] ?? 'rec-1' });
       case 'elementTree':
         return send({ id, json: JSON.stringify([notepad]) });
       case 'focusedElement':
@@ -205,6 +211,9 @@ describe('Windows client', () => {
           // A failed call into the guest answers plain text.
           res.statusCode = 502;
           res.end('agent: no_session: no user is logged on\n');
+        } else if (req.url === '/files?name=recording_rec-1.mp4') {
+          res.setHeader('Content-Type', 'video/mp4');
+          res.end('mp4');
         } else if (req.url === '/trusted-cas') {
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ sha256: 'ab'.repeat(32) }));
@@ -402,6 +411,36 @@ describe('Windows client', () => {
       win.disconnect();
     }
     expect(win.getConnectionState()).toBe('disconnected');
+  });
+
+  test('records the screen with the macOS commands and downloads the MP4 from the instance', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    requests.length = 0;
+    signals.length = 0;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-recording-'));
+    try {
+      expect(await win.startRecording({ quality: 8 })).toBe('rec-1');
+      const localPath = path.join(dir, 'run.mp4');
+      const url = await win.stopRecording(undefined, {
+        localPath,
+        presignedUrl: 'https://bucket.example/put',
+      });
+      expect(url).toBe(`${apiUrl}/files?name=recording_rec-1.mp4`);
+      expect(fs.readFileSync(localPath, 'utf8')).toBe('mp4');
+      await expect(win.stopRecording('Not Valid')).rejects.toThrow('recordingId must match');
+
+      expect(sent()).toEqual([
+        { type: 'startVideoRecordingSession', quality: 8 },
+        { type: 'stopVideoRecordingSession', upload: { presignedUrl: 'https://bucket.example/put' } },
+      ]);
+      expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
+        ['GET', '/files?name=recording_rec-1.mp4', 'Bearer control'],
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      win.disconnect();
+    }
   });
 
   test('reads and acts on UI Automation elements with the macOS commands and field names', async () => {

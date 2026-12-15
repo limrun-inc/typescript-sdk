@@ -24,6 +24,12 @@ import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { downloadFileToLocalPath } from '../internal/download-file';
+import {
+  desktopRecording,
+  validateRecordingId,
+  type DesktopRecordingDestination,
+  type DesktopRecordingOptions,
+} from './desktop-recording';
 import { persistFields, ttlFields, type PersistOption } from '../internal/persist-option';
 import { streamSessionEntries } from '../internal/session-stream';
 import { postTrustedCaCertificate, type TrustedCaCertificate } from '../internal/trusted-ca';
@@ -95,24 +101,10 @@ export type MacosCreateClientParams = { logLevel?: LogLevel } & (
 export type MacosTunnelOptions = DestinationTunnelStartOptions;
 
 /** Options of {@link MacosClient.startRecording}. */
-export interface MacosRecordingOptions {
-  /** The recording's ID, `[a-z0-9][a-z0-9_-]{0,63}`. Generated when omitted; never reused. */
-  recordingId?: string;
-  /** Encoder quality from 5 to 10; the server default is 5. */
-  quality?: number;
-  /** Upload the recording to Limrun's bucket when it stops; list it with `listRecordings`. */
-  persist?: PersistOption;
-  /** Record the guest's speaker beside the screen. Defaults to true. */
-  audio?: boolean;
-}
+export type MacosRecordingOptions = DesktopRecordingOptions;
 
 /** Where a stopped recording goes, besides the instance's own download URL. */
-export interface MacosRecordingDestination {
-  /** An HTTPS presigned PUT URL the instance uploads the MP4 to before the stop resolves. */
-  presignedUrl?: string;
-  /** A local path this client downloads the MP4 to. */
-  localPath?: string;
-}
+export type MacosRecordingDestination = DesktopRecordingDestination;
 
 /** Handlers of a live stream. `onError` fires at most once, and the stream is then closed. */
 /**
@@ -1106,6 +1098,7 @@ class MacosInstancesHelpers extends MacosInstances {
     return {
       ...commands,
       ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
+      ...desktopRecording({ apiUrl, token, send }),
       ...accessibility,
 
       async listSimulators() {
@@ -1174,38 +1167,6 @@ class MacosInstancesHelpers extends MacosInstances {
             })),
           setPermissionsTimeoutMs,
         );
-      },
-
-      async startRecording(options) {
-        if (options?.recordingId !== undefined) validateRecordingId(options.recordingId);
-        return send(
-          'startVideoRecordingSession',
-          {
-            ...(options?.recordingId !== undefined && { recordingId: options.recordingId }),
-            ...(options?.quality !== undefined && { quality: options.quality }),
-            ...(options?.audio !== undefined && { audio: options.audio }),
-            ...persistFields(options?.persist),
-          },
-          (msg) => msg['recordingId'] as string,
-        );
-      },
-
-      async stopRecording(recordingId, saveTo = {}) {
-        if (recordingId !== undefined) validateRecordingId(recordingId);
-        const stoppedId = await send(
-          'stopVideoRecordingSession',
-          {
-            ...(recordingId !== undefined && { recordingId }),
-            ...(saveTo.presignedUrl && { upload: { presignedUrl: saveTo.presignedUrl } }),
-          },
-          (msg) => msg['recordingId'] as string | undefined,
-          recordingStopTimeoutMs,
-        );
-        const stopped = stoppedId || recordingId;
-        if (!stopped) throw new Error('the instance did not say which recording stopped');
-        const downloadUrl = `${apiUrl}/files?name=${encodeURIComponent(`recording_${stopped}.mp4`)}`;
-        if (saveTo.localPath) await downloadFileToLocalPath(downloadUrl, token, saveTo.localPath);
-        return downloadUrl;
       },
 
       async startSpeakerRecording(options) {
@@ -1346,7 +1307,6 @@ class MacosInstancesHelpers extends MacosInstances {
 
 // A stop answers once its persisted capture or recording is uploaded, which grows with its length.
 const captureStopTimeoutMs = 300_000;
-const recordingStopTimeoutMs = 180_000;
 const installAppTimeoutMs = 10 * 60_000;
 // The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
 const acceptAuthDialogTimeoutMs = 60_000;
@@ -1438,13 +1398,6 @@ MacosInstances.prototype.listEvents = function (this: MacosInstances, id, option
 MacosInstances.prototype.listPerformanceCaptures = function (this: MacosInstances, id, options) {
   return this.listSessionArtifacts(id, 'performance', options);
 };
-
-/** validateRecordingId refuses an ID the instance would refuse, before anything is sent. */
-function validateRecordingId(recordingId: string): void {
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(recordingId)) {
-    throw new Error('recordingId must match ^[a-z0-9][a-z0-9_-]{0,63}$');
-  }
-}
 
 /** POST /snapshot answered 404, so the instance predates it or keeps no snapshots. */
 class MacosSnapshotRequestUnavailableError extends Error {}
