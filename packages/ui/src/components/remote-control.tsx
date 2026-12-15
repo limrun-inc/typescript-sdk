@@ -1,6 +1,7 @@
 import { createDeviceStream, type DeviceStream } from '../core/device-stream';
 import {
   detectPlatform,
+  isDesktopPlatform,
   debugLog,
   debugWarn,
   cancelSpeakerRetry,
@@ -8,6 +9,7 @@ import {
   safeInvoke,
   type DevicePlatform,
 } from '../core/stream-utils';
+import { GuestClipboard } from './guest-clipboard';
 import { MACBOOK, MACBOOK_EXTRA_HEIGHT, MACBOOK_SCREEN_RAISE, MACBOOK_WIDTH } from './macbook-geometry';
 import type {
   ScreenshotData,
@@ -32,13 +34,14 @@ import React, {
 } from 'react';
 import './remote-control.css';
 
-import { type DuoState, type DuoOrientation } from '../core/duo';
+import { flatDisplayTouch, type DuoButton, type DuoState, type DuoOrientation } from '../core/duo';
 const DuoView = lazy(() => import('./duo-view'));
 // three.js loads only when a viewer picks the 3D MacBook.
 const MacbookFrame = lazy(() => import('./macbook-frame'));
 
 import { ANDROID_KEYS, AMOTION_EVENT, MAC_INPUT_ACTION, codeMap } from '../core/constants';
 import { macKeyCodeFor } from '../core/mac-keys';
+import { typedTextFor } from '../core/typed-text';
 import { MacPointer, type MacTouchScreen, type MacTouchType } from '../core/mac-pointer';
 import { DeviceModeToggle, useDeviceView } from './device-view';
 import type { PlaybackStats } from '../core/playback-stats';
@@ -46,6 +49,7 @@ import type { PlaybackStats } from '../core/playback-stats';
 import {
   createTouchControlMessage,
   createInjectKeycodeMessage,
+  createInjectTextMessage,
   createSetClipboardMessage,
   createTwoFingerTouchControlMessage,
   createMacKeyMessage,
@@ -338,6 +342,8 @@ export interface RemoteControlProps {
 export interface RemoteControlHandle {
   openUrl: (url: string) => void;
   sendKeyEvent: (event: ImperativeKeyboardEvent) => void;
+  // Enters text into the focused input, as a paste does. Any character works, whatever the keyboard layout.
+  sendText: (text: string) => void;
   screenshot: (display?: 'outer' | 'inner') => Promise<ScreenshotData>;
   terminateApp: (bundleId: string) => Promise<void>;
   reconnect: () => void;
@@ -372,6 +378,19 @@ const motionActionToString = (action: number): string => {
   return match?.[0] ?? String(action);
 };
 
+// The Android foldable's hardware keys and the stream rotation for each fold orientation.
+const ANDROID_FOLD_KEYS: Record<DuoButton, number> = {
+  side: ANDROID_KEYS.KEYCODE_POWER,
+  volumeUp: ANDROID_KEYS.KEYCODE_VOLUME_UP,
+  volumeDown: ANDROID_KEYS.KEYCODE_VOLUME_DOWN,
+};
+const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
+  portrait: 0,
+  'landscape-left': 1,
+  pud: 2,
+  'landscape-right': 3,
+};
+
 export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo';
 
 /** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
@@ -385,17 +404,18 @@ export type RemoteControlPlatformAssets = {
   /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
   modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
   /**
-   * Where a macOS frame image's screen opening sits, as fractions of the image's width and height
-   * from its top left. A macOS `frame` needs it; without both, the MacBook is drawn in CSS. `notch`
+   * Where a macOS or Windows frame image's screen opening sits, as fractions of the image's width
+   * and height from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in
+   * CSS and Windows streams frameless. `notch`
    * is the share of the opening's height a notch takes at its top: the stream then starts at the
    * top of the opening, so the notch the image draws covers the top of its menu bar, as on a
    * MacBook.
    */
   screen?: { left: number; top: number; width: number; height: number; notch?: number };
   /**
-   * The prepared GLB the platform's 3D device draws: the iPhone Duo for iOS, and the MacBook for
-   * macOS, whose nodes scripts/prepare-macbook-model.mjs describes. The default entry's load only
-   * when the 3D view appears.
+   * The prepared GLB the platform's 3D device draws: the iPhone Duo for iOS, the MacBook for macOS
+   * and the laptop for Windows, whose nodes scripts/prepare-macbook-model.mjs and
+   * prepare-laptop-model.mjs describe. The default entry's load only when the 3D view appears.
    */
   model?: RemoteControlModel;
   loadingLogo?: string;
@@ -428,12 +448,25 @@ const ANDROID_TABLET_VIDEO_HEIGHT = 1200;
 // Upper bound for the one-shot HTTP probe that disambiguates a terminated
 // instance (endpoint 404s) from a transient connection drop.
 
+// Left and right Command on a Mac keyboard.
+const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')!];
+
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
 // Device-specific configuration for frame sizing and video positioning
 // Video position percentages are relative to the frame image dimensions
+// A virtual machine's display, or a browser's, is a desktop display.
+const desktopConfig: DeviceConfig = {
+  videoBorderRadiusMultiplier: 0,
+  loadingLogoSize: '10%',
+  videoPosition: {
+    portrait: { heightMultiplier: 1 },
+    landscape: { widthMultiplier: 1 },
+  },
+};
+
 const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   ios: {
     videoBorderRadiusMultiplier: 0.15,
@@ -453,16 +486,13 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
       landscape: { widthMultiplier: 0.962 },
     },
   },
-  // A macOS virtual machine is a desktop display. Its MacBook Pro frame is drawn in CSS around
-  // whatever size the guest display has; see MACBOOK below.
-  macos: {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '10%',
-    videoPosition: {
-      portrait: { heightMultiplier: 1 },
-      landscape: { widthMultiplier: 1 },
-    },
-  },
+  // A macOS virtual machine's MacBook Pro frame is drawn in CSS around whatever size the guest
+  // display has; see MACBOOK below. A Windows virtual machine's laptop takes the same layout when the
+  // assets carry its image, and streams without a frame otherwise.
+  macos: desktopConfig,
+  windows: desktopConfig,
+  // A Linux Chrome instance is a browser window with no device around it, so it has no frame.
+  linuxchrome: desktopConfig,
 };
 
 // The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
@@ -698,6 +728,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const inspectModeResolved: InspectMode = inspectMode === 'hover-only' ? 'hover-only' : 'select';
 
     const platform = useMemo(() => detectPlatform(url), [url]);
+    const desktop = isDesktopPlatform(platform);
     const sessionId = useMemo(
       () =>
         propSessionId ||
@@ -724,9 +755,17 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
-    // A macOS frame is a MacBook, laid out around its own screen opening below.
-    const frameVisible = !isDuo && platform !== 'macos' && showFrame && !!frameImageSrc;
-    const macbookVisible = platform === 'macos' && showFrame;
+    // A desktop guest has no phone frame: macOS has a MacBook and Windows a laptop, laid out around
+    // their own screen openings below. Windows has no laptop drawn in CSS, so without the assets'
+    // image, as in the lite entry, it streams frameless. Linux Chrome always does.
+    const frameVisible = !isDuo && !desktop && showFrame && !!frameImageSrc;
+    const macbookVisible =
+      showFrame &&
+      (platform === 'macos' ||
+        (platform === 'windows' && !!platformAssets?.frame && !!platformAssets.screen));
+    // A Windows laptop has no built-in model, so it shows the 2D and 3D switch, and leaves room for
+    // it, only when the assets carry one.
+    const macbookSwitch = macbookVisible && (platform === 'macos' || !!platformAssets?.model);
     // The MacBook is an image rendered from a 3D model when the assets carry one, as the default
     // entry's do, and drawn in CSS otherwise, as for the lite entry.
     const macbookImage =
@@ -748,11 +787,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const clientRef = useRef<DeviceStream | null>(null);
     const sendBinaryControlMessage = (data: ArrayBuffer) => clientRef.current?.sendControl(data);
 
-    // Keys a macOS guest holds down. A key whose up the browser never delivers
+    // Keys a desktop guest holds down. A key whose up the browser never delivers
     // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
     // guest keeps it held and later clicks and keys run as a shortcut.
     const heldMacKeysRef = useRef(new Set<number>());
-    // A macOS guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
+    // Keys whose press went out as text; their release has nothing to send.
+    const textKeysRef = useRef(new Set<string>());
+    // Whether a macOS guest's V is part of a Command-V, whose keys go out as a paste.
+    const macPasteKeyRef = useRef(false);
+    const [guestClipboard] = useState(() => new GuestClipboard());
+    // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
     inputBlockedRef.current = inspectMode === true;
@@ -1282,11 +1326,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       // The Duo and the 3D MacBook take their own input, and their controls, such as a slider,
       // need the browser's default handling.
       if (isDuo || macbook3dRef.current) return;
+      const ctx = computeVideoMappingContext();
       event.preventDefault();
       event.stopPropagation();
-
-      // Compute mapping context once per event (reused for all pointers)
-      const ctx = computeVideoMappingContext();
 
       // Inspect-mode handling.
       //
@@ -1318,9 +1360,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A macOS guest takes a desktop pointer: hover moves, every button, and no
+      // A desktop guest takes a desktop pointer: hover moves, every button, and no
       // touch emulation or Alt two-finger gestures.
-      if (platform === 'macos') {
+      if (desktop) {
         if (!ctx || !clientRef.current?.getState().controlReady) return;
         if ('touches' in event) {
           const touches = Array.from(event.touches, (touch) => ({ x: touch.clientX, y: touch.clientY }));
@@ -1624,8 +1666,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       if (!clientRef.current?.getState().controlReady) return;
       // Trackpad pinches arrive as ctrl+wheel; don't turn them into scrolls.
       if (event.ctrlKey) return;
-      // A macOS guest scrolls natively; no synthesized finger drag.
-      if (platform === 'macos') {
+      // A desktop guest scrolls natively; no synthesized finger drag.
+      if (desktop) {
         if (macbook3dRef.current) return;
         const ctx = computeVideoMappingContext();
         if (!ctx) return;
@@ -1815,15 +1857,68 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A macOS guest gets every key as pressed, modifiers included, so its own
-      // shortcuts work: Cmd+V pastes the guest's clipboard. The guest repeats a
-      // held key itself, so the browser's repeats are dropped.
-      if (platform === 'macos') {
+      // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
+      // some browsers let the page write the viewer's clipboard only inside this key press. Only a
+      // Linux Chrome instance reports its clipboard.
+      if (
+        platform === 'linuxchrome' &&
+        event.type === 'keydown' &&
+        !event.repeat &&
+        (event.code === 'KeyC' || event.code === 'KeyX') &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey
+      ) {
+        guestClipboard.expectCopy();
+      }
+
+      // A desktop guest gets every key as pressed, modifiers included, so its own
+      // shortcuts work. The guest repeats a held key itself, so the browser's repeats
+      // are dropped.
+      if (desktop) {
         if (event.type === 'keydown' && event.repeat) return;
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
-          debugLog(`Ignoring unmapped key for macOS: code=${event.code}`);
+          debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
+        }
+        // Command-V on a macOS guest pastes what the viewer copied on their own computer: the
+        // browser's text goes to the guest's clipboard first, then Command-V goes as typed.
+        // limacvm leaves the clipboard alone for text it has already set, so a copy made inside
+        // the guest since still pastes there.
+        if (event.code === 'KeyV' && event.type === 'keyup' && macPasteKeyRef.current) {
+          macPasteKeyRef.current = false;
+          return;
+        }
+        if (event.code === 'KeyV' && event.type === 'keydown') {
+          macPasteKeyRef.current = platform === 'macos' && event.metaKey && !event.ctrlKey && !event.altKey;
+          if (macPasteKeyRef.current) {
+            // The browser may take a while to hand over its clipboard, as when it asks first.
+            // The paste goes only to the stream it was typed into, and Command, which may be up
+            // by then, is pressed again when it is.
+            const client = clientRef.current;
+            const send = (data: ArrayBuffer) => {
+              if (client && clientRef.current === client) client.sendControl(data);
+            };
+            const pressV = () => {
+              const commandHeld = MAC_COMMAND_KEYS.some((code) => heldMacKeysRef.current.has(code));
+              const keys = commandHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
+              for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
+              for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
+            };
+            Promise.resolve()
+              .then(() => navigator.clipboard.readText())
+              .then((text) => {
+                // limacvm takes at most 1 MiB of UTF-8.
+                if (text && new TextEncoder().encode(text).length <= 1 << 20) {
+                  send(createSetClipboardMessage(text, false));
+                }
+              })
+              .catch((err) =>
+                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err),
+              )
+              .finally(pressV);
+            return;
+          }
         }
         if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
         else heldMacKeysRef.current.delete(keyCode);
@@ -1878,6 +1973,36 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           sendBinaryControlMessage(messageUp);
           return; // Don't process 'm' keycode further
         }
+      }
+
+      // The device types by key position on a US keyboard. A key the user's layout gives another
+      // character goes as text, so that character arrives.
+      if (event.type === 'keydown') {
+        const text = typedTextFor(event.nativeEvent);
+        if (text !== null) {
+          textKeysRef.current.add(event.code);
+          // Shift, AltGr and Option reached the device as key presses of their own. Release them,
+          // or a held Shift turns ' into " and a held Ctrl or Alt turns the character into a
+          // shortcut. Later keys still arrive shifted, because each carries its own modifiers.
+          // On Linux AltGr reports only AltGraph, though its AltRight press went out as Alt.
+          const altHeld = event.altKey || event.getModifierState('AltGraph');
+          const heldModifiers = [
+            ...(event.shiftKey ? [ANDROID_KEYS.KEYCODE_SHIFT_LEFT, ANDROID_KEYS.KEYCODE_SHIFT_RIGHT] : []),
+            ...(event.ctrlKey ? [ANDROID_KEYS.KEYCODE_CTRL_LEFT, ANDROID_KEYS.KEYCODE_CTRL_RIGHT] : []),
+            ...(altHeld ? [ANDROID_KEYS.KEYCODE_ALT_LEFT, ANDROID_KEYS.KEYCODE_ALT_RIGHT] : []),
+          ];
+          for (const keycode of heldModifiers) {
+            sendBinaryControlMessage(
+              createInjectKeycodeMessage(ANDROID_KEYS.ACTION_UP, keycode, 0, ANDROID_KEYS.META_NONE),
+            );
+          }
+          sendBinaryControlMessage(createInjectTextMessage(text));
+          return;
+        }
+        // A release lost to a blur must not swallow this key's next release.
+        textKeysRef.current.delete(event.code);
+      } else if (textKeysRef.current.delete(event.code)) {
+        return;
       }
 
       // Handle general key presses (including Arrows, Enter, Backspace, Delete, Letters, Numbers, Symbols)
@@ -1985,6 +2110,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onCameraStats: onCameraStats ? (...args) => callbacksRef.current.onCameraStats?.(...args) : undefined,
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
+        onClipboardChange: (text) => {
+          if (active) guestClipboard.receive(text);
+        },
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -1997,6 +2125,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       client.start();
       return () => {
         active = false;
+        guestClipboard.cancel();
         client.dispose();
         detach?.();
         detachAudio?.();
@@ -2117,14 +2246,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           // The image keeps its shape, and the stream keeps its own inside the image's opening,
           // with black bars where the two differ.
           const imageAspect = macbookFrame.naturalWidth / macbookFrame.naturalHeight;
-          const roomHeight = container.clientHeight - MACBOOK_TOOLBAR_SPACE;
+          const toolbarSpace = macbookSwitch ? MACBOOK_TOOLBAR_SPACE : 0;
+          const roomHeight = container.clientHeight - toolbarSpace;
           const frameWidth =
             container.clientHeight > 0 ?
               Math.min(container.clientWidth, roomHeight * imageAspect)
             : container.clientWidth;
           if (frameWidth <= 0) return;
           const frameHeight = frameWidth / imageAspect;
-          const shift = container.clientHeight > 0 ? MACBOOK_TOOLBAR_SPACE / 2 : 0;
+          const shift = container.clientHeight > 0 ? toolbarSpace / 2 : 0;
           const { screen } = macbookImage;
           const notch = screen.notch ?? 0;
           // The opening, in pixels from the frame's top left.
@@ -2303,7 +2433,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         macbookFrameImage?.removeEventListener('load', updateVideoPosition);
       };
       // The 2D MacBook's image comes back with the 2D view, and its load must lay it out again.
-    }, [config, frameVisible, macbookVisible, macbookImage?.src, macbook3dShown, url, deviceModel]);
+    }, [
+      config,
+      frameVisible,
+      macbookVisible,
+      macbookSwitch,
+      macbookImage?.src,
+      macbook3dShown,
+      url,
+      deviceModel,
+    ]);
 
     // Reset overlay selection when inspection is disabled; place the overlay when it starts.
     useEffect(() => {
@@ -2359,6 +2498,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     useImperativeHandle(ref, () => ({
       openUrl: (url) => clientRef.current?.openUrl(url),
       sendKeyEvent: (event) => clientRef.current?.sendKeyEvent(event),
+      sendText: (text) => clientRef.current?.sendText(text),
       screenshot: (display) =>
         clientRef.current?.screenshot(display) ?? Promise.reject(new Error('Simulator disconnected')),
       terminateApp: (bundleId) =>
@@ -2412,8 +2552,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onTouchMove={handleInteraction}
         onTouchEnd={handleInteraction}
         onTouchCancel={handleInteraction}
-        // A right click goes to the macOS guest, not the browser's menu.
-        onContextMenu={platform === 'macos' ? (event) => event.preventDefault() : undefined}
+        // A right click goes to the desktop guest, not the browser's menu.
+        onContextMenu={desktop ? (event) => event.preventDefault() : undefined}
       >
         {showAltIndicators && hoverPoint && (
           <>
@@ -2495,7 +2635,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           className={[
             'rc-video',
             !frameVisible && !macbookVisible && 'rc-video-frameless',
-            !videoLoaded && (platform === 'macos' ? 'rc-video-loading-desktop' : 'rc-video-loading'),
+            !videoLoaded && (desktop ? 'rc-video-loading-desktop' : 'rc-video-loading'),
           ]
             .filter(Boolean)
             .join(' ')}
@@ -2537,7 +2677,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             <MacbookFrame
               video={videoRef.current}
               aspect={macbookAspect}
-              model={macbookModelUrl ?? platformAssets?.model}
+              model={(platform === 'macos' ? macbookModelUrl : undefined) ?? platformAssets?.model}
+              device={platform === 'windows' ? 'laptop' : 'macbook'}
               animateLid={animateLid}
               watchOnly={watchOnly}
               onReady={macbookView.onReady}
@@ -2577,9 +2718,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             />
           </Suspense>
         )}
-        {macbookVisible && <DeviceModeToggle view={macbookView} label="MacBook rendering" />}
+        {macbookSwitch && (
+          <DeviceModeToggle
+            view={macbookView}
+            label={platform === 'windows' ? 'Laptop rendering' : 'MacBook rendering'}
+          />
+        )}
         <audio ref={audioRef} muted hidden />
-        {isDuo && (
+        {isDuo && platform === 'ios' && (
           <video
             ref={innerVideoRef}
             autoPlay
@@ -2589,25 +2735,55 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           />
         )}
         {isDuo && duoState && (
-          <Suspense fallback={<div>Loading iPhone Duo…</div>}>
+          <Suspense
+            fallback={<div>{platform === 'android' ? 'Loading foldable…' : 'Loading iPhone Duo…'}</div>}
+          >
             <DuoView
+              variant={platform === 'android' ? 'android-foldable' : 'iphone-duo'}
               watchOnly={watchOnly}
               showFrame={showFrame}
-              model={duoModelUrl ?? platformAssets?.model}
+              model={platform === 'android' ? undefined : duoModelUrl ?? platformAssets?.model}
               outer={videoRef.current}
-              inner={innerVideoRef.current}
+              inner={platform === 'android' ? videoRef.current : innerVideoRef.current}
               state={duoState}
               setAngle={(angleDegrees) => sendDuoControl('setHingeAngle', { angleDegrees })}
               setOrientation={(orientation: DuoOrientation) =>
                 sendDuoControl('setDuoOrientation', { orientation })
               }
-              button={(button, down) =>
-                sendDuoControl('performActions', {
-                  actions: [{ type: down ? 'buttonDown' : 'buttonUp', button }],
-                })
-              }
+              button={async (button, down) => {
+                if (platform !== 'android') {
+                  return sendDuoControl('performActions', {
+                    actions: [{ type: down ? 'buttonDown' : 'buttonUp', button }],
+                  });
+                }
+                clientRef.current?.sendControl(
+                  createInjectKeycodeMessage(
+                    down ? ANDROID_KEYS.ACTION_DOWN : ANDROID_KEYS.ACTION_UP,
+                    ANDROID_FOLD_KEYS[button],
+                    0,
+                    ANDROID_KEYS.META_NONE,
+                  ),
+                );
+              }}
               touch={(action, screenId, x, y) => {
-                clientRef.current?.sendDisplayTouch(action, screenId, x, y);
+                if (platform !== 'android') {
+                  clientRef.current?.sendDisplayTouch(action, screenId, x, y);
+                  return;
+                }
+                // Android streams the rotated display, so turn native panel points the same way.
+                const video = videoRef.current;
+                if (!video?.videoWidth || !video.videoHeight) return;
+                const turns = ANDROID_FOLD_TURNS[duoState.orientation] ?? 0;
+                const point = flatDisplayTouch(x, y, turns);
+                clientRef.current?.sendTouch(
+                  action === 0 ? 'begin'
+                  : action === 1 ? 'end'
+                  : 'move',
+                  point.x * video.videoWidth,
+                  point.y * video.videoHeight,
+                  video.videoWidth,
+                  video.videoHeight,
+                );
               }}
               onKeyDown={handleKeyboard}
               onKeyUp={handleKeyboard}

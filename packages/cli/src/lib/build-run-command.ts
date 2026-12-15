@@ -35,6 +35,7 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
       ...secretFileFlags,
       ...syncFlags,
       ...(platform === 'gradle' ? buildSnapshotFlags : snapshotFlags),
+      ...BaseCommand.tunnelFlags,
       id: Flags.string({
         description: `${platform} instance ID to run on. Defaults to the most recent standalone ${platform} target.`,
       }),
@@ -78,17 +79,6 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
         const fileFromSecret = parseSecretFiles(flags['file-from-secret']);
         await this.ensureSecretPermissions(target.id, envFromSecret, fileFromSecret);
 
-        // The build sandbox hosts no simulators, so simctl install/boot/launch
-        // is denied there. Steer to the attach flow before the command runs.
-        if (platform === 'xcode' && /\bsimctl\b/.test(commandLine)) {
-          this.info(
-            `Note: the ${platform} sandbox does not host simulators, so simctl cannot install or launch apps here. ` +
-              'Create a cloud iOS simulator attached to this instance instead; it gets the latest build installed ' +
-              'right away and every next build installed and reloaded automatically:\n' +
-              `  lim ios create --attach ${target.id}`,
-          );
-        }
-
         if (!flags['no-sync']) {
           await syncBuildProject(client, syncOptionsFromFlags(flags), (message) => this.info(message));
         }
@@ -103,6 +93,7 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
         });
         await streamBuildCommand(
           proc,
+          platform,
           (message, options) => this.error(message, options),
           'Command failed',
           this.isJsonEnabled() ? (result) => this.outputJson(result) : undefined,

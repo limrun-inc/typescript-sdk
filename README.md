@@ -1,12 +1,12 @@
+![Limrun TypeScript SDK](https://raw.githubusercontent.com/limrun-inc/typescript-sdk/main/.github/cover.png)
+
 # Limrun TypeScript API Library
 
 [![NPM version](<https://img.shields.io/npm/v/@limrun/api.svg?label=npm%20(stable)>)](https://npmjs.org/package/@limrun/api) ![npm bundle size](https://img.shields.io/bundlephobia/minzip/@limrun/api)
 
 This library provides convenient access to the Limrun REST API from server-side TypeScript or JavaScript.
 
-The REST API documentation can be found on [lim.run](https://lim.run). The full API of this library can be found in [api.md](api.md).
-
-It is generated with [Stainless](https://www.stainless.com/).
+The documentation can be found on [docs.limrun.com](https://docs.limrun.com). The full API of this library can be found in [api.md](api.md).
 
 ## Installation
 
@@ -255,6 +255,43 @@ await guest.tap({ x: 640, y: 360 });
 await guest.typeText('hello');
 ```
 
+A macOS instance can add headers to its own requests to the domains you name, next to
+`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egress.headers`: the API takes no such field, so the
+SDK leaves it out of the create request, waits for the instance to be ready even with `wait: false`, sends
+the set to the instance, and resolves only once it is applied. Header values stay in the instance's memory;
+a secret is read with the instance's role:
+
+```ts
+const mac = await client.macosInstances.create({
+  spec: {
+    role: { permissions: ['secret:name/api-key:read'] },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
+    },
+  },
+});
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the set, cannot read a secret, or
+the retries run out, the SDK deletes the instance, unless `reuseIfExists` was set, and `create` rejects with
+a `MacosEgressHeadersError`. The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `reuseIfExists` returns only an instance with the same egress settings.
+
+To change the set on a running instance, send the whole set again. Each call replaces it:
+
+```ts
+const guest = await client.macosInstances.createClient({ instance: mac });
+await guest.setEgressHeaders({
+  domains: ['api.example.com'],
+  values: { 'X-Run-Id': 'run-4813' },
+  fromSecret: { Authorization: 'name/api-key' },
+});
+```
+
 A disk snapshot keeps the guest's changes between instances. It is an asset of kind
 `MacOSSnapshot`, so the instance's role grants it like any asset: read on the names it restores
 from, and create, upload and update on the name it saves under. Restore once the instance is ready;
@@ -279,6 +316,81 @@ await guest.restoreSnapshot({ key: 'my-mac', onProgress: (p) => console.log(p.ph
 ```
 
 Delete the instance when you are done with `client.macosInstances.delete(mac.metadata.id)`.
+
+## Windows instances
+
+A Windows instance is a full Windows virtual machine. Create one and wait until it is ready:
+
+```ts
+const win = await client.windowsInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Its stream works with `RemoteControl` from [`@limrun/ui`](packages/ui) as a macOS instance's does.
+To work inside the guest, create a client for the instance. It runs PowerShell as the logged-on user,
+moves files and folders in and out, turns on SSH for a public key and forwards local ports into the
+guest, and drives the screen:
+
+```ts
+const guest = await client.windowsInstances.createClient({ instance: win });
+const result = await guest.run('Get-ComputerInfo -Property OsName', { cwd: 'C:\\work' });
+await guest.sync('./my-app', { destination: '~\\my-app' });
+await guest.pushFile('./config.json', 'my-app\\config.json');
+await guest.pull('C:\\work\\logs', './logs');
+const access = await guest.enableSsh(publicKey);
+const tunnel = await guest.startPortForward(2222, access.port); // then: ssh -p 2222 <access.user>@localhost
+await guest.tap({ x: 640, y: 360 });
+await guest.typeText('hello');
+```
+
+Guest paths are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
+folder, such as `~\app` or `app`. `run` streams its output as it comes; `exec` waits for the
+command to end and answers its whole output, and can run it in `cmd` instead of PowerShell.
+
+The client also reads and acts on the guest's UI Automation tree with the element methods of the
+macOS client. Elements and selectors use UI Automation's own property names, as Inspect.exe shows
+them, such as `AutomationId`, `Name`, `ControlType` and `ClassName`:
+
+```ts
+const tree = await guest.elementTree(undefined, { visibleOnly: true });
+await guest.tapElement({ AutomationId: 'num1Button' });
+await guest.setElementValue('hello', { ControlType: 'Document', Name: 'Text Editor' });
+await guest.axSelectMenuItem(['Format', 'Word Wrap']);
+await guest.axWaitForElement({ ControlType: 'Window', Name: 'Font' });
+```
+
+Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
+
+## Linux Chrome instances
+
+A Linux Chrome instance is one Chrome browser on Linux. Create one and wait until it is ready:
+
+```ts
+const chrome = await client.linuxChromeInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Scripts drive the browser through the DevTools protocol, a WebSocket at `<status.apiUrl>/cdp` that
+takes `status.token` as a Bearer `Authorization` header. With Playwright:
+
+```ts
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.connectOverCDP(chrome.status.apiUrl!.replace(/^http/, 'ws') + '/cdp', {
+  headers: { Authorization: `Bearer ${chrome.status.token}` },
+});
+const page = browser.contexts()[0]!.pages()[0]!;
+await page.goto('https://example.com');
+```
+
+People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
+given `status.endpointWebSocketUrl` and `status.streamToken`.
+
+Delete the instance when you are done with `client.linuxChromeInstances.delete(chrome.metadata.id)`.
 
 ## Handling errors
 
@@ -546,7 +658,7 @@ const client = new Limrun({
 To modify proxy behavior, you can provide custom `fetchOptions` that add runtime-specific proxy
 options to requests:
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/node.svg" align="top" width="18" height="21"> **Node** <sup>[[docs](https://github.com/nodejs/undici/blob/main/docs/docs/api/ProxyAgent.md#example---proxyagent-with-fetch)]</sup>
+**Node** <sup>[[docs](https://github.com/nodejs/undici/blob/main/docs/docs/api/ProxyAgent.md#example---proxyagent-with-fetch)]</sup>
 
 ```ts
 import Limrun from '@limrun/api';
@@ -560,7 +672,7 @@ const client = new Limrun({
 });
 ```
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/bun.svg" align="top" width="18" height="21"> **Bun** <sup>[[docs](https://bun.sh/guides/http/proxy)]</sup>
+**Bun** <sup>[[docs](https://bun.sh/guides/http/proxy)]</sup>
 
 ```ts
 import Limrun from '@limrun/api';
@@ -572,7 +684,7 @@ const client = new Limrun({
 });
 ```
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/deno.svg" align="top" width="18" height="21"> **Deno** <sup>[[docs](https://docs.deno.com/api/deno/~/Deno.createHttpClient)]</sup>
+**Deno** <sup>[[docs](https://docs.deno.com/api/deno/~/Deno.createHttpClient)]</sup>
 
 ```ts
 import Limrun from 'npm:@limrun/api';

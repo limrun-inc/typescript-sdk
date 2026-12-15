@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 export { Limrun as default } from './client';
 
 export { type Uploadable, toFile } from './core/uploads';
@@ -184,6 +182,10 @@ export {
   type MacosPoint,
   type MacosModifier,
   type MacosSshAccess,
+  type MacosEgress,
+  type MacosEgressHeaders,
+  type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
   type MacosTunnelOptions,
@@ -194,12 +196,83 @@ export {
   type MacosLaunchAppOptions,
   type MacosLaunchAppResult,
   type MacosInstalledApp,
+  type MacosAuthDialogResult,
+  type MacosPermission,
+  type MacosPermissionChange,
+  type MacosPermissionResult,
+  type MacosElementTreeNode,
+  type MacosElementTree,
+  type MacosElementTreeOptions,
+  type MacosElementTreeRead,
+  type MacosFocusedElement,
+  type MacosTapElementActivation,
+  type MacosTapElementOptions,
+  type MacosTapElementResult,
+  type MacosElementResult,
+  type MacosAxStandardAction,
+  type MacosAxResult,
+  type MacosAxTextRange,
+  type MacosAxFindTextOptions,
+  type MacosAxFrame,
+  type MacosAxWindowState,
+  type MacosAxMenuOptions,
+  type MacosAxListMenuItemsOptions,
+  type MacosAxMenuSelection,
+  type MacosAxMenuItem,
+  type MacosAxWaitOptions,
   type MacosSyncOptions,
   type MacosSyncResult,
   type MacosFileEntry,
+  type MacosSimulator,
+  type MacosSimulatorConnection,
   type PullResult,
+  MacosSnapshotEncryptionUnsupportedError,
 } from './resources/macos-instances-helpers';
-export { type AssetUploadOptions } from './resources/daemon-client-shared';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
+  type WindowsSelector,
+  type WindowsAxAction,
+  type WindowsElementAction,
+  type WindowsAxWindowState,
+  type WindowsElementTreeNode,
+  type WindowsElementTree,
+  type WindowsElementTreeOptions,
+  type WindowsElementTreeRead,
+  type WindowsFocusedElement,
+  type WindowsTapElementActivation,
+  type WindowsTapElementOptions,
+  type WindowsTapElementResult,
+  type WindowsElementResult,
+  type WindowsAxResult,
+  type WindowsAxTextRange,
+  type WindowsAxFindTextOptions,
+  type WindowsAxFrame,
+  type WindowsAxMenuOptions,
+  type WindowsAxListMenuItemsOptions,
+  type WindowsAxMenuSelection,
+  type WindowsAxMenuItem,
+  type WindowsAxWaitOptions,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
+} from './resources/windows-instances-helpers';
+export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
   type SessionArtifactKind,
@@ -208,6 +281,8 @@ export {
   type SessionEventType,
   type PerformanceSample,
   type PerformanceThread,
+  type BatteryApp,
+  type BatterySample,
 } from './resources/session-artifacts';
 export { SessionStreamLostError, SessionStreamRejectedError } from './internal/session-stream';
 export {
@@ -318,3 +393,4 @@ export { isDirectInstanceHttpError, type DirectInstanceHttpError } from './inter
 export { type AssetUpload, type BuildUpload } from './lib/asset-permissions';
 
 export * from './resources/secrets';
+export * from './resources/proxies';

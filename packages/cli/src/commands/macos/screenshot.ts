@@ -21,8 +21,10 @@ export default class MacosScreenshot extends BaseCommand {
     const { args, flags } = await this.parse(MacosScreenshot);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { client } = await this.resolveMacosClient(flags.id);
-      const image = await client.screenshot();
+      const { result: shot } = await this.runMacosCommand(flags.id, 'screenshot', [], async (client) => ({
+        base64: (await client.screenshot()).toString('base64'),
+      }));
+      const image = Buffer.from(shot.base64, 'base64');
       fs.writeFileSync(args.path, image);
       this.outputResult({ path: args.path, bytes: image.length }, `Saved screenshot to ${args.path}`);
     });

@@ -1,0 +1,307 @@
+import { APIResource } from '../core/resource';
+import { APIPromise } from '../core/api-promise';
+import { Items, type ItemsParams, PagePromise } from '../core/pagination';
+import { buildHeaders } from '../internal/headers';
+import { RequestOptions } from '../internal/request-options';
+import { path } from '../internal/utils/path';
+
+/**
+ * One Chrome browser on Linux. Scripts drive it through the DevTools protocol at
+ * `<status.apiUrl>/cdp`, and people watch and control it through RemoteControl from @limrun/ui.
+ */
+export class LinuxChromeInstances extends APIResource {
+  /**
+   * Create a Linux Chrome instance
+   */
+  create(params: LinuxChromeInstanceCreateParams, options?: RequestOptions): APIPromise<LinuxChromeInstance> {
+    const { reuseIfExists, wait, ...body } = params;
+    return this._client.post('/v1/linux_chrome_instances', {
+      query: { reuseIfExists, wait },
+      body,
+      ...options,
+    });
+  }
+
+  /**
+   * List Linux Chrome instances
+   */
+  list(
+    query: LinuxChromeInstanceListParams | null | undefined = {},
+    options?: RequestOptions,
+  ): PagePromise<LinuxChromeInstancesItems, LinuxChromeInstance> {
+    return this._client.getAPIList('/v1/linux_chrome_instances', Items<LinuxChromeInstance>, {
+      query,
+      ...options,
+    });
+  }
+
+  /**
+   * Delete Linux Chrome instance with given ID
+   */
+  delete(id: string, options?: RequestOptions): APIPromise<void> {
+    return this._client.delete(path`/v1/linux_chrome_instances/${id}`, {
+      ...options,
+      headers: buildHeaders([{ Accept: '*/*' }, options?.headers]),
+    });
+  }
+
+  /** Update a live instance's labels or role using the ETag returned by get().withResponse(). */
+  update(id: string, params: LinuxChromeInstanceUpdateParams, options?: RequestOptions): APIPromise<void> {
+    const { ifMatch, ...body } = params;
+    return this._client.patch(path`/v1/linux_chrome_instances/${id}`, {
+      ...options,
+      body,
+      headers: buildHeaders([options?.headers, { 'If-Match': ifMatch, Accept: '*/*' }]),
+    });
+  }
+
+  /**
+   * Get Linux Chrome instance with given ID
+   */
+  get(id: string, options?: RequestOptions): APIPromise<LinuxChromeInstance> {
+    return this._client.get(path`/v1/linux_chrome_instances/${id}`, options);
+  }
+}
+
+export type LinuxChromeInstancesItems = Items<LinuxChromeInstance>;
+
+export interface LinuxChromeInstance {
+  metadata: LinuxChromeInstance.Metadata;
+
+  spec: LinuxChromeInstance.Spec;
+
+  status: LinuxChromeInstance.Status;
+}
+
+export namespace LinuxChromeInstance {
+  export interface Metadata {
+    id: string;
+
+    createdAt: string;
+
+    organizationId: string;
+
+    displayName?: string;
+
+    labels?: { [key: string]: string };
+
+    /**
+     * Immutable name that works like a folder path. Absent for an instance created
+     * before names existed.
+     */
+    name?: string;
+
+    /** Time of the controller's termination event. Physical cleanup may follow. */
+    terminatedAt?: string;
+
+    /**
+     * Billing cutoff for a deletion requested while the region is unavailable.
+     * Absent for normal regional deletions.
+     */
+    terminatingAt?: string;
+  }
+
+  export interface Spec {
+    inactivityTimeout: string;
+
+    region: string;
+
+    /** Maximum runtime regardless of activity. */
+    hardTimeout?: string;
+
+    /** Current effective permissions. Present on live GETs; historical records may omit it. */
+    role?: { permissions: string[] };
+  }
+
+  export interface Status {
+    state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
+
+    /**
+     * Base URL of the instance's API. The browser's DevTools protocol is a WebSocket at
+     * `<apiUrl>/cdp`, which takes `token` as a Bearer Authorization header.
+     */
+    apiUrl?: string;
+
+    /** The screen-streaming WebSocket. Pass it to RemoteControl from @limrun/ui. */
+    endpointWebSocketUrl?: string;
+
+    errorMessage?: string;
+
+    /**
+     * A control token for this instance. Grants runtime access and reads, but cannot
+     * create, update, or delete instance records.
+     */
+    token?: string;
+
+    /**
+     * A signed token that grants only streaming on this instance: it opens the
+     * screen-streaming WebSocket and nothing else, so a browser can hold it while
+     * `token` stays on your backend. Create, get and list return it to callers with
+     * full control of the instance; get and list only while the instance runs.
+     */
+    streamToken?: string;
+
+    /**
+     * Machine-readable reason for instance termination. Present when state is
+     * "terminating" or "terminated". New values may be added over time, so treat any
+     * unrecognized value as "Unknown". Known values:
+     *
+     * - "UserRequested": terminated by a delete request to the API.
+     * - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
+     * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+     * - "CapacityTimeout": no instance was free when it was created, and none freed
+     *   up before its wait for capacity ended.
+     * - "Unknown": terminated for a cause the platform did not attribute, including
+     *   instances that failed to get ready during creation. See errorMessage for
+     *   details when available.
+     */
+    terminationReason?: string;
+  }
+}
+
+export interface LinuxChromeInstanceUpdateParams {
+  /** Quoted ETag from a live GET. A concurrent change returns HTTP 412. */
+  ifMatch: string;
+  /** Replaces all customer labels. Use {} to clear them. Omission preserves labels. */
+  metadata?: { labels: { [key: string]: string } };
+  spec?: {
+    role?: {
+      /** Replaces the complete list. Use [] to remove delegated permissions. */
+      permissions: string[];
+    };
+  };
+}
+
+export interface LinuxChromeInstanceCreateParams {
+  /**
+   * Query param: Return a running instance instead of creating a new one when the
+   * request names it, by metadata.name, by exactly equal metadata.labels, or both.
+   * Reusing it requires control permission on that instance.
+   */
+  reuseIfExists?: boolean;
+
+  /**
+   * Query param: Return after the instance is ready to connect.
+   */
+  wait?: boolean;
+
+  /**
+   * Body param
+   */
+  metadata?: LinuxChromeInstanceCreateParams.Metadata;
+
+  /**
+   * Body param
+   */
+  spec?: LinuxChromeInstanceCreateParams.Spec;
+}
+
+export namespace LinuxChromeInstanceCreateParams {
+  export interface Metadata {
+    displayName?: string;
+
+    labels?: { [key: string]: string };
+
+    /**
+     * Immutable name that works like a folder path, for example u/u123/preview. A
+     * permission can target the name or a folder it lies in. Without one, the
+     * instance is named after its ID inside the caller's default folder.
+     */
+    name?: string;
+  }
+
+  export interface Spec {
+    /**
+     * ClientLocation takes precedence over ClientIP regardless of clue order. Without
+     * either clue, routing uses the location the request came from, then its IP address.
+     */
+    clues?: Array<Spec.Clue>;
+
+    /**
+     * Maximum runtime regardless of activity. Omit to use the organization's Linux Chrome
+     * default. Set to "0" to disable the hard timeout.
+     */
+    hardTimeout?: string;
+
+    /**
+     * After how long without input or API calls the instance is terminated, counted
+     * from when it becomes ready. Example values 1m, 10m, 3h. Omitting it, or passing
+     * a non-positive duration, uses the organization's Linux Chrome default.
+     */
+    inactivityTimeout?: string;
+
+    /**
+     * Restricts scheduling to regions in the given jurisdiction. Unlike region, this
+     * is a hard constraint: the request never overflows to a region outside the
+     * jurisdiction and fails when no region in the jurisdiction has capacity.
+     */
+    jurisdiction?: 'us' | 'eu';
+
+    /**
+     * @deprecated A region is only a preference, not a hard pin; use jurisdiction to
+     * constrain where the instance runs.
+     */
+    region?: string;
+
+    /** Inline instance role. Omit for the organization's compatibility default. */
+    role?: {
+      /** Asset permissions delegated by the creator. An empty array grants nothing. */
+      permissions: Array<string>;
+    };
+  }
+
+  export namespace Spec {
+    export interface Clue {
+      kind: 'ClientIP' | 'ClientLocation';
+
+      clientIp?: string;
+
+      /**
+       * Required for ClientLocation. Both coordinates must be finite and within their
+       * ranges. This location takes precedence over ClientIP.
+       */
+      clientLocation?: Clue.ClientLocation;
+    }
+
+    export namespace Clue {
+      export interface ClientLocation {
+        /**
+         * Latitude in decimal degrees, from -90 to 90 inclusive. Zero is valid.
+         */
+        latitude: number;
+
+        /**
+         * Longitude in decimal degrees, from -180 to 180 inclusive. Zero is valid.
+         */
+        longitude: number;
+      }
+    }
+  }
+}
+
+export interface LinuxChromeInstanceListParams extends ItemsParams {
+  /**
+   * Labels filter to apply to instances to return. Expects a comma-separated list of
+   * key=value pairs (e.g., env=prod,region=us-west).
+   */
+  labelSelector?: string;
+
+  /**
+   * State filter to apply to Linux Chrome instances to return. Each comma-separated
+   * state will be used as part of an OR clause, e.g. "assigned,ready" will return all
+   * instances that are either assigned or ready.
+   *
+   * Valid states: creating, assigned, ready, terminating, terminated, unknown
+   */
+  state?: string;
+}
+
+export declare namespace LinuxChromeInstances {
+  export {
+    type LinuxChromeInstance as LinuxChromeInstance,
+    type LinuxChromeInstancesItems as LinuxChromeInstancesItems,
+    type LinuxChromeInstanceUpdateParams as LinuxChromeInstanceUpdateParams,
+    type LinuxChromeInstanceCreateParams as LinuxChromeInstanceCreateParams,
+    type LinuxChromeInstanceListParams as LinuxChromeInstanceListParams,
+  };
+}

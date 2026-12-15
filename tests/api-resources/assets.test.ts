@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 import Limrun from '@limrun/api';
 
 const client = new Limrun({
@@ -34,7 +32,7 @@ describe('resource assets', () => {
           nameFilter: 'nameFilter',
           namePrefixFilter: 'namePrefixFilter',
         },
-        { path: '/_stainless_unknown_path' },
+        { path: '/_unknown_path' },
       ),
     ).rejects.toThrow(Limrun.NotFoundError);
   });
@@ -70,7 +68,7 @@ describe('resource assets', () => {
       client.assets.get(
         'assetId',
         { includeDownloadUrl: true, includeUploadUrl: true },
-        { path: '/_stainless_unknown_path' },
+        { path: '/_unknown_path' },
       ),
     ).rejects.toThrow(Limrun.NotFoundError);
   });

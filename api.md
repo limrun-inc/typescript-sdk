@@ -97,6 +97,34 @@ Methods:
 - <code title="patch /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">update</a>(id, { ...params }) -> void</code>
 - <code title="get /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">get</a>(id) -> MacosInstance</code>
 
+# WindowsInstances
+
+Types:
+
+- <code><a href="./src/resources/windows-instances.ts">WindowsInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">create</a>({ ...params }) -> WindowsInstance</code>
+- <code title="get /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">list</a>({ ...params }) -> WindowsInstancesItems</code>
+- <code title="delete /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">get</a>(id) -> WindowsInstance</code>
+
+# LinuxChromeInstances
+
+Types:
+
+- <code><a href="./src/resources/linux-chrome-instances.ts">LinuxChromeInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/linux_chrome_instances">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">create</a>({ ...params }) -> LinuxChromeInstance</code>
+- <code title="get /v1/linux_chrome_instances">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">list</a>({ ...params }) -> LinuxChromeInstancesItems</code>
+- <code title="delete /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/linux_chrome_instances/{id}">client.linuxChromeInstances.<a href="./src/resources/linux-chrome-instances.ts">get</a>(id) -> LinuxChromeInstance</code>
+
 # Analytics
 
 Types:
@@ -124,6 +152,43 @@ Methods:
 
 `scopedTokens` remains available for compatibility and continues to call the legacy URL.
 API keys (`apiKey`, `LIM_API_KEY`) remain valid. Both are sent using Bearer authentication.
+
+# Proxies
+
+Types:
+
+```ts
+import {
+  Proxy,
+  ProxyCreateParams,
+  ProxyInstance,
+  ProxyListResponse,
+  ProxyUpdateParams,
+} from '@limrun/api/resources/proxies';
+```
+
+Methods:
+
+- `client.proxies.create({ name, url, username?, usernameSecret?, passwordSecret?, domains }) -> Proxy` — `POST /v1/organizations/{organizationId}/proxies`
+- `client.proxies.list() -> ProxyListResponse` — `GET /v1/organizations/{organizationId}/proxies`
+- `client.proxies.update(id, { url?, username?, usernameSecret?, passwordSecret?, domains? }) -> Proxy` — `PATCH /v1/organizations/{organizationId}/proxies/{id}`
+- `client.proxies.delete(id) -> void` — `DELETE /v1/organizations/{organizationId}/proxies/{id}`
+
+Each method takes `{ organizationId }` in its options. Without it, the organization of the API key is used.
+
+A proxy is your own forward proxy, reached over `https`. Give `username` or `usernameSecret`, and name
+the password's secret in `passwordSecret`; secrets are referenced by ID or as `name/<secret name>`, and
+their values are never sent or returned here. Android, iOS and macOS instances name a proxy in
+`spec.proxy` at create, in place of `spec.tunnel`, and report it back as `spec.proxy: { id, name, domains }`.
+
+`domains` lists exact names and `*.` wildcards. The single entry `*` sends all traffic through the proxy:
+
+- Only macOS instances can name such a proxy. Android and iOS creates refuse it.
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
 
 # ScopedTokens
 

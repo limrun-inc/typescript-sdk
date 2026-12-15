@@ -1,5 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { instanceProxyLine } from '../../lib/proxy';
 import { loadLastIosInstance } from '../../lib/config';
 
 export default class IosGet extends BaseCommand {
@@ -16,20 +17,21 @@ export default class IosGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastIosInstance()) {
+    if (!requestedId && !loadLastIosInstance()) {
       this.info('No recent iOS instance found. Listing iOS instances instead.');
       await this.runListFallback('ios:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const resolvedInstance = this.resolveIosInstance(args.id);
+      const resolvedInstance = this.resolveIosInstance(requestedId);
       const instance = await this.client.iosInstances.get(resolvedInstance.id);
       if (flags.json) {
         this.outputJson(instance);
@@ -39,6 +41,7 @@ export default class IosGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
+        if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
         if (instance.status.terminationReason)
           this.output(`Termination Reason: ${instance.status.terminationReason}`);
         this.output(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);

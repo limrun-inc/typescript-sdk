@@ -140,18 +140,20 @@ test.each(['xcode', 'gradle'] as const)(
   },
 );
 
-test.each(['xcode', 'gradle'])(
-  '%s refuses adding permissions to an explicit existing instance',
-  async (platform) => {
-    const command = new TestCommand([], {} as never);
-    command.configure(platform, { permission: ['asset:name/result.apk:upload'] });
-    await expect(
-      command.resolve(platform, platform === 'xcode' ? targets.xcode.id : targets.gradle.id),
-    ).rejects.toThrow('applies at instance creation');
-    expect(command.createXcode).not.toHaveBeenCalled();
-    expect(command.createGradle).not.toHaveBeenCalled();
-  },
-);
+test.each(
+  ['xcode', 'gradle'].flatMap((platform) => [
+    { platform, flags: { permission: ['asset:name/result.apk:upload'] } },
+    { platform, flags: { 'enable-identity-token': true } },
+  ]),
+)('$platform rejects $flags for an explicit existing instance', async ({ platform, flags }) => {
+  const command = new TestCommand([], {} as never);
+  command.configure(platform, flags);
+  await expect(
+    command.resolve(platform, platform === 'xcode' ? targets.xcode.id : targets.gradle.id),
+  ).rejects.toThrow('applies at instance creation');
+  expect(command.createXcode).not.toHaveBeenCalled();
+  expect(command.createGradle).not.toHaveBeenCalled();
+});
 
 test('RBE auto-upload adds the named target and preserves customer permissions', () => {
   expect(

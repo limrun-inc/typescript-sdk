@@ -2,8 +2,9 @@ import { NotFoundError } from '@limrun/api';
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { clearLastInstanceId } from '../../lib/config';
+import { stopDaemon } from '../../lib/daemon';
 import { waitSnapshotFlag } from '../../lib/cache-flags';
-import { waitMacosSnapshotSave } from '../../lib/macos-snapshot';
+import { waitDesktopSnapshotSave } from '../../lib/desktop-snapshot';
 
 export default class MacosDelete extends BaseCommand {
   static summary = 'Delete a macOS instance';
@@ -21,14 +22,19 @@ export default class MacosDelete extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags, 'wait-snapshot': waitSnapshotFlag };
+  static flags = {
+    ...BaseCommand.baseFlags,
+    id: BaseCommand.instanceIdFlag,
+    'wait-snapshot': waitSnapshotFlag,
+  };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosDelete);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const id = this.resolveMacosTarget(args.id).id;
+      const id = this.resolveMacosTarget(requestedId).id;
       try {
         await this.client.macosInstances.delete(id);
       } catch (err) {
@@ -36,11 +42,12 @@ export default class MacosDelete extends BaseCommand {
           throw err;
         }
       }
+      stopDaemon(id);
       clearLastInstanceId(id);
       // The instance is held until its snapshot is saved, so the save is reported first.
       if (
         flags['wait-snapshot'] &&
-        !(await waitMacosSnapshotSave(this.client, id, (line) => this.info(line)))
+        !(await waitDesktopSnapshotSave('macos', this.client, id, (line) => this.info(line)))
       ) {
         this.error('The snapshot was not published.');
       }

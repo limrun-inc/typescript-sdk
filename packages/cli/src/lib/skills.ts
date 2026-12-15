@@ -24,12 +24,6 @@ function claudeGlobalRoot(): string {
   return path.join(os.homedir(), '.claude');
 }
 
-function codexGlobalRoot(): string {
-  const override = process.env['CODEX_HOME'];
-  if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.codex');
-}
-
 export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: {
     id: 'claude',
@@ -42,23 +36,23 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
   cursor: {
     id: 'cursor',
     displayName: 'Cursor',
-    // Cursor auto-discovers .agents/skills/ natively, same as .cursor/skills/.
-    // Installing into .agents/skills/ also reaches OpenCode and any other
-    // AGENTS.md-aware tool with a single copy, so prefer the broader path.
-    // When only .cursor/skills/ already exists we adopt it instead of
-    // creating a second structure.
+    // Cursor reads .agents/skills/ as well as .cursor/skills/. Codex reads
+    // only .agents/skills/, so both install there: one copy that Cursor
+    // never sees twice, and that OpenCode and other AGENTS.md tools also read.
     skillsDirCandidates: (scope, projectRoot = process.cwd()) =>
       scope === 'project' ?
-        [path.join(projectRoot, '.agents', 'skills'), path.join(projectRoot, '.cursor', 'skills')]
-      : [path.join(os.homedir(), '.agents', 'skills'), path.join(os.homedir(), '.cursor', 'skills')],
+        [path.join(projectRoot, '.agents', 'skills')]
+      : [path.join(os.homedir(), '.agents', 'skills')],
   },
   codex: {
     id: 'codex',
     displayName: 'Codex',
+    // Codex discovers skills only in .agents/skills/, from the working
+    // directory up to the repository root, and in ~/.agents/skills/.
     skillsDirCandidates: (scope, projectRoot = process.cwd()) =>
       scope === 'project' ?
-        [path.join(projectRoot, '.codex', 'skills')]
-      : [path.join(codexGlobalRoot(), 'skills')],
+        [path.join(projectRoot, '.agents', 'skills')]
+      : [path.join(os.homedir(), '.agents', 'skills')],
   },
 };
 

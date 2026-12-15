@@ -58,8 +58,9 @@ export function isLoginRequiredError(err: unknown): boolean {
   if (!(err instanceof PermissionDeniedError)) {
     return false;
   }
-  const error = err.error as { message?: unknown };
-  return typeof error.message === 'string' && error.message.startsWith('unauthenticated:');
+  // A 403 may come without a body.
+  const error = err.error as { message?: unknown } | undefined;
+  return typeof error?.message === 'string' && error.message.startsWith('unauthenticated:');
 }
 
 async function openLoginUrl(url: string): Promise<void> {

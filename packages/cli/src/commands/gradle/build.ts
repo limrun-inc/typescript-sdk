@@ -1,3 +1,4 @@
+import { BuildFailureHints, printBuildHints } from '../../lib/build-failure-hints';
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import { resolvePlayCredentialSecret } from '../../lib/google-auth';
@@ -68,6 +69,7 @@ export default class GradleBuild extends BaseCommand {
     ...secretFileFlags,
     ...gradleSnapshotFlags,
     ...BaseCommand.permissionFlags,
+    ...BaseCommand.tunnelFlags,
     'additional-file': syncFlags['additional-file'],
     id: Flags.string({
       description: 'Gradle instance ID to build on. Defaults to the last used or a newly created one.',
@@ -205,12 +207,12 @@ export default class GradleBuild extends BaseCommand {
     }),
     ignore: Flags.string({
       description:
-        'Regular expression matched against relative paths to exclude from sync. Repeat for multiple patterns.',
+        "Unanchored regular expression, not a gitignore pattern (escape dots and anchor it: '^\\.build/'), matched against relative paths to exclude from sync. Repeat for multiple patterns.",
       multiple: true,
     }),
     include: Flags.string({
       description:
-        'Regular expression matched against relative paths to force-sync even when excluded by a built-in rule or .gitignore. Repeat for multiple patterns.',
+        'Unanchored regular expression matched against relative paths to force-sync even when excluded by --ignore, a built-in rule or .gitignore. Repeat for multiple patterns.',
       multiple: true,
     }),
   };
@@ -369,6 +371,7 @@ export default class GradleBuild extends BaseCommand {
         return;
       }
 
+      const failureHints = new BuildFailureHints('gradle', proc);
       proc.command.on('data', (line: string) => {
         if (this.isJsonEnabled()) this.outputEvent({ type: 'command', line });
         else process.stdout.write(`$ ${line}\n`);
@@ -384,12 +387,14 @@ export default class GradleBuild extends BaseCommand {
       });
 
       const result = await proc;
+      const hints = failureHints.getHints(result);
       if (this.isJsonEnabled()) {
-        this.outputEvent({ type: 'result', instanceId: id, ...result });
+        this.outputEvent({ type: 'result', instanceId: id, ...result, ...(hints.length && { hints }) });
         if (result.exitCode !== 0) this.exit(result.exitCode);
         return;
       }
 
+      printBuildHints(hints);
       if (result.exitCode !== 0) {
         if (result.timedOut) {
           // 'timeout' means the stream was alive and the work outlived the

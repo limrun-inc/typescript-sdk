@@ -36,7 +36,10 @@ export type GradleSnapshotRequest = {
 
 /** A snapshot request, and how to watch the restore it starts. */
 export type GradleSnapshotRestoreOptions = GradleSnapshotRequest & {
-  /** Called once per distinct restore state, including the state the request answers with. */
+  /**
+   * Called once per distinct restore state, including the state the request answers with, and
+   * again as the download progresses.
+   */
   onUpdate?: (snapshot: GradleInstanceSnapshot) => void;
   /** How long to wait for the restore to end. The instance bounds it at fifteen minutes. */
   timeoutMs?: number;
@@ -83,6 +86,11 @@ export type GradleSnapshotRestoreStatus = {
   /** Whether the bytes came through the regional accelerator or directly from object storage. */
   source?: 'tag' | 'direct';
   bytes?: number;
+  /**
+   * How much of the archive the running download has read. Only the instance's own report has it,
+   * so `restoreSnapshot` shows it and `getSnapshot` does not.
+   */
+  doneBytes?: number;
   uncompressedBytes?: number;
   startedAt?: string;
   finishedAt?: string;

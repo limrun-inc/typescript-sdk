@@ -4,8 +4,8 @@ import { isLoginRequiredError } from './auth';
 import { accessTokenJWT, signedTokenClaims } from './signed-token';
 
 /**
- * Backend API endpoints the generated resources do not cover (Stainless
- * consumes the director spec only). Rides the SDK client's transport, so
+ * Backend API endpoints the SDK resources do not cover (they follow the
+ * director spec only). Rides the SDK client's transport, so
  * auth headers, retries and the 401 -> AuthenticationError mapping that
  * withAuth's re-login relies on all come for free.
  */

@@ -50,12 +50,19 @@ export default class MacosLaunchApp extends BaseCommand {
       env[assignment.slice(0, equals)] = assignment.slice(equals + 1);
     }
     await this.withAuth(async () => {
-      const { client } = await this.resolveMacosClient(flags.id);
-      const result = await client.launchApp(args.app, {
+      const options = {
         mode: flags.mode as 'ForegroundIfRunning' | 'RelaunchIfRunning',
         ...(flags.arg?.length && { arguments: flags.arg }),
         ...(flags.env?.length && { env }),
-      });
+      };
+      const { result } = await this.runMacosCommand(
+        flags.id,
+        'launch-app',
+        [args.app, options],
+        (client) => client.launchApp(args.app, options),
+        // The SDK gives a launch 90 seconds; the daemon must outwait it.
+        90_000 + 30_000,
+      );
       this.outputResult(
         result,
         result.launched ?

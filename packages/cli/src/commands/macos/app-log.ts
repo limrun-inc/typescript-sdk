@@ -36,12 +36,17 @@ export default class MacosAppLog extends BaseCommand {
     const { args, flags } = await this.parse(MacosAppLog);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { client } = await this.resolveMacosClient(flags.id);
       if (!flags.follow) {
-        const output = await client.appLogTail(args.bundleId, flags.tail);
+        const { result: output } = await this.runMacosCommand(
+          flags.id,
+          'app-log-tail',
+          [args.bundleId, flags.tail],
+          (client) => client.appLogTail(args.bundleId, flags.tail),
+        );
         this.outputResult({ stdout: output }, output);
         return;
       }
+      const { client } = await this.resolveMacosClient(flags.id);
       const keepAlive = setInterval(() => {}, 1 << 30);
       let stop = () => {};
       let interrupted = () => {};

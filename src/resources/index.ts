@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 export {
   XcodeSnapshots,
   IOSSnapshots,
@@ -53,6 +51,22 @@ export {
   type MacosInstanceListParams,
   type MacosInstancesItems,
 } from './macos-instances';
+export {
+  LinuxChromeInstances,
+  type LinuxChromeInstance,
+  type LinuxChromeInstanceUpdateParams,
+  type LinuxChromeInstanceCreateParams,
+  type LinuxChromeInstanceListParams,
+  type LinuxChromeInstancesItems,
+} from './linux-chrome-instances';
+export {
+  WindowsInstances,
+  type WindowsInstance,
+  type WindowsInstanceUpdateParams,
+  type WindowsInstanceCreateParams,
+  type WindowsInstanceListParams,
+  type WindowsInstancesItems,
+} from './windows-instances';
 export {
   type IosInstance,
   type IosInstanceUpdateParams,
@@ -134,13 +148,44 @@ export {
   type MacosPoint,
   type MacosModifier,
   type MacosSshAccess,
+  type MacosEgress,
+  type MacosEgressHeaders,
+  type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
   type MacosSyncOptions,
   type MacosSyncResult,
   type MacosFileEntry,
+  type MacosSimulator,
+  type MacosSimulatorConnection,
   type PullResult,
+  MacosSnapshotEncryptionUnsupportedError,
 } from './macos-instances-helpers';
+// Side-effect import, as for macOS: grafts createClient onto WindowsInstances.
+import './windows-instances-helpers';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
+} from './windows-instances-helpers';
 
 export {
   AccessTokens,
@@ -150,3 +195,4 @@ export {
 } from './access-tokens';
 
 export * from './secrets';
+export * from './proxies';

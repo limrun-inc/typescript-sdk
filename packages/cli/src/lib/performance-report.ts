@@ -1,4 +1,5 @@
-import type { PerformanceSample } from '@limrun/api';
+import type { BatterySample, PerformanceSample } from '@limrun/api';
+import { formatMilliamps, formatParts, summarizeBattery } from './battery';
 import { formatBinaryBytes } from './bytes';
 import { formatDurationMs } from './duration';
 import { formatPercent, formatThreads, latestPerApp, samplesInWindow, summarize } from './performance';
@@ -33,12 +34,18 @@ function appLabel(app: { bundleId: string; testRunner?: boolean }, ageMs = 0): s
   return notes.length > 0 ? `${app.bundleId} (${notes.join(', ')})` : app.bundleId;
 }
 
-/** Opens a performance stream and returns the function that closes it. */
-export type OpenPerformanceStream = (handlers: {
-  onSample: (sample: PerformanceSample) => void;
+/** Opens a stream of samples and returns the function that closes it. */
+type OpenSampleStream<T> = (handlers: {
+  onSample: (sample: T) => void;
   onReplayed: () => void;
   onError: (error: Error) => void;
 }) => () => void;
+
+/** Opens a performance stream and returns the function that closes it. */
+export type OpenPerformanceStream = OpenSampleStream<PerformanceSample>;
+
+/** Opens a battery estimate stream and returns the function that closes it. */
+export type OpenBatteryStream = OpenSampleStream<BatterySample>;
 
 /** Where a report prints: the command's output methods. */
 export interface PerformanceOutput {
@@ -46,6 +53,11 @@ export interface PerformanceOutput {
   outputEvent(value: unknown): void;
   outputTable(headers: string[], rows: string[][]): void;
   info(message: string): void;
+}
+
+/** Where a battery report prints; its figures are the command's answer, so they go to `output`. */
+export interface BatteryOutput extends PerformanceOutput {
+  output(message: string): void;
 }
 
 /**
@@ -86,11 +98,11 @@ export async function reportPerformance(
 }
 
 /** Reads the history the instance replays on connect, then closes the stream. */
-function readHistory(open: OpenPerformanceStream): Promise<PerformanceSample[]> {
-  const samples: PerformanceSample[] = [];
+function readHistory<T>(open: OpenSampleStream<T>): Promise<T[]> {
+  const samples: T[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop = () => {};
-  return new Promise<PerformanceSample[]>((resolve, reject) => {
+  return new Promise<T[]>((resolve, reject) => {
     const finish = () => resolve(samples);
     timer = setTimeout(finish, NO_SAMPLES_MS);
     stop = open({
@@ -159,6 +171,17 @@ export async function followPerformance(
   app: string | undefined,
   json: boolean,
 ): Promise<void> {
+  await follow(open, (sample) => {
+    if (app && sample.bundleId !== app) return;
+    printSample(out, sample, json);
+  });
+}
+
+/** Hands each new sample to `onSample` until interrupted, skipping replayed history that is not current. */
+async function follow<T extends { ts: number }>(
+  open: OpenSampleStream<T>,
+  onSample: (sample: T) => void,
+): Promise<void> {
   let replayed = false;
   let gap: ReturnType<typeof setTimeout> | undefined;
   let interrupted = () => {};
@@ -177,8 +200,7 @@ export async function followPerformance(
             gap = setTimeout(() => (replayed = true), REPLAY_GAP_MS);
             if (Date.now() - sample.ts > CURRENT_MS) return;
           }
-          if (app && sample.bundleId !== app) return;
-          printSample(out, sample, json);
+          onSample(sample);
         },
         onReplayed: () => {
           replayed = true;
@@ -209,4 +231,79 @@ function printSample(out: PerformanceOutput, sample: PerformanceSample, json: bo
       )} ` +
       `threads ${sample.threadCount} busiest ${formatThreads(sample.topThreads, 2)}\n`,
   );
+}
+
+/**
+ * Prints the estimated battery use over the last `windowSeconds`, or over all the history the
+ * instance replays, as `perf --battery` does without --follow.
+ */
+export async function reportBattery(
+  open: OpenBatteryStream,
+  out: BatteryOutput,
+  options: { windowSeconds: number | undefined; since: string | undefined; json: boolean },
+): Promise<void> {
+  const report = summarizeBattery(await readHistory(open), (options.windowSeconds ?? HISTORY_SECONDS) * 1000);
+  if (options.json) {
+    out.outputJson(report ?? null);
+    return;
+  }
+  if (!report) {
+    out.info(`No battery estimate in the last ${options.since ?? HISTORY}.`);
+    return;
+  }
+  const phone = `${report.device} (${report.capacityMilliampHours} mAh)`;
+  const duration = (seconds: number) => formatDurationMs(seconds * 1000);
+  out.output(`Battery estimate for a ${phone}`);
+  out.output(
+    `Last ${duration(report.seconds)}: ${report.usedMilliampHours.toFixed(1)} mAh used, ` +
+      `${report.usedPercent.toFixed(2)}% of the battery. Average draw ${formatMilliamps(
+        report.drawMilliamps,
+      )}, ` +
+      `${report.percentPerHour.toFixed(1)}% per hour.`,
+  );
+  if (report.onChargerSeconds) {
+    out.output(`Left out ${duration(report.onChargerSeconds)} on a charger, which uses no battery.`);
+  }
+  out.output(
+    `Since it started ${duration(report.sinceStart.seconds)} ago: ` +
+      `${report.sinceStart.usedMilliampHours.toFixed(1)} mAh, ${report.sinceStart.usedPercent.toFixed(2)}%.`,
+  );
+  if (report.cpuOverloadPercent !== undefined) {
+    out.output(
+      `The app asked for more CPU than a ${report.device} has: at the peak, ` +
+        `${report.cpuOverloadPercent.toFixed(0)}% of the work would not have fit, so the phone would lag.`,
+    );
+  }
+  if (report.parts['cpu'] === undefined) {
+    out.output("CPU is not part of this estimate: the speed of this instance's host is not measured yet.");
+  }
+  out.outputTable(
+    ['Part', 'Average', 'Share'],
+    Object.entries(report.parts).map(([part, milliamps]) => [
+      part,
+      formatMilliamps(milliamps),
+      formatPercent((milliamps / report.drawMilliamps) * 100),
+    ]),
+  );
+}
+
+/** Prints each new battery sample until interrupted. */
+export async function followBattery(
+  open: OpenBatteryStream,
+  out: BatteryOutput,
+  json: boolean,
+): Promise<void> {
+  await follow(open, (sample) => {
+    if (json) {
+      out.outputEvent(sample);
+      return;
+    }
+    const time = new Date(sample.ts).toTimeString().slice(0, 8);
+    process.stdout.write(
+      `${time} ${sample.onCharger ? 'on charger' : formatMilliamps(sample.drawMilliamps)} ` +
+        `used ${sample.usedMilliampHours.toFixed(1)} mAh (${sample.usedPercent.toFixed(2)}%) ${formatParts(
+          sample.parts,
+        )}\n`,
+    );
+  });
 }

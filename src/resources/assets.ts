@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 import { APIResource } from '../core/resource';
 import { APIPromise } from '../core/api-promise';
 import { buildHeaders } from '../internal/headers';
@@ -68,7 +66,7 @@ export class Assets extends APIResource {
 export interface Asset {
   id: string;
 
-  kind: 'App' | 'Keychain' | 'MacOSSnapshot';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
 
   name: string;
 
@@ -110,7 +108,10 @@ export interface Asset {
 
   signedUploadUrl?: string;
 
-  /** What a kind records about its file. A `MacOSSnapshot` records the macOS build it restores onto. */
+  /**
+   * What a kind records about its file. A `MacOSSnapshot` or `WindowsSnapshot` records the guest it
+   * restores onto.
+   */
   metadata?: AssetSnapshotMetadata;
 
   /** SHA-256 of the uploaded file, for assets uploaded in parts. */
@@ -122,9 +123,13 @@ export interface Asset {
   publishedAt?: string;
 }
 
-/** The metadata of a `MacOSSnapshot` asset: a macOS instance's saved changes. */
+/** The metadata of a `MacOSSnapshot` or `WindowsSnapshot` asset: a desktop instance's saved changes. */
 export interface AssetSnapshotMetadata {
-  /** The guest's macOS build; a snapshot restores only onto the same one. */
+  /**
+   * The guest a snapshot restores onto, and only onto: a macOS major version, such as `macos-27`,
+   * or a Windows build and image lineage, such as
+   * `windows-26100-srv2025eval-202612`.
+   */
   compatKey: string;
   format: string;
   uncompressedSizeBytes: number;
@@ -136,7 +141,7 @@ export type AssetListResponse = Array<Asset>;
 export interface AssetGetOrCreateResponse {
   id: string;
 
-  kind: 'App' | 'Keychain' | 'MacOSSnapshot';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
 
   name: string;
 
@@ -179,7 +184,7 @@ export interface AssetListParams {
   /**
    * Filters assets by kind.
    */
-  kindFilter?: 'App' | 'Keychain' | 'MacOSSnapshot';
+  kindFilter?: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
 
   /**
    * Maximum number of items to be returned. The default is 50.
@@ -264,7 +269,7 @@ export interface AssetGetOrCreateParams {
   deeplink?: string;
 }
 
-export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot';
+export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
 
 export type AssetPlatform = 'ios' | 'android' | 'xcode' | 'macos';
 

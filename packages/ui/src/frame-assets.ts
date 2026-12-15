@@ -17,6 +17,10 @@ import androidBootLogo from './assets/android_boot.webp';
 // CC BY 4.0 (https://sketchfab.com/3d-models/8e34fc2b303144f78490007d91ff57c4), with its
 // wallpaper removed.
 import macbookFrame from './assets/macbook_pro_frame.webp';
+// Rendered by scripts/render-laptop-frame.ts from "Laptop" by keskin, CC BY 4.0
+// (https://sketchfab.com/3d-models/laptop-f40e8dab87e34b1194d0a183f337961c), recoloured and without
+// its textures.
+import laptopFrame from './assets/laptop_frame.webp';
 
 export const defaultRemoteControlAssets: RemoteControlAssets = {
   ios: {
@@ -41,5 +45,11 @@ export const defaultRemoteControlAssets: RemoteControlAssets = {
     // The render's screen opening and its notch's share, which render-macbook-frame.ts reports.
     screen: { left: 0.022646, top: 0.032263, width: 0.954662, height: 0.876106, notch: 0.033124 },
     model: () => import('./macbook-model').then((module) => module.default),
+  },
+  windows: {
+    frame: laptopFrame,
+    // The render's screen opening, which render-laptop-frame.ts reports.
+    screen: { left: 0.020979, top: 0.044977, width: 0.957362, height: 0.838233 },
+    model: () => import('./laptop-model').then((module) => module.default),
   },
 };

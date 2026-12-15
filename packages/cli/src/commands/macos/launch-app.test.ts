@@ -1,21 +1,22 @@
 import MacosLaunchApp from './launch-app';
 import MacosTerminateApp from './terminate-app';
+import { stubRunMacosCommand } from '../../lib/macos-command-stub';
 
 function setup(Cmd: { prototype: object }, args: Record<string, unknown>, flags: Record<string, unknown>) {
   const client = {
     launchApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.app', pid: 42, launched: true }),
     terminateApp: jest.fn().mockResolvedValue(undefined),
   };
-  const resolveMacosClient = jest.fn(async () => ({ id: 'macos_test', client }));
+  const runMacosCommand = stubRunMacosCommand(client);
   const outputResult = jest.fn();
   const command = Object.assign(Object.create(Cmd.prototype), {
     parse: async () => ({ args, flags }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
-    resolveMacosClient,
+    runMacosCommand,
     outputResult,
   }) as { run(): Promise<void> };
-  return { command, client, resolveMacosClient, outputResult };
+  return { command, client, runMacosCommand, outputResult };
 }
 
 test('launches with arguments, environment and mode', async () => {
@@ -61,13 +62,13 @@ test('says when the app was already running', async () => {
 });
 
 test('rejects --env without = before reaching the instance', async () => {
-  const { command, resolveMacosClient } = setup(
+  const { command, runMacosCommand } = setup(
     MacosLaunchApp,
     { app: 'com.example.app' },
     { mode: 'ForegroundIfRunning', env: ['API_URL'] },
   );
   await expect(command.run()).rejects.toThrow('--env takes KEY=VALUE, got API_URL');
-  expect(resolveMacosClient).not.toHaveBeenCalled();
+  expect(runMacosCommand).not.toHaveBeenCalled();
 });
 
 test('terminate-app stops the app by bundle ID', async () => {

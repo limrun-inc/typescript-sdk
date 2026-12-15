@@ -85,9 +85,9 @@ export type XcodeBuildExecRequest = {
      */
     runTests?: boolean;
     /**
-     * Run the tests through Apple's xcodebuild and keep their result bundle;
-     * the exec reports it as ExecResult.xctest.resultBundle. Needs a testing
-     * action and an attached simulator.
+     * Keep the test run's result bundle; the exec reports it as
+     * ExecResult.xctest.resultBundle. Needs a testing action and an attached
+     * simulator.
      */
     resultBundle?: boolean;
     /**

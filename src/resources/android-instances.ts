@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 import { APIResource } from '../core/resource';
 import { APIPromise } from '../core/api-promise';
 import { Items, type ItemsParams, PagePromise } from '../core/pagination';
@@ -116,6 +114,28 @@ export namespace AndroidInstance {
      * holds it, and the instance becomes ready only after the tunnel attaches.
      */
     tunnel?: string;
+
+    /**
+     * The proxy the instance named at create, as recorded then. The instance sends
+     * these domains through this proxy for its whole life.
+     */
+    proxy?: AndroidInstance.Spec.Proxy;
+  }
+
+  export namespace Spec {
+    export interface Proxy {
+      /**
+       * The proxy's ID. A proxy made again under the same name is another proxy.
+       */
+      id: string;
+
+      name: string;
+
+      /**
+       * The proxy's domains when the instance was created.
+       */
+      domains: Array<string>;
+    }
   }
 
   export interface Status {
@@ -265,12 +285,13 @@ export namespace AndroidInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
-     * The Android device model. Default is phone.
+     * The Android device model. Default is phone. foldable is a book-style foldable whose
+     * inner screen folds to a smaller cover screen; it runs Android 14 to 17.
      */
-    model?: 'phone' | 'tablet';
+    model?: 'phone' | 'tablet' | 'foldable';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on
@@ -312,11 +333,31 @@ export namespace AndroidInstanceCreateParams {
     tunnel?: string;
 
     /**
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The instance sends the
+     * proxy's domains through it for its whole life and everything else as usual; a
+     * connection to one of those domains fails if the proxy cannot carry it, and
+     * never falls back to a direct one. Domains added to the proxy later apply to
+     * new instances only. A proxy that takes all traffic is refused here: only a
+     * macOS instance can name one. An instance takes a proxy or a tunnel, not both.
+     */
+    proxy?: string;
+
+    /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
      * request it sends through a tunnel, so a service behind one shared tunnel can tell
      * instances apart. The network capture shows them, so do not put secrets here.
      */
     tunnelHeaders?: { [name: string]: string };
+
+    /**
+     * Headers every inspected tunnel request carries, read from the organization's
+     * secrets instead of given as values: header names mapped to secret TIDs or
+     * `name/<exact-name>`. The instance reads each secret with its own role's
+     * permissions when it starts and keeps the value in memory; Limrun APIs never
+     * receive it. Together with `tunnelHeaders`, at most 16.
+     */
+    tunnelHeadersFromSecret?: { [name: string]: string };
   }
 
   export namespace Spec {

@@ -1,6 +1,6 @@
 {
   "name": "@limrun/apple-auth",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Apple authentication, signing credentials, and App Store Connect for browsers, CLIs, and desktop apps.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -69,8 +69,8 @@
   "resolutions": {
     "vite": "^7.1.4",
     "@vitest/mocker": "4.1.12",
-    "**/@microsoft/api-extractor/minimatch": "11.0.1",
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1",
-    "**/@vue/language-core/minimatch": "11.0.1"
+    "**/@microsoft/api-extractor/minimatch": "11.0.10",
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
+    "**/@vue/language-core/minimatch": "11.0.10"
   }
 }

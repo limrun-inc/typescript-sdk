@@ -23,8 +23,12 @@ token or file. Point `NODE_EXTRA_CA_CERTS` at the proxy's certificate authority 
 
 The CLI exchanges the JWT for a Limrun token and renews before expiry, reading the file
 again each time. A token in `LIMRUN_WORKLOAD_IDENTITY_TOKEN` is used as is, so commands
-fail once that JWT expires; it takes precedence over the file. Explicit `--api-key` and `LIM_API_KEY` values take
-precedence over workload identity, which takes precedence over a saved login.
+fail once that JWT expires. The token takes precedence over the file.
+
+An explicit `--api-key` or a `LIM_API_KEY` you export in the shell takes precedence over
+workload identity. When the environment supplies a workload identity, the CLI ignores
+API keys in project files and the saved login.
+
 The exchange goes to `https://sts.limrun.com` unless `LIMRUN_STS_BASE_URL` or `STS_URL` names
 another token service; inside a Limrun instance, `STS_URL` is set to the instance's region.
 See [workload identity federation](https://docs.limrun.com/docs/platform/workload-identity-federation)
@@ -57,6 +61,15 @@ Repeat `--permission` to add grants at creation. It is available on all four
 `--reuse-if-exists` matches labels, regardless of the requested permissions.
 A reused instance keeps its existing role; `--permission` applies only if a new
 instance is created.
+
+`lim xcode create` also gives the sandbox an iOS folder of its own, so
+`xcrun simctl create` works inside it. The folder sits in your home folder
+`users/<your ID>` when your login or key holds it, otherwise in `shared` when
+it holds that or every iOS instance, otherwise in the one folder your key may
+create iOS instances in. The sandbox is named after that folder, for example
+`shared/xcode-4f2a9c1e`, and its simulators land inside it. The CLI does this
+only when you pass no `ios:` permission and hold `all` on that folder; otherwise
+pass one yourself, for example `--permission 'ios:name/ci/*:all'`.
 
 A later `build --upload` keeps your prepared instance. The CLI reads its live
 permissions and adds create/upload/update for the exact asset name using a
@@ -146,10 +159,26 @@ lim android play auth
 ```
 
 Apple sign-in prompts for your Apple Account password and verification code in
-the terminal. It creates or reuses an App Store Connect API key with the `ADMIN`
-role for signing and uploads. You must be an administrator of the Apple team.
-Use `--team-id` to select a team, or choose one at the prompt. The Apple password
-is never saved.
+the terminal and changes nothing in your account. The Apple password is never
+saved. After you sign in, a background `lim` process keeps the Apple session open for
+15 minutes, so other `lim ios apple` commands run without asking again, from
+any shell your user opens on that computer, including an agent's non-interactive
+shell. The session stays in that process's memory and is never saved. Commands
+reach it through a socket in a folder only your user can open: the per-user
+temporary folder on macOS, `/run/user/<uid>` on Linux, or `/tmp/lim-apple-<uid>`
+when neither exists. On Windows they use a named pipe. Pass `--account` with another Apple Account to
+sign in again as that account.
+
+Builds sign and upload with an App Store Connect API key saved in your
+organization's Limrun secrets. Create one with:
+
+```bash
+lim ios apple create-api-key --team-id <team> --nickname "Lim CLI" --role ADMIN
+```
+
+It saves the key as the secret `<team>/APP_STORE_CONNECT_API_KEY`, which builds
+for that team find themselves, and prints the secret name. Pass `--secret-name`
+to save it under another name. You must be an administrator of the Apple team.
 
 Google sign-in uses the bundled Limrun Desktop OAuth client. Run the command on
 the same computer as your browser. The signed-in account needs publishing access
@@ -163,8 +192,9 @@ need secret write permission. Apple keys are named
 the key ID; values go directly to Google Secret Manager. Anyone allowed to read a
 store secret can sign or publish with it, so keep store logins in a personal
 organization or restrict who can read them. Remove a login with
-`lim secret delete <name>`, and revoke the Apple API key or Google OAuth grant
-with the provider to revoke it everywhere.
+`lim secret delete <name>`. To revoke it everywhere, revoke the Apple API key
+with `lim ios apple revoke-api-key --id <key ID>`, or remove the Google OAuth
+grant in your Google Account.
 
 Builds use saved credentials when explicit credentials are absent:
 
@@ -235,13 +265,28 @@ lim feedback "My login link expired" --guest --kind ticket --email me@example.co
 
 The command prints a ticket reference. Signed-in requests appear under Support in your organization. Guest requests can receive staff replies by email after you reply to the confirmation message. Omit the email address for one-way feedback. Use `--request-id <uuid>` to retry the same submission.
 
+Coding agents report problems with Limrun tools through `lim agent-feedback`. The Limrun team reads each report but does not reply.
+
+```sh
+lim agent-feedback "lim ios create failed twice with HTTP 500." --task "Create an iOS simulator" --kind broken --impact blocked --tool "lim ios create"
+```
+
 ## Fast First Run
 
 ```bash
 lim run
 ```
 
-`lim run` is the fastest way to get started with Limrun. Run it inside a clear iOS or Expo project root to install the Limrun agent skills for that project and get the next prompt for your coding agent. Run it anywhere else to clone a sample app (Swift, Expo 56, or Bazel — picked interactively, Swift by default), build it on Limrun, and print a cloud simulator URL.
+Run your project on iOS, macOS or Android with `lim run ios`, `lim run macos` or `lim run android`. Add `--id` to use a running instance. Xcode builds Apple apps and Gradle builds Android apps. If you omit the platform, the CLI detects the project and prefers iOS for a project with multiple targets.
+
+For Android, a new Gradle sandbox can sign a debug build with a different key. If Android refuses the update, use a fresh emulator to keep the original app and its data. Uninstalling the previous app also removes its data.
+
+For Windows, pass a downloadable MSI or unattended EXE installer. It runs with administrator rights in the VM. Use a trusted source. The installer must add a launchable app. If the app is already installed, use `lim windows list-apps` to find its ID and `lim windows launch-app` to open it.
+
+```bash
+lim run windows --install-url https://example.com/app.msi --id "$WINDOWS_ID"
+lim run android --id "$ANDROID_ID" --json
+```
 
 ## Global Flags
 
@@ -295,8 +340,10 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Run](#run) — Get started with Limrun on your project or the sample app
 - [iOS](#ios) — Create, manage, and interact with iOS instances
 - [Android](#android) — Create, manage, and interact with Android instances
+- [Proxies](#proxies): Send chosen domains, or all of a Mac's traffic, through your own proxy
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
+- [Windows](#windows): Create, manage and drive Windows virtual machines
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -315,9 +362,11 @@ lim run
 
 - In a clear native iOS project, it installs the Limrun iOS/Xcode skill into `.agents/skills/` and `.claude/skills/`.
 - In a clear Expo project, it installs the Limrun iOS/Xcode and Expo skills into `.agents/skills/` and `.claude/skills/`.
-- In any other directory, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
+- In a native Android project, it builds with Gradle and installs on an emulator. In a project with both Apple and Android targets, choose Android with `lim run android`.
+- In a Mac-only project, it builds with Xcode and runs the app on macOS.
+- Without a detected project or a platform choice, it asks which sample project you want to run — Swift (`limrun-inc/sample-native-app`), Expo 56 (`limrun-inc/sample-expo56-app`), or Bazel (`limrun-inc/sample-native-bazel-app`) — clones it, builds it with a Limrun iOS simulator + Xcode sandbox, and prints a simulator URL. Non-interactive sessions default to the Swift sample.
 
-After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, use `lim skills install`.
+After setup, open your coding agent in the project and ask it to build and run the app with Limrun. For manual agent setup, install the skills with `npx -y skills add limrun-inc/skills -y`.
 
 ---
 
@@ -368,7 +417,7 @@ lim ios create --jurisdiction us --display-name "CI Test" --label env=ci --rm
 | `--model <value>`                 | Simulator model: `iphone`, `iphone-se`, `iphone-17e`, `iphone-16-pro-max`, `ipad-pro-13`, `iphone-duo`, `ipad`, `watch`                                                                           |
 | `--os-version <26\|27>`           | iOS major version. iPhone and iPad run both; iPhone SE, iPhone 17e, iPhone Duo, iPhone 16 Pro Max, and iPad Pro 13-inch `27`; Watch `26`. Default: `26`, or `27` on the models that run only `27` |
 | `--xcode`                         | Create an Xcode build sandbox and attach the simulator to it                                                                                                                                      |
-| `--jurisdiction <us\|eu\|as>`     | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
+| `--jurisdiction <us\|eu>`         | Jurisdiction the instance must be created in (hard constraint: creation fails when no region there has capacity)                                                                                  |
 | `--region <value>`                | Deprecated. Region preference (e.g. `us-east1`), tried first and overflowing to other regions when full. Use `--jurisdiction`                                                                     |
 | `--display-name <value>`          | Human-readable name                                                                                                                                                                               |
 | `--label <key=value>`             | Labels (repeatable). Used for filtering and reuse                                                                                                                                                 |
@@ -407,18 +456,18 @@ lim ios screenshot app-store.png --format png --size full # Native pixel dimensi
 
 # Tapping
 lim ios tap 100 200
-lim ios tap-element --ax-label "Submit"
-lim ios tap-element --ax-unique-id btn_ok
+lim ios ax tap --ax-label "Submit"
+lim ios ax tap --ax-unique-id btn_ok
 
 # Text input
 lim ios type "Hello World"                # real key events, text delegates fire
 lim ios type "search query" --enter
-lim ios set-text "long text" --focused    # instant, no key events
-lim ios set-text "user@example.com" --ax-unique-id email_field
+lim ios ax set-value "long text" --focused    # instant, no key events
+lim ios ax set-value "user@example.com" --ax-unique-id email_field
 lim ios press-key enter
 lim ios press-key "@"
 lim ios toggle-keyboard
-lim ios focused-element                   # a keyboard with no element: the input is under the keyboard
+lim ios ax focused                        # a keyboard with no element: the input is under the keyboard
 
 # Scrolling and swiping
 lim ios scroll down --amount 500
@@ -453,12 +502,19 @@ lim ios permission get com.example.app camera
 lim ios keychain reset
 lim ios restart-services com.apple.SpringBoard com.apple.locationd com.apple.tccd com.apple.akd
 
-# UI inspection
-lim ios element-tree
-lim ios element-tree | jq '.'
-lim ios element-tree --source xcuitest            # bars, tab bars, keyboard and alerts as containers
-lim ios element-tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
-lim ios focused-element                           # where typed text goes
+# UI inspection. The old names element-tree, focused-element, tap-element and set-text still work.
+lim ios ax tree
+lim ios ax tree | jq '.'
+lim ios ax tree --source xcuitest                 # bars, tab bars, keyboard and alerts as containers
+lim ios ax tree --wait-for-idle-timeout-ms 3000   # wait for the screen to settle first
+lim ios ax focused                                # where typed text goes
+
+# Accessibility actions, without touches. A selector must match exactly one element.
+lim ios ax action cancel --ax-label "Settings"    # press, increment, decrement, cancel or scrollToVisible
+lim ios ax custom-action Delete --ax-label-contains "Invoice"   # one of the element's custom_actions
+lim ios ax scroll-page down --type Table          # one page of the scroll view the element is in
+lim ios ax increment --ax-label "Volume"          # Also decrement
+lim ios ax wait-for --ax-label "Welcome" --timeout 20   # --gone waits until nothing matches
 
 # Open URLs / deep links
 lim ios open-url https://example.com
@@ -474,6 +530,23 @@ lim ios pull-file Documents/photo.jpeg ./photo.jpeg --bundle-id com.example.app 
 lim ios delete-file Documents/photo.jpeg --bundle-id com.example.app --container-type data
 lim ios lsof
 ```
+
+#### simctl and XCTest for tools that expect a local simulator
+
+`lim ios simctl --compat` acts as a local `xcrun simctl`, so tools that drive simctl themselves can use Limrun simulators. Like a local simctl, it sees only its own devices: the instances its `create` made, labeled `simctl-owner=<owner>`. `LIM_SIMCTL_OWNER` names the owner and defaults to an ID made once for this machine. `list`, `delete all` and `booted` never reach your other instances. Instances listed with their credentials in the file `LIM_SIMCTL_DEVICES_FILE` names (`{"devices": [{"id", "apiUrl", "token", "name"}]}`) are devices too, driven with their own token for as long as the file lists them and never deleted; an Xcode sandbox gives its attached simulator this way. Each device's UDID comes from its instance ID, and `delete` removes the instance. `lim ios xctest` runs the products of `xcodebuild build-for-testing` on an instance, as `xcodebuild test-without-building` would.
+
+```bash
+lim ios simctl --compat -- list devices --json
+UDID=$(lim ios simctl --compat -- create "CI iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-0)
+lim ios simctl --compat -- install "$UDID" ./MyApp.app
+lim ios simctl --compat -- launch "$UDID" com.example.app
+lim ios simctl --compat -- io "$UDID" screenshot screen.png
+
+xcodebuild build-for-testing -scheme MyApp -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData
+lim ios xctest DerivedData/Build/Products --udid "$UDID" --only-testing MyAppTests
+```
+
+Subcommands that need a local simulator, such as `erase`, `clone`, `spawn` and `io recordVideo`, exit with status 2. The runtime of a device shows once its simulator has reported its OS version; before then it is listed under the requested major version.
 
 #### Debugging with LLDB
 
@@ -574,7 +647,46 @@ lim ios perf-captures
 
 # The same on Android, by package name
 lim android perf --app com.example.myapp --since 2m
+lim android create --perf --persist-ttl 24h
+lim android perf-captures
 ```
+
+`lim android perf --battery` estimates battery use instead: how much of a
+reference phone's battery the whole instance would have used, split by part
+such as screen, CPU and Wi-Fi. An emulator draws no battery, so the figures
+price the time each part was in use with the power figures the phone ships.
+The estimate runs from the instance's start, and apps see a full battery off
+its charger. Time a test spends with a charger set through `dumpsys battery`
+uses no battery.
+
+```bash
+# Read what the last 2 minutes used
+lim android perf --battery --since 2m
+
+# Stream the draw and its biggest parts once a second (Ctrl+C to stop)
+lim android perf --battery --follow
+
+# List the battery files saved beside each `lim android create --perf` capture
+lim android perf-captures --battery
+```
+
+A saved battery file counts from its capture's start, not from the instance's
+start, so its last line holds what the whole capture used, and each app's
+share.
+
+When `lim ios perf` points at a problem, ask what the app is doing. Both commands
+read a running app without restarting it:
+
+```bash
+# Call stacks of every thread over 5 seconds: which code is busy
+lim ios perf-stacks --app com.example.myapp
+
+# Footprint, leaked allocations, heap by class and memory regions
+lim ios perf-memory --app com.example.myapp
+```
+
+A simulator runs on a Mac, so the reports show where time and memory go, not
+how the same work performs on a device.
 
 #### Video Recording
 
@@ -719,12 +831,12 @@ lim android create --jurisdiction us --display-name "CI Test" --label env=ci --r
 
 **Android-specific flags:**
 
-| Flag                     | Description                                     |
-| ------------------------ | ----------------------------------------------- |
-| `--os-version <version>` | Android OS major version (`14` or `15`)         |
-| `--model <model>`        | Android device model (`phone` or `tablet`)      |
-| `--[no-]connect`         | Start an ADB tunnel immediately (default: true) |
-| `--adb-path <path>`      | Path to `adb` binary (default: `adb`)           |
+| Flag                     | Description                                            |
+| ------------------------ | ------------------------------------------------------ |
+| `--os-version <version>` | Android OS major version (`14` to `17`)                |
+| `--model <model>`        | Android device model (`phone`, `tablet` or `foldable`) |
+| `--[no-]connect`         | Start an ADB tunnel immediately (default: true)        |
+| `--adb-path <path>`      | Path to `adb` binary (default: `adb`)                  |
 
 `lim android create` always prints a Console URL such as `https://console.limrun.com/stream/android_...` that you can open in the browser for live viewing. For automation, `--no-connect` is usually the safest default.
 
@@ -751,6 +863,13 @@ lim android press-key enter
 # Scrolling
 lim android scroll down --amount 500
 lim android scroll down --resource-id com.example:id/list --amount 500
+
+# Batch actions and raw touches: a drag, then a long press
+lim android perform --action type=touchDown,x=540,y=1600 --action type=wait,durationMs=100 \
+  --action type=touchMove,x=540,y=600 --action type=touchUp,x=540,y=600
+lim android perform --action type=touchDown,x=540,y=1200 --action type=wait,durationMs=800 \
+  --action type=touchUp,x=540,y=1200
+lim android perform --file ./actions.yaml
 
 # UI inspection
 lim android element-tree
@@ -790,6 +909,77 @@ lim android connect --id android_abc123 --adb-path /usr/local/bin/adb
 
 The tunnel runs in a background process and the command returns once it is up, printing the PID; stop it with
 `kill <pid>`. Pass `--no-detach` to keep it in the foreground until Ctrl+C. While connected, you can use `adb` commands.
+
+---
+
+### Proxies
+
+Save your own forward proxy, such as a residential proxy provider's endpoint, and Android, iOS and
+macOS instances created with it reach the domains you choose from the proxy's address. Everything
+else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends.
+
+```bash
+# The password lives in a secret. No proxy command takes or prints it.
+lim secret create provider/password
+printf %s "$PROXY_PASSWORD" | lim secret write provider/password --stdin
+
+# Save a proxy for chosen domains.
+lim proxy create residential \
+  --url https://gate.example.com:7000 \
+  --username 'acct-session-{instance}' \
+  --password-secret provider/password \
+  --domain example.com --domain '*.example.org'
+
+# Keep the username in a secret too, when your provider's username is itself a key.
+lim proxy create residential --url https://gate.example.com:7000 \
+  --username-secret provider/username --domain example.com
+
+# Save a proxy for all traffic of a macOS instance.
+lim proxy create everything --url https://gate.example.com:7000 \
+  --username acct --password-secret provider/password --all-traffic
+
+# Start an instance that uses one.
+lim android create --proxy residential
+lim ios create --proxy residential
+lim macos create --proxy everything
+
+lim proxy list
+lim proxy update residential --domain example.com --domain example.net
+lim proxy update residential --password-secret provider/new-password
+lim proxy delete residential
+```
+
+- The URL must be `https`. `--domain` takes exact names and `*.` wildcards; pass `--all-traffic`
+  instead for everything.
+- Give `--username` or `--username-secret`, not both. `--username` needs `--password-secret`.
+  A provider that takes only a username needs `--username-secret` alone. Secrets are named by ID
+  or exact name, and saving a proxy needs read permission on each one.
+- `{instance}` in the username is optional. Limrun replaces it with a stable key for each
+  instance, which a provider that supports sessions uses to keep one session on one IP. Without
+  it, all instances share one session.
+- `lim proxy list` shows each proxy's address, what it carries and how many running instances use
+  it. The username is shown only to those who may change the proxy, and reads "kept in a secret"
+  when it is.
+- The proxy is fixed for an instance's whole life, and `get` shows the one it recorded. A domain
+  added with `lim proxy update` applies to instances created afterwards; a domain removed stops
+  working for running instances too. `--url` cannot move a proxy to another host: create a new
+  proxy for that.
+- An instance takes a private tunnel (`--tunnel`) or a proxy (`--proxy`), not both.
+- `--reuse-if-exists` returns only an instance on the same proxy with the same domains. A create
+  that names another proxy, or none, starts a new instance instead.
+- If the proxy is unreachable or rejects the credentials, connections it should carry fail. They
+  do not fall back to a direct connection.
+- This is not the device proxy of `lim android proxy set`, which points a running device's
+  system proxy at a host and port and takes no credentials.
+
+What `--all-traffic` covers:
+
+- macOS instances only. `lim android create` and `lim ios create` refuse such a proxy.
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
 
 ---
 
@@ -835,6 +1025,22 @@ lim xcode build ./MyMacApp --sdk macosx --hot-reload
 It applies to Debug builds for the iOS simulator and for macOS. Code that already ran, such as app
 startup, and closures created before a reload keep their old behavior until the app restarts. React
 Native and Expo projects are built normally, because Fast Refresh already shows their JavaScript edits.
+
+Reach private hosts, such as an internal Git server or package mirror, through a private tunnel that
+`lim tunnel run` serves from your network:
+
+```bash
+lim xcode build . --tunnel corp-network
+```
+
+`lim xcode create`, `build`, `test`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes
+ready once the tunnel attaches, and `build`, `test`, `sync`, and `run` reuse the last sandbox only when it
+names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy that
+`HTTP_PROXY` and `HTTPS_PROXY` name, which git over HTTP(S), Swift packages cloned that way, CocoaPods, and
+curl use. Swift package binary targets and registries download through URLSession, which ignores those
+variables on macOS, so they do not reach the tunnel; neither do git over SSH, other raw TCP, or the
+tunnel's `localhost` routes. The simulator that `--ios` attaches is not on the tunnel. A proxy that your
+build sets itself takes precedence.
 
 ### Disk snapshots
 
@@ -990,6 +1196,16 @@ the foreground until Ctrl-C.
 `lim macos forward` reaches a server that listens on the guest's loopback, `127.0.0.1` or `::1`, or on all
 interfaces. Nothing else can connect to the guest's ports.
 
+Drive an iOS simulator booted in the guest, with `xcrun simctl`, Xcode or Simulator.app, with `lim ios` commands.
+A simulator is listed as booted once it can stream and take commands:
+
+```bash
+lim macos run -- xcrun simctl boot "iPhone 17 Pro"
+lim macos simulators                       # List the guest's simulators
+lim macos simulators use "iPhone 17 Pro"   # Point lim ios commands at one, by name or UDID
+lim ios screenshot simulator.png
+```
+
 The other way round, code in the guest reaches services on your machine through a destination tunnel:
 
 ```bash
@@ -1008,6 +1224,24 @@ shows a system dialog on the screen for a few seconds. Trust your own proxy's CA
 lim macos tunnel --selector api.corp.example --har ./capture.har
 lim macos ca add ./proxy-ca.pem
 ```
+
+Without a tunnel, the instance can add headers to its own requests to the domains you name, next to
+`Limrun-Instance-Id`. A domain is an exact name or a `*.` wildcard, which covers its subdomains but not the
+name itself. The guest's network decrypts their HTTPS with a certificate authority the guest trusts, so an app
+that pins certificates cannot reach them, and a tunnel's domain takes precedence. Up to 64 domains:
+
+```bash
+lim macos create --egress-domain api.example.com --egress-domain "*.example.net" --egress-header "X-Run-Id: run-4812"
+lim macos create --egress-domain api.example.com --egress-header-from-secret "Authorization=name/api-key"
+```
+
+The CLI sends the domains and headers to the instance once it is ready, before it returns, and nothing about
+them goes into the create request. Header values stay in the instance's memory. `--egress-header-from-secret`
+names an organization secret, which the instance reads itself; the CLI grants its role read on the secret. If
+the instance refuses the set, the CLI deletes it, unless `--reuse-if-exists` returned it. The instance is
+labeled `egress-headers=<digest>` of the domains, header names and secrets, so `--reuse-if-exists` returns
+only one with the same egress settings, and sends it the headers again. `--tunnel-header-from-secret` reads
+tunnel headers from secrets the same way on iOS, Android and macOS.
 
 Record the screen, with the guest's speaker as its audio track unless you pass `--no-audio`, or the speaker
 alone as a WAV file. Read an app's log, and see the running apps' CPU and memory. An app's log has its messages in
@@ -1035,9 +1269,75 @@ lim macos scroll down --amount 600 --coordinate 640,400
 lim macos drag --from 200,300 --to 600,300   # Also lim macos swipe, as on iOS
 ```
 
+`lim macos ax` reads the frontmost app's accessibility tree and acts on its elements by the same selector
+flags as on iOS. The tree starts at any system prompt in front of the app, and its frames are pixels of
+`lim macos screenshot`. A selector must match exactly one element:
+
+```bash
+lim macos ax tree --json                          # --wait-for-idle-timeout-ms 3000 waits for the screen to settle
+lim macos ax focused                              # where typed text goes
+lim macos ax tap --ax-label "Save"                # --activate ax presses it without moving the mouse
+lim macos ax set-value "user@example.com" --ax-unique-id emailField   # instant, no key events
+lim macos ax set-value "long text" --focused
+lim macos ax increment --type Slider              # Also decrement
+```
+
+Each element's `actions` lists what it can do. Standard actions go through `ax action`, whose help lists all
+eleven, and an app's own actions through `ax custom-action`:
+
+```bash
+lim macos ax action showMenu --type Row --ax-label-contains "Invoice"
+lim macos ax action raise --type Window --title "Untitled"
+lim macos ax custom-action Archive --type Row --ax-label-contains "Invoice"
+lim macos ax focus --ax-unique-id emailField
+lim macos ax select --type Row --ax-label "Documents"   # --deselect clears it
+lim macos ax expand --type Row --ax-label "Documents"   # Also collapse
+```
+
+Edit text by range, in UTF-16 code units. Without selector flags these act on the focused element:
+
+```bash
+lim macos ax find-text "invoice" --ignore-case    # location, length and frame of each match
+lim macos ax select-text 12 7
+lim macos ax replace-text "receipt"
+```
+
+Arrange windows, press menu bar items without opening the menus, and wait for the screen to change:
+
+```bash
+lim macos ax window-frame 0,25,1280,775 --type Window
+lim macos ax window-state fullScreen --type Window   # minimized, fullScreen or normal
+lim macos ax menu                                 # the frontmost app's menu bar, with shortcuts
+lim macos ax menu File --list                     # one menu
+lim macos ax menu File "Export as PDF..."         # press it; --bundle-id picks another running app
+lim macos ax wait-for --type Sheet --timeout 20   # --gone waits until nothing matches
+```
+
+When macOS asks for a password, such as an administrator's to install a package or the keychain's for a
+saved item, drive the guest up to the prompt and let the instance answer it. It types the guest user's name
+and password, `limrun`, presses Return, and fails when no prompt is on the screen or the prompt refuses the
+password:
+
+```bash
+lim macos accept-auth-dialog
+```
+
+Grant an app privacy permissions instead of switching them on in System Settings, or revoke them. Name the
+app by its bundle ID, its name, its `.app` bundle path, or an executable's absolute path. The permissions are
+`accessibility`, `screen-recording`, `input-monitoring`, `post-events`, `full-disk-access`, `developer-tools`
+and `remote-desktop`, or `all` for every one. Camera, microphone and other permissions macOS keeps per user
+are not covered; answer their prompts on the screen:
+
+```bash
+lim macos grant com.example.App accessibility screen-recording
+lim macos grant /usr/local/bin/agent all
+lim macos revoke com.example.App screen-recording
+```
+
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `MacOSSnapshot`.
 `--snapshot-key` names the asset the instance saves under when it terminates, and restores from
-once it is ready; `--snapshot-restore-keys` restores from other names first. The CLI adds the asset
+once it is ready; `--snapshot-restore-keys` restores from other names first. `--snapshot-encryption-key`,
+or `LIM_SNAPSHOT_ENCRYPTION_KEY`, encrypts the snapshot with a key only you hold. The CLI adds the asset
 permissions to the instance's role. An instance restores at most once, so one that `--reuse-if-exists`
 returns after it already restored keeps its disk as it is.
 
@@ -1049,19 +1349,132 @@ lim macos snapshot list                  # List saved snapshots; snapshot get an
 
 **Flags for `macos create`:**
 
-| Flag                           | Description                                                                         |
-| ------------------------------ | ----------------------------------------------------------------------------------- |
-| `--jurisdiction <value>`       | Create only in this jurisdiction: `us`, `eu` or `as`                                |
-| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `30m`)                      |
-| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                           |
-| `--display-name <value>`       | Name shown in listings and the console                                              |
-| `--label <key=value>`          | Metadata label, repeatable                                                          |
-| `--reuse-if-exists`            | Return a running instance whose labels exactly match `--label` instead of a new one |
-| `--record`                     | Start a persisted screen recording once the instance is ready                       |
-| `--app-logs <bundle-id>`       | Start a persisted capture of this app's log                                         |
-| `--events`                     | Start a persisted capture of the clicks, scrolls and keys it receives               |
-| `--perf`                       | Save the running apps' CPU and memory, sampled once a second                        |
-| `--persist-ttl <value>`        | How long those captures are kept (default `72h`)                                    |
+| Flag                                             | Description                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`                         | Create only in this jurisdiction: `us` or `eu`                                      |
+| `--inactivity-timeout <value>`                   | Delete after this long without input or API calls (e.g. `30m`)                      |
+| `--hard-timeout <value>`                         | Delete after this long regardless of activity (e.g. `3h`)                           |
+| `--display-name <value>`                         | Name shown in listings and the console                                              |
+| `--label <key=value>`                            | Metadata label, repeatable                                                          |
+| `--reuse-if-exists`                              | Return a running instance whose labels exactly match `--label` instead of a new one |
+| `--record`                                       | Start a persisted screen recording once the instance is ready                       |
+| `--app-logs <bundle-id>`                         | Start a persisted capture of this app's log                                         |
+| `--events`                                       | Start a persisted capture of the clicks, scrolls and keys it receives               |
+| `--perf`                                         | Save the running apps' CPU and memory, sampled once a second                        |
+| `--persist-ttl <value>`                          | How long those captures are kept (default `72h`)                                    |
+| `--egress-domain <domain>`                       | Domain whose requests from the instance carry the egress headers, repeatable        |
+| `--egress-header <Name: value>`                  | Header sent to the ready instance for the `--egress-domain` domains, repeatable     |
+| `--egress-header-from-secret <Name=name/secret>` | Header for the `--egress-domain` domains read from a secret, repeatable             |
+
+---
+
+### Windows
+
+A Windows instance is a full Windows virtual machine. Open its console URL to see and control the desktop.
+
+```bash
+lim windows create        # Create a Windows instance and wait until it is ready
+lim windows list          # List ready Windows instances (--all for every state)
+lim windows get [ID]      # Show an instance and its console URL
+lim windows delete [ID]   # Delete an instance and discard its disk
+```
+
+`get`, `delete` and the commands below default to the last Windows instance created in the current workspace.
+To hand one instance to an agent without an API key, pin it with
+`lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
+
+Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line
+and streams its output as it arrives; Ctrl-C ends it. Guest paths are absolute, such as `C:\work\app`, or relative to
+the user's profile folder. Name an app by its executable's path, a packaged app's AppUserModelID, or its name:
+
+```bash
+lim windows run -- Get-ComputerInfo                 # Its exit code is kept (alias: exec)
+lim windows run --cwd 'C:\work\app' --env CI=1 -- dotnet build
+lim windows list-apps                               # List the guest's apps, with a PID for running ones
+lim windows launch-app 'C:\Windows\notepad.exe'
+lim windows terminate-app 'C:\Windows\notepad.exe'
+lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
+```
+
+Move files and folders in and out, reach the guest's servers through localhost, and log in over SSH. `sync`
+sends only what changed after the first sync, and `--watch` keeps sending changes; `forward` and `ssh` run in the
+background and print the PID to stop:
+
+```bash
+lim windows sync ./MyApp --destination 'C:\work\MyApp' --watch
+lim windows push-file ./config.json 'C:\work\MyApp\config.json'
+lim windows pull 'C:\work\MyApp\bin' ./bin
+lim windows ls 'C:\work'
+lim windows delete-file 'C:\work\MyApp\obj'
+lim windows forward 8080:3000                       # localhost:8080 reaches the guest's port 3000
+lim windows ssh 2222                                # Prints the ssh command to run
+```
+
+Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
+instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that installs without a prompt.
+`--launch-mode` opens the app once installed:
+
+```bash
+lim windows install https://example.com/MyApp.msi --launch-mode ForegroundIfRunning
+```
+
+Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:
+
+```bash
+lim windows screenshot screen.jpg
+lim windows tap 640 360                    # Click (--right for a context menu)
+lim windows type "hello" --enter
+lim windows press-key r --modifier meta    # meta is the Windows key
+lim windows scroll down --amount 600 --coordinate 640,400
+lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
+```
+
+Drive apps by element through Windows UI Automation. The commands are those of `lim macos ax`; elements and selector
+flags use UI Automation's own property names, as Inspect.exe shows them: `--automation-id`, `--name`, `--name-contains`,
+`--control-type`, `--class-name` and `--value`. `ax tree` reads the windows in front, elevated ones included:
+
+```bash
+lim windows ax tree --visible-only --json
+lim windows ax tap --automation-id num1Button        # Click its center; --activate ax presses it without the mouse
+lim windows ax set-value "hello" --control-type Document --name "Text Editor"
+lim windows ax menu Format "Word Wrap"                # Open each menu and press the item
+lim windows ax window-state maximized --control-type Window --name-contains Notepad
+lim windows ax wait-for --control-type Window --name Font --timeout 10
+```
+
+Listing a menu bar with `ax menu` opens each menu and closes it again, as Windows builds a submenu only while it is
+open. `ax find-text` and `ax replace-text` refuse password fields.
+
+Keep the guest's changes between instances with a disk snapshot, an asset of kind `WindowsSnapshot`: installed
+apps and tools, services, scheduled tasks, certificates, and the user's files and settings. `--snapshot-key` names
+the asset the instance saves under when it terminates, and restores from once it is ready;
+`--snapshot-restore-keys` restores from other names first. `--snapshot-exclude-paths` leaves paths out of the save,
+and `--snapshot-encryption-key`, or `LIM_SNAPSHOT_ENCRYPTION_KEY`, encrypts it with a key only you hold. The CLI adds
+the asset permissions to the instance's role. A snapshot restores only onto an image of the same Windows build and
+lineage, and an instance restores at most once.
+
+```bash
+lim windows create --snapshot-key my-pc --snapshot-exclude-paths '~\**\node_modules'
+lim windows delete --wait-snapshot         # Wait until the save is published
+lim windows snapshot list                  # List saved snapshots; snapshot get and delete take a name
+```
+
+**Flags for `windows create`:**
+
+| Flag                                | Description                                                                               |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`            | Create only in this jurisdiction: `us` or `eu`                                            |
+| `--inactivity-timeout <value>`      | Delete after this long without input or API calls (e.g. `30m`)                            |
+| `--hard-timeout <value>`            | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`                    | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`            | Name shown in listings and the console                                                    |
+| `--label <key=value>`               | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`                 | Return a running instance with the same `--name` or `--label` labels instead of a new one |
+| `--snapshot-key <value>`            | Asset name the instance saves its disk snapshot under, and restores from                  |
+| `--snapshot-restore-keys <value>`   | Comma-separated snapshot names to restore from first, exact name then newest prefix match |
+| `--snapshot-exclude-paths <value>`  | Comma-separated guest paths the snapshot leaves out, such as `~\**\node_modules`          |
+| `--snapshot-encryption-key <value>` | Base64 AES-256 key that encrypts the snapshot (env `LIM_SNAPSHOT_ENCRYPTION_KEY`)         |
 
 ---
 
@@ -1107,7 +1520,7 @@ Without a session, every command creates a new connection:
 ```
 lim ios screenshot screenshot.png # ~2s (connect + auth + screenshot + disconnect)
 lim ios tap 100 200             # ~2s (connect + auth + tap + disconnect)
-lim ios element-tree            # ~2s (connect + auth + fetch + disconnect)
+lim ios ax tree            # ~2s (connect + auth + fetch + disconnect)
 # Total: ~6s for 3 commands
 ```
 
@@ -1117,7 +1530,7 @@ With a session, the connection is created once and reused:
 lim session start               # ~2s (one-time connection setup)
 lim ios screenshot screenshot.png # ~50ms (reuses connection)
 lim ios tap 100 200             # ~50ms (reuses connection)
-lim ios element-tree            # ~50ms (reuses connection)
+lim ios ax tree            # ~50ms (reuses connection)
 lim session stop                # instant cleanup
 # Total: ~2.15s for 3 commands
 ```
@@ -1167,10 +1580,10 @@ lim session start
 
 # Fast interaction loop — each command takes ~50ms
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.tree'
-lim ios tap-element --ax-label "Login"
+lim ios ax tree | jq '.tree'
+lim ios ax tap --ax-label "Login"
 lim ios type "user@example.com"
-lim ios tap-element --ax-label "Submit"
+lim ios ax tap --ax-label "Submit"
 lim ios screenshot after-login.png
 
 lim session stop
@@ -1194,7 +1607,7 @@ lim ios screenshot phone.png --id ios_phone_123
 lim ios screenshot tablet.png --id ios_tablet_456
 
 lim ios tap 200 400 --id ios_phone_123
-lim ios element-tree --id ios_tablet_456 --json > tablet-tree.json
+lim ios ax tree --id ios_tablet_456 --json > tablet-tree.json
 
 # Clean up all sessions
 lim session stop --all
@@ -1250,7 +1663,7 @@ lim session start
 
 # 4. Test the built app on the simulator (~50ms per command)
 lim ios launch-app com.example.myapp --detach
-lim ios element-tree | jq '.'
+lim ios ax tree | jq '.'
 lim ios screenshot built-app.png
 
 # 5. Clean up
@@ -1322,10 +1735,21 @@ lim xcode run --no-sync -- node --version
 
 Commands stream stdout and stderr and return the remote exit code, but do not provide an interactive terminal.
 
+To give every later command the same variables, set them once on the instance:
+
+```bash
+lim xcode setenv NPM_TOKEN=abc123 API_ENV=development
+lim xcode setenv --unset API_ENV
+lim xcode setenv
+```
+
+Every later run, build and test gets them, as if it passed them with `--env`; a command's own `--env` entry for the same name wins. The instance keeps the values in memory until it ends and only ever answers with their names, which `lim xcode setenv` with no arguments lists. `--clear` removes them all. `lim gradle setenv`, `lim macos setenv` and `lim windows setenv` work the same way; on macOS and Windows they apply to `run`.
+
 Select developer tools for shell commands and managed builds with mise preferences:
 
 ```bash
-lim xcode use node@24 pnpm@10 ruby@3.3
+lim xcode run -- mise ls-remote pnpm
+lim xcode use node@24 pnpm@10.13.1 ruby@3.3
 lim xcode tools install
 lim xcode tools
 lim xcode run -- mise use --pin node@24.5.0
@@ -1337,9 +1761,15 @@ lim xcode run -- mise use --pin node@24.5.0
 
 `lim xcode use xcode@27` is equivalent to `lim xcode version set 27`: it remembers the workspace Xcode version and switches the existing sandbox. With no sandbox, it saves the preference for the next one. You can combine requests, for example `lim xcode use xcode@27 node@24`; only the other tools go into mise. Xcode takes a major (`27`, the GA of that major) or a major.minor (`27.1`, an exact version). `--cwd` applies only to mise tools; `--workspace` chooses the Limrun workspace preference.
 
+You can browse available tool versions with `lim xcode run -- mise ls-remote <tool>`
+and select one with `lim xcode use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim xcode use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed; use `lim xcode tools install` to install tools declared by synced project files. Use `--cwd apps/mobile` for a nested project. Sandbox selections take precedence over synced project tool requests and apply to later runs and builds.
 
-Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
+Each run or build resolves `mise env --json` once. Synced project tool declarations override package-manager detection and image defaults. The first operation with project tool declarations installs them once; later changes require `lim xcode tools install`. Project pnpm requests retain their exact version. Other numeric requests retain the major, except Ruby, Python, Go, Flutter, Dart and pre-1.0 tools retain `major.minor`. Limrun imports the `[tools]` declarations from project mise files. Use an explicit sandbox `mise use --pin` command to select an exact release.
 
 Both Node 22 and 24 are preinstalled, with Node 22 as the default. Image tools stay outside disk snapshots. User-installed versions under `.limbuild-sandbox/home/.mise/` can be saved when the configured snapshot paths cover them, after a successful managed build. If a restored user gem references its old sandbox path, reinstall it explicitly, for example `lim xcode run -- mise install --force bundler`. Homebrew and Apple tools have separate management; select Xcode with `lim xcode use xcode@27` and inspect it with `lim xcode version`.
 
@@ -1436,17 +1866,17 @@ The human summary and JSON `source.commit` field report the resolved commit. Sav
 | ----------- | ------------------------- | -------------------------------------------------------------------------- |
 | Claude Code | `.claude/skills/<skill>/` | `$CLAUDE_CONFIG_DIR/skills/<skill>/` (default `~/.claude/skills/<skill>/`) |
 | Cursor      | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
-| Codex       | `.codex/skills/<skill>/`  | `$CODEX_HOME/skills/<skill>/` (default `~/.codex/skills/<skill>/`)         |
+| Codex       | `.agents/skills/<skill>/` | `~/.agents/skills/<skill>/`                                                |
 
 **Behavior:**
 
 - Without flags, the command installs every skill for every agent. In project scope, two skills are conditional: `limrun-xcode-bazel` is only included when the folder scan finds Bazel workspace markers (`WORKSPACE`, `MODULE.bazel`, `.bazelrc`, ...), and `limrun-detox-testing` when it finds a `detox` dependency, a `detox` section in `package.json`, or a Detox config file (`.detoxrc*`, `detox.config.*`). Global installs are not tied to a project folder, so they skip the scan and install every skill. Pass `--skills` to override.
-- If an existing skills structure is found for the chosen scope (e.g. `.claude/skills/` or `.cursor/skills/` already exists), the install adopts it: skills are only installed for the agents that already have a skills directory, instead of creating directories for every agent. Pass `--agents` to override.
+- If an existing skills structure is found for the chosen scope (e.g. `.claude/skills/` or `.agents/skills/` already exists), the install adopts it: skills are only installed for the agents that already have a skills directory, instead of creating directories for every agent. Pass `--agents` to override.
 - The command fetches `limrun-inc/skills@main` at runtime, so skill updates do not require a new `lim` release.
 - The command compares fetched vs existing skill directories byte-for-byte. Identical content is reported as `Unchanged` (no writes).
 - Different content is updated in place by default and reported as `Updated`. The previous content stays reviewable in your VCS diff, so you can inspect the change or ask your agent to reconcile local edits. Pass `--keep-existing` to leave differing skill directories untouched (reported as `Skipped`).
 
-Cursor reads `.agents/skills/` natively, so we prefer installing there rather than `.cursor/skills/` (an existing `.cursor/skills/` directory is adopted instead of creating a second structure). As a bonus, the `.agents/skills/` install reaches OpenCode and any other tool that follows the AGENTS.md convention - no extra menu options needed.
+Cursor and Codex share one copy in `.agents/skills/`: Codex reads only that folder, and Cursor reads it alongside `.cursor/skills/`, so a second copy there would show every skill twice. The same copy reaches OpenCode and any other tool that follows the AGENTS.md convention.
 
 ---
 
@@ -1510,7 +1940,7 @@ lim session start
 # Verify — each command takes ~50ms with session
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 
 # Clean up
@@ -1531,9 +1961,9 @@ lim session start
 # Agent can interact at high speed
 lim ios tap 200 400
 lim ios type "test@example.com"
-lim ios tap-element --ax-label "Sign In"
+lim ios ax tap --ax-label "Sign In"
 lim ios screenshot result.png
-lim ios element-tree --json > ui-state.json
+lim ios ax tree --json > ui-state.json
 
 # Tail logs (non-streaming works through session too)
 lim ios app-log com.example.myapp --tail 20
@@ -1556,7 +1986,7 @@ ID=$(lim ios create --attach --json | jq -r '.metadata.id')
 lim session start
 lim ios launch-app com.example.myapp --detach
 sleep 2
-lim ios element-tree | grep "Welcome"
+lim ios ax tree | grep "Welcome"
 lim ios screenshot test-result.png
 lim session stop
 
@@ -1655,7 +2085,7 @@ The sandbox includes these mise-managed tools:
 | Tool                       | Included compatibility lines | Default    |
 | -------------------------- | ---------------------------- | ---------- |
 | Node.js (with npm and npx) | 22, 24                       | 22         |
-| pnpm                       | 9, 10, 11                    | 10         |
+| pnpm                       | 9, 10, 11, 12                | 10.13.1    |
 | Yarn                       | 1, 4                         | 1          |
 | Bun                        | 1 (stable)                   | 1          |
 | Java                       | Temurin 17                   | Temurin 17 |
@@ -1667,7 +2097,8 @@ remain managed by `sdkmanager`.
 Select tool versions and install missing versions explicitly:
 
 ```bash
-lim gradle use node@24 java@temurin-17 pnpm@10
+lim gradle run -- mise ls-remote pnpm
+lim gradle use node@24 java@temurin-17 pnpm@10.13.1
 lim gradle tools install
 lim gradle tools
 ```
@@ -1676,10 +2107,16 @@ lim gradle tools
 
 `lim gradle tools install` syncs the project and runs `mise install` in that sandbox. Use `--no-sync` to install its current selections without syncing, `--cwd apps/mobile` for a nested project, and `--id` to choose an existing sandbox. The command never creates or replaces an instance.
 
+You can browse available tool versions with `lim gradle run -- mise ls-remote <tool>`
+and select one with `lim gradle use <tool>@<version>`. A synced `mise.limrun.toml`
+persists `[tools]` selections for future sandboxes. The default pnpm is 10.13.1, which
+predates the missing-tarball-integrity requirement; project and sandbox selections
+can choose a different release.
+
 `lim gradle use` selects tools in an existing sandbox after project sync. Mise installs a requested version if needed. Use `--cwd apps/mobile` for a nested project, and the same directory with `lim gradle tools install --cwd apps/mobile` when installing its synced project tools.
 
 Limrun imports `[tools]` declarations from synced project mise files. These
-declarations override package-manager detection and image defaults. Most numeric project requests retain the major version;
+declarations override package-manager detection and image defaults. pnpm requests retain their exact version. Most other numeric project requests retain the major version;
 Ruby, Python, Go, Flutter, Dart, and pre-1.0 tools retain `major.minor`.
 Limrun can update patch and minor releases within those lines independently.
 `latest` opts out of a fixed line.
@@ -1704,21 +2141,32 @@ lim gradle build . --env APP_ENV=staging
 to add files outside the source tree. Repeat the flag for multiple files. Remote
 paths starting with `~/` target the sandbox home used by builds and tool commands;
 other paths are relative to the workspace.
-Create a secret container, then save its value:
+
+Reach private hosts, such as an internal Maven repository or Gradle build cache, through a private tunnel
+that `lim tunnel run` serves from your network:
 
 ```bash
-lim secret create packages/npm --type generic --metadata '{"registry":"npm"}'
-lim secret write packages/npm "$NPM_TOKEN"
-lim secret create packages/npmrc
-lim secret write packages/npmrc --file .npmrc
-printf %s "$NPM_TOKEN" | lim secret write packages/npm --stdin
-lim secret get packages/npm
-lim secret update packages/npm --metadata '{"registry":"npm","purpose":"builds"}'
-lim secret read packages/npm
-lim secret delete packages/npm
+lim gradle build . --tunnel corp-network
 ```
 
-`create` creates metadata only and returns a conflict if the name already exists.
+`lim gradle create`, `build`, `sync`, and `run` accept `--tunnel`. A sandbox on a tunnel becomes ready once
+the tunnel attaches, and `build`, `sync`, and `run` reuse the last sandbox only when it names the same tunnel. Builds and commands reach the tunnel's hosts through an HTTP proxy: Gradle and its
+wrapper through JVM proxy properties, and tools such as curl, npm, and git through `HTTPS_PROXY`. A proxy
+that your build sets itself takes precedence.
+
+Create a secret with an initial value from stdin or a file. Keep credentials out of shell history and process arguments.
+
+```bash
+printf %s "$NPM_TOKEN" | lim secret create packages/npm --stdin --metadata '{"registry":"npm"}'
+lim secret create packages/npmrc --file .npmrc
+lim secret get packages/npm
+```
+
+`create NAME [VALUE]` accepts one optional source, either a value argument,
+`--file PATH` or `--stdin`. With no source, it creates only the metadata.
+An existing name returns a conflict and leaves the value unchanged.
+Providing an initial value requires both create and write permissions. If
+the write fails after creation, use the returned ID with `lim secret write <id> --stdin`.
 `get` returns metadata; `list` (or `get` without a name) lists visible secrets using
 `--limit` and `--offset`. Filter a listing with `--name`, `--type` and repeatable
 `--metadata KEY=VALUE` (or `--metadata KEY` to require the key). Names, types and
@@ -1739,6 +2187,20 @@ trailing newlines. `read` writes exact bytes to stdout; `--output PATH` creates 
 file with mode `0600` and refuses to overwrite an existing file. Values must contain
 1 byte to 64 KiB. Reads and writes request a short-lived grant, then transfer values
 directly between this computer and Google Secret Manager.
+
+Inside a Limrun macOS instance, `read` needs no login: it reads with the instance's
+role, so it returns only secrets that role allows. Pass `--api-key` or set
+`LIM_API_KEY` to read as yourself instead. Grant the role a secret when you create the
+instance:
+
+```bash
+lim macos create --permission secret:name/packages/npm:read
+# then, inside the instance:
+lim secret read packages/npm
+```
+
+There, a GitHub secret's value is a GitHub installation token for the repositories
+the installation was granted, valid for an hour.
 
 Commands accept a secret TID, a name such as `packages/npm`, or `name/packages/npm`.
 `create` always takes the literal name. Creation, metadata updates, deletion, reads,

@@ -180,6 +180,21 @@ jest.mock('ws', () => {
             ),
           );
         });
+      } else if (message['type'] === 'axPerform') {
+        const row = { type: 'Cell', AXLabel: 'Invoice', custom_actions: ['Delete', 'Archive'] };
+        const reply =
+          message.action === 'custom' && message.name === 'Pin' ?
+            { error: 'The element has no custom action "Pin"', code: 'action_failed' }
+          : message.action === 'waitForElement' && message.timeoutMs === 0 ?
+            { error: 'Timed out waiting for the element', code: 'timeout' }
+          : message.action === 'waitForElement' && message.gone ? { element: null }
+          : { element: row };
+        process.nextTick(() => {
+          this['emit'](
+            'message',
+            Buffer.from(JSON.stringify({ type: 'axPerformResult', id: message.id, ...reply })),
+          );
+        });
       } else if (message['type'] === 'scroll') {
         process.nextTick(() => {
           this['emit']('message', Buffer.from(JSON.stringify({ type: 'scrollResult', id: message.id })));
@@ -282,6 +297,51 @@ describe('iOS input serialization', () => {
     expect(sentMessages.find((message) => message['type'] === 'typeText')).not.toHaveProperty('requireFocus');
 
     client.disconnect();
+  });
+
+  it('sends the ax* methods as axPerform actions and reports the element', async () => {
+    const { CommandError } = await import('../src/ios-client');
+    const client = await connect();
+    const row = { type: 'Cell', AXLabel: 'Invoice', custom_actions: ['Delete', 'Archive'] };
+    const cell = { AXLabel: 'Invoice' };
+    try {
+      expect(await client.axPress(cell)).toEqual({ element: row });
+      await client.axIncrement(cell);
+      await client.axDecrement(cell);
+      await client.axCancel(cell);
+      await client.axScrollToVisible(cell);
+      await client.axAction(cell, 'press');
+      expect(await client.axCustom(cell, 'Archive')).toEqual({ element: row });
+      await client.axScrollPage({ type: 'Table' }, 'down');
+      expect(await client.axWaitForElement(cell)).toEqual(row);
+      expect(await client.axWaitForElement(cell, { gone: true, timeoutMs: 2000 })).toBeNull();
+
+      const unknown = await client.axCustom(cell, 'Pin').catch((error) => error);
+      expect(unknown).toBeInstanceOf(CommandError);
+      expect(unknown).toMatchObject({ code: 'action_failed' });
+      await expect(client.axWaitForElement(cell, { timeoutMs: 0 })).rejects.toMatchObject({
+        code: 'timeout',
+      });
+
+      expect(
+        sentMessages.filter((message) => message['type'] === 'axPerform').map(({ id, ...rest }) => rest),
+      ).toEqual([
+        { type: 'axPerform', action: 'press', selector: cell },
+        { type: 'axPerform', action: 'increment', selector: cell },
+        { type: 'axPerform', action: 'decrement', selector: cell },
+        { type: 'axPerform', action: 'cancel', selector: cell },
+        { type: 'axPerform', action: 'scrollToVisible', selector: cell },
+        { type: 'axPerform', action: 'press', selector: cell },
+        { type: 'axPerform', action: 'custom', selector: cell, name: 'Archive' },
+        { type: 'axPerform', action: 'scrollPage', selector: { type: 'Table' }, direction: 'down' },
+        { type: 'axPerform', action: 'waitForElement', selector: cell, timeoutMs: 10000 },
+        { type: 'axPerform', action: 'waitForElement', selector: cell, gone: true, timeoutMs: 2000 },
+        { type: 'axPerform', action: 'custom', selector: cell, name: 'Pin' },
+        { type: 'axPerform', action: 'waitForElement', selector: cell, timeoutMs: 0 },
+      ]);
+    } finally {
+      client.disconnect();
+    }
   });
 
   it('targets the focused element when setElementValue is called without a selector', async () => {

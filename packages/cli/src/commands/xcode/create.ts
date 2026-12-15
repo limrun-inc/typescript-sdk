@@ -2,6 +2,8 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
+import { fetchWhoAmI } from '../../lib/backend';
+import { sandboxIosFolder } from '../../lib/sandbox-ios-folder';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { formatXcode, resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../lib/xcode-version';
@@ -16,7 +18,8 @@ import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instance
 export default class XcodeCreate extends BaseCommand {
   static summary = 'Create a new Xcode instance';
   static description =
-    'Create a new cloud Xcode sandbox for remote sync and build workflows. Use `--ios` to also create a fresh iOS simulator and attach it, or `--attach` to attach an existing one.';
+    'Create a new cloud Xcode sandbox for remote sync and build workflows. Use `--ios` to also create a fresh iOS simulator and attach it, or `--attach` to attach an existing one. ' +
+    'Without an `ios:` --permission, the sandbox gets an iOS folder of its own inside your default folder, so `xcrun simctl create` works inside it.';
 
   static examples = [
     '<%= config.bin %> xcode create',
@@ -24,6 +27,7 @@ export default class XcodeCreate extends BaseCommand {
     '<%= config.bin %> xcode create --attach --simulator-id <ios-instance-ID>',
     '<%= config.bin %> xcode create --rm --jurisdiction us',
     '<%= config.bin %> xcode create --label env=dev --display-name ci-builder',
+    '<%= config.bin %> xcode create --tunnel corp-network',
     '<%= config.bin %> xcode create --snapshot-restore-keys "myapp-features,myapp-main"',
     '<%= config.bin %> xcode create --snapshot-key myapp-pr51 --snapshot-paths "Pods"',
     '<%= config.bin %> xcode create --xcode-version 27',
@@ -49,11 +53,16 @@ export default class XcodeCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the sandbox must be created in. Unlike --region, this is a hard constraint: creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is in organization settings.',
+    }),
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
+        "sandbox must attach to before it becomes ready. Builds reach the tunnel's hosts through an HTTP proxy.",
     }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
@@ -109,7 +118,23 @@ export default class XcodeCreate extends BaseCommand {
       const labels = parseLabels(flags.label);
       const simulator = flags.attach ? await this.client.iosInstances.get(flags['simulator-id']!) : undefined;
 
-      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [];
+      // Without an iOS permission of its own, the sandbox gets an iOS folder so `xcrun simctl create`
+      // works inside it. The sandbox takes the folder's name too, so it lies next to its simulators.
+      // A reuse matches on the name, so a sandbox meant for reuse keeps a name of the server's choosing.
+      let iosName: string | undefined;
+      if (!delegatedPermissions.some((p) => p.startsWith('ios:'))) {
+        // The folder is a convenience, so a failed lookup only leaves it out.
+        const ios = await fetchWhoAmI(this.client).then(sandboxIosFolder, () => undefined);
+        if (ios) {
+          delegatedPermissions.push(ios.permission);
+          if (!flags['reuse-if-exists']) iosName = ios.name;
+        } else {
+          this.info(
+            "The sandbox gets no iOS permission, so it cannot create simulators. Pass --permission 'ios:name/<folder>/*:all' with a folder you hold to give it one.",
+          );
+        }
+      }
       const params: XcodeInstanceCreateParamsWithCache = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -117,19 +142,22 @@ export default class XcodeCreate extends BaseCommand {
           ...(cache ? { cache } : {}),
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
           fileFromSecret: parseSecretFiles(flags['file-from-secret']),
-          role: { permissions: delegatedPermissions ?? [] },
+          role: { permissions: delegatedPermissions },
         },
       };
 
       if (flags.region) params.spec!.region = flags.region;
-      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
+      const tunnel = this.autoCreateTunnel();
+      if (tunnel) params.spec!.tunnel = tunnel;
 
-      if (flags['display-name'] || labels) {
+      if (flags['display-name'] || labels || iosName) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
         if (labels) params.metadata.labels = labels;
+        if (iosName) params.metadata.name = iosName;
       }
 
       const start = Date.now();
@@ -187,7 +215,7 @@ export default class XcodeCreate extends BaseCommand {
             spec: { role: { permissions: [] } },
           };
           if (flags.region) simParams.spec!.region = flags.region;
-          if (flags.jurisdiction) simParams.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+          if (flags.jurisdiction) simParams.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
           if (flags['hard-timeout']) simParams.spec!.hardTimeout = flags['hard-timeout'];
           if (flags['inactivity-timeout']) simParams.spec!.inactivityTimeout = flags['inactivity-timeout'];
           if (flags['display-name'] || labels) {

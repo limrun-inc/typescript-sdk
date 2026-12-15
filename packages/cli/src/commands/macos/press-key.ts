@@ -30,9 +30,10 @@ export default class MacosPressKey extends BaseCommand {
     const { args, flags } = await this.parse(MacosPressKey);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
       const modifiers = (flags.modifier ?? []) as MacosModifier[];
-      await client.pressKey(args.key, modifiers);
+      const { id } = await this.runMacosCommand(flags.id, 'press-key', [args.key, modifiers], (client) =>
+        client.pressKey(args.key, modifiers),
+      );
       const chord = [...modifiers, args.key].join('+');
       this.outputResult({ ok: true, instanceId: id, key: args.key, modifiers }, `Pressed ${chord}`);
     });

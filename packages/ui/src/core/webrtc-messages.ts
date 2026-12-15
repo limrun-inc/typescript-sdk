@@ -126,6 +126,18 @@ export function createSetClipboardMessage(text: string, paste = true): ArrayBuff
   return buffer;
 }
 
+// Typed text: 1 byte type, a 4-byte big-endian length, then UTF-8. The device
+// types it in order with the key presses sent before and after it.
+export function createInjectTextMessage(text: string): ArrayBuffer {
+  const textBytes = new TextEncoder().encode(text);
+  const buffer = new ArrayBuffer(5 + textBytes.length);
+  const view = new DataView(buffer);
+  view.setUint8(0, CONTROL_MSG_TYPE.INJECT_TEXT);
+  view.setUint32(1, textBytes.length, false);
+  new Uint8Array(buffer, 5).set(textBytes);
+  return buffer;
+}
+
 export function createInjectKeycodeMessage(
   action: number,
   keycode: number,

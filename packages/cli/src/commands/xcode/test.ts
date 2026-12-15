@@ -1,3 +1,4 @@
+import { BuildFailureHints, printBuildHints } from '../../lib/build-failure-hints';
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import fs from 'fs';
@@ -44,6 +45,7 @@ export default class XcodeTest extends BaseCommand {
   static flags = {
     ...BaseCommand.permissionFlags,
     ...BaseCommand.baseFlags,
+    ...BaseCommand.tunnelFlags,
     ...secretEnvFlags,
     ...secretFileFlags,
     id: Flags.string({
@@ -61,7 +63,7 @@ export default class XcodeTest extends BaseCommand {
     }),
     'os-version': Flags.string({
       description:
-        'iOS major version of the simulator this run creates. iPhone runs 18, 26 and 27; iPad 26 and 27; iPhone SE, iPhone 17e and iPhone Duo 27. Forces fresh instances and cannot be combined with --id, --build-only or --no-create.',
+        'iOS major version of the simulator this run creates. iPhone runs 17, 18, 26 and 27; iPad 26 and 27; iPhone SE, iPhone 17e and iPhone Duo 27. Forces fresh instances and cannot be combined with --id, --build-only or --no-create.',
       options: IOS_OS_VERSIONS,
     }),
     'build-only': Flags.boolean({
@@ -84,7 +86,7 @@ export default class XcodeTest extends BaseCommand {
     }),
     'result-bundle': Flags.string({
       description:
-        "Run the tests through Apple's xcodebuild and write their result bundle (.xcresult) to this local path, which must not exist yet. Written even when tests fail.",
+        "Write the test run's result bundle (.xcresult) to this local path, which must not exist yet. Written even when tests fail.",
     }),
     coverage: Flags.boolean({
       description:
@@ -102,6 +104,7 @@ export default class XcodeTest extends BaseCommand {
         'model',
         'os-version',
         'inactivity-timeout',
+        'tunnel',
         'xcode-version',
         ...Object.keys(xcodeProjectFlags),
         ...Object.keys(syncFlags),
@@ -233,6 +236,7 @@ export default class XcodeTest extends BaseCommand {
         };
 
         const proc = xcodeClient.xcodebuild(settings, options);
+        const failureHints = new BuildFailureHints('xcode', proc);
 
         if (!json) {
           proc.stdout.on('data', (line: string) => process.stdout.write(line + '\n'));
@@ -240,6 +244,8 @@ export default class XcodeTest extends BaseCommand {
         }
 
         const result = await proc;
+        const hints = failureHints.getHints(result);
+        if (!json) printBuildHints(hints);
 
         // Downloaded even when tests failed: the bundle is how a red run is read. A lost bundle
         // is reported after the run's own result, which it never replaces.
@@ -273,6 +279,7 @@ export default class XcodeTest extends BaseCommand {
           process.stdout.write(
             JSON.stringify({
               exitCode: result.exitCode,
+              ...(hints.length && { hints }),
               ...(resultBundlePath ? { resultBundle: resultBundlePath } : {}),
               ...(result.timedOut ? { timedOut: true, incomplete: result.incomplete } : {}),
             }) + '\n',

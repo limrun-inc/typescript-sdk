@@ -13,11 +13,11 @@ export const CONTROL_MSG_TYPE = {
   SET_CLIPBOARD: 9,
   SET_DISPLAY_POWER: 10,
   ROTATE_DEVICE: 11,
-  // macOS: a desktop pointer, with hover moves and a button mask.
+  // macOS and Windows: a desktop pointer, with hover moves and a button mask.
   INJECT_MOUSE_EVENT: 40,
-  // macOS: a key by its macOS virtual key code, so modifiers travel on their own.
+  // macOS and Windows: a key by its macOS virtual key code, so modifiers travel on their own.
   INJECT_MAC_KEY: 41,
-  // macOS: wheel and trackpad scrolling, as pixel deltas.
+  // macOS and Windows: wheel and trackpad scrolling, as pixel deltas.
   INJECT_MAC_SCROLL: 42,
 } as const;
 

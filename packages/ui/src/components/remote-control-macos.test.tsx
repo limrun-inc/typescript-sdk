@@ -36,6 +36,10 @@ function macKeys() {
 }
 
 async function renderMacOS(props: { showFrame?: boolean; animateLid?: boolean } = {}) {
+  return renderInstance('wss://example.com/v1/macos_eu_test/endpointWebSocket', props);
+}
+
+async function renderInstance(url: string, props: { showFrame?: boolean; animateLid?: boolean } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -47,11 +51,7 @@ async function renderMacOS(props: { showFrame?: boolean; animateLid?: boolean } 
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <RemoteControl url="wss://example.com/v1/macos_eu_test/endpointWebSocket" token="t" {...props} />,
-    ),
-  );
+  await act(async () => root.render(<RemoteControl url={url} token="t" {...props} />));
   return { host, root, video: host.querySelector('video')! };
 }
 
@@ -74,6 +74,141 @@ it('releases the keys a macOS guest holds when the stream loses focus', async ()
     await act(async () => video.blur());
     await act(async () => window.dispatchEvent(new Event('blur')));
     expect(macKeys()).toEqual([[MAC_INPUT_ACTION.UP, 0x37]]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+function clipboardTexts() {
+  return sendControl.mock.calls
+    .map(([data]) => new DataView(data as ArrayBuffer))
+    .filter((view) => view.getUint8(0) === CONTROL_MSG_TYPE.SET_CLIPBOARD)
+    .map((view) => [view.getUint8(9), new TextDecoder().decode(new Uint8Array(view.buffer, 14))]);
+}
+
+it("puts the viewer's clipboard on a macOS guest's before its Command-V", async () => {
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => 'héllo ✓' } });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'MetaLeft', key: 'Meta', metaKey: true, bubbles: true }),
+      );
+    });
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    // The clipboard goes first, then V under the Command the viewer holds.
+    expect(sendControl.mock.calls.map(([data]) => new DataView(data as ArrayBuffer).getUint8(0))).toEqual([
+      CONTROL_MSG_TYPE.SET_CLIPBOARD,
+      CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+      CONTROL_MSG_TYPE.INJECT_MAC_KEY,
+    ]);
+    expect(clipboardTexts()).toEqual([[0, 'héllo ✓']]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("pastes a macOS guest's own clipboard when the browser's is unreadable", async () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { readText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) },
+  });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    // Command never went down in the guest, so it goes down around V.
+    expect(clipboardTexts()).toEqual([]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x37],
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x37],
+    ]);
+
+    // A V typed later goes out as pressed, its release included.
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', bubbles: true }));
+      video.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV', key: 'v', bubbles: true }));
+    });
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x09],
+      [MAC_INPUT_ACTION.UP, 0x09],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('keeps a clipboard over 1 MiB of UTF-8 to the browser', async () => {
+  // Fewer characters than 1 MiB, but three bytes each in UTF-8.
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => '日'.repeat(400_000) } });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    expect(clipboardTexts()).toEqual([]);
+    expect(macKeys()).toHaveLength(4);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('drops a Command-V whose clipboard arrives after the stream changed', async () => {
+  let handOver: (text: string) => void = () => {};
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { readText: () => new Promise<string>((resolve) => (handOver = resolve)) },
+  });
+  const { host, root, video } = await renderMacOS();
+  try {
+    await act(async () => video.focus());
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    await act(async () =>
+      root.render(<RemoteControl url="wss://example.com/v1/macos_eu_other/endpointWebSocket" token="t" />),
+    );
+    sendControl.mockClear();
+    await act(async () => handOver('for the first Mac'));
+    expect(sendControl).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -279,6 +414,64 @@ async function renderMacbookImage(screen: {
   await act(async () => image.dispatchEvent(new Event('load')));
   return { host, root, image, video: host.querySelector('video')! };
 }
+
+// The default entry's assets carry a laptop for Windows, which takes the MacBook's layout and its
+// 2D and 3D switch.
+it('frames a Windows guest in the laptop its assets carry, with its own 2D and 3D switch', async () => {
+  stubContainerSize(1000, 2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(2000);
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1600);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const screen = { left: 0.25, top: 0.1, width: 0.5, height: 0.5 };
+  await act(async () =>
+    root.render(
+      <RemoteControl
+        url="wss://example.com/v1/windows_eu_test/endpointWebSocket"
+        token="t"
+        assets={{ windows: { frame: 'data:image/webp;base64,', screen, model: 'laptop.glb' } }}
+      />,
+    ),
+  );
+  try {
+    const image = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    expect(image).not.toBeNull();
+    await act(async () => image.dispatchEvent(new Event('load')));
+    expect(host.querySelector('video')!.classList).not.toContain('rc-video-frameless');
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="MacBook rendering"]')).toBeNull();
+    // The laptop sits below the switch, as the MacBook does.
+    expect(image.style.transform).toBe('translateY(22px)');
+    // Without a prepared model a laptop stays 2D: only the MacBook has a built-in one.
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/v1/windows_eu_test/endpointWebSocket"
+          token="t"
+          assets={{ windows: { frame: 'data:image/webp;base64,', screen } }}
+        />,
+      ),
+    );
+    const image2d = host.querySelector<HTMLImageElement>('img.rc-macbook-image')!;
+    await act(async () => image2d.dispatchEvent(new Event('load')));
+    expect(host.querySelector('[aria-label="Laptop rendering"]')).toBeNull();
+    // With no switch above it, the laptop needs no room for one and sits centered.
+    expect(image2d.style.transform).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
 
 // Pixel offsets from the container's center in a translate(calc(-50% + x), calc(-50% + y)).
 const offsets = (transform: string) => [...transform.matchAll(/([-\d.]+)px/g)].map((m) => Number(m[1]));
@@ -525,6 +718,87 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
       [MAC_INPUT_ACTION.DOWN, 800, 500, 1],
       [MAC_INPUT_ACTION.UP, 800, 500, 0],
     ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+// Windows and Linux Chrome instances speak the macOS input protocol, so their URLs get the desktop
+// pointer and Mac key codes, with no MacBook around their screens.
+it.each([
+  ['Windows', 'windows'],
+  ['Linux Chrome', 'linuxchrome'],
+])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind) => {
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+  const { host, root, video } = await renderInstance(
+    `wss://example.com/v1/${kind}_eu_test/endpointWebSocket`,
+  );
+  try {
+    expect(host.querySelector('.rc-macbook')).toBeNull();
+    expect(video.classList).toContain('rc-video-frameless');
+    expect(video.classList).toContain('rc-video-loading-desktop');
+
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 400, clientY: 250, buttons: 1, bubbles: true }),
+      );
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true, bubbles: true }),
+      );
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyC', key: 'c', ctrlKey: true, bubbles: true }),
+      );
+    });
+    const pointer = new DataView(sendControl.mock.calls[0]![0] as ArrayBuffer);
+    expect([pointer.getUint8(0), pointer.getInt32(2, true), pointer.getInt32(6, true)]).toEqual([
+      CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
+      800,
+      500,
+    ]);
+    expect(macKeys()).toEqual([
+      [MAC_INPUT_ACTION.DOWN, 0x3b],
+      [MAC_INPUT_ACTION.DOWN, 0x08],
+    ]);
+
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    video.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+
+    // The hardware cursor is separate from the video, so the page's pointer must stay visible.
+    await act(async () => {
+      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
+    });
+    expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+// A macOS guest's stream leaves out its hardware cursor, so the page's pointer stays over its screen.
+it("keeps the page's pointer over a macOS guest's screen", async () => {
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+  const { host, root, video } = await renderMacOS({ showFrame: false });
+  try {
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 250, bubbles: true }));
+    });
+    // The move still reaches the guest.
+    expect(new DataView(sendControl.mock.calls[0]![0] as ArrayBuffer).getUint8(0)).toBe(
+      CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
+    );
+    expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
   } finally {
     await act(async () => root.unmount());
     host.remove();
