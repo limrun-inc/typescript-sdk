@@ -532,10 +532,10 @@ export interface WindowsClient extends EnvApi {
    * then restores nothing and it resolves with a skipped restore, and one from before create took
    * a snapshot resolves with the save's state. An empty `restoreKeys` restores nothing and resolves
    * with the save's state. Call it once the instance is ready and before using the guest; asking
-   * again joins the restore already running. The guest signs the user out and back in at the end, which
-   * viewers do not see. Resolves with the final progress event; `onProgress` sees every event, with
-   * byte counts while downloading. An instance whose image keeps no snapshots, or one that is
-   * gone, rejects with `WindowsSnapshotUnavailableError`.
+   * again joins the restore already running. The guest signs the user out and back in at the end,
+   * which viewers do not see. Resolves with the final progress event; `onProgress` sees every
+   * event, with byte counts while downloading. An instance whose image keeps no snapshots, or one
+   * that is gone, rejects with `WindowsSnapshotUnavailableError`.
    */
   restoreSnapshot(options: WindowsSnapshotRestoreOptions): Promise<WindowsSnapshotProgress>;
 }
