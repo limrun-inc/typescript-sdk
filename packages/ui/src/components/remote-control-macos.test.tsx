@@ -726,20 +726,23 @@ it('lets go of a 2D press and drops a pending touch when the 3D MacBook appears'
 });
 
 // Windows and Chrome instances speak the macOS input protocol, so their URLs get the desktop
-// pointer and Mac key codes, with no MacBook around their screens.
+// pointer and Mac key codes. Windows has no laptop without the assets' image, and Chrome's browser
+// window goes with showFrame.
 it.each([
-  ['Windows', 'windows'],
-  ['Chrome', 'chrome'],
-])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind) => {
+  ['Windows', 'windows', true],
+  ['Chrome', 'chrome', false],
+])('drives a %s guest as a desktop and streams it without a frame', async (_name, kind, showFrame) => {
   vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
   vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
   const rect = { left: 0, top: 0, right: 800, bottom: 500, width: 800, height: 500, x: 0, y: 0 };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
   const { host, root, video } = await renderInstance(
     `wss://example.com/v1/${kind}_eu_test/endpointWebSocket`,
+    { showFrame },
   );
   try {
     expect(host.querySelector('.rc-macbook')).toBeNull();
+    expect(host.querySelector('.rc-browser')).toBeNull();
     expect(video.classList).toContain('rc-video-frameless');
     expect(video.classList).toContain('rc-video-loading-desktop');
 
@@ -799,6 +802,47 @@ it("keeps the page's pointer over a macOS guest's screen", async () => {
       CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT,
     );
     expect(host.querySelector<HTMLElement>('.rc-container')!.style.cursor).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it('draws a window around a Chrome instance, fitted to the container', async () => {
+  stubContainerSize(1002, 2000);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const { host, root, video } = await renderInstance('wss://example.com/v1/chrome_eu_test/endpointWebSocket');
+  try {
+    await act(async () => video.dispatchEvent(new Event('loadedmetadata')));
+    const window = host.querySelector<HTMLElement>('.rc-browser')!;
+    // A 1-pixel border on each side leaves 1000 pixels for the browser, below the title bar.
+    expect(video.style.width).toBe('1000px');
+    expect(video.style.height).toBe('625px');
+    expect(window.style.width).toBe('1002px');
+    expect(window.style.height).toBe('654px');
+    // The browser sits below the 28-pixel title bar: half of it, less half the bottom border, off center.
+    expect(video.style.transform).toBe('translate(-50%, calc(-50% + 13.5px))');
+    expect(video.classList).not.toContain('rc-video-frameless');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it("fits a Chrome instance's window to a short container by its height", async () => {
+  stubContainerSize(2000, 529);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1600);
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(1000);
+  const { host, root, video } = await renderInstance('wss://example.com/v1/chrome_eu_test/endpointWebSocket');
+  try {
+    await act(async () => video.dispatchEvent(new Event('loadedmetadata')));
+    // 529 pixels less the title bar and the bottom border leave a 500-pixel browser, 800 wide.
+    expect(video.style.height).toBe('500px');
+    expect(video.style.width).toBe('800px');
+    expect(host.querySelector<HTMLElement>('.rc-browser')!.style.height).toBe('529px');
   } finally {
     await act(async () => root.unmount());
     host.remove();
