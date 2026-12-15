@@ -77,8 +77,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderLinuxChrome() {
-  return renderInstance('linuxchrome');
+async function renderChrome() {
+  return renderInstance('chrome');
 }
 
 async function renderInstance(kind: string) {
@@ -109,7 +109,7 @@ const blobText = (blob: Blob) =>
   });
 
 it("puts the text a guest copied on the viewer's clipboard", async () => {
-  const { guestCopies, unmount } = await renderLinuxChrome();
+  const { guestCopies, unmount } = await renderChrome();
   try {
     guestCopies('héllo\n✓');
     await vi.waitFor(() => expect(written).toEqual(['héllo\n✓']));
@@ -123,7 +123,7 @@ it.each([
   ['refuses the text', () => (refuse = true)],
   ['has no clipboard, as outside a secure context', () => stubBrowser(WEBKIT, undefined)],
 ])('keeps the stream going when the browser %s', async (_name, breakClipboard) => {
-  const { video, guestCopies, unmount } = await renderLinuxChrome();
+  const { video, guestCopies, unmount } = await renderChrome();
   try {
     breakClipboard();
     expect(() => guestCopies('refused')).not.toThrow();
@@ -155,7 +155,7 @@ it.each([
 ])(
   'starts the clipboard write inside a %s press and fills it with what the guest copied',
   async (_name, init, keyCode) => {
-    const { video, guestCopies, unmount } = await renderLinuxChrome();
+    const { video, guestCopies, unmount } = await renderChrome();
     try {
       let startedInsidePress = 0;
       await act(async () => {
@@ -180,7 +180,7 @@ it.each([
 );
 
 it("leaves the viewer's clipboard alone when a copy key press copies nothing", async () => {
-  const { video, guestCopies, unmount } = await renderLinuxChrome();
+  const { video, guestCopies, unmount } = await renderChrome();
   try {
     vi.useFakeTimers();
     await act(async () => {
@@ -210,7 +210,7 @@ it("leaves the viewer's clipboard alone when a copy key press copies nothing", a
 });
 
 it('drops a pending clipboard write when its stream goes away', async () => {
-  const { video, unmount } = await renderLinuxChrome();
+  const { video, unmount } = await renderChrome();
   // The wait for the guest's text never runs out here, so only the stream's end can drop the write.
   vi.useFakeTimers();
   await act(async () => {
@@ -232,7 +232,7 @@ it.each([
   ['Firefox', ''],
 ])('writes on arrival in %s, with no write started by the copy key press', async (_name, vendor) => {
   stubBrowser(vendor, clipboard);
-  const { video, guestCopies, unmount } = await renderLinuxChrome();
+  const { video, guestCopies, unmount } = await renderChrome();
   try {
     await act(async () => {
       video.dispatchEvent(
@@ -247,7 +247,7 @@ it.each([
   }
 });
 
-// Only a Linux Chrome instance reports its clipboard, so a copy key press on another kind would wait
+// Only a Chrome instance reports its clipboard, so a copy key press on another kind would wait
 // for text that never comes. Text that does come from any kind is still written.
 it('starts no clipboard write for an instance kind that does not report its clipboard', async () => {
   const { video, guestCopies, unmount } = await renderInstance('macos');

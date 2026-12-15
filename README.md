@@ -376,12 +376,12 @@ await guest.axWaitForElement({ ControlType: 'Window', Name: 'Font' });
 
 Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
 
-## Linux Chrome instances
+## Chrome instances
 
-A Linux Chrome instance is one Chrome browser on Linux. Create one and wait until it is ready:
+A Chrome instance is one Chrome browser on Linux. Create one and wait until it is ready:
 
 ```ts
-const chrome = await client.linuxChromeInstances.create({
+const chrome = await client.chromeInstances.create({
   wait: true,
   spec: { inactivityTimeout: '10m' },
 });
@@ -403,7 +403,7 @@ await page.goto('https://example.com');
 People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
 given `status.endpointWebSocketUrl` and `status.streamToken`.
 
-Delete the instance when you are done with `client.linuxChromeInstances.delete(chrome.metadata.id)`.
+Delete the instance when you are done with `client.chromeInstances.delete(chrome.metadata.id)`.
 
 ## Handling errors
 
