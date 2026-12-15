@@ -1,6 +1,6 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
+import { appDownload, uploadApp } from '../../lib/app-upload';
 
 export default class MacosInstall extends BaseCommand {
   static aliases = ['macos:install-app'];
@@ -55,11 +55,11 @@ export default class MacosInstall extends BaseCommand {
       // Named and uploaded apps install from a signed URL, so the instance needs no read grant.
       let download: { url: string; md5?: string };
       if (flags['asset-name']) {
-        download = await macAppDownload(this.client, flags['asset-name']);
+        download = await appDownload(this.client, flags['asset-name']);
       } else if (source!.startsWith('http://') || source!.startsWith('https://')) {
         download = { url: source! };
       } else {
-        const asset = await uploadMacApp(this.client, source!, flags['asset-ttl'], (line) => this.info(line));
+        const asset = await uploadApp(this.client, source!, flags['asset-ttl'], (line) => this.info(line));
         download = { url: asset.signedDownloadUrl, ...(asset.md5 && { md5: asset.md5 }) };
       }
       const md5 = flags.md5 ?? download.md5;

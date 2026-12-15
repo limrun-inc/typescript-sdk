@@ -1412,12 +1412,15 @@ lim windows forward 8080:3000                       # localhost:8080 reaches the
 lim windows ssh 2222                                # Prints the ssh command to run
 ```
 
-Install an app from the URL of an `.msi` or `.exe` installer; local files and assets are not supported. The
-instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that installs without a prompt.
-`--launch-mode` opens the app once installed:
+Install an app from an `.msi` or `.exe` installer, or from a zip or tar.gz of the app's folder, as a local file or
+folder, an asset name or a URL. The instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that
+installs without a prompt. It unpacks an archive into the user's `%LOCALAPPDATA%\Programs` and adds the app to the
+Start menu, and a local folder is archived first. `--launch-mode` opens the app once installed:
 
 ```bash
-lim windows install https://example.com/MyApp.msi --launch-mode ForegroundIfRunning
+lim windows install ./dist/MyApp --launch-mode ForegroundIfRunning
+lim windows install ./MyApp.msi
+lim windows install --asset-name preview/my-app/pr-12-windows
 ```
 
 Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:

@@ -126,7 +126,8 @@ describe('Windows client', () => {
         return send({
           id,
           url: msg['url'],
-          bundleId: msg['url'].endsWith('driver.msi') ? '' : 'C:\\App\\app.exe',
+          assetName: msg['assetName'],
+          bundleId: msg['url']?.endsWith('driver.msi') ? '' : 'C:\\App\\app.exe',
         });
       case 'elementTree':
         return send({ id, json: JSON.stringify([notepad]) });
@@ -362,9 +363,15 @@ describe('Windows client', () => {
           md5: 'abc',
           launchMode: 'ForegroundIfRunning',
         }),
-      ).toEqual({ bundleId: 'C:\\App\\app.exe' });
+      ).toEqual({ bundleId: 'C:\\App\\app.exe', url: 'https://downloads.example/app.exe' });
       // An installer that added no app resolves without an ID.
-      expect(await win.installApp('https://downloads.example/driver.msi')).toEqual({});
+      expect(await win.installApp('https://downloads.example/driver.msi')).toEqual({
+        url: 'https://downloads.example/driver.msi',
+      });
+      expect(await win.installAppByName('builds/hello')).toEqual({
+        bundleId: 'C:\\App\\app.exe',
+        assetName: 'builds/hello',
+      });
 
       expect(sent()).toEqual([
         { type: 'tap', x: 10, y: 20, button: 'right' },
@@ -388,6 +395,7 @@ describe('Windows client', () => {
           launchMode: 'ForegroundIfRunning',
         },
         { type: 'appInstallation', url: 'https://downloads.example/driver.msi' },
+        { type: 'appInstallation', assetName: 'builds/hello' },
       ]);
       expect(requests).toEqual([]);
     } finally {
