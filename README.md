@@ -219,6 +219,19 @@ const { restore } = await gradle.restoreSnapshot({ key, encryptionKey: process.e
 syncing. The instance encrypts its save at termination with the same key. A
 restore with another key fails with `key_mismatch` and the stored snapshot is kept.
 
+An iOS simulator snapshot is encrypted the same way. Create the instance without
+`spec.snapshot`, with the same four permissions on its role, then ask the
+simulator to restore:
+
+```ts
+const ios = await Ios.createInstanceClient({ apiUrl: instance.status.apiUrl, token: instance.status.token });
+const { restore } = await ios.restoreSnapshot({ key, encryptionKey: process.env.SNAPSHOT_KEY });
+```
+
+Call it before changing anything on the simulator. A restore that fails with
+`key_mismatch` or `key_missing` may be retried with another key; until one opens
+the snapshot, the instance does not save.
+
 ## macOS instances
 
 A macOS instance is a full macOS virtual machine. Create one and wait until it is ready:

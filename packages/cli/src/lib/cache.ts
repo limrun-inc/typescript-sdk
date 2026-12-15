@@ -136,6 +136,11 @@ export function gradleSnapshotPermissions({ key, restoreKeys }: GradleSnapshotRe
   ];
 }
 
+/** The asset permissions a simulator's role needs to restore and save the snapshot `key` names. */
+export function iosSnapshotPermissions(key: string): string[] {
+  return ['read', 'create', 'upload', 'update'].map((verb) => `asset:name/shared/${key}:${verb}`);
+}
+
 /** @deprecated Use parseSnapshotConfig. */
 export const parseCacheConfig = parseSnapshotConfig;
 

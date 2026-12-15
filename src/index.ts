@@ -350,6 +350,14 @@ export {
   type IosSnapshotSaveStatus,
   type IosSnapshotRestorePhase,
   type IosSnapshotSavePhase,
+  type IosSnapshotRequest,
+  type IosSnapshotRestoreOptions,
+  type IosSnapshotRequestStatus,
+  type IosSnapshotRequestRestorePhase,
+  type IosSnapshotRequestSavePhase,
+  isIosRequestRestoreTerminal,
+  IosSnapshotRequestUnavailableError,
+  IosSnapshotTimeoutError,
 } from './ios-snapshot';
 export {
   followGradleSnapshot,
