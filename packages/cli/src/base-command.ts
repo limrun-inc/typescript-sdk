@@ -27,6 +27,7 @@ import {
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
+  loadLastChromeInstance,
   saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
@@ -79,7 +80,8 @@ const VERSION = require('../package.json').version;
 // Full instance-id shape only: prefix_region_suffix with a long TypeID suffix.
 // TypeIDs are lowercase, so no /i flag; this avoids matching bare prefix words
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
-const INSTANCE_ID_PATTERN = /\b(?:ios|android|xcode|sandbox|gradle|macos|windows)_[a-z0-9]+_[a-z0-9]{20,}\b/;
+const INSTANCE_ID_PATTERN =
+  /\b(?:ios|android|xcode|sandbox|gradle|macos|windows|chrome)_[a-z0-9]+_[a-z0-9]{20,}\b/;
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 /** The products whose disk snapshots these helpers follow. */
@@ -1815,6 +1817,22 @@ export abstract class BaseCommand extends Command {
       envInstanceTarget('windows'),
       loadLastWindowsInstance,
     );
+  }
+
+  /** The ID of the Chrome instance a command targets: --id, or the last one created here. */
+  protected resolveChromeTarget(providedId: string | undefined): string {
+    const id = providedId ?? loadLastChromeInstance()?.id;
+    if (!id) {
+      throw new Error(
+        `No instance ID provided and no recent Chrome instance found${this.scopeSuffix()}.\n` +
+          'Provide an instance ID, or create one first with: lim chrome create',
+      );
+    }
+    if (!id.startsWith('chrome_')) {
+      throw new Error(`Expected a Chrome instance, got ${id}`);
+    }
+    this._lastResolvedInstanceId = id;
+    return id;
   }
 
   /** The macOS or Windows instance a command targets: --id, or the last one created here. */

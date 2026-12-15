@@ -111,6 +111,9 @@
       "windows:snapshot": {
         "description": "List, inspect and delete Windows disk snapshots: list, get, delete"
       },
+      "chrome": {
+        "description": "Create and manage remote Chrome browsers that scripts drive over the Chrome DevTools Protocol: create, list, get, delete"
+      },
       "ios": {
         "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
       },

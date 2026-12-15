@@ -344,6 +344,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
 - [Windows](#windows): Create, manage and drive Windows virtual machines
+- [Chrome](#chrome): Create and manage Chrome browsers that scripts drive over the Chrome DevTools Protocol
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -1475,6 +1476,54 @@ lim windows snapshot list                  # List saved snapshots; snapshot get 
 | `--snapshot-restore-keys <value>`   | Comma-separated snapshot names to restore from first, exact name then newest prefix match |
 | `--snapshot-exclude-paths <value>`  | Comma-separated guest paths the snapshot leaves out, such as `~\**\node_modules`          |
 | `--snapshot-encryption-key <value>` | Base64 AES-256 key that encrypts the snapshot (env `LIM_SNAPSHOT_ENCRYPTION_KEY`)         |
+
+---
+
+### Chrome
+
+A Chrome instance is one Chrome browser on Linux. Scripts drive it over the Chrome DevTools Protocol (CDP).
+
+```bash
+lim chrome create        # Create a Chrome instance and wait until it is ready
+lim chrome list          # List ready Chrome instances (--all for every state)
+lim chrome get [ID]      # Show an instance and its CDP URL
+lim chrome delete [ID]   # Delete an instance and discard its browser
+```
+
+`get` and `delete` default to the last Chrome instance created in the current workspace.
+
+`create` and `get` print the CDP URL, a WebSocket that takes the instance's token as a Bearer `Authorization`
+header. The token is never printed as plain text; read both from the JSON output:
+
+```bash
+lim chrome create --inactivity-timeout 10m --json > chrome.json
+export CDP_URL=$(jq -r .cdpUrl chrome.json)             # wss://.../cdp
+export CDP_TOKEN=$(jq -r .status.token chrome.json)     # The Bearer token it takes
+```
+
+Connect any CDP client with them. With Playwright:
+
+```ts
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.connectOverCDP(process.env.CDP_URL!, {
+  headers: { Authorization: `Bearer ${process.env.CDP_TOKEN}` },
+});
+const page = browser.contexts()[0]!.pages()[0]!;
+await page.goto('https://example.com');
+```
+
+**Flags for `chrome create`:**
+
+| Flag                           | Description                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `--jurisdiction <value>`       | Create only in this jurisdiction: `us` or `eu`                                            |
+| `--inactivity-timeout <value>` | Delete after this long without input or API calls (e.g. `10m`)                            |
+| `--hard-timeout <value>`       | Delete after this long regardless of activity (e.g. `3h`)                                 |
+| `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
+| `--display-name <value>`       | Name shown in listings                                                                    |
+| `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---
 
