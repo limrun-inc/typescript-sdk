@@ -450,6 +450,8 @@ const ANDROID_TABLET_VIDEO_HEIGHT = 1200;
 
 // Left and right Command on a Mac keyboard.
 const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')!];
+// Left and right Control, which a Chrome instance pastes with as it does with Command.
+const MAC_CONTROL_KEYS = [macKeyCodeFor('ControlLeft')!, macKeyCodeFor('ControlRight')!];
 
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
@@ -792,8 +794,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const heldMacKeysRef = useRef(new Set<number>());
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
-    // Whether a macOS guest's V is part of a Command-V, whose keys go out as a paste.
-    const macPasteKeyRef = useRef(false);
+    // Whether a desktop guest's V is part of its paste shortcut, whose keys go out as a paste.
+    const pasteKeyRef = useRef(false);
     const [guestClipboard] = useState(() => new GuestClipboard());
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
@@ -1880,34 +1882,41 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
         }
-        // Command-V on a macOS guest pastes what the viewer copied on their own computer: the
-        // browser's text goes to the guest's clipboard first, then Command-V goes as typed.
-        // limacvm leaves the clipboard alone for text it has already set, so a copy made inside
-        // the guest since still pastes there.
-        if (event.code === 'KeyV' && event.type === 'keyup' && macPasteKeyRef.current) {
-          macPasteKeyRef.current = false;
+        // The paste shortcut pastes what the viewer copied on their own computer: the browser's
+        // text goes to the guest's clipboard first, then the shortcut goes as typed. That is
+        // Command-V on a macOS guest, and Control-V or Command-V, which it takes as Control, on a
+        // Chrome instance. limacvm leaves the clipboard alone for text it has already set, so a
+        // copy made inside a macOS guest since still pastes there.
+        if (event.code === 'KeyV' && event.type === 'keyup' && pasteKeyRef.current) {
+          pasteKeyRef.current = false;
           return;
         }
         if (event.code === 'KeyV' && event.type === 'keydown') {
-          macPasteKeyRef.current = platform === 'macos' && event.metaKey && !event.ctrlKey && !event.altKey;
-          if (macPasteKeyRef.current) {
+          pasteKeyRef.current =
+            !event.altKey &&
+            (platform === 'macos' ?
+              event.metaKey && !event.ctrlKey
+            : platform === 'chrome' && (event.metaKey || event.ctrlKey));
+          if (pasteKeyRef.current) {
             // The browser may take a while to hand over its clipboard, as when it asks first.
             // The paste goes only to the stream it was typed into, and Command, which may be up
-            // by then, is pressed again when it is.
+            // by then, is pressed again when it is. A Chrome instance's held Control serves too.
             const client = clientRef.current;
             const send = (data: ArrayBuffer) => {
               if (client && clientRef.current === client) client.sendControl(data);
             };
             const pressV = () => {
-              const commandHeld = MAC_COMMAND_KEYS.some((code) => heldMacKeysRef.current.has(code));
-              const keys = commandHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
+              const shortcutKeys =
+                platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
+              const modifierHeld = shortcutKeys.some((code) => heldMacKeysRef.current.has(code));
+              const keys = modifierHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
               for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
               for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
             };
             Promise.resolve()
               .then(() => navigator.clipboard.readText())
               .then((text) => {
-                // limacvm takes at most 1 MiB of UTF-8.
+                // limacvm and limchrome take at most 1 MiB of UTF-8.
                 if (text && new TextEncoder().encode(text).length <= 1 << 20) {
                   send(createSetClipboardMessage(text, false));
                 }
