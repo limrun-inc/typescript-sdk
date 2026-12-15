@@ -8,6 +8,7 @@ import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 import {
+  desktopSnapshotConfig,
   desktopSnapshotFromFlags,
   desktopSnapshotPermissions,
   restoreDesktopSnapshot,
@@ -175,8 +176,9 @@ export default class MacosCreate extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(MacosCreate);
     this.setParsedFlags(flags);
-    // A macOS snapshot is an asset: the instance's role grants it, and the CLI restores it once the
-    // instance is ready and names the key the instance saves under at termination.
+    // A macOS snapshot is an asset: the instance's role grants it, and the create records its keys.
+    // The CLI starts the restore once the instance is ready and names the keys again, which is all
+    // an instance from before create took them goes by.
     const snapshot = desktopSnapshotFromFlags(flags);
     if (snapshot && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the permissions it was created with.');
@@ -261,6 +263,7 @@ export default class MacosCreate extends BaseCommand {
               ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
             ],
           },
+          ...(snapshot && { snapshot: desktopSnapshotConfig(snapshot) }),
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),

@@ -1,11 +1,32 @@
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 
+/**
+ * The disk snapshot a macOS or Windows instance is created with, as `spec.snapshot` of a create. A
+ * snapshot is an asset named by its key, so `spec.role` decides what the instance may use: it needs
+ * read on each restore key's asset name, and upload, and create or update, on `key`'s. A create
+ * whose role cannot save `key` is refused. The restore starts when a client calls
+ * `restoreSnapshot`, which is also where an encryption key and excluded paths go.
+ */
+export interface DesktopSnapshotConfig {
+  /**
+   * The asset name the instance saves its changes under when it terminates: 1 to 128 letters,
+   * digits or `. _ @ : + -`, starting with a letter or digit. Each save replaces the snapshot.
+   * Omit it to restore without saving.
+   */
+  key?: string;
+  /**
+   * Asset names the instance restores from, tried in order: the exact name first, then the newest
+   * snapshot whose name starts with it. Up to 10. Defaults to `key`.
+   */
+  restoreKeys?: string[];
+}
+
 /** A disk snapshot restore's progress, as a macOS or Windows instance reports it. */
 export interface DesktopSnapshotProgress {
   /**
-   * The restore's phase. A request with neither `key` nor `restoreKeys` restores nothing and
-   * reports the save the instance runs when it terminates instead: the phase is then the save's,
-   * such as `idle`.
+   * The restore's phase. A request that restores nothing reports the save the instance runs when
+   * it terminates instead: the phase is then the save's, such as `idle`. That is a request with an
+   * empty `restoreKeys`, or one that names no key to an instance that restores none of its own.
    */
   phase: 'resolving' | 'downloading' | 'extracting' | 'restored' | 'skipped' | 'failed' | string;
   /** The asset name the restore matched. */
@@ -53,8 +74,9 @@ export async function restoreDesktopSnapshot(
     ...(encryptionKey !== undefined && { encryptionKey }),
     ...(excludePaths !== undefined && { excludePaths }),
   };
-  // A request for no restore reports the save, as signaling does.
-  const restores = (restoreKeys ?? (key !== undefined ? [key] : [])).length > 0;
+  // The keys the request names to restore. Naming none leaves the choice to the instance, which
+  // restores the keys it was created with.
+  const named = restoreKeys ?? (key !== undefined ? [key] : undefined);
   let last: DesktopSnapshotProgress | undefined;
   let reported = '';
   await followDaemonSnapshot<DesktopSnapshotReport>({
@@ -63,6 +85,9 @@ export async function restoreDesktopSnapshot(
     request,
     timeoutMs,
     onStatus: (report) => {
+      // A request for no restore reports the save, as signaling does. So does one that names no
+      // key when the instance leaves its restore disabled: it predates the keys of a create.
+      const restores = named === undefined ? report.restore.phase !== 'disabled' : named.length > 0;
       last = desktopSnapshotProgress(report, restores);
       const seen = `${last.phase}/${last.reason ?? ''}/${last.doneBytes ?? ''}`;
       if (seen !== reported) {

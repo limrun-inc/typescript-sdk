@@ -272,6 +272,7 @@ export {
   type WindowsSnapshotProgress,
   WindowsSnapshotUnavailableError,
 } from './resources/windows-instances-helpers';
+export { type DesktopSnapshotConfig } from './resources/desktop-snapshot';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,

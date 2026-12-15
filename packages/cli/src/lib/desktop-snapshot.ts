@@ -1,6 +1,10 @@
 import type Limrun from '@limrun/api';
 import { MacosSnapshotEncryptionUnsupportedError, WindowsSnapshotUnavailableError } from '@limrun/api';
-import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
+import type {
+  DesktopSnapshotConfig,
+  DesktopSnapshotProgress,
+  DesktopSnapshotRequest,
+} from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
 import { checkSnapshotEncryptionKey, parseSnapshotConfig, splitList } from './cache';
 import { type DesktopPlatform } from './desktop-platform';
@@ -39,6 +43,14 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
     ...(excludePaths && { excludePaths }),
     ...(encryptionKey && { encryptionKey }),
   };
+}
+
+/**
+ * The keys a create records as the instance's snapshot. The exclusions and the encryption key go
+ * only to the instance, with the restore request.
+ */
+export function desktopSnapshotConfig({ key, restoreKeys }: DesktopSnapshotFlags): DesktopSnapshotConfig {
+  return { ...(key && { key }), ...(restoreKeys && { restoreKeys }) };
 }
 
 /** The asset kind each desktop saves its snapshots as. */

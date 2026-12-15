@@ -54,7 +54,7 @@ function setup(flags: Record<string, unknown>) {
   return { command, create, createClient, del, guest, info, getOrUpload, list };
 }
 
-test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
+test('--snapshot-key grants the asset permissions, records the key and restores once the instance is ready', async () => {
   const { command, create, guest, info } = setup({ 'snapshot-key': 'my-mac' });
   await command.run();
   expect(create).toHaveBeenCalledWith(
@@ -68,6 +68,7 @@ test('--snapshot-key grants the asset permissions and restores once the instance
             'asset:name/my-mac:update',
           ],
         },
+        snapshot: { key: 'my-mac' },
       },
     }),
   );
@@ -76,8 +77,16 @@ test('--snapshot-key grants the asset permissions and restores once the instance
 });
 
 test('--snapshot-restore-keys restores from those names in order', async () => {
-  const { command, guest } = setup({ 'snapshot-key': 'pr-51', 'snapshot-restore-keys': 'pr-51,main' });
+  const { command, create, guest } = setup({
+    'snapshot-key': 'pr-51',
+    'snapshot-restore-keys': 'pr-51,main',
+  });
   await command.run();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spec: expect.objectContaining({ snapshot: { key: 'pr-51', restoreKeys: ['pr-51', 'main'] } }),
+    }),
+  );
   expect(guest.restoreSnapshot).toHaveBeenCalledWith(
     expect.objectContaining({ key: 'pr-51', restoreKeys: ['pr-51', 'main'] }),
   );
