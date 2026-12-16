@@ -1441,12 +1441,9 @@ lim windows ssh 2222                                # Prints the ssh command to 
 ```
 
 Install an app from an `.msi` or `.exe` installer, a portable `.exe`, or a zip or tar.gz of the app's folder, as a
-local file or folder, an asset name or a URL. The instance runs an `.msi`, or an NSIS, Inno Setup, WiX Burn or
-Squirrel `.exe`, silently; an InstallShield, Advanced Installer or 7-Zip `.exe`, or one named like setup or install,
-runs as is, so pass one that installs without a prompt. Any other `.exe` is a portable app. It unpacks an archive, or
-copies a portable `.exe`, into the user's `%LOCALAPPDATA%\Programs` and adds the app to the Start menu, and a local
-folder is archived first. An electron-builder portable `.exe` runs as an installer, so pass its folder or a zip
-instead. `--launch-mode` opens the app once installed:
+local file or folder, an asset name or a URL. Installers run silently where the instance knows their switches, and
+apps land in the user's `%LOCALAPPDATA%\Programs` and the Start menu; `lim windows install --help` says which `.exe`
+runs how. `--launch-mode` opens the app once installed:
 
 ```bash
 lim windows install ./dist/MyApp --launch-mode ForegroundIfRunning
@@ -1466,7 +1463,7 @@ lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
 
 Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
-also has the instance upload it. `--persist` keeps a recording in Limrun storage, also after the instance ends:
+also has the instance upload it:
 
 ```bash
 lim windows record start                 # Prints the recording ID

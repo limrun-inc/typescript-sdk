@@ -9,8 +9,7 @@ export default class WindowsRecord extends BaseCommand {
     'Record the screen of a running Windows instance. Start returns a recording ID; stop takes one, or stops ' +
     'the most recently started recording that is still active. Up to eight recordings can run at once. ' +
     'Recordings have no sound. Stop downloads the MP4 to a local file, and with `--presigned-url` the ' +
-    'instance also uploads it there. With `--persist` the instance keeps it in Limrun storage, also after ' +
-    'it ends; list it with `lim windows recordings`.';
+    'instance also uploads it there.';
   static examples = [
     '<%= config.bin %> windows record start',
     '<%= config.bin %> windows record stop -o recording.mp4',
