@@ -1434,6 +1434,14 @@ lim windows scroll down --amount 600 --coordinate 640,400
 lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
 
+Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
+also has the instance upload it:
+
+```bash
+lim windows record start                 # Prints the recording ID
+lim windows record stop -o run.mp4       # Stops the latest recording
+```
+
 Drive apps by element through Windows UI Automation. The commands are those of `lim macos ax`; elements and selector
 flags use UI Automation's own property names, as Inspect.exe shows them: `--automation-id`, `--name`, `--name-contains`,
 `--control-type`, `--class-name` and `--value`. `ax tree` reads the windows in front, elevated ones included:
