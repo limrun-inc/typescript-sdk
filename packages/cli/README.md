@@ -982,6 +982,23 @@ What `--all-traffic` covers:
 - The Mac has no IPv6.
 - If the proxy fails, connections fail. Nothing leaves directly.
 
+#### A residential proxy that Limrun runs
+
+Without a provider of your own, a Mac can use Limrun's:
+
+```bash
+lim macos create --residential-proxy
+```
+
+- Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy, so
+  sites see a residential address instead of a datacenter one. UDP other than DNS is dropped, DNS
+  lookups still leave from Limrun, and the Mac has no IPv6.
+- If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
+- macOS only, and only for organizations Limrun has enabled it for; elsewhere the create is refused
+  with the reason. It cannot be combined with `--proxy` or `--tunnel`.
+- `lim macos get` shows it as `Proxy: residential, run by Limrun (all traffic)`.
+- `--reuse-if-exists` returns only a Mac that is on it too.
+
 ---
 
 ### Xcode

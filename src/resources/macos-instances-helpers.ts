@@ -1313,13 +1313,32 @@ const acceptAuthDialogTimeoutMs = 60_000;
 const setPermissionsTimeoutMs = 60_000;
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
 
+/** What a create names in `spec.proxy` to ask for the residential proxy Limrun runs. */
+const RESIDENTIAL_PROXY = 'limrun/residential';
+
+/**
+ * Turns `spec.residentialProxy` into the proxy value the API takes. An API that predates the
+ * residential proxy would ignore an unknown field and start a Mac that leaves directly; it
+ * refuses this value, which is no valid proxy name.
+ */
+function withResidentialProxy(params: MacosInstanceCreateParams): MacosInstanceCreateParams {
+  if (!params.spec || !('residentialProxy' in params.spec)) return params;
+  const { residentialProxy, ...spec } = params.spec;
+  if (!residentialProxy) return { ...params, spec };
+  if (spec.proxy !== undefined || spec.tunnel !== undefined) {
+    throw new LimrunError('spec.residentialProxy cannot be combined with spec.proxy or spec.tunnel.');
+  }
+  return { ...params, spec: { ...spec, proxy: RESIDENTIAL_PROXY } };
+}
+
 // The API takes no egress headers, so create sends them to the ready instance itself.
 const createInstance = MacosInstances.prototype.create;
 MacosInstances.prototype.create = function (
   this: MacosInstances,
-  params: MacosInstanceCreateParams,
+  given: MacosInstanceCreateParams,
   options?: RequestOptions,
 ): APIPromise<MacosInstance> {
+  const params = withResidentialProxy(given);
   if (!params.spec?.egress) return createInstance.call(this, params, options);
   const { egress, ...spec } = params.spec;
   const egressHeaders = egress.headers;

@@ -416,3 +416,54 @@ test('--proxy and --tunnel cannot be combined', async () => {
   const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], { flags: MacosCreate.flags });
   await expect(parse).rejects.toThrow(/cannot also be provided/);
 });
+
+describe('--residential-proxy', () => {
+  const made = (spec: Record<string, unknown>) => ({
+    metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+    spec: { region: 'us-west2', ...spec },
+    status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
+  });
+  const failing = (flags: Record<string, unknown>) => {
+    const test = setup(flags);
+    Object.assign(test.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return test;
+  };
+
+  // An API that predates the residential proxy ignores an unknown field, and refuses this value.
+  test('asks for it as the proxy value an older API refuses', async () => {
+    const { command, create } = setup({ 'residential-proxy': true });
+    create.mockResolvedValue(made({ residentialProxy: true }));
+    await command.run();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'limrun/residential' } }),
+    );
+  });
+
+  test('a returned Mac that is not on it is an error, not a success', async () => {
+    const direct = failing({ 'residential-proxy': true, 'reuse-if-exists': true });
+    direct.create.mockResolvedValue(made({}));
+    await expect(direct.command.run()).rejects.toThrow('macos_test uses no proxy, not the residential proxy');
+
+    const own = failing({ 'residential-proxy': true });
+    own.create.mockResolvedValue(made({ proxy: { id: 'proxy_1', name: 'mine', domains: ['*'] } }));
+    await expect(own.command.run()).rejects.toThrow('uses proxy mine, not the residential proxy');
+  });
+
+  test('a returned Mac on it that nobody asked for is an error', async () => {
+    const { command, create } = failing({ 'reuse-if-exists': true });
+    create.mockResolvedValue(made({ residentialProxy: true }));
+    await expect(command.run()).rejects.toThrow('uses the residential proxy, and none was asked for');
+  });
+
+  test.each([
+    ['--proxy', 'mine'],
+    ['--tunnel', 'staging'],
+  ])('cannot be combined with %s', async (flag, value) => {
+    const parse = Parser.parse(['--residential-proxy', flag, value], { flags: MacosCreate.flags });
+    await expect(parse).rejects.toThrow(/cannot also be provided/);
+  });
+});
