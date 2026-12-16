@@ -421,6 +421,7 @@ describe('Windows client', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-recording-'));
     try {
       expect(await win.startRecording({ quality: 8 })).toBe('rec-1');
+      expect(await win.startRecording({ recordingId: 'kept', persist: { ttlSeconds: 600 } })).toBe('kept');
       const localPath = path.join(dir, 'run.mp4');
       const url = await win.stopRecording(undefined, {
         localPath,
@@ -432,6 +433,7 @@ describe('Windows client', () => {
 
       expect(sent()).toEqual([
         { type: 'startVideoRecordingSession', quality: 8 },
+        { type: 'startVideoRecordingSession', recordingId: 'kept', persist: true, ttlSeconds: 600 },
         { type: 'stopVideoRecordingSession', upload: { presignedUrl: 'https://bucket.example/put' } },
       ]);
       expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
@@ -526,4 +528,18 @@ describe('Windows client', () => {
       win.disconnect();
     }
   });
+});
+
+test("Windows recordings are listed from the instance's session artifacts", async () => {
+  const urls: string[] = [];
+  const client = new Limrun({
+    apiKey: 'key',
+    baseURL: 'https://api.example.test',
+    fetch: async (input) => {
+      urls.push(new URL(input.toString()).pathname + new URL(input.toString()).search);
+      return Response.json([]);
+    },
+  });
+  expect(await client.windowsInstances.listRecordings('windows_eu_01h')).toEqual([]);
+  expect(urls).toEqual(['/v1/windows_instances/windows_eu_01h/session_artifacts?kind=recording']);
 });
