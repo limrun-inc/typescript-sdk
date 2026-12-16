@@ -7,10 +7,11 @@ export default class WindowsInstall extends BaseCommand {
 
   static summary = 'Install an app on a running Windows instance';
   static description =
-    "Install an app from an .msi or .exe installer, or from a zip or tar.gz of the app's folder, given as a local " +
-    'file or folder, an asset name, or a URL. The instance runs an installer as the logged-on user with ' +
-    'administrator rights: an .msi silently, an .exe as is, so pass an .exe that installs without a prompt. It ' +
-    "unpacks an archive into the user's %LOCALAPPDATA%\\Programs and adds the app to the Start menu. A local " +
+    "Install an app from an .msi or .exe installer, a portable .exe, or a zip or tar.gz of the app's folder, " +
+    'given as a local file or folder, an asset name, or a URL. The instance runs an installer as the logged-on ' +
+    'user with administrator rights: an .msi, or an NSIS, Inno Setup, WiX Burn or Squirrel .exe, silently, and ' +
+    'another installer as is, so pass one that installs without a prompt. It unpacks an archive, or copies a ' +
+    "portable .exe, into the user's %LOCALAPPDATA%\\Programs and adds the app to the Start menu. A local " +
     'folder is archived, and local files are uploaded to asset storage first.';
 
   static examples = [
