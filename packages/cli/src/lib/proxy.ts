@@ -116,23 +116,34 @@ export async function findProxy(client: Limrun, organizationId: string, name: st
   return proxy;
 }
 
+/** What a create names in spec.proxy to ask for the residential proxy Limrun runs. */
+export const residentialProxy = 'limrun/residential';
+
+/** What a macOS instance on that proxy sends through it, and what it does not. */
+export const residentialProxyNote =
+  'Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy that ' +
+  'Limrun runs. UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac has no ' +
+  'IPv6. If the proxy fails, connections fail: nothing leaves directly.';
+
 /**
- * Why an instance that create returned is not on the proxy the caller named, or on one when the
- * caller named none; undefined when it is as asked. The API reuses only an instance on the same
- * proxy with the same domains, so this fails loudly should a reused instance ever differ: its
- * traffic would leave somewhere the caller did not choose.
+ * Why an instance that create returned is not on the proxy the caller asked for, or on one when
+ * the caller asked for none; undefined when it is as asked. `wanted` is a proxy's name, or
+ * `residentialProxy`. The API reuses only an instance on the same proxy with the same domains, so
+ * this fails loudly should a returned instance ever differ: its traffic would leave somewhere the
+ * caller did not choose.
  */
 export function proxyMismatch(
   platform: 'android' | 'ios' | 'macos',
-  instance: { metadata: { id: string }; spec?: { proxy?: { name: string } } },
+  instance: { metadata: { id: string }; spec?: { proxy?: { name: string }; residentialProxy?: boolean } },
   wanted: string | undefined,
 ): string | undefined {
-  const recorded = instance.spec?.proxy?.name;
+  const recorded = instance.spec?.residentialProxy ? residentialProxy : instance.spec?.proxy?.name;
   if (recorded === wanted) return undefined;
+  const named = (proxy: string) => (proxy === residentialProxy ? 'the residential proxy' : `proxy ${proxy}`);
   const id = instance.metadata.id;
   return (
-    `Instance ${id} uses ${recorded ? `proxy ${recorded}` : 'no proxy'}, ` +
-    `${wanted ? `not ${wanted}` : 'and none was asked for'}. ` +
+    `Instance ${id} uses ${recorded ? named(recorded) : 'no proxy'}, ` +
+    `${wanted ? `not ${wanted === residentialProxy ? named(wanted) : wanted}` : 'and none was asked for'}. ` +
     'An instance keeps the proxy it was created with.\n' +
     `Delete it with: lim ${platform} delete ${id}`
   );

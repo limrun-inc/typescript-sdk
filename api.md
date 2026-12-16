@@ -190,6 +190,11 @@ their values are never sent or returned here. Android, iOS and macOS instances n
 - The Mac has no IPv6.
 - If the proxy fails, connections fail. Nothing leaves directly.
 
+A macOS create with `spec.residentialProxy: true` uses a residential proxy that Limrun runs instead of one
+of your own, with the same all-traffic behaviour. Limrun enables it per organization; elsewhere the
+create is refused. It cannot be combined with `spec.proxy` or `spec.tunnel`, and the instance reports
+`spec.residentialProxy: true`.
+
 # ScopedTokens
 
 Types:

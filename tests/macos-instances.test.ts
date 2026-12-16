@@ -1237,3 +1237,46 @@ describe('the egress-headers reuse label', () => {
     );
   });
 });
+
+describe('the residential proxy Limrun runs', () => {
+  function recording() {
+    const bodies: unknown[] = [];
+    const client = new Limrun({
+      apiKey: 'key',
+      baseURL: 'https://api.example.test',
+      fetch: async (_input, init) => {
+        bodies.push(JSON.parse(init?.body as string));
+        return Response.json({ ...instance, spec: { ...instance.spec, residentialProxy: true } });
+      },
+    });
+    return { client, bodies };
+  }
+
+  // An API that predates it ignores an unknown field and would start a Mac that leaves directly.
+  test('is asked for as a proxy value an older API refuses, never as a field it would ignore', async () => {
+    const { client, bodies } = recording();
+    const created = await client.macosInstances.create({
+      spec: { residentialProxy: true, inactivityTimeout: '5m' },
+    });
+    expect(bodies).toEqual([{ spec: { proxy: 'limrun/residential', inactivityTimeout: '5m' } }]);
+    expect(created.spec.residentialProxy).toBe(true);
+  });
+
+  test('left off, a create sends nothing about it', async () => {
+    const { client, bodies } = recording();
+    await client.macosInstances.create({ spec: { residentialProxy: false, proxy: 'own' } });
+    await client.macosInstances.create({ spec: { tunnel: 'office' } });
+    expect(bodies).toEqual([{ spec: { proxy: 'own' } }, { spec: { tunnel: 'office' } }]);
+  });
+
+  test('cannot be combined with a proxy of your own or a tunnel', () => {
+    const { client, bodies } = recording();
+    expect(() => client.macosInstances.create({ spec: { residentialProxy: true, proxy: 'own' } })).toThrow(
+      'cannot be combined',
+    );
+    expect(() =>
+      client.macosInstances.create({ spec: { residentialProxy: true, tunnel: 'office' } }),
+    ).toThrow('cannot be combined');
+    expect(bodies).toEqual([]);
+  });
+});

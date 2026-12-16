@@ -110,6 +110,12 @@ export namespace MacosInstance {
      * these domains through this proxy for its whole life.
      */
     proxy?: MacosInstance.Spec.Proxy;
+
+    /**
+     * The instance sends its traffic through the residential proxy Limrun runs. It
+     * then reports no `proxy`: that proxy is not one of the organization's.
+     */
+    residentialProxy?: boolean;
   }
 
   export namespace Spec {
@@ -298,6 +304,20 @@ export namespace MacosInstanceCreateParams {
      * takes a proxy or a tunnel, not both.
      */
     proxy?: string;
+
+    /**
+     * Send the Mac's traffic through a residential proxy that Limrun runs, so sites
+     * see a residential address instead of a datacenter one. Every TCP connection
+     * the Mac opens to a public IPv4 address goes through it for the instance's
+     * whole life. DNS lookups still leave from Limrun, other UDP is dropped and the
+     * Mac has no IPv6. If the proxy cannot carry a connection it fails, and never
+     * falls back to a direct one. Limrun enables this per organization; elsewhere
+     * the create is refused. It cannot be combined with `proxy` or `tunnel`.
+     *
+     * The request carries it as `proxy: 'limrun/residential'`, which an API that
+     * predates the residential proxy refuses instead of ignoring.
+     */
+    residentialProxy?: boolean;
 
     /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
