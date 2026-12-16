@@ -5,10 +5,11 @@ import path from 'node:path';
 import {
   captureTelemetry,
   getOrCreateInstallationId,
-  installationIdForLogin,
-  markInstallationIdLinked,
-  resetInstallationId,
+  loginAnonymousId,
+  resetTelemetryIdentity,
   sanitizeTelemetryProperties,
+  setTelemetryUser,
+  telemetryDistinctId,
   telemetryIntentForCommand,
 } from './telemetry';
 
@@ -43,38 +44,30 @@ describe('CLI telemetry', () => {
     expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
       version: 2,
       installationId: UUID,
-      linkedToAccount: false,
     });
   });
 
-  it('never sends one linked installation ID to another login', () => {
+  it('counts events toward the logged-in user and sends an installation ID to one login only', () => {
     const filePath = path.join(tempDir, 'telemetry.json');
     const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
     const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
 
-    // Logins keep the ID that earlier events used until one completes.
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
-    expect(installationIdForLogin({ filePath, uuid })).toBe(UUID);
-    expect(installationIdForLogin({ filePath, uuid })).toBe(UUID);
-    markInstallationIdLinked(UUID, { filePath });
+    // A login that does not complete leaves the ID free for the next one.
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(UUID);
 
-    expect(installationIdForLogin({ filePath, uuid })).toBe(SECOND_UUID);
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
-    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
-      version: 2,
-      installationId: SECOND_UUID,
-      linkedToAccount: false,
-    });
-  });
+    setTelemetryUser('user_first', { filePath, uuid });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe('user_first');
+    expect(loginAnonymousId({ filePath, uuid })).toBeUndefined();
 
-  it('starts a new installation ID after a reset', () => {
-    const filePath = path.join(tempDir, 'telemetry.json');
-    const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
-    const uuid = jest.fn<string, []>().mockReturnValueOnce(UUID).mockReturnValueOnce(SECOND_UUID);
+    // A second account that logs in without a logout takes over the events.
+    setTelemetryUser('user_second', { filePath, uuid });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe('user_second');
 
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
-    resetInstallationId({ filePath });
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(SECOND_UUID);
+    resetTelemetryIdentity({ filePath });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(SECOND_UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(SECOND_UUID);
   });
 
   it('is a no-op when configuration is unavailable or telemetry is disabled', async () => {

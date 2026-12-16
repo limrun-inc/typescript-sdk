@@ -5,8 +5,8 @@ import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 import { writeConfig, CONFIG_KEYS } from './config';
 import {
   captureTelemetry,
-  getLoginAnonymousId,
-  markInstallationIdLinked,
+  loginAnonymousId,
+  setTelemetryUser,
   telemetryErrorCategory,
   type TelemetryCapture,
 } from './telemetry';
@@ -25,6 +25,7 @@ interface LoginOptions {
   timeoutMs?: number;
   anonymousId?: string;
   telemetry?: TelemetryCapture;
+  telemetryUserWriter?: (userTid: string) => void;
 }
 
 interface CreateSessionResponse {
@@ -39,12 +40,14 @@ interface CreateSessionResponse {
 interface CollectTokenResponse {
   apiKey?: string;
   organizationId?: string;
+  userTid?: string;
   message?: string;
 }
 
 interface CollectedToken {
   apiKey: string;
   organizationId?: string;
+  userTid?: string;
 }
 
 type LoginRuntimeOptions = Omit<LoginOptions, 'apiEndpoint' | 'consoleEndpoint' | 'version'>;
@@ -92,7 +95,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     log = console.log,
   } = options;
   const telemetry = options.telemetry ?? captureTelemetry;
-  const anonymousId = options.anonymousId ?? getLoginAnonymousId();
+  const anonymousId = options.anonymousId ?? loginAnonymousId();
 
   try {
     await emitTelemetry(telemetry, 'cli_auth_started', { auth_method: 'browser' });
@@ -134,8 +137,8 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       }
       if (token) {
         configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
-        if (anonymousId) {
-          markInstallationIdLinked(anonymousId);
+        if (token.userTid) {
+          (options.telemetryUserWriter ?? setTelemetryUser)(token.userTid);
         }
         return;
       }
@@ -241,6 +244,7 @@ async function pollForToken(
   return {
     apiKey: body.apiKey,
     ...(body.organizationId ? { organizationId: body.organizationId } : {}),
+    ...(body.userTid ? { userTid: body.userTid } : {}),
   };
 }
 

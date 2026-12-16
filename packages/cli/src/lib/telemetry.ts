@@ -47,7 +47,9 @@ interface CaptureOptions extends InstallationIdOptions {
 
 interface InstallationState {
   installationId: string;
-  linkedToAccount: boolean;
+  // Set once a login completes. Its events then count toward that user, and the installation ID
+  // has been linked to them, so it is never sent to another login.
+  userTid?: string;
 }
 
 const installationStateCache = new Map<string, InstallationState>();
@@ -65,6 +67,10 @@ function isInstallationId(value: unknown): value is string {
   );
 }
 
+function isTid(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+}
+
 function readInstallationState(filePath: string): InstallationState | undefined {
   const cached = installationStateCache.get(filePath);
   if (cached) {
@@ -74,12 +80,12 @@ function readInstallationState(filePath: string): InstallationState | undefined 
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
       version?: unknown;
       installationId?: unknown;
-      linkedToAccount?: unknown;
+      userTid?: unknown;
     };
     if (parsed.version === INSTALLATION_FILE_VERSION && isInstallationId(parsed.installationId)) {
-      const state = {
+      const state: InstallationState = {
         installationId: parsed.installationId,
-        linkedToAccount: parsed.linkedToAccount === true,
+        ...(isTid(parsed.userTid) ? { userTid: parsed.userTid } : {}),
       };
       installationStateCache.set(filePath, state);
       return state;
@@ -104,44 +110,49 @@ function writeInstallationState(filePath: string, state: InstallationState): voi
   }
 }
 
-export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
+function getOrCreateInstallationState(options: InstallationIdOptions): InstallationState {
   const filePath = options.filePath ?? installationFilePath();
   const existing = readInstallationState(filePath);
   if (existing) {
-    return existing.installationId;
+    return existing;
   }
-  const state = { installationId: (options.uuid ?? randomUUID)(), linkedToAccount: false };
+  const state = { installationId: (options.uuid ?? randomUUID)() };
   writeInstallationState(filePath, state);
-  return state.installationId;
+  return state;
 }
 
-// Returns the ID a login session sends as its anonymous ID. A completed login links that ID to
-// the approving account, and PostHog refuses to link it to a second one, so a linked ID is replaced.
-export function installationIdForLogin(options: InstallationIdOptions = {}): string {
-  const filePath = options.filePath ?? installationFilePath();
-  const existing = readInstallationState(filePath);
-  if (existing && !existing.linkedToAccount) {
-    return existing.installationId;
+export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
+  return getOrCreateInstallationState(options).installationId;
+}
+
+// Events count toward the user of the last completed login, and toward the installation before one.
+export function telemetryDistinctId(options: InstallationIdOptions = {}): string {
+  const state = getOrCreateInstallationState(options);
+  return state.userTid ?? state.installationId;
+}
+
+// Returns the ID a login sends so the backend links the events made before it to the account.
+// PostHog links an anonymous ID to one account only, so an ID that a login already used is not sent.
+export function loginAnonymousId(options: InstallationIdOptions = {}): string | undefined {
+  if (telemetryDisabled()) {
+    return undefined;
   }
-  const state = { installationId: (options.uuid ?? randomUUID)(), linkedToAccount: false };
-  writeInstallationState(filePath, state);
-  return state.installationId;
+  const state = getOrCreateInstallationState(options);
+  return state.userTid ? undefined : state.installationId;
 }
 
-// Records that a login completed with this ID. A failed or abandoned login leaves the ID unlinked,
-// so the next login reuses it and the events made before it still join the account.
-export function markInstallationIdLinked(
-  installationId: string,
-  options: Pick<InstallationIdOptions, 'filePath'> = {},
-): void {
-  const filePath = options.filePath ?? installationFilePath();
-  if (readInstallationState(filePath)?.installationId === installationId) {
-    writeInstallationState(filePath, { installationId, linkedToAccount: true });
+// Records the user a completed login belongs to.
+export function setTelemetryUser(userTid: string, options: InstallationIdOptions = {}): void {
+  if (telemetryDisabled() || !isTid(userTid)) {
+    return;
   }
+  const filePath = options.filePath ?? installationFilePath();
+  writeInstallationState(filePath, { ...getOrCreateInstallationState(options), userTid });
 }
 
-// Logging out forgets the ID, as PostHog's reset() does, so later events are not the old account's.
-export function resetInstallationId(options: Pick<InstallationIdOptions, 'filePath'> = {}): void {
+// Forgets the user and the installation ID linked to them, as PostHog's reset() does, so later
+// events are not counted toward an account that no longer uses this machine.
+export function resetTelemetryIdentity(options: Pick<InstallationIdOptions, 'filePath'> = {}): void {
   const filePath = options.filePath ?? installationFilePath();
   installationStateCache.delete(filePath);
   try {
@@ -153,13 +164,6 @@ export function resetInstallationId(options: Pick<InstallationIdOptions, 'filePa
 
 export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env['LIM_DISABLE_TELEMETRY']);
-}
-
-export function getLoginAnonymousId(): string | undefined {
-  if (telemetryDisabled()) {
-    return undefined;
-  }
-  return installationIdForLogin();
 }
 
 function looksSensitive(value: string): boolean {
@@ -274,7 +278,7 @@ export async function captureTelemetry(
 
   let distinctId: string;
   try {
-    distinctId = options.installationId ?? getOrCreateInstallationId(options);
+    distinctId = options.installationId ?? telemetryDistinctId(options);
   } catch {
     return false;
   }
@@ -291,7 +295,7 @@ export async function captureTelemetry(
     $process_person_profile: false,
     ...sanitized,
   };
-  if (organizationTid && /^[a-zA-Z0-9_-]{1,128}$/.test(organizationTid)) {
+  if (isTid(organizationTid)) {
     payloadProperties['$groups'] = { organization: organizationTid };
   }
 
