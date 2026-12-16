@@ -331,8 +331,10 @@ export {
 export {
   followXcodeSnapshot,
   isSnapshotTerminal,
+  XcodeSnapshotRequestUnavailableError,
   XcodeSnapshotTimeoutError,
   XcodeSnapshotGoneError,
+  type XcodeSnapshotRestoreOptions,
   type XcodeSnapshotConfig,
   type XcodeInstanceSnapshot,
   type XcodeSnapshotRestoreStatus,

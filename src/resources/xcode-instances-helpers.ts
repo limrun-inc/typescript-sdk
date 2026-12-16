@@ -16,19 +16,27 @@ import { path } from '../internal/utils/path';
 import { instanceToken } from '../instance-token';
 import {
   followXcodeCache,
+  isRestoreTerminal,
+  XcodeCacheTimeoutError,
   type XcodeCacheConfig,
   type XcodeCacheFollowOptions,
   type XcodeCacheFollowResult,
   type XcodeInstanceCache,
 } from '../xcode-cache';
 import {
+  cacheFromDaemon,
   followXcodeSnapshot,
   snapshotFromCache,
+  XcodeSnapshotRequestUnavailableError,
+  XcodeSnapshotTimeoutError,
+  type XcodeDaemonSnapshotReport,
   type XcodeSnapshotConfig,
   type XcodeSnapshotFollowOptions,
   type XcodeSnapshotFollowResult,
+  type XcodeSnapshotRestoreOptions,
   type XcodeInstanceSnapshot,
 } from '../xcode-snapshot';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
   exec,
   isTestingAction,
@@ -86,6 +94,9 @@ export type { Tunnel } from '../tunnel';
 // daemon-client module; re-exported here so existing deep importers of this
 // file keep working.
 export type { LogLevel, SyncResult } from './daemon-client-shared';
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const XCODE_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
 
 export type SyncOptions = {
   /**
@@ -670,6 +681,16 @@ export type XcodeClient = EnvApi & {
 
   /** Return the sandbox's home directory and, when the daemon reports it, its Xcode. */
   getInfo: () => Promise<SandboxInfo>;
+
+  /**
+   * Give the sandbox the encryption key of its disk snapshot, and resolve with the restore's final
+   * state. The snapshot keys stay the ones `spec.cache` named at creation. Call it once the
+   * sandbox is ready, before syncing, building or selecting an Xcode: a restore that failed on the
+   * key runs again with it only until work starts. Sending the same key again answers with the
+   * restore that ran. Another key is refused with HTTP 409, unless the last restore failed on the
+   * key. Throws XcodeSnapshotRequestUnavailableError on a sandbox whose image predates it.
+   */
+  restoreSnapshot: (options: XcodeSnapshotRestoreOptions) => Promise<XcodeInstanceSnapshot>;
 
   /**
    * Start the instance's embedded Bazel Remote Build Execution stack.
@@ -1304,6 +1325,35 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           headers: { Authorization: `Bearer ${token}` },
         });
         return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
+      },
+
+      async restoreSnapshot({
+        encryptionKey,
+        onUpdate,
+        timeoutMs = XCODE_RESTORE_TIMEOUT_MS,
+      }: XcodeSnapshotRestoreOptions): Promise<XcodeInstanceSnapshot> {
+        let reported = '';
+        let last: XcodeInstanceCache | undefined;
+        await followDaemonSnapshot<XcodeDaemonSnapshotReport>({
+          apiUrl,
+          token,
+          request: { encryptionKey },
+          timeoutMs,
+          onStatus: (report) => {
+            const cache = cacheFromDaemon(report);
+            last = cache;
+            const seen = `${cache.restore.phase}/${cache.restore.reason ?? ''}`;
+            if (seen !== reported) {
+              reported = seen;
+              onUpdate?.(snapshotFromCache(cache));
+            }
+            return isRestoreTerminal(cache.restore.phase);
+          },
+          unavailableError: () => new XcodeSnapshotRequestUnavailableError(),
+          timeoutError: () =>
+            new XcodeSnapshotTimeoutError(new XcodeCacheTimeoutError('restore', timeoutMs, last)),
+        });
+        return snapshotFromCache(last!);
       },
 
       async getXcode(): Promise<XcodeStatus> {
