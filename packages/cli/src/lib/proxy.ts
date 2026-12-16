@@ -125,6 +125,13 @@ export const residentialProxyNote =
   'Limrun runs. UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac has no ' +
   'IPv6. If the proxy fails, connections fail: nothing leaves directly.';
 
+/** What an iOS instance on that proxy sends through it, and what it does not. */
+export const iosResidentialProxyNote =
+  "The simulator's system HTTP and HTTPS proxy points at a residential proxy that Limrun runs, so Safari " +
+  'and apps that follow the system proxy leave through it. If the proxy fails, those requests fail: they ' +
+  'never leave directly. Traffic that ignores the system proxy, such as raw sockets and UDP, leaves as ' +
+  'usual, and lim ios proxy set and clear are refused.';
+
 /**
  * Why an instance that create returned is not on the proxy the caller asked for, or on one when
  * the caller asked for none; undefined when it is as asked. `wanted` is a proxy's name, or

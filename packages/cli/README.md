@@ -999,6 +999,21 @@ lim macos create --residential-proxy
 - `lim macos get` shows it as `Proxy: residential, run by Limrun (all traffic)`.
 - `--reuse-if-exists` returns only a Mac that is on it too.
 
+An iOS simulator can use it too:
+
+```bash
+lim ios create --residential-proxy
+```
+
+- The simulator's system HTTP and HTTPS proxy points at the residential proxy before the instance turns
+  ready. Safari and apps that follow the system proxy leave through it.
+- If the proxy cannot carry a request, it fails. It never falls back to a direct connection.
+- Traffic that ignores the system proxy is not carried: raw sockets, UDP and an app that sets its own
+  proxy configuration leave as on any instance. Check such an app before relying on its address.
+- `lim ios proxy set` and `lim ios proxy clear` are refused while it is on.
+- Not on watch simulators. It cannot be combined with `--proxy` or `--tunnel`.
+- `lim ios get` shows it as `Proxy: residential, run by Limrun (system proxy)`.
+
 ---
 
 ### Xcode
