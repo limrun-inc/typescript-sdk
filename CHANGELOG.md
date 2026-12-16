@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.100.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.99.0...v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** lim chrome commands for Chrome instances ([#967](https://github.com/limrun-inc/typescript-sdk/issues/967)) ([e3689d9](https://github.com/limrun-inc/typescript-sdk/commit/e3689d90d651033e5ba1869afc685d49738b32d5))
+* **ui:** frame Chrome instances in a browser window, release 0.30.0 ([#973](https://github.com/limrun-inc/typescript-sdk/issues/973)) ([2d318dc](https://github.com/limrun-inc/typescript-sdk/commit/2d318dcf207f3c2fff5b6cda43027a33ede93ab2))
+* **ui:** paste the viewer's clipboard into Chrome instances, release 0.31.0 ([#975](https://github.com/limrun-inc/typescript-sdk/issues/975)) ([e2e1d74](https://github.com/limrun-inc/typescript-sdk/commit/e2e1d746ab51a2314f3eb4d5596a0d045a23ab9d))
+* **windows:** install apps from assets and app archives ([072d487](https://github.com/limrun-inc/typescript-sdk/commit/072d487b9c373f9b5c73e1df4ef65c7f0c407de5))
+* **windows:** record a Windows instance's screen ([a0b0752](https://github.com/limrun-inc/typescript-sdk/commit/a0b0752007806efb195a325559914027161a5634))
+
+
+### Chores
+
+* **cli:** release 0.80.0 with SDK 0.99.0 ([#969](https://github.com/limrun-inc/typescript-sdk/issues/969)) ([435b13a](https://github.com/limrun-inc/typescript-sdk/commit/435b13a5a2316e146834c538ef27c8f5bf157bd5))
+* **cli:** release 0.81.0 with lim chrome ([#971](https://github.com/limrun-inc/typescript-sdk/issues/971)) ([4621e3c](https://github.com/limrun-inc/typescript-sdk/commit/4621e3c0fd6d7d7087d7fe5f17f7f6d0e01a6946))
+
 ## [0.99.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.98.0...v0.99.0) (2026-12-15)
 
 
