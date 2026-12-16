@@ -50,6 +50,10 @@ import {
   type DesktopRecordingOptions,
 } from './desktop-recording';
 import { LimrunError } from '../core/error';
+import { APIPromise } from '../core/api-promise';
+import { RequestOptions } from '../internal/request-options';
+import { path } from '../internal/utils/path';
+import { type SessionArtifact } from './session-artifacts';
 import { type ElementTreeFrame } from '../ios-client';
 
 export type { PullResult } from '../internal/file-transfer';
@@ -116,10 +120,11 @@ export interface WindowsInstallAppResult {
 }
 
 /**
- * Options of {@link WindowsClient.startRecording}. A Windows recording has no sound, and is not
- * persisted yet; download it or upload it at stop.
+ * Options of {@link WindowsClient.startRecording}. A Windows recording has no sound. `persist`
+ * uploads it to Limrun's bucket when it stops, or when the instance is deleted while it runs; list
+ * it with `windowsInstances.listRecordings`.
  */
-export type WindowsRecordingOptions = Pick<DesktopRecordingOptions, 'recordingId' | 'quality'>;
+export type WindowsRecordingOptions = Pick<DesktopRecordingOptions, 'recordingId' | 'quality' | 'persist'>;
 
 /** Where a stopped recording goes, besides the instance's own download URL. */
 export type WindowsRecordingDestination = DesktopRecordingDestination;
@@ -618,6 +623,8 @@ declare module './windows-instances' {
   interface WindowsInstances {
     /** Create a client that works inside a running Windows instance. */
     createClient(params: WindowsCreateClientParams): Promise<WindowsClient>;
+    /** List the instance's persisted screen recordings, also after it ends, until each expires. */
+    listRecordings(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
   }
 }
 
@@ -708,3 +715,10 @@ const maxExecTimeoutSeconds = 3540;
 const installAppTimeoutMs = 35 * 60_000;
 
 WindowsInstances.prototype.createClient = WindowsInstancesHelpers.prototype.createClient;
+
+WindowsInstances.prototype.listRecordings = function (this: WindowsInstances, id, options) {
+  return this._client.get(path`/v1/windows_instances/${id}/session_artifacts`, {
+    query: { kind: 'recording' },
+    ...options,
+  });
+};
