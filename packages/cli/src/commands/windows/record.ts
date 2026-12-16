@@ -1,0 +1,81 @@
+import path from 'path';
+import { Args, Flags } from '@oclif/core';
+import { BaseCommand } from '../../base-command';
+
+export default class WindowsRecord extends BaseCommand {
+  static summary = 'Start or stop a screen recording on a Windows instance';
+  static description =
+    'Record the screen of a running Windows instance. Start returns a recording ID; stop takes one, or stops ' +
+    'the most recently started recording that is still active. Up to eight recordings can run at once. ' +
+    'Recordings have no sound. Stop downloads the MP4 to a local file, and with `--presigned-url` the ' +
+    'instance also uploads it there.';
+  static examples = [
+    '<%= config.bin %> windows record start',
+    '<%= config.bin %> windows record stop -o recording.mp4',
+    '<%= config.bin %> windows record start run-1 --quality 8',
+    '<%= config.bin %> windows record stop run-1 --presigned-url https://example.com/upload',
+  ];
+
+  static args = {
+    action: Args.string({
+      description: '`start` begins recording and `stop` finishes the MP4',
+      required: true,
+      options: ['start', 'stop'],
+    }),
+    recordingId: Args.string({
+      description:
+        'Recording ID. Generated on start when omitted; stop selects the latest active recording when omitted.',
+    }),
+  };
+
+  static flags = {
+    ...BaseCommand.baseFlags,
+    id: Flags.string({ description: 'Windows instance ID. Defaults to the last created Windows instance.' }),
+    quality: Flags.integer({
+      description:
+        'Recording quality from 5 to 10. Higher values increase quality and file size. Applies to start.',
+      default: 5,
+    }),
+    output: Flags.string({
+      char: 'o',
+      description:
+        'Local file path for the finished recording. Applies to stop. Defaults to a timestamped mp4 in the current directory.',
+    }),
+    'presigned-url': Flags.string({
+      description: 'Presigned upload URL the instance uploads the finished recording to. Applies to stop.',
+    }),
+  };
+
+  async run(): Promise<void> {
+    const { args, flags } = await this.parse(WindowsRecord);
+    this.setParsedFlags(flags);
+    await this.withAuth(async () => {
+      const { id, client } = await this.resolveWindowsClient(flags.id);
+      if (args.action === 'start') {
+        const recordingId = await client.startRecording({
+          ...(args.recordingId !== undefined && { recordingId: args.recordingId }),
+          quality: flags.quality,
+        });
+        this.outputResult(
+          { ok: true, instanceId: id, recording: true, recordingId, quality: flags.quality },
+          `Recording started: ${recordingId}`,
+        );
+        return;
+      }
+      const localPath = flags.output ? path.resolve(flags.output) : defaultRecordingPath();
+      await client.stopRecording(args.recordingId, {
+        localPath,
+        ...(flags['presigned-url'] && { presignedUrl: flags['presigned-url'] }),
+      });
+      this.outputResult(
+        { ok: true, instanceId: id, recording: false, localPath, uploaded: Boolean(flags['presigned-url']) },
+        `Recording saved to ${localPath}`,
+      );
+    });
+  }
+}
+
+function defaultRecordingPath(): string {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  return path.join(process.cwd(), `video_${timestamp}.mp4`);
+}
