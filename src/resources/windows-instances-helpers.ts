@@ -718,7 +718,7 @@ WindowsInstances.prototype.createClient = WindowsInstancesHelpers.prototype.crea
 
 WindowsInstances.prototype.listRecordings = function (this: WindowsInstances, id, options) {
   return this._client.get(path`/v1/windows_instances/${id}/session_artifacts`, {
-    query: { kind: 'recording' },
     ...options,
+    query: { ...options?.query, kind: 'recording' },
   });
 };
