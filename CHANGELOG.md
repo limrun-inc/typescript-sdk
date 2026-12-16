@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.101.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.100.0...v0.101.0) (2026-12-16)
+
+
+### Features
+
+* send a Mac's traffic through a residential proxy that Limrun runs ([#981](https://github.com/limrun-inc/typescript-sdk/issues/981)) ([8ac95ae](https://github.com/limrun-inc/typescript-sdk/commit/8ac95ae3beecc9e54dcb8e3439af3bb901ddd271))
+* **xcode:** encrypt Xcode snapshots with a key the caller holds ([#972](https://github.com/limrun-inc/typescript-sdk/issues/972)) ([49d6dec](https://github.com/limrun-inc/typescript-sdk/commit/49d6decff01e147a3f3e7ced5aba1aa6c6e868be))
+
+
+### Chores
+
+* **cli:** release 0.82.0 with lim windows record and installs from assets ([bd9f5c5](https://github.com/limrun-inc/typescript-sdk/commit/bd9f5c5acaa725e4eb57e87b43ea6173b07a291c))
+
 ## [0.100.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.99.0...v0.100.0) (2026-12-16)
 
 
