@@ -421,7 +421,6 @@ describe('Windows client', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-recording-'));
     try {
       expect(await win.startRecording({ quality: 8 })).toBe('rec-1');
-      expect(await win.startRecording({ recordingId: 'kept', persist: { ttlSeconds: 600 } })).toBe('kept');
       const localPath = path.join(dir, 'run.mp4');
       const url = await win.stopRecording(undefined, {
         localPath,
@@ -430,11 +429,12 @@ describe('Windows client', () => {
       expect(url).toBe(`${apiUrl}/files?name=recording_rec-1.mp4`);
       expect(fs.readFileSync(localPath, 'utf8')).toBe('mp4');
       await expect(win.stopRecording('Not Valid')).rejects.toThrow('recordingId must match');
+      expect(await win.startRecording({ recordingId: 'kept', persist: { ttlSeconds: 600 } })).toBe('kept');
 
       expect(sent()).toEqual([
         { type: 'startVideoRecordingSession', quality: 8 },
-        { type: 'startVideoRecordingSession', recordingId: 'kept', persist: true, ttlSeconds: 600 },
         { type: 'stopVideoRecordingSession', upload: { presignedUrl: 'https://bucket.example/put' } },
+        { type: 'startVideoRecordingSession', recordingId: 'kept', persist: true, ttlSeconds: 600 },
       ]);
       expect(requests.map((r) => [r.method, r.path, r.auth])).toEqual([
         ['GET', '/files?name=recording_rec-1.mp4', 'Bearer control'],
