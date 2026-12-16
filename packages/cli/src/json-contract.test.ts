@@ -157,6 +157,8 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
     resolveXcodeClientForWork: async () => client,
     resolveXcodeClient: async () => client,
     resolveGradleClient: async () => client,
+    resolveMacosClient: async () => ({ id: target.id, client }),
+    resolveWindowsClient: async () => ({ id: target.id, client }),
     consoleStreamUrl: () => 'https://console.example.test',
     consoleBuildUrl: () => 'https://console.example.test/builds',
     signedStreamUrl: () => undefined,
@@ -751,9 +753,10 @@ test('iOS launch reports the effective relaunch mode without echoing environment
   });
 });
 
-test.each(['ios', 'android'])(
+test.each(['ios', 'android', 'macos', 'windows'])(
   '%s recording reports requested quality and parsed retention',
   async (platform) => {
+    client.startRecording!.mockResolvedValue('run-1');
     await command(
       `${platform}/record`,
       { action: 'start' },
@@ -762,6 +765,7 @@ test.each(['ios', 'android'])(
         persist: true,
         'persist-ttl': '24h',
         ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false, audio: false } : {}),
+        ...(platform === 'macos' ? { audio: false } : {}),
       },
     ).run();
     expect(JSON.parse(stdout)).toEqual({
@@ -773,6 +777,7 @@ test.each(['ios', 'android'])(
       persist: true,
       persistTtlSeconds: 86400,
       ...(platform === 'ios' ? { display: 'outer', touchIndicators: false, audio: false } : {}),
+      ...(platform === 'macos' ? { audio: false } : {}),
     });
   },
 );
