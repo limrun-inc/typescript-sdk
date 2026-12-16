@@ -915,9 +915,13 @@ The tunnel runs in a background process and the command returns once it is up, p
 
 ### Proxies
 
-Save your own forward proxy, such as a residential proxy provider's endpoint, and Android, iOS and
+Save your own forward proxy, such as a residential proxy provider's endpoint, and Android and
 macOS instances created with it reach the domains you choose from the proxy's address. Everything
 else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends.
+
+An iOS instance cannot use a proxy of your own yet: `lim ios create --proxy` is refused with the
+reason. An iOS simulator can use [the residential proxy that Limrun runs](#a-residential-proxy-that-limrun-runs)
+instead.
 
 ```bash
 # The password lives in a secret. No proxy command takes or prints it.
@@ -941,7 +945,6 @@ lim proxy create everything --url https://gate.example.com:7000 \
 
 # Start an instance that uses one.
 lim android create --proxy residential
-lim ios create --proxy residential
 lim macos create --proxy everything
 
 lim proxy list
@@ -975,7 +978,7 @@ lim proxy delete residential
 
 What `--all-traffic` covers:
 
-- macOS instances only. `lim android create` and `lim ios create` refuse such a proxy.
+- macOS instances only. `lim android create` refuses such a proxy.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
@@ -984,7 +987,9 @@ What `--all-traffic` covers:
 
 #### A residential proxy that Limrun runs
 
-Without a provider of your own, a Mac can use Limrun's:
+Without a provider of your own, a Mac or an iOS simulator can use Limrun's. Limrun enables it per
+organization; elsewhere the create is refused with the reason. A Mac sends all its traffic through
+it:
 
 ```bash
 lim macos create --residential-proxy
@@ -994,12 +999,11 @@ lim macos create --residential-proxy
   sites see a residential address instead of a datacenter one. UDP other than DNS is dropped, DNS
   lookups still leave from Limrun, and the Mac has no IPv6.
 - If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
-- macOS only, and only for organizations Limrun has enabled it for; elsewhere the create is refused
-  with the reason. It cannot be combined with `--proxy` or `--tunnel`.
+- It cannot be combined with `--proxy` or `--tunnel`.
 - `lim macos get` shows it as `Proxy: residential, run by Limrun (all traffic)`.
 - `--reuse-if-exists` returns only a Mac that is on it too.
 
-An iOS simulator can use it too:
+An iOS simulator sends what follows its system proxy through it:
 
 ```bash
 lim ios create --residential-proxy
@@ -1011,7 +1015,8 @@ lim ios create --residential-proxy
 - Traffic that ignores the system proxy is not carried: raw sockets, UDP and an app that sets its own
   proxy configuration leave as on any instance. Check such an app before relying on its address.
 - `lim ios proxy set` and `lim ios proxy clear` are refused while it is on.
-- Not on watch simulators. It cannot be combined with `--proxy` or `--tunnel`.
+- Not on watch simulators or Android. It cannot be combined with `--proxy` or `--tunnel`.
+- `--reuse-if-exists` returns only a simulator that is on it too.
 - `lim ios get` shows it as `Proxy: residential, run by Limrun (system proxy)`.
 
 ---
