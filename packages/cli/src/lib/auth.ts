@@ -137,8 +137,10 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
         continue;
       }
       if (token) {
-        configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
+        // The backend linked the installation ID on approval, so it is recorded even if the key
+        // cannot be saved.
         telemetryUserWriter(token.userTid);
+        configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
         return;
       }
 

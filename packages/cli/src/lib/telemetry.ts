@@ -142,7 +142,7 @@ export function loginAnonymousId(options: InstallationIdOptions = {}): string | 
 // a login that names no user forgets the ID instead of leaving it to count toward someone else.
 export function setTelemetryUser(userTid: string | undefined, options: InstallationIdOptions = {}): void {
   const filePath = options.filePath ?? installationFilePath();
-  if (isTid(userTid) && !telemetryDisabled()) {
+  if (isTid(userTid)) {
     const installationId = readInstallationState(filePath)?.installationId ?? (options.uuid ?? randomUUID)();
     writeInstallationState(filePath, { installationId, userTid });
   } else {
