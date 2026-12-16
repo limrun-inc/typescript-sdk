@@ -1,9 +1,10 @@
 import type { PersistOption } from '@limrun/api';
 import { Errors, Flags } from '@oclif/core';
+import type { DesktopPlatform } from './desktop-platform';
 import { parseDurationSeconds } from './duration';
 
 /** The --persist and --persist-ttl flags of `lim <platform> record`. */
-export function recordPersistFlags(platform: string) {
+export function recordPersistFlags(platform: 'ios' | 'android' | DesktopPlatform) {
   return {
     persist: Flags.boolean({
       description: `Persist the recording to Limrun storage when it stops or the instance terminates. Applies to start. List results with \`lim ${platform} recordings\`.`,

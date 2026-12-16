@@ -123,6 +123,7 @@ beforeEach(() => {
     ].map((name) => [name, jest.fn().mockResolvedValue(undefined)]),
   );
   client.startRecordingSession!.mockResolvedValue('run-1');
+  client.startRecording!.mockResolvedValue('run-1');
   jest.mocked(getAndroidInstanceClient).mockResolvedValue({ client, disconnect: cleanup } as never);
   jest.mocked(getIosInstanceClient).mockResolvedValue({ client, disconnect: cleanup } as never);
   jest.mocked(daemon.listActiveSessions).mockReturnValue([]);
@@ -756,7 +757,6 @@ test('iOS launch reports the effective relaunch mode without echoing environment
 test.each(['ios', 'android', 'macos', 'windows'])(
   '%s recording reports requested quality and parsed retention',
   async (platform) => {
-    client.startRecording!.mockResolvedValue('run-1');
     await command(
       `${platform}/record`,
       { action: 'start' },

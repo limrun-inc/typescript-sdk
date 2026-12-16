@@ -75,15 +75,14 @@ export default class IosRecord extends BaseCommand {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosRecord);
     this.setParsedFlags(flags);
+    if (flags.display && args.action !== 'start') {
+      this.error('--display only applies to the `start` action.');
+    }
     const persist = recordPersist(flags, args.action);
 
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-
-      if (flags.display && args.action !== 'start') {
-        this.error('--display only applies to the `start` action.');
-      }
 
       if (args.action === 'start') {
         const options = {
