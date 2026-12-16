@@ -391,13 +391,9 @@ export namespace IosInstanceCreateParams {
     tunnel?: string;
 
     /**
-     * Name of one of the organization's proxies, created in the console (Network),
-     * with `client.proxies.create` or with `lim proxy create`. The instance sends the
-     * proxy's domains through it for its whole life and everything else as usual; a
-     * connection to one of those domains fails if the proxy cannot carry it, and
-     * never falls back to a direct one. Domains added to the proxy later apply to
-     * new instances only. A proxy that takes all traffic is refused here: only a
-     * macOS instance can name one. An instance takes a proxy or a tunnel, not both.
+     * Name of one of the organization's proxies. Not available on iOS yet: the API
+     * refuses an iOS create that names a proxy of your own. Use `residentialProxy`
+     * for the residential proxy that Limrun runs.
      */
     proxy?: string;
 

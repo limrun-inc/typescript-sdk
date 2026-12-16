@@ -111,9 +111,9 @@ export default class IosCreate extends BaseCommand {
     }),
     proxy: Flags.string({
       description:
-        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
-        'through for its whole life. A proxy that takes all traffic is for macOS instances only. An instance takes a private tunnel or a proxy, not both. ' +
-        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+        'Name of a proxy of your own, created with lim proxy create. Not available on iOS yet: the ' +
+        'create is refused with the reason. Use --residential-proxy for the residential proxy that ' +
+        'Limrun runs.',
       exclusive: ['tunnel', 'residential-proxy'],
     }),
     'residential-proxy': Flags.boolean({

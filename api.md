@@ -178,12 +178,13 @@ Each method takes `{ organizationId }` in its options. Without it, the organizat
 
 A proxy is your own forward proxy, reached over `https`. Give `username` or `usernameSecret`, and name
 the password's secret in `passwordSecret`; secrets are referenced by ID or as `name/<secret name>`, and
-their values are never sent or returned here. Android, iOS and macOS instances name a proxy in
+their values are never sent or returned here. Android and macOS instances name a proxy in
 `spec.proxy` at create, in place of `spec.tunnel`, and report it back as `spec.proxy: { id, name, domains }`.
+An iOS create refuses a proxy of your own for now; it takes `spec.residentialProxy`, below.
 
 `domains` lists exact names and `*.` wildcards. The single entry `*` sends all traffic through the proxy:
 
-- Only macOS instances can name such a proxy. Android and iOS creates refuse it.
+- Only macOS instances can name such a proxy. Android creates refuse it.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
