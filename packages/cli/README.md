@@ -1440,10 +1440,11 @@ lim windows forward 8080:3000                       # localhost:8080 reaches the
 lim windows ssh 2222                                # Prints the ssh command to run
 ```
 
-Install an app from an `.msi` or `.exe` installer, or from a zip or tar.gz of the app's folder, as a local file or
-folder, an asset name or a URL. The instance runs an `.msi` silently and an `.exe` as is, so pass an `.exe` that
-installs without a prompt. It unpacks an archive into the user's `%LOCALAPPDATA%\Programs` and adds the app to the
-Start menu, and a local folder is archived first. `--launch-mode` opens the app once installed:
+Install an app from an `.msi` or `.exe` installer, a portable `.exe`, or a zip or tar.gz of the app's folder, as a
+local file or folder, an asset name or a URL. The instance runs an `.msi`, or an NSIS, Inno Setup, WiX Burn or
+Squirrel `.exe`, silently, and another installer as is, so pass one that installs without a prompt. It unpacks an
+archive, or copies a portable `.exe`, into the user's `%LOCALAPPDATA%\Programs` and adds the app to the Start menu,
+and a local folder is archived first. `--launch-mode` opens the app once installed:
 
 ```bash
 lim windows install ./dist/MyApp --launch-mode ForegroundIfRunning
@@ -1463,11 +1464,13 @@ lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
 
 Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
-also has the instance upload it:
+also has the instance upload it. `--persist` keeps a recording in Limrun storage, also after the instance ends:
 
 ```bash
 lim windows record start                 # Prints the recording ID
 lim windows record stop -o run.mp4       # Stops the latest recording
+lim windows record start --persist       # Uploaded when it stops or the instance ends
+lim windows recordings                   # Lists persisted recordings with download URLs
 ```
 
 Drive apps by element through Windows UI Automation. The commands are those of `lim macos ax`; elements and selector

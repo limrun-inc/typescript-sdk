@@ -1,6 +1,7 @@
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { parseDurationSeconds } from '../../lib/duration';
 
 export default class WindowsRecord extends BaseCommand {
   static summary = 'Start or stop a screen recording on a Windows instance';
@@ -8,11 +9,13 @@ export default class WindowsRecord extends BaseCommand {
     'Record the screen of a running Windows instance. Start returns a recording ID; stop takes one, or stops ' +
     'the most recently started recording that is still active. Up to eight recordings can run at once. ' +
     'Recordings have no sound. Stop downloads the MP4 to a local file, and with `--presigned-url` the ' +
-    'instance also uploads it there.';
+    'instance also uploads it there. With `--persist` the instance keeps it in Limrun storage, also after ' +
+    'it ends; list it with `lim windows recordings`.';
   static examples = [
     '<%= config.bin %> windows record start',
     '<%= config.bin %> windows record stop -o recording.mp4',
     '<%= config.bin %> windows record start run-1 --quality 8',
+    '<%= config.bin %> windows record start --persist --persist-ttl 24h',
     '<%= config.bin %> windows record stop run-1 --presigned-url https://example.com/upload',
   ];
 
@@ -44,21 +47,51 @@ export default class WindowsRecord extends BaseCommand {
     'presigned-url': Flags.string({
       description: 'Presigned upload URL the instance uploads the finished recording to. Applies to stop.',
     }),
+    persist: Flags.boolean({
+      description:
+        'Persist the recording to Limrun storage when it stops or the instance terminates. Applies to start. List results with `lim windows recordings`.',
+      default: false,
+    }),
+    'persist-ttl': Flags.string({
+      description:
+        'How long the persisted recording is kept, as a duration like 72h or 90m. Requires --persist. Defaults to 72h.',
+    }),
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(WindowsRecord);
     this.setParsedFlags(flags);
+    if (flags['persist-ttl'] && !flags.persist) this.error('--persist-ttl requires --persist.');
+    if (flags.persist && args.action !== 'start') this.error('--persist only applies to the `start` action.');
+
     await this.withAuth(async () => {
       const { id, client } = await this.resolveWindowsClient(flags.id);
       if (args.action === 'start') {
+        const persist =
+          flags.persist ?
+            flags['persist-ttl'] ?
+              { ttlSeconds: parseDurationSeconds(flags['persist-ttl']) }
+            : true
+          : undefined;
         const recordingId = await client.startRecording({
           ...(args.recordingId !== undefined && { recordingId: args.recordingId }),
           quality: flags.quality,
+          ...(persist !== undefined && { persist }),
         });
         this.outputResult(
-          { ok: true, instanceId: id, recording: true, recordingId, quality: flags.quality },
-          `Recording started: ${recordingId}`,
+          {
+            ok: true,
+            instanceId: id,
+            recording: true,
+            recordingId,
+            quality: flags.quality,
+            persist: Boolean(persist),
+          },
+          persist ?
+            `Recording ${recordingId} started; it will be persisted for ${
+              flags['persist-ttl'] ?? '72h'
+            } when it stops.`
+          : `Recording started: ${recordingId}`,
         );
         return;
       }

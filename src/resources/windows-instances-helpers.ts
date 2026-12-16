@@ -434,11 +434,12 @@ export interface WindowsClient extends EnvApi {
   terminateApp(app: string): Promise<void>;
 
   /**
-   * Install an app from an `.msi` or `.exe` installer, or from a zip or tar.gz of the app's folder.
-   * The instance runs an installer as the logged-on user with administrator rights: an `.msi`
-   * silently, an `.exe` as is, so it should be one that installs without a prompt. It unpacks an
-   * archive into the user's `%LOCALAPPDATA%\Programs`, replacing an earlier copy, and adds the app
-   * to the Start menu. The source is a URL, or `{ assetName }`, which the instance resolves with its
+   * Install an app from an `.msi` or `.exe` installer, a portable `.exe`, or a zip or tar.gz of the
+   * app's folder. The instance runs an installer as the logged-on user with administrator rights: an
+   * `.msi`, or an NSIS, Inno Setup, WiX Burn or Squirrel `.exe`, silently, and another installer as
+   * is, so it should be one that installs without a prompt. It unpacks an archive, or copies a
+   * portable `.exe`, into the user's `%LOCALAPPDATA%\Programs`, replacing an earlier copy, and adds
+   * the app to the Start menu. The source is a URL, or `{ assetName }`, which the instance resolves with its
    * role's asset read permission.
    */
   installApp(source: AssetSource, options?: WindowsInstallAppOptions): Promise<WindowsInstallAppResult>;
