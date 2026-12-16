@@ -4,6 +4,7 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import { withResidentialProxy } from '../internal/residential-proxy';
 import type {
   IosInstanceSnapshot,
   IosSnapshotConfig,
@@ -16,7 +17,7 @@ export class IosInstances extends APIResource {
    * Create an iOS instance
    */
   create(params: IosInstanceCreateParams, options?: RequestOptions): APIPromise<IosInstance> {
-    const { reuseIfExists, wait, ...body } = params;
+    const { reuseIfExists, wait, ...body } = withResidentialProxy(params);
     let request: typeof body = body;
     if (body.spec?.snapshot !== undefined) {
       const { snapshot, deviceState, ...spec } = body.spec;
@@ -141,6 +142,12 @@ export namespace IosInstance {
      * these domains through this proxy for its whole life.
      */
     proxy?: IosInstance.Spec.Proxy;
+
+    /**
+     * The simulator's system proxy points at the residential proxy Limrun runs. It
+     * then reports no `proxy`: that proxy is not one of the organization's.
+     */
+    residentialProxy?: boolean;
   }
 
   export namespace Spec {
@@ -393,6 +400,22 @@ export namespace IosInstanceCreateParams {
      * macOS instance can name one. An instance takes a proxy or a tunnel, not both.
      */
     proxy?: string;
+
+    /**
+     * Point the simulator's system HTTP and HTTPS proxy at a residential proxy that
+     * Limrun runs, before the instance turns ready and for its whole life, so sites
+     * see a residential address instead of a datacenter one. Safari and every app
+     * that follows the system proxy leave through it; a request fails if the proxy
+     * cannot carry it, and never falls back to a direct connection. Traffic that
+     * ignores the system proxy, such as raw sockets, UDP and an app that sets its
+     * own proxy configuration, leaves as usual. While it is on, `lim ios proxy set`
+     * and `clear` are refused. Limrun enables this per organization; elsewhere the
+     * create is refused. It cannot be combined with `proxy` or `tunnel`.
+     *
+     * The request carries it as `proxy: 'limrun/residential'`, which an API that
+     * predates the residential proxy refuses instead of ignoring.
+     */
+    residentialProxy?: boolean;
 
     /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected

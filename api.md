@@ -195,6 +195,11 @@ of your own, with the same all-traffic behaviour. Limrun enables it per organiza
 create is refused. It cannot be combined with `spec.proxy` or `spec.tunnel`, and the instance reports
 `spec.residentialProxy: true`.
 
+An iOS create takes `spec.residentialProxy: true` as well. The simulator's system HTTP and HTTPS proxy
+then points at that proxy before the instance turns ready, so Safari and apps that follow the system
+proxy leave through it, and a request fails instead of leaving directly when the proxy cannot carry it.
+Traffic that ignores the system proxy, such as raw sockets and UDP, is not carried.
+
 # ScopedTokens
 
 Types:
