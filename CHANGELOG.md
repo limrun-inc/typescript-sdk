@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.102.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.101.0...v0.102.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** keep screen recordings after the instance ends ([54b7004](https://github.com/limrun-inc/typescript-sdk/commit/54b70045c25056445e483a2eebfb5bd36361dfaa))
+
+
+### Bug Fixes
+
+* **windows:** keep the recording filter when the caller passes a query ([020afb4](https://github.com/limrun-inc/typescript-sdk/commit/020afb4e0b599bb6f7090b867e9865283028256a))
+
+
+### Chores
+
+* **cli:** release 0.83.0 with SDK 0.101.0 ([#983](https://github.com/limrun-inc/typescript-sdk/issues/983)) ([905db36](https://github.com/limrun-inc/typescript-sdk/commit/905db363c7f7aa7500b81fd384acaf19b1dc6141))
+
 ## [0.101.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.100.0...v0.101.0) (2026-12-16)
 
 
