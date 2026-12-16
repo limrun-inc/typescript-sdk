@@ -9,10 +9,12 @@ export default class WindowsInstall extends BaseCommand {
   static description =
     "Install an app from an .msi or .exe installer, a portable .exe, or a zip or tar.gz of the app's folder, " +
     'given as a local file or folder, an asset name, or a URL. The instance runs an installer as the logged-on ' +
-    'user with administrator rights: an .msi, or an NSIS, Inno Setup, WiX Burn or Squirrel .exe, silently, and ' +
-    'another installer as is, so pass one that installs without a prompt. It unpacks an archive, or copies a ' +
-    "portable .exe, into the user's %LOCALAPPDATA%\\Programs and adds the app to the Start menu. A local " +
-    'folder is archived, and local files are uploaded to asset storage first.';
+    'user with administrator rights: an .msi, or an NSIS, Inno Setup, WiX Burn or Squirrel .exe, silently; an ' +
+    'InstallShield, Advanced Installer or 7-Zip .exe, or one named like setup or install, as is, so pass one ' +
+    'that installs without a prompt. Any other .exe is a portable app. It unpacks an archive, or copies a ' +
+    "portable .exe, into the user's %LOCALAPPDATA%\\Programs and adds the app to the Start menu. An " +
+    'electron-builder portable .exe runs as an installer, so pass its folder or a zip instead. A local folder is ' +
+    'archived, and local files are uploaded to asset storage first.';
 
   static examples = [
     '<%= config.bin %> windows install ./dist/MyApp --launch-mode ForegroundIfRunning',
