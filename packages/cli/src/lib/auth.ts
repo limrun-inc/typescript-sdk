@@ -25,7 +25,7 @@ interface LoginOptions {
   timeoutMs?: number;
   anonymousId?: string;
   telemetry?: TelemetryCapture;
-  telemetryUserWriter?: (userTid: string) => void;
+  telemetryUserWriter?: (userTid: string | undefined) => void;
 }
 
 interface CreateSessionResponse {
@@ -90,6 +90,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     consoleEndpoint,
     version,
     configWriter = writeConfig,
+    telemetryUserWriter = setTelemetryUser,
     fetcher = fetch,
     hostname = computerName(),
     log = console.log,
@@ -137,9 +138,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       }
       if (token) {
         configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
-        if (token.userTid) {
-          (options.telemetryUserWriter ?? setTelemetryUser)(token.userTid);
-        }
+        telemetryUserWriter(token.userTid);
         return;
       }
 

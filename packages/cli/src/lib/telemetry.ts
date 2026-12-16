@@ -7,6 +7,7 @@ import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from './telemetry-c
 const CLI_VERSION = require('../../package.json').version as string;
 const TELEMETRY_SCHEMA_VERSION = 1;
 const DEFAULT_SEND_TIMEOUT_MS = 750;
+// Version 1 never recorded a user, so its ID may be linked to an account the file cannot name.
 const INSTALLATION_FILE_VERSION = 2;
 
 export type TelemetryEvent =
@@ -121,10 +122,6 @@ function getOrCreateInstallationState(options: InstallationIdOptions): Installat
   return state;
 }
 
-export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
-  return getOrCreateInstallationState(options).installationId;
-}
-
 // Events count toward the user of the last completed login, and toward the installation before one.
 export function telemetryDistinctId(options: InstallationIdOptions = {}): string {
   const state = getOrCreateInstallationState(options);
@@ -141,13 +138,16 @@ export function loginAnonymousId(options: InstallationIdOptions = {}): string | 
   return state.userTid ? undefined : state.installationId;
 }
 
-// Records the user a completed login belongs to.
-export function setTelemetryUser(userTid: string, options: InstallationIdOptions = {}): void {
-  if (telemetryDisabled() || !isTid(userTid)) {
-    return;
-  }
+// Records whose login just completed. That login has linked the installation ID to its account, so
+// a login that names no user forgets the ID instead of leaving it to count toward someone else.
+export function setTelemetryUser(userTid: string | undefined, options: InstallationIdOptions = {}): void {
   const filePath = options.filePath ?? installationFilePath();
-  writeInstallationState(filePath, { ...getOrCreateInstallationState(options), userTid });
+  if (isTid(userTid) && !telemetryDisabled()) {
+    const installationId = readInstallationState(filePath)?.installationId ?? (options.uuid ?? randomUUID)();
+    writeInstallationState(filePath, { installationId, userTid });
+  } else {
+    resetTelemetryIdentity({ filePath });
+  }
 }
 
 // Forgets the user and the installation ID linked to them, as PostHog's reset() does, so later
