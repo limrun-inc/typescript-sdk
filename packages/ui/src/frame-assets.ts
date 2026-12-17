@@ -9,6 +9,8 @@ import iphone17eFrame from './assets/iphone17e_black_bg.webp';
 import iphone17eFrameLandscape from './assets/iphone17e_black_landscape_bg.webp';
 import ipadFrame from './assets/ipad_pro_portrait.svg';
 import ipadFrameLandscape from './assets/ipad_pro_landscape.svg';
+import ipadPro13Frame from './assets/ipad_pro_13_portrait.svg';
+import ipadPro13FrameLandscape from './assets/ipad_pro_13_landscape.svg';
 import watchFrame from './assets/apple_watch.svg';
 import pixelFrame from './assets/pixel9_black.webp';
 import pixelFrameLandscape from './assets/pixel9_black_landscape.webp';
@@ -35,6 +37,7 @@ export const defaultRemoteControlAssets: RemoteControlAssets = {
       'iphone-se': { frame: iphoneSEFrame, frameLandscape: iphoneSEFrameLandscape },
       'iphone-17e': { frame: iphone17eFrame, frameLandscape: iphone17eFrameLandscape },
       ipad: { frame: ipadFrame, frameLandscape: ipadFrameLandscape },
+      'ipad-pro-13': { frame: ipadPro13Frame, frameLandscape: ipadPro13FrameLandscape },
       watch: { frame: watchFrame },
     },
     loadingLogo: appleLogo,

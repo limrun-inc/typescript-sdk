@@ -32,8 +32,15 @@ const frameOf = (deviceType: string): Pick<GuestSimulator, 'deviceModel' | 'fram
   const type = deviceType.replace(/^com\.apple\.CoreSimulator\.SimDeviceType\./, '');
   if (/^iPhone-SE/.test(type)) return { deviceModel: 'iphone-se', framed: true };
   if (/^iPhone-1[67]e$/.test(type)) return { deviceModel: 'iphone-17e', framed: true };
-  // The default frame is a 6.1-inch iPhone with a Dynamic Island, which these share.
-  if (/^iPhone-(14-Pro|15|15-Pro|16|16-Pro|17|17-Pro)$/.test(type)) return { framed: true };
+  // The default frame is an iPhone with a Dynamic Island. These have the same shape, whatever their size.
+  if (/^iPhone-(1[4-8]-Pro(-Max)?|1[5-7]|1[56]-Plus|Air)$/.test(type)) return { framed: true };
+  // These have the iPad Pro's thin, even bezels and no home button. An iPad mini is narrower.
+  if (/^iPad-(Pro-11-inch-M\d|Air-11-inch-M\d|A16|10th-generation)/.test(type)) {
+    return { deviceModel: 'ipad', framed: true };
+  }
+  if (/^iPad-(Pro|Air)-13-inch-M\d/.test(type)) return { deviceModel: 'ipad-pro-13', framed: true };
+  // Older Watches have thicker borders, and an Ultra has a case of its own.
+  if (/^Apple-Watch-Series-1[0-2]-/.test(type)) return { deviceModel: 'watch', framed: true };
   return { framed: false };
 };
 

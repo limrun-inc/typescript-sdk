@@ -110,7 +110,13 @@ test('frames a simulator only in a frame of its shape', () => {
     'iPhone-SE-3rd-generation',
     'iPhone-17e',
     'iPhone-17-Pro-Max',
-    'iPad-Air-11-inch-M3',
+    'iPad-Pro-11-inch-M5-12GB',
+    'iPad-Air-13-inch-M4',
+    'Apple-Watch-Series-11-42mm',
+    'iPhone-14',
+    'iPad-mini-A17-Pro',
+    'iPad-9th-generation',
+    'Apple-Watch-Ultra-3-49mm',
   ];
   FakeSocket.sockets[0]!.receive({
     type: 'simulatorsChanged',
@@ -129,6 +135,12 @@ test('frames a simulator only in a frame of its shape', () => {
     { deviceModel: undefined, framed: true },
     { deviceModel: 'iphone-se', framed: true },
     { deviceModel: 'iphone-17e', framed: true },
+    { deviceModel: undefined, framed: true },
+    { deviceModel: 'ipad', framed: true },
+    { deviceModel: 'ipad-pro-13', framed: true },
+    { deviceModel: 'watch', framed: true },
+    { deviceModel: undefined, framed: false },
+    { deviceModel: undefined, framed: false },
     { deviceModel: undefined, framed: false },
     { deviceModel: undefined, framed: false },
   ]);

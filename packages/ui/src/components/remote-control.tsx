@@ -392,7 +392,13 @@ const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
   'landscape-right': 3,
 };
 
-export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo' | 'ipad' | 'watch';
+export type RemoteControlDeviceModel =
+  | 'iphone-se'
+  | 'iphone-17e'
+  | 'iphone-duo'
+  | 'ipad'
+  | 'ipad-pro-13'
+  | 'watch';
 
 /** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
 type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
@@ -462,13 +468,14 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
-// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 to 0.77 on an iPad, and over
-// 0.8 on a Watch.
+// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 on an 11-inch iPad, 0.75 on a
+// 13-inch one, and over 0.8 on a Watch.
 const detectIOSModel = (width: number, height: number): FramedIOSModel | undefined => {
   const ratio = Math.min(width, height) / Math.max(width, height);
   if (ratio < 0.5) return undefined;
   if (ratio < 0.6) return 'iphone-se';
-  return ratio < 0.8 ? 'ipad' : 'watch';
+  if (ratio < 0.72) return 'ipad';
+  return ratio < 0.8 ? 'ipad-pro-13' : 'watch';
 };
 
 // Device-specific configuration for frame sizing and video positioning
@@ -535,13 +542,22 @@ const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
     },
   },
   // The 11-inch iPad Pro's 834 × 1210 point screen in a 930 × 1306 frame. Both sides are set so that
-  // an iPad of another shape, such as the 13-inch, gets black bars instead of covering the bezel.
+  // an iPad of a slightly different shape, such as an Air, gets black bars instead of covering the bezel.
   ipad: {
     videoBorderRadiusMultiplier: 30 / 930,
     loadingLogoSize: '20%',
     videoPosition: {
       portrait: { widthMultiplier: 834 / 930, heightMultiplier: 1210 / 1306 },
       landscape: { widthMultiplier: 1210 / 1306, heightMultiplier: 834 / 930 },
+    },
+  },
+  // The 13-inch iPad Pro's 1032 × 1376 point screen in a 1128 × 1472 frame.
+  'ipad-pro-13': {
+    videoBorderRadiusMultiplier: 30 / 1128,
+    loadingLogoSize: '20%',
+    videoPosition: {
+      portrait: { widthMultiplier: 1032 / 1128, heightMultiplier: 1376 / 1472 },
+      landscape: { widthMultiplier: 1376 / 1472, heightMultiplier: 1032 / 1128 },
     },
   },
   // The 46 mm Watch's 416 × 496 pixel screen in a 552 × 592 frame.
