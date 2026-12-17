@@ -490,11 +490,11 @@ export abstract class BaseCommand extends Command {
           if (explicitId) {
             await this.deleteCreatedInstance(explicitId);
           }
-          // macOS and Windows commands never create an instance on their own, so a missing one
-          // is not replaced.
+          // macOS, Windows and Chrome commands never create an instance on their own, so a
+          // missing one is not replaced.
           if (
             options.createReplacement !== false &&
-            !/^(?:macos|windows)_/.test(instanceId) &&
+            !/^(?:macos|windows|chrome)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
             // A target set by URL and token, such as a simulator in a macOS instance, has no

@@ -2,6 +2,7 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { chromeCdpUrl } from '../../lib/chrome-cdp';
 import { loadLastChromeInstance } from '../../lib/config';
+import { envInstanceTarget } from '../../lib/set-instance';
 
 export default class ChromeGet extends BaseCommand {
   static summary = 'Get a Chrome instance';
@@ -31,7 +32,7 @@ export default class ChromeGet extends BaseCommand {
     const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!requestedId && !loadLastChromeInstance()) {
+    if (!requestedId && !envInstanceTarget('chrome') && !loadLastChromeInstance()) {
       this.info('No recent Chrome instance found. Listing Chrome instances instead.');
       await this.runListFallback('chrome:list');
       return;
