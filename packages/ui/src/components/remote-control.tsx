@@ -2096,6 +2096,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       lastVideoSize.current = null;
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
+      setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
     }, [url, streamDeviceModel]);
