@@ -983,8 +983,8 @@ lim proxy delete residential
 What `--all-traffic` covers:
 
 - On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
-  the system proxy request. The rest of this list is about a Mac.
-- `lim android create` refuses such a proxy.
+  the system proxy request. The rest of this list is about a Mac and an Android
+  device.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
@@ -993,25 +993,26 @@ What `--all-traffic` covers:
 
 #### The managed proxy
 
-Without a provider of your own, a Mac or an iOS simulator can use a residential proxy that Limrun
+Without a provider of your own, a Mac, an iOS simulator or an Android device can use a residential proxy that Limrun
 runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
 organization; elsewhere the create is refused with the reason.
 
 ```bash
 lim macos create --proxy managed
 lim ios create --proxy managed
+lim android create --proxy managed
 lim ios create --proxy managed --proxy-country DE
 ```
 
-- On a Mac, every TCP connection to a public IPv4 address goes through it. UDP other than DNS is
-  dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6.
+- On a Mac and an Android device, every TCP connection to a public IPv4 address goes through it. UDP other than DNS is dropped or refused, DNS lookups still leave from Limrun,
+  and there is no IPv6.
 - On an iOS simulator, the system HTTP and HTTPS proxy points at it before the instance turns
   ready, so Safari and apps that follow the system proxy leave through it. Traffic that ignores
   the system proxy is not carried: raw sockets, UDP and an app that sets its own proxy
   configuration leave as on any instance. Check such an app before relying on its address.
   `lim ios proxy set` and `lim ios proxy clear` are refused while it is on. Not on watch simulators.
 - If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
-- It cannot be combined with `--tunnel`, and it is not available on Android.
+- It cannot be combined with `--tunnel`.
 - `get` shows it as `Proxy: managed, run by Limrun`, and `--reuse-if-exists` returns only an
   instance that is on it too.
 - `--proxy-country DE` picks the country it exits in. Without it Limrun picks the country closest

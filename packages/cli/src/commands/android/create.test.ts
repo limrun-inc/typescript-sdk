@@ -286,3 +286,35 @@ test('--proxy and --tunnel cannot be combined', async () => {
   });
   await expect(parse).rejects.toThrow(/cannot also be provided/);
 });
+
+// The saved proxies are read through the organization the key belongs to.
+jest.mock('../../lib/backend', () => ({
+  ...jest.requireActual('../../lib/backend'),
+  whoAmI: jest.fn().mockResolvedValue('org_test'),
+}));
+
+describe('--proxy managed', () => {
+  const withSaved = (flags: Record<string, unknown>, names: string[]) => {
+    const test = setup(flags);
+    const list = jest.fn().mockResolvedValue({ proxies: names.map((name) => ({ name })) });
+    Object.assign(test.command.client, { proxies: { list } });
+    return test;
+  };
+
+  test('asks for the proxy Limrun runs, with a country when one is named', async () => {
+    const { command, create } = withSaved({ proxy: 'managed', 'proxy-country': 'de' }, ['other']);
+    create.mockResolvedValue({
+      metadata: { id: 'android_test' },
+      spec: { residentialProxy: true, proxyCountry: 'DE' },
+      status: { state: 'ready' },
+    });
+    await command.run();
+    expect(create.mock.calls[0][0].spec.proxy).toBe('limrun/residential/DE');
+  });
+
+  test('a country on a saved proxy is refused before anything is created', async () => {
+    const { command, create } = withSaved({ proxy: 'mine', 'proxy-country': 'DE' }, ['mine']);
+    await expect(command.run()).rejects.toThrow('applies to --proxy managed only');
+    expect(create).not.toHaveBeenCalled();
+  });
+});
