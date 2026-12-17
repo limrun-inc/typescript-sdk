@@ -15,10 +15,10 @@ import { secretTarget } from '../../lib/secret-input';
 export default class ProxyCreate extends BaseCommand {
   static summary = 'Save a proxy that instances send chosen domains, or all traffic, through';
   static description =
-    'Save your own forward proxy, such as a residential proxy provider, so Android and macOS instances ' +
-    'created with --proxy <name> reach the domains you choose from its address. Everything else leaves ' +
-    'as usual. With --all-traffic, a macOS instance sends everything through the proxy; an Android ' +
-    'instance cannot use such a proxy. iOS instances cannot use a proxy of your own yet. The password is never given here: save it with lim secret create and ' +
+    'Save your own forward proxy, such as a residential proxy provider, so instances created with ' +
+    '--proxy <name> reach the domains you choose from its address. Everything else leaves as usual. ' +
+    'With --all-traffic, a macOS instance sends everything through the proxy; Android and iOS instances ' +
+    'cannot use such a proxy. The password is never given here: save it with lim secret create and ' +
     'lim secret write, and name that secret with --password-secret. It never enters an instance. ' +
     'Needs read permission on each secret it names.';
   static examples = [

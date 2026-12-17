@@ -51,7 +51,7 @@ export default class MacosGet extends BaseCommand {
       );
       if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
       if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
-        this.output('Proxy: residential, run by Limrun (all traffic)');
+        this.output('Proxy: managed, run by Limrun (all traffic)');
       }
     });
   }

@@ -1,5 +1,6 @@
 import Limrun, { type Proxy } from '@limrun/api';
 
+import { whoAmI } from './backend';
 import { parseTunnelSelectors } from './tunnel-process';
 
 /** What the proxy username carries to give each instance its own provider session. */
@@ -119,18 +120,45 @@ export async function findProxy(client: Limrun, organizationId: string, name: st
 /** What a create names in spec.proxy to ask for the residential proxy Limrun runs. */
 export const residentialProxy = 'limrun/residential';
 
+/** What `--proxy` takes for the proxy Limrun runs. */
+export const managedProxy = 'managed';
+
+/** The names of the organization's saved proxies. */
+export async function savedProxyNames(client: Limrun): Promise<string[]> {
+  const { proxies } = await client.proxies.list({ organizationId: await whoAmI(client) });
+  return proxies.map((proxy) => proxy.name);
+}
+
+/**
+ * What a create sends as `spec.proxy` for `--proxy` and `--residential-proxy`.
+ *
+ * `--proxy managed` asks for the proxy Limrun runs. An organization may have saved a proxy of its
+ * own under that name before the word meant anything. Then `--proxy managed` stays that proxy, so
+ * no command changes where its traffic leaves, and `note` tells the caller how to ask for Limrun's.
+ * The saved names are read only for that one value; a failure to read them is the caller's error,
+ * because guessing either way could send traffic through the wrong proxy.
+ */
+export async function requestedProxy(
+  flags: { proxy?: string | undefined; 'residential-proxy'?: boolean | undefined },
+  saved: () => Promise<string[]>,
+): Promise<{ proxy?: string; note?: string }> {
+  if (flags['residential-proxy'] || flags.proxy === residentialProxy) return { proxy: residentialProxy };
+  if (flags.proxy === undefined) return {};
+  if (flags.proxy !== managedProxy) return { proxy: flags.proxy };
+  if (!(await saved()).includes(managedProxy)) return { proxy: residentialProxy };
+  return {
+    proxy: managedProxy,
+    note:
+      'Using your saved proxy named managed, not the one Limrun runs. ' +
+      'For the proxy Limrun runs, pass --residential-proxy, or rename your proxy.',
+  };
+}
+
 /** What a macOS instance on that proxy sends through it, and what it does not. */
 export const residentialProxyNote =
   'Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy that ' +
   'Limrun runs. UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac has no ' +
   'IPv6. If the proxy fails, connections fail: nothing leaves directly.';
-
-/** What an iOS instance on that proxy sends through it, and what it does not. */
-export const iosResidentialProxyNote =
-  "The simulator's system HTTP and HTTPS proxy points at a residential proxy that Limrun runs, so Safari " +
-  'and apps that follow the system proxy leave through it. If the proxy fails, those requests fail: they ' +
-  'never leave directly. Traffic that ignores the system proxy, such as raw sockets and UDP, leaves as ' +
-  'usual, and lim ios proxy set and clear are refused.';
 
 /**
  * Why an instance that create returned is not on the proxy the caller asked for, or on one when
@@ -146,7 +174,7 @@ export function proxyMismatch(
 ): string | undefined {
   const recorded = instance.spec?.residentialProxy ? residentialProxy : instance.spec?.proxy?.name;
   if (recorded === wanted) return undefined;
-  const named = (proxy: string) => (proxy === residentialProxy ? 'the residential proxy' : `proxy ${proxy}`);
+  const named = (proxy: string) => (proxy === residentialProxy ? 'the managed proxy' : `proxy ${proxy}`);
   const id = instance.metadata.id;
   return (
     `Instance ${id} uses ${recorded ? named(recorded) : 'no proxy'}, ` +
