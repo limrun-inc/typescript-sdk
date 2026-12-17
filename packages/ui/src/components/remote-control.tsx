@@ -110,7 +110,8 @@ export interface RemoteControlProps {
 
   /**
    * The iOS model behind the stream. iphone-duo enables the official iPhone Duo's native displays and
-   * interactive folding frame; iphone-se and iphone-17e pick their own device frames.
+   * interactive folding frame; the others pick their own device frames. Without this, an SE, an iPad or
+   * a Watch is recognized once its video arrives.
    */
   deviceModel?: RemoteControlDeviceModel;
 
@@ -391,7 +392,7 @@ const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
   'landscape-right': 3,
 };
 
-export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo';
+export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo' | 'ipad' | 'watch';
 
 /** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
 type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
@@ -401,8 +402,11 @@ export type RemoteControlPlatformAssets = {
   frameLandscape?: string;
   tabletFrame?: string;
   tabletFrameLandscape?: string;
-  /** Frames of iOS models whose shape differs from the default iPhone. A model without one streams frameless. */
-  modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape: string }>>;
+  /**
+   * Frames of iOS models whose shape differs from the default iPhone. A model without one streams
+   * frameless. A Watch doesn't rotate, so it needs no landscape frame.
+   */
+  modelFrames?: Partial<Record<FramedIOSModel, { frame: string; frameLandscape?: string }>>;
   /**
    * Where a desktop frame image's screen opening sits, as fractions of the image's width and height
    * from its top left. A desktop `frame` needs it; without both, the MacBook is drawn in CSS and
@@ -457,6 +461,18 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
+type DetectedIOSModel = 'iphone-se' | 'ipad' | 'watch';
+
+// Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
+// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 to 0.77 on an iPad, and over
+// 0.8 on a Watch.
+const detectIOSModel = (width: number, height: number): DetectedIOSModel | undefined => {
+  const ratio = Math.min(width, height) / Math.max(width, height);
+  if (ratio < 0.5) return undefined;
+  if (ratio < 0.6) return 'iphone-se';
+  return ratio < 0.8 ? 'ipad' : 'watch';
+};
+
 // Device-specific configuration for frame sizing and video positioning
 // Video position percentages are relative to the frame image dimensions
 // A virtual machine's display, or a browser's, is a desktop display.
@@ -497,8 +513,8 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   chrome: desktopConfig,
 };
 
-// The iPhone SE and iPhone 17e artwork is drawn by scripts/draw-iphone-frames.swift around the exact
-// screen openings: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
+// Each model's artwork is drawn around its exact screen opening. The iPhones' come from
+// scripts/draw-iphone-frames.swift: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
 // The SE screen has square corners; the 17e's have a radius of about 47 points.
 const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
   'iphone-se': {
@@ -518,6 +534,25 @@ const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
     videoPosition: {
       portrait: { heightMultiplier: 844 / 888 },
       landscape: { widthMultiplier: 844 / 888 },
+    },
+  },
+  // The 11-inch iPad Pro's 834 × 1210 point screen in a 930 × 1306 frame. Both sides are set so that
+  // an iPad of another shape, such as the 13-inch, gets black bars instead of covering the bezel.
+  ipad: {
+    videoBorderRadiusMultiplier: 30 / 930,
+    loadingLogoSize: '20%',
+    videoPosition: {
+      portrait: { widthMultiplier: 834 / 930, heightMultiplier: 1210 / 1306 },
+      landscape: { widthMultiplier: 1210 / 1306, heightMultiplier: 834 / 930 },
+    },
+  },
+  // The 46 mm Watch's 416 × 496 pixel screen in a 552 × 592 frame.
+  watch: {
+    videoBorderRadiusMultiplier: 104 / 552,
+    loadingLogoSize: '20%',
+    videoPosition: {
+      portrait: { widthMultiplier: 416 / 552, heightMultiplier: 496 / 592 },
+      landscape: {},
     },
   },
 };
@@ -632,6 +667,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [terminated, setTerminated] = useState(false);
     const [isLandscape, setIsLandscape] = useState(false);
     const [useAndroidTabletFrame, setUseAndroidTabletFrame] = useState(false);
+    const [detectedIOSModel, setDetectedIOSModel] = useState<DetectedIOSModel>();
     const [videoStyle, setVideoStyle] = useState<React.CSSProperties>({});
     const [homeButtonStyle, setHomeButtonStyle] = useState<React.CSSProperties | null>(null);
     const [macbookStyle, setMacbookStyle] = useState<React.CSSProperties | null>(null);
@@ -737,8 +773,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join(''),
       [propSessionId],
     );
-    const framedModel =
-      platform === 'ios' && deviceModel && deviceModel !== 'iphone-duo' ? deviceModel : undefined;
+    const framedModel = platform === 'ios' && !isDuo ? deviceModel ?? detectedIOSModel : undefined;
     const config =
       platform === 'android' && useAndroidTabletFrame ? androidTabletConfig
       : framedModel ? iosModelConfig[framedModel]
@@ -2067,6 +2102,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       lastVideoSize.current = null;
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
+      setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
     }, [url, streamDeviceModel]);
@@ -2338,6 +2374,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         }
         updateMacbookStyle(null);
 
+        // The current model may have no frame, so the next one is recognized before the frameless return.
+        setDetectedIOSModel(platform === 'ios' && size ? detectIOSModel(size.width, size.height) : undefined);
+
         // If no frame, just refresh overlay geometry; no inset/letterbox math
         // is needed since the video element is its own size.
         if (!frameVisible || !frame) {
@@ -2369,16 +2408,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         );
 
         const pos = landscape ? config.videoPosition.landscape : config.videoPosition.portrait;
-        let newStyle: React.CSSProperties = { aspectRatio };
-        if (pos.heightMultiplier) {
-          newStyle.height = `${frameHeight * pos.heightMultiplier}px`;
-          // Let the other dimension follow the video stream's intrinsic aspect ratio.
-          newStyle.width = 'auto';
-        } else if (pos.widthMultiplier) {
-          newStyle.width = `${frameWidth * pos.widthMultiplier}px`;
-          // Let the other dimension follow the video stream's intrinsic aspect ratio.
-          newStyle.height = 'auto';
-        }
+        const newStyle: React.CSSProperties = {
+          aspectRatio,
+          // A side without a multiplier follows the video stream's intrinsic aspect ratio.
+          width: pos.widthMultiplier ? `${frameWidth * pos.widthMultiplier}px` : 'auto',
+          height: pos.heightMultiplier ? `${frameHeight * pos.heightMultiplier}px` : 'auto',
+        };
         newStyle.borderRadius = `${
           landscape ?
             frameHeight * config.videoBorderRadiusMultiplier

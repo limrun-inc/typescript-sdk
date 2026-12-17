@@ -79,7 +79,8 @@
 }
 
 .rc-video-loading {
-  aspect-ratio: 9 / 19.5;
+  /* A phone's shape until the video reports its own. */
+  aspect-ratio: auto 9 / 19.5;
 }
 
 /*

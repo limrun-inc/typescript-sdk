@@ -16,6 +16,12 @@ logo is omitted. Pass your own images through the `assets` prop if you want fram
 `onConnectionStateChange` reports `connecting`, `connected`, `reconnecting`, `failed`, and
 `terminated` so a host can show status text without tracking the retry logic.
 
+## iPad and Apple Watch
+
+An iPad streams inside an iPad Pro frame in portrait and landscape, and an Apple Watch inside a Watch.
+`RemoteControl` recognizes both, and the iPhone SE, from the video's shape. Pass `deviceModel` when you
+know the model, so the iPhone frame never shows while the stream connects.
+
 ## MacBook frame
 
 A macOS guest streams inside a MacBook Pro. The default entry draws its lid alone with an image
