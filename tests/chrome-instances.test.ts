@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import Limrun from '@limrun/api';
+import Limrun, { openChromeUrl } from '@limrun/api';
 
 const instance = {
   metadata: { id: 'chrome_eu_01h', organizationId: 'org', createdAt: '2026-12-14T00:00:00Z' },
@@ -157,6 +157,8 @@ describe('Chrome client', () => {
       ws.on('message', (data) => {
         const { id, method, params, sessionId } = JSON.parse(data.toString());
         cdpCalls.push([method, sessionId, params]);
+        // A browser that never answers this navigation.
+        if (method === 'Page.navigate' && params.url === 'https://hangs.example/') return;
         ws.send(JSON.stringify({ method: 'Target.targetInfoChanged', params: {} }));
         const result =
           method === 'Target.getTargets' ? { targetInfos: targets }
@@ -277,18 +279,48 @@ describe('Chrome client', () => {
     }
   });
 
-  test('opens a tab with the URL when the browser has none', async () => {
+  test('opens a blank tab and navigates it when the browser has none', async () => {
     targets = [{ targetId: 'worker', type: 'service_worker' }];
-    const chrome = await connect();
-    try {
-      await chrome.openUrl('https://example.com/');
-      expect(cdpCalls).toEqual([
-        ['Target.getTargets', undefined, {}],
-        ['Target.createTarget', undefined, { url: 'https://example.com/' }],
-      ]);
-    } finally {
-      chrome.disconnect();
-    }
+    await openChromeUrl({ apiUrl, token: 'control' }, 'https://example.com/');
+    expect(cdpCalls).toEqual([
+      ['Target.getTargets', undefined, {}],
+      ['Target.createTarget', undefined, { url: 'about:blank' }],
+      ['Target.attachToTarget', undefined, { targetId: 'new-tab', flatten: true }],
+      ['Page.navigate', 'session-new-tab', { url: 'https://example.com/' }],
+      ['Target.activateTarget', undefined, { targetId: 'new-tab' }],
+    ]);
+    // It needs no signaling connection.
+    expect(signals).toEqual([]);
+  });
+
+  test('rejects a URL that cannot load in a new tab without bringing the tab to the front', async () => {
+    targets = [];
+    await expect(openChromeUrl({ apiUrl, token: 'control' }, 'https://unknown.invalid/')).rejects.toThrow(
+      'Chrome could not open https://unknown.invalid/: net::ERR_NAME_NOT_RESOLVED',
+    );
+    expect(cdpCalls.map(([method]) => method)).toEqual([
+      'Target.getTargets',
+      'Target.createTarget',
+      'Target.attachToTarget',
+      'Page.navigate',
+    ]);
+  });
+
+  test('gives up on a browser that does not answer in time', async () => {
+    targets = [{ targetId: 'tab-1', type: 'page' }];
+    await expect(
+      openChromeUrl({ apiUrl, token: 'control' }, 'https://hangs.example/', { timeoutMs: 200 }),
+    ).rejects.toThrow('openUrl timed out after 200 ms');
+    expect(cdpCalls.map(([method]) => method)).toEqual([
+      'Target.getTargets',
+      'Target.attachToTarget',
+      'Page.navigate',
+    ]);
+  });
+
+  test('refuses an empty URL before connecting', async () => {
+    await expect(openChromeUrl({ apiUrl, token: 'control' }, '')).rejects.toThrow('url must not be empty');
+    expect(cdpAuth).toEqual([]);
   });
 
   test('rejects a URL the browser cannot load and a call the browser refuses', async () => {

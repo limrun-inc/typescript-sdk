@@ -196,6 +196,7 @@ export {
   type ChromeRecordingOptions,
   type ChromeRecordingDestination,
   type ChromeOpenUrlOptions,
+  openChromeUrl,
 } from './chrome-instances-helpers';
 
 export {

@@ -103,11 +103,7 @@ export interface ChromeClient {
    */
   stopRecording(recordingId?: string, saveTo?: ChromeRecordingDestination): Promise<string>;
 
-  /**
-   * Load a URL in the browser's first tab and bring that tab to the front, or open a tab with it
-   * when the browser has none. Resolves once the browser has the response, before the page
-   * finishes loading; a URL that cannot load, such as an unknown host, rejects.
-   */
+  /** Open a URL in the browser's first tab, as {@link openChromeUrl} does. */
   openUrl(url: string, options?: ChromeOpenUrlOptions): Promise<void>;
 }
 
@@ -151,7 +147,7 @@ class ChromeInstancesHelpers extends ChromeInstances {
       drag,
       ...desktopRecording({ apiUrl, token, send }),
       openUrl(url, options) {
-        return openUrlOverCdp(apiUrl, token, url, options?.timeoutMs ?? openUrlTimeoutMs);
+        return openChromeUrl({ apiUrl, token }, url, options);
       },
     };
   }
@@ -160,12 +156,21 @@ class ChromeInstancesHelpers extends ChromeInstances {
 const openUrlTimeoutMs = 30_000;
 
 /**
- * openUrlOverCdp navigates the browser's first tab through the instance's DevTools relay, which
- * hands each connection the browser's own endpoint.
+ * Load a URL in the browser's first tab, the first page target Chrome lists, and bring that tab to
+ * the front. With no tab open, it opens one first. Resolves once the browser has the response,
+ * before the page finishes loading; a URL that cannot load, such as an unknown host, rejects. It
+ * goes through the instance's DevTools relay at `<apiUrl>/cdp`, so
+ * it needs no signaling connection and no {@link ChromeClient}.
  */
-async function openUrlOverCdp(apiUrl: string, token: string, url: string, timeoutMs: number): Promise<void> {
+export async function openChromeUrl(
+  instance: { apiUrl: string; token: string },
+  url: string,
+  options?: ChromeOpenUrlOptions,
+): Promise<void> {
   if (!url) throw new Error('url must not be empty');
-  const cdpUrl = `${apiUrl.replace(/^http/, 'ws')}/cdp`;
+  const { token } = instance;
+  const timeoutMs = options?.timeoutMs ?? openUrlTimeoutMs;
+  const cdpUrl = `${instance.apiUrl.replace(/^http/, 'ws').replace(/\/+$/, '')}/cdp`;
   const agent = nodeProxyTransport.getWebSocketAgent(cdpUrl);
   const ws = new WebSocket(cdpUrl, {
     headers: { Authorization: `Bearer ${token}` },
@@ -223,18 +228,17 @@ async function openUrlOverCdp(apiUrl: string, token: string, url: string, timeou
     const { targetInfos } = await call<{ targetInfos: Array<{ targetId: string; type: string }> }>(
       'Target.getTargets',
     );
-    const tab = targetInfos.find((target) => target.type === 'page');
-    if (!tab) {
-      await call('Target.createTarget', { url });
-      return;
-    }
+    // A new tab opens blank, so the navigation below reports a failed load as it does in any tab.
+    const targetId =
+      targetInfos.find((target) => target.type === 'page')?.targetId ??
+      (await call<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })).targetId;
     const { sessionId } = await call<{ sessionId: string }>('Target.attachToTarget', {
-      targetId: tab.targetId,
+      targetId,
       flatten: true,
     });
     const { errorText } = await call<{ errorText?: string }>('Page.navigate', { url }, sessionId);
     if (errorText) throw new Error(`Chrome could not open ${url}: ${errorText}`);
-    await call('Target.activateTarget', { targetId: tab.targetId });
+    await call('Target.activateTarget', { targetId });
   } finally {
     clearTimeout(timer);
     ws.removeAllListeners('close');
