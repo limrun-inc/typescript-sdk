@@ -109,6 +109,11 @@ export function instanceProxyLine(proxy: { name: string; domains: string[] }): s
   return `Proxy: ${proxy.name} (${proxyTraffic(proxy.domains, ', ')})`;
 }
 
+/** The managed proxy of an instance that sends all its traffic through it, as one line of `get` output. */
+export function managedProxyLine(country?: string): string {
+  return `Proxy: managed, run by Limrun (all traffic)${country ? `, exits in ${country}` : ''}`;
+}
+
 /** Finds an organization's proxy by the name instances use. */
 export async function findProxy(client: Limrun, organizationId: string, name: string): Promise<Proxy> {
   const { proxies } = await client.proxies.list({ organizationId });
