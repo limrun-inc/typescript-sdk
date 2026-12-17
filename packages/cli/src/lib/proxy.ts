@@ -179,6 +179,18 @@ async function withoutCountry(
   };
 }
 
+/** The flags every create that takes a proxy shares. Each command adds its own --proxy help. */
+export const managedProxyFlagHelp = {
+  residential:
+    'The residential proxy that Limrun runs, as --proxy managed. Use it when you have saved a ' +
+    'proxy of your own under the name managed.',
+  country:
+    'With --proxy managed, the country the proxy exits in, as a two-letter code such as DE. ' +
+    'Without it Limrun picks the country closest to the hardware the instance runs on, and get ' +
+    'shows which. A country that is not offered there is refused, never replaced by another. ' +
+    'It does not apply to a proxy of your own.',
+};
+
 /** What a macOS instance on that proxy sends through it, and what it does not. */
 export const residentialProxyNote =
   'Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy that ' +
@@ -193,7 +205,7 @@ export const residentialProxyNote =
  * caller did not choose.
  */
 export function proxyMismatch(
-  platform: 'android' | 'ios' | 'macos',
+  platform: 'android' | 'ios' | 'macos' | 'windows',
   instance: {
     metadata: { id: string };
     spec?: { proxy?: { name: string }; residentialProxy?: boolean; proxyCountry?: string };
