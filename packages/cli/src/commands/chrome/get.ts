@@ -38,7 +38,7 @@ export default class ChromeGet extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      const instance = await this.client.chromeInstances.get(this.resolveChromeTarget(requestedId));
+      const instance = await this.client.chromeInstances.get(this.resolveChromeTarget(requestedId).id);
       const cdpUrl = chromeCdpUrl(instance.status.apiUrl);
       if (flags.json) {
         this.outputJson({ ...instance, ...(cdpUrl && { cdpUrl }) });
