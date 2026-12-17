@@ -31,7 +31,12 @@ export async function downloadFileToLocalPath(
     if (!response.body) {
       throw new Error('Download failed: response body is missing');
     }
-    await fs.promises.mkdir(path.dirname(localPath), { recursive: true });
+    const directory = path.dirname(localPath);
+    await fs.promises.mkdir(directory, { recursive: true });
+    const temporaryPath = path.join(
+      directory,
+      `.lim-download-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
     const source = Readable.fromWeb(response.body as any);
     if (onProgress) {
       const totalBytes = Number(response.headers.get('content-length') ?? 0);
@@ -41,7 +46,13 @@ export async function downloadFileToLocalPath(
         onProgress(downloadedBytes, totalBytes);
       });
     }
-    await pipeline(source, fs.createWriteStream(localPath));
-    return;
+    try {
+      await pipeline(source, fs.createWriteStream(temporaryPath));
+      await fs.promises.rename(temporaryPath, localPath);
+      return;
+    } catch (err) {
+      await fs.promises.rm(temporaryPath, { force: true }).catch(() => {});
+      throw err;
+    }
   }
 }
