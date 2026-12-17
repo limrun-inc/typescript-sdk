@@ -10,7 +10,7 @@ import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseDurationSeconds } from '../../lib/duration';
-import { proxyMismatch } from '../../lib/proxy';
+import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { type AndroidInstanceCreateParams } from '@limrun/api/resources/android-instances';
@@ -106,15 +106,26 @@ export default class AndroidCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
-      exclusive: ['proxy'],
+      exclusive: ['proxy', 'residential-proxy'],
     }),
     proxy: Flags.string({
       description:
-        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
-        'through for its whole life. A proxy that takes all traffic is for macOS and iOS instances. An instance takes a private tunnel or a proxy, not both. ' +
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The device ' +
+        "sends a saved proxy's domains through it. Managed, and a proxy saved with --all-traffic, carry " +
+        'every TCP connection it opens to a public IPv4 address; UDP other than DNS is refused, DNS ' +
+        'lookups still leave from Limrun, and there is no IPv6. If the proxy fails, those connections ' +
+        'fail: nothing leaves directly. Limrun enables managed per organization. A saved proxy that is ' +
+        'itself named managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
         '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
-      exclusive: ['tunnel'],
+      exclusive: ['tunnel', 'residential-proxy'],
     }),
+    'residential-proxy': Flags.boolean({
+      description: managedProxyFlagHelp.residential,
+      default: false,
+      exclusive: ['tunnel', 'proxy'],
+    }),
+    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country, exclusive: ['tunnel'] }),
     'tunnel-header': Flags.string({
       description:
         "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
@@ -279,7 +290,9 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
-      if (flags.proxy) params.spec!.proxy = flags.proxy;
+      const proxy = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (proxy.note) this.info(proxy.note);
+      if (proxy.proxy) params.spec!.proxy = proxy.proxy;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
@@ -293,7 +306,7 @@ export default class AndroidCreate extends BaseCommand {
 
       const start = Date.now();
       const instance = await this.client.androidInstances.create(params);
-      const mismatch = proxyMismatch('android', instance, flags.proxy);
+      const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
