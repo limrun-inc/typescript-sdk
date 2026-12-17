@@ -115,7 +115,8 @@ export default class IosCreate extends BaseCommand {
         'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
         'Limrun runs, or the name of a proxy of your own, created with lim proxy create. ' +
         "The simulator's system HTTP and HTTPS proxy points at it, so Safari and apps that follow the " +
-        "system proxy send the proxy's domains through it, and managed carries all their requests. " +
+        "system proxy send the proxy's domains through it. Managed, and a proxy saved with " +
+        '--all-traffic, carry all their requests. ' +
         'If the proxy fails, those requests fail: they never leave directly. Traffic that ignores the ' +
         'system proxy, such as raw sockets and UDP, leaves as usual, and lim ios proxy set and clear ' +
         'are refused. Limrun enables managed per organization. A saved proxy that is itself named ' +

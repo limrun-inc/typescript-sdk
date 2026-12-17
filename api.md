@@ -185,7 +185,8 @@ system proxy goes through it.
 
 `domains` lists exact names and `*.` wildcards. The single entry `*` sends all traffic through the proxy:
 
-- Only macOS instances can name such a proxy. Android and iOS creates refuse it.
+- macOS and iOS instances can name such a proxy. Android creates refuse it. On iOS it carries
+  all proxy-aware HTTP(S); the rest of this list is about a Mac.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.

@@ -398,9 +398,9 @@ export namespace IosInstanceCreateParams {
      * domains through it; a request for one of them fails if the proxy cannot carry
      * it, and never falls back to a direct connection. Everything else leaves as
      * usual, traffic that ignores the system proxy included. Domains added to the
-     * proxy later apply to new instances only. A proxy that takes all traffic is
-     * refused here: only a macOS instance can name one. Not on watch simulators. An
-     * instance takes a proxy or a tunnel, not both.
+     * proxy later apply to new instances only. A proxy that takes all traffic
+     * carries every request that follows the system proxy. Not on watch simulators.
+     * An instance takes a proxy or a tunnel, not both.
      */
     proxy?: string;
 

@@ -917,8 +917,8 @@ The tunnel runs in a background process and the command returns once it is up, p
 
 Save your own forward proxy, such as a residential proxy provider's endpoint, and Android, iOS and
 macOS instances created with it reach the domains you choose from the proxy's address. Everything
-else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends.
-Without a provider of your own, `--proxy managed` uses
+else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends,
+and all proxy-aware HTTP(S) of an iOS simulator. Without a provider of your own, `--proxy managed` uses
 [the residential proxy that Limrun runs](#the-managed-proxy).
 
 ```bash
@@ -982,7 +982,9 @@ lim proxy delete residential
 
 What `--all-traffic` covers:
 
-- macOS instances only. `lim android create` and `lim ios create` refuse such a proxy.
+- On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
+  the system proxy request. The rest of this list is about a Mac.
+- `lim android create` refuses such a proxy.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
