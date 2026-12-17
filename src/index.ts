@@ -274,6 +274,15 @@ export {
   type WindowsSnapshotProgress,
   WindowsSnapshotUnavailableError,
 } from './resources/windows-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+} from './resources/chrome-instances-helpers';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,

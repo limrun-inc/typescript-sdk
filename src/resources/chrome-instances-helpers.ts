@@ -1,0 +1,252 @@
+import { WebSocket } from 'ws';
+
+import { nodeProxyTransport } from '../internal/proxy-transport';
+import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
+import { type LogLevel } from './daemon-client-shared';
+import { connectDesktopClient, type DesktopPoint } from './desktop-client-shared';
+import {
+  desktopRecording,
+  type DesktopRecordingDestination,
+  type DesktopRecordingOptions,
+} from './desktop-recording';
+import { ChromeInstances, type ChromeInstance } from './chrome-instances';
+import { APIPromise } from '../core/api-promise';
+import { RequestOptions } from '../internal/request-options';
+import { path } from '../internal/utils/path';
+import { type SessionArtifact } from './session-artifacts';
+
+export type ChromeCreateClientParams = { logLevel?: LogLevel } & (
+  | { instance: ChromeInstance }
+  | { apiUrl: string; token: string }
+);
+
+/** A point on the screen, in pixels of {@link ChromeClient.screenshot}, from the top-left corner. */
+export type ChromePoint = DesktopPoint;
+
+/**
+ * Modifier keys held while a key is pressed. `meta` sends Control, which the browser takes its
+ * shortcuts with on Linux, as Command does on a Mac.
+ */
+export type ChromeModifier = 'shift' | 'control' | 'alt' | 'meta';
+
+/**
+ * Options of {@link ChromeClient.startRecording}. `persist` uploads the recording to Limrun's bucket
+ * when it stops, or when the instance is deleted while it runs; list it with
+ * `chromeInstances.listRecordings`.
+ */
+export type ChromeRecordingOptions = Pick<DesktopRecordingOptions, 'recordingId' | 'quality' | 'persist'>;
+
+/** Where a stopped recording goes, besides the instance's own download URL. */
+export type ChromeRecordingDestination = DesktopRecordingDestination;
+
+/** Options of {@link ChromeClient.openUrl}. */
+export interface ChromeOpenUrlOptions {
+  /** How long to wait for the browser to take the URL. Defaults to 30 seconds. */
+  timeoutMs?: number;
+}
+
+/**
+ * ChromeClient drives the screen of a running Chrome instance with the mouse and keyboard, records
+ * it, and opens URLs in the browser's tab. Scripts that need more of the browser connect a Chrome
+ * DevTools Protocol client to `<apiUrl>/cdp` instead.
+ *
+ * Screen commands go over the instance's signaling WebSocket, as on macOS and Windows, which the
+ * client opens when it is created and keeps open, reconnecting when it drops. Call
+ * {@link disconnect} when done.
+ */
+export interface ChromeClient {
+  /** Close the signaling WebSocket. Pending commands fail. */
+  disconnect(): void;
+
+  /** Send an application-level keepAlive message on the signaling WebSocket. */
+  keepAlive(): void;
+
+  /** The signaling WebSocket's connection state. */
+  getConnectionState(): ConnectionState;
+
+  /** Register a callback for connection state changes. Returns a function that unregisters it. */
+  onConnectionStateChange(callback: ConnectionStateCallback): () => void;
+
+  /** A JPEG of the screen. Its pixels are the coordinates the input methods take. */
+  screenshot(): Promise<Buffer>;
+
+  /** Click at a point. */
+  tap(point: ChromePoint, options?: { button?: 'left' | 'right' }): Promise<void>;
+
+  /** Type text with key presses on the US layout. Text with any other character is refused whole. */
+  typeText(text: string): Promise<void>;
+
+  /**
+   * Press one key, such as `enter`, `tab`, `escape`, `up`, `f5`, `forwarddelete` or `a`, while
+   * holding the given modifiers.
+   */
+  pressKey(key: string, modifiers?: ChromeModifier[]): Promise<void>;
+
+  /**
+   * Scroll by `dy` (positive scrolls down) and `dx` (positive scrolls right) pixels over the point,
+   * or wherever the pointer is when none is given. The browser scrolls in 50-pixel wheel notches.
+   */
+  scroll(options: { dx?: number; dy?: number; at?: ChromePoint }): Promise<void>;
+
+  /** Press at `from`, move to `to` over `durationMs`, and release. */
+  drag(from: ChromePoint, to: ChromePoint, options?: { durationMs?: number }): Promise<void>;
+
+  /**
+   * Start recording the screen and return the recording's ID. Up to eight recordings may be active
+   * or finishing at once.
+   */
+  startRecording(options?: ChromeRecordingOptions): Promise<string>;
+
+  /**
+   * Stop a recording, or the latest active one when `recordingId` is omitted, and return its
+   * download URL, which takes the instance token and lasts while the instance runs.
+   */
+  stopRecording(recordingId?: string, saveTo?: ChromeRecordingDestination): Promise<string>;
+
+  /**
+   * Load a URL in the browser's first tab and bring that tab to the front, or open a tab with it
+   * when the browser has none. Resolves once the browser has the response, before the page
+   * finishes loading; a URL that cannot load, such as an unknown host, rejects.
+   */
+  openUrl(url: string, options?: ChromeOpenUrlOptions): Promise<void>;
+}
+
+declare module './chrome-instances' {
+  interface ChromeInstances {
+    /** Create a client that drives the screen of a running Chrome instance. */
+    createClient(params: ChromeCreateClientParams): Promise<ChromeClient>;
+    /** List the instance's persisted screen recordings, also after it ends, until each expires. */
+    listRecordings(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
+  }
+}
+
+// The method body lives in a subclass and is grafted onto the generated class,
+// as for the other instance types, so generated files need no patch.
+class ChromeInstancesHelpers extends ChromeInstances {
+  override async createClient(params: ChromeCreateClientParams): Promise<ChromeClient> {
+    const { apiUrl, token, send, commands } = await connectDesktopClient(params, '[ChromeInstance]');
+    // The browser runs no apps, so the client takes only the screen commands both desktops share.
+    const {
+      disconnect,
+      keepAlive,
+      getConnectionState,
+      onConnectionStateChange,
+      screenshot,
+      tap,
+      typeText,
+      pressKey,
+      scroll,
+      drag,
+    } = commands;
+    return {
+      disconnect,
+      keepAlive,
+      getConnectionState,
+      onConnectionStateChange,
+      screenshot,
+      tap,
+      typeText,
+      pressKey,
+      scroll,
+      drag,
+      ...desktopRecording({ apiUrl, token, send }),
+      openUrl(url, options) {
+        return openUrlOverCdp(apiUrl, token, url, options?.timeoutMs ?? openUrlTimeoutMs);
+      },
+    };
+  }
+}
+
+const openUrlTimeoutMs = 30_000;
+
+/**
+ * openUrlOverCdp navigates the browser's first tab through the instance's DevTools relay, which
+ * hands each connection the browser's own endpoint.
+ */
+async function openUrlOverCdp(apiUrl: string, token: string, url: string, timeoutMs: number): Promise<void> {
+  if (!url) throw new Error('url must not be empty');
+  const cdpUrl = `${apiUrl.replace(/^http/, 'ws')}/cdp`;
+  const agent = nodeProxyTransport.getWebSocketAgent(cdpUrl);
+  const ws = new WebSocket(cdpUrl, {
+    headers: { Authorization: `Bearer ${token}` },
+    ...(agent && { agent }),
+    perMessageDeflate: false,
+  });
+
+  const pending = new Map<
+    number,
+    { method: string; resolve: (r: any) => void; reject: (e: Error) => void }
+  >();
+  let failure: Error | undefined;
+  const fail = (err: Error) => {
+    failure ??= err;
+    for (const call of pending.values()) call.reject(failure);
+    pending.clear();
+  };
+  const timer = setTimeout(() => {
+    fail(new Error(`openUrl timed out after ${timeoutMs} ms`));
+    ws.terminate();
+  }, timeoutMs);
+  ws.on('message', (data) => {
+    let msg: { id?: number; result?: unknown; error?: { message?: string } };
+    try {
+      msg = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
+    // Events carry no id; only replies to this client's calls matter.
+    const call = msg.id !== undefined ? pending.get(msg.id) : undefined;
+    if (!call) return;
+    pending.delete(msg.id!);
+    if (msg.error) call.reject(new Error(`${call.method} failed: ${msg.error.message ?? 'unknown error'}`));
+    else call.resolve(msg.result ?? {});
+  });
+  ws.on('error', (err) => fail(new Error(`DevTools connection failed: ${err.message}`)));
+  ws.on('close', () => fail(new Error('DevTools connection closed')));
+
+  let nextId = 0;
+  const call = <T>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      if (failure) return reject(failure);
+      const id = ++nextId;
+      pending.set(id, { method, resolve, reject });
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }));
+    });
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (failure) return reject(failure);
+      ws.once('open', () => resolve());
+      ws.once('error', () => reject(failure));
+      ws.once('close', () => reject(failure));
+    });
+    const { targetInfos } = await call<{ targetInfos: Array<{ targetId: string; type: string }> }>(
+      'Target.getTargets',
+    );
+    const tab = targetInfos.find((target) => target.type === 'page');
+    if (!tab) {
+      await call('Target.createTarget', { url });
+      return;
+    }
+    const { sessionId } = await call<{ sessionId: string }>('Target.attachToTarget', {
+      targetId: tab.targetId,
+      flatten: true,
+    });
+    const { errorText } = await call<{ errorText?: string }>('Page.navigate', { url }, sessionId);
+    if (errorText) throw new Error(`Chrome could not open ${url}: ${errorText}`);
+    await call('Target.activateTarget', { targetId: tab.targetId });
+  } finally {
+    clearTimeout(timer);
+    ws.removeAllListeners('close');
+    ws.close();
+  }
+}
+
+ChromeInstances.prototype.createClient = ChromeInstancesHelpers.prototype.createClient;
+
+ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+  return this._client.get(path`/v1/chrome_instances/${id}/session_artifacts`, {
+    ...options,
+    query: { ...options?.query, kind: 'recording' },
+  });
+};
