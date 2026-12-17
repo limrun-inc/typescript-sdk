@@ -461,12 +461,10 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
-type DetectedIOSModel = 'iphone-se' | 'ipad' | 'watch';
-
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
 // about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 to 0.77 on an iPad, and over
 // 0.8 on a Watch.
-const detectIOSModel = (width: number, height: number): DetectedIOSModel | undefined => {
+const detectIOSModel = (width: number, height: number): FramedIOSModel | undefined => {
   const ratio = Math.min(width, height) / Math.max(width, height);
   if (ratio < 0.5) return undefined;
   if (ratio < 0.6) return 'iphone-se';
@@ -667,7 +665,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [terminated, setTerminated] = useState(false);
     const [isLandscape, setIsLandscape] = useState(false);
     const [useAndroidTabletFrame, setUseAndroidTabletFrame] = useState(false);
-    const [detectedIOSModel, setDetectedIOSModel] = useState<DetectedIOSModel>();
+    const [detectedIOSModel, setDetectedIOSModel] = useState<FramedIOSModel>();
     const [videoStyle, setVideoStyle] = useState<React.CSSProperties>({});
     const [homeButtonStyle, setHomeButtonStyle] = useState<React.CSSProperties | null>(null);
     const [macbookStyle, setMacbookStyle] = useState<React.CSSProperties | null>(null);
@@ -779,16 +777,12 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       : framedModel ? iosModelConfig[framedModel]
       : deviceConfig[platform];
     const platformAssets = assets?.[platform];
-    const modelFrame = framedModel && platformAssets?.modelFrames?.[framedModel];
-    const frameImageSrc =
+    const frames =
       platform === 'android' && useAndroidTabletFrame ?
-        isLandscape ? platformAssets?.tabletFrameLandscape
-        : platformAssets?.tabletFrame
-      : framedModel ?
-        isLandscape ? modelFrame?.frameLandscape
-        : modelFrame?.frame
-      : isLandscape ? platformAssets?.frameLandscape
-      : platformAssets?.frame;
+        { frame: platformAssets?.tabletFrame, frameLandscape: platformAssets?.tabletFrameLandscape }
+      : framedModel ? platformAssets?.modelFrames?.[framedModel]
+      : platformAssets;
+    const frameImageSrc = isLandscape ? frames?.frameLandscape : frames?.frame;
     const loadingLogo = platformAssets?.loadingLogo;
     // Without a frame image (the lite entry) the video lays out frameless
     // whatever showFrame says.
@@ -2102,7 +2096,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       lastVideoSize.current = null;
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
-      setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
     }, [url, streamDeviceModel]);
@@ -2374,7 +2367,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         }
         updateMacbookStyle(null);
 
-        // The current model may have no frame, so the next one is recognized before the frameless return.
+        // The model and the orientation pick the frame, so they are read even while there is none to lay out.
+        const landscape = size ? size.width > size.height : false;
+        setIsLandscape(landscape);
         setDetectedIOSModel(platform === 'ios' && size ? detectIOSModel(size.width, size.height) : undefined);
 
         // If no frame, just refresh overlay geometry; no inset/letterbox math
@@ -2400,9 +2395,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
 
         if (frameWidth === 0 || frameHeight === 0) return;
 
-        // Determine landscape based on video's intrinsic dimensions
-        const landscape = size ? size.width > size.height : false;
-        setIsLandscape(landscape);
         setUseAndroidTabletFrame(
           platform === 'android' && !!size && isAndroidTabletVideo(size.width, size.height),
         );

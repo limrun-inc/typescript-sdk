@@ -251,8 +251,10 @@ it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape al
     expect(parseFloat(video.style.height)).toBeCloseTo(834);
 
     // A 46 mm Watch.
-    await setVideoSize(416, 496);
+    video = await setVideoSize(416, 496);
     expect(host.querySelector('img')!.getAttribute('src')).toBe(watch.frame);
+    expect(parseFloat(video.style.width)).toBeCloseTo(416);
+    expect(parseFloat(video.style.height)).toBeCloseTo(496);
 
     await setVideoSize(750, 1334);
     expect(host.querySelector('img')!.src).toContain('iphonese');
@@ -265,6 +267,47 @@ it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape al
     await setVideoSize(0, 0);
     await render('ios_euna_other');
     expect(host.querySelector('img')!.src).toContain('iphone16pro');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('brings back a portrait-only frame when the device turns back to portrait', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/ios_euna_test/ws"
+          token="fixture"
+          deviceModel="ipad"
+          assets={{ ios: { modelFrames: { ipad: { frame: 'portrait.png' } } } }}
+        />,
+      ),
+    );
+    const video = host.querySelector('video')!;
+    const setVideoSize = async (width: number, height: number) => {
+      Object.defineProperties(video, {
+        videoWidth: { configurable: true, value: width },
+        videoHeight: { configurable: true, value: height },
+      });
+      await act(async () => video.dispatchEvent(new Event('resize')));
+    };
+    vi.spyOn(HTMLImageElement.prototype, 'clientWidth', 'get').mockReturnValue(930);
+    vi.spyOn(HTMLImageElement.prototype, 'clientHeight', 'get').mockReturnValue(1306);
+    await setVideoSize(1210, 834);
+    expect(host.querySelector('img')).toBeNull();
+    await setVideoSize(834, 1210);
+    expect(host.querySelector('img')).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
   }
