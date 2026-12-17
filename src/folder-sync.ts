@@ -626,9 +626,9 @@ export async function syncFolder(
   if (!opts.watch) {
     return await syncOnce();
   }
-  // Initial sync, then watch for changes and re-run sync in the background.
-  const first = await syncOnce('startup');
-  let inFlight = false;
+  // Start watching before the initial sync so changes made while it uploads
+  // are queued instead of being missed until the next edit.
+  let inFlight = true;
   let queued = false;
   let closed = false;
   let debounceTimer: NodeJS.Timeout | undefined;
@@ -695,6 +695,25 @@ export async function syncFolder(
         schedule(reason);
       },
     });
+  }
+
+  let first: SyncFolderResult;
+  try {
+    first = await syncOnce('startup');
+  } catch (err) {
+    closed = true;
+    queued = false;
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+    watcher.close();
+    throw err;
+  }
+  inFlight = false;
+  if (queued && !closed) {
+    queued = false;
+    startRun('queued-changes');
   }
 
   return {
