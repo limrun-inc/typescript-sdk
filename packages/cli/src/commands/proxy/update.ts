@@ -50,7 +50,7 @@ export default class ProxyUpdate extends BaseCommand {
       exclusive: ['all-traffic'],
     }),
     'all-traffic': Flags.boolean({
-      description: `Send all traffic through the proxy. macOS instances only. ${allTrafficNote}`,
+      description: `Send all traffic through the proxy. macOS and iOS instances only. ${allTrafficNote}`,
       exclusive: ['domain'],
     }),
   };

@@ -915,13 +915,11 @@ The tunnel runs in a background process and the command returns once it is up, p
 
 ### Proxies
 
-Save your own forward proxy, such as a residential proxy provider's endpoint, and Android and
+Save your own forward proxy, such as a residential proxy provider's endpoint, and Android, iOS and
 macOS instances created with it reach the domains you choose from the proxy's address. Everything
-else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends.
-
-An iOS instance cannot use a proxy of your own yet: `lim ios create --proxy` is refused with the
-reason. An iOS simulator can use [the residential proxy that Limrun runs](#a-residential-proxy-that-limrun-runs)
-instead.
+else leaves as usual. A proxy saved with `--all-traffic` carries everything a macOS instance sends,
+and all proxy-aware HTTP(S) of an iOS simulator. Without a provider of your own, `--proxy managed` uses
+[the residential proxy that Limrun runs](#the-managed-proxy).
 
 ```bash
 # The password lives in a secret. No proxy command takes or prints it.
@@ -945,6 +943,7 @@ lim proxy create everything --url https://gate.example.com:7000 \
 
 # Start an instance that uses one.
 lim android create --proxy residential
+lim ios create --proxy residential
 lim macos create --proxy everything
 
 lim proxy list
@@ -973,51 +972,50 @@ lim proxy delete residential
   that names another proxy, or none, starts a new instance instead.
 - If the proxy is unreachable or rejects the credentials, connections it should carry fail. They
   do not fall back to a direct connection.
+- On an iOS simulator the proxy is carried by the simulator's system HTTP and HTTPS proxy, which
+  points at it before the instance turns ready. Safari and apps that follow the system proxy send
+  the proxy's domains through it. Traffic that ignores the system proxy, such as raw sockets, UDP
+  and an app that sets its own proxy configuration, leaves as on any instance. `lim ios proxy set`
+  and `lim ios proxy clear` are refused on such an instance. Not on watch simulators.
 - This is not the device proxy of `lim android proxy set`, which points a running device's
   system proxy at a host and port and takes no credentials.
 
 What `--all-traffic` covers:
 
-- macOS instances only. `lim android create` refuses such a proxy.
+- On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
+  the system proxy request. The rest of this list is about a Mac.
+- `lim android create` refuses such a proxy.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
 - The Mac has no IPv6.
 - If the proxy fails, connections fail. Nothing leaves directly.
 
-#### A residential proxy that Limrun runs
+#### The managed proxy
 
-Without a provider of your own, a Mac or an iOS simulator can use Limrun's. Limrun enables it per
-organization; elsewhere the create is refused with the reason. A Mac sends all its traffic through
-it:
+Without a provider of your own, a Mac or an iOS simulator can use a residential proxy that Limrun
+runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
+organization; elsewhere the create is refused with the reason.
 
 ```bash
-lim macos create --residential-proxy
+lim macos create --proxy managed
+lim ios create --proxy managed
 ```
 
-- Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy, so
-  sites see a residential address instead of a datacenter one. UDP other than DNS is dropped, DNS
-  lookups still leave from Limrun, and the Mac has no IPv6.
+- On a Mac, every TCP connection to a public IPv4 address goes through it. UDP other than DNS is
+  dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6.
+- On an iOS simulator, the system HTTP and HTTPS proxy points at it before the instance turns
+  ready, so Safari and apps that follow the system proxy leave through it. Traffic that ignores
+  the system proxy is not carried: raw sockets, UDP and an app that sets its own proxy
+  configuration leave as on any instance. Check such an app before relying on its address.
+  `lim ios proxy set` and `lim ios proxy clear` are refused while it is on. Not on watch simulators.
 - If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
-- It cannot be combined with `--proxy` or `--tunnel`.
-- `lim macos get` shows it as `Proxy: residential, run by Limrun (all traffic)`.
-- `--reuse-if-exists` returns only a Mac that is on it too.
-
-An iOS simulator sends what follows its system proxy through it:
-
-```bash
-lim ios create --residential-proxy
-```
-
-- The simulator's system HTTP and HTTPS proxy points at the residential proxy before the instance turns
-  ready. Safari and apps that follow the system proxy leave through it.
-- If the proxy cannot carry a request, it fails. It never falls back to a direct connection.
-- Traffic that ignores the system proxy is not carried: raw sockets, UDP and an app that sets its own
-  proxy configuration leave as on any instance. Check such an app before relying on its address.
-- `lim ios proxy set` and `lim ios proxy clear` are refused while it is on.
-- Not on watch simulators or Android. It cannot be combined with `--proxy` or `--tunnel`.
-- `--reuse-if-exists` returns only a simulator that is on it too.
-- `lim ios get` shows it as `Proxy: residential, run by Limrun (system proxy)`.
+- It cannot be combined with `--tunnel`, and it is not available on Android.
+- `get` shows it as `Proxy: managed, run by Limrun`, and `--reuse-if-exists` returns only an
+  instance that is on it too.
+- If you saved a proxy of your own under the name `managed`, `--proxy managed` still means that
+  proxy, and the command says so. Pass `--residential-proxy` for the one Limrun runs, or rename
+  yours.
 
 ---
 

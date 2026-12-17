@@ -111,7 +111,7 @@ export default class AndroidCreate extends BaseCommand {
     proxy: Flags.string({
       description:
         "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
-        'through for its whole life. A proxy that takes all traffic is for macOS instances only. An instance takes a private tunnel or a proxy, not both. ' +
+        'through for its whole life. A proxy that takes all traffic is for macOS and iOS instances. An instance takes a private tunnel or a proxy, not both. ' +
         '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
       exclusive: ['tunnel'],
     }),

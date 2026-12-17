@@ -15,7 +15,7 @@ import {
 import { desktopSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
-import { proxyMismatch, residentialProxy, residentialProxyNote } from '../../lib/proxy';
+import { proxyMismatch, requestedProxy, residentialProxyNote, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { appDownload, uploadApp } from '../../lib/app-upload';
 
@@ -32,7 +32,7 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-exclude-paths "~/**/node_modules,~/MyApp/build"',
     '<%= config.bin %> macos create --tunnel staging',
-    '<%= config.bin %> macos create --residential-proxy',
+    '<%= config.bin %> macos create --proxy managed',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> macos create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
@@ -92,18 +92,20 @@ export default class MacosCreate extends BaseCommand {
     }),
     proxy: Flags.string({
       description:
-        "Name of a proxy, created with lim proxy create, that the instance sends the proxy's domains " +
-        'through for its whole life. A proxy saved with --all-traffic carries everything the Mac sends. An instance takes a private tunnel or a proxy, not both. ' +
-        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The Mac sends ' +
+        "a saved proxy's domains through it, and everything through one saved with --all-traffic. " +
+        'With managed, sites see a residential address instead of a datacenter one. ' +
+        residentialProxyNote +
+        ' Limrun enables managed per organization; elsewhere the create is refused. A saved proxy that ' +
+        'is itself named managed keeps that name. An instance takes a private tunnel or a proxy, not ' +
+        'both. --reuse-if-exists returns only an instance on the same proxy with the same domains.',
       exclusive: ['tunnel', 'residential-proxy'],
     }),
     'residential-proxy': Flags.boolean({
       description:
-        "Send the Mac's traffic through a residential proxy that Limrun runs, so sites see a residential " +
-        'address instead of a datacenter one. ' +
-        residentialProxyNote +
-        ' Limrun enables it per organization; elsewhere the create is refused. ' +
-        '--reuse-if-exists returns only an instance that is on it too.',
+        'The residential proxy that Limrun runs, as --proxy managed. Use it when you have saved a ' +
+        'proxy of your own under the name managed.',
       default: false,
       exclusive: ['tunnel', 'proxy'],
     }),
@@ -262,6 +264,8 @@ export default class MacosCreate extends BaseCommand {
         apps.push({ name: asset.name });
       }
       const launchMode = flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning' | undefined;
+      const requested = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (requested.note) this.info(requested.note);
       const params: MacosInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -276,8 +280,7 @@ export default class MacosCreate extends BaseCommand {
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
-          ...(flags.proxy && { proxy: flags.proxy }),
-          ...(flags['residential-proxy'] && { proxy: residentialProxy }),
+          ...(requested.proxy && { proxy: requested.proxy }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           // The SDK sends these to the ready instance, before create returns, and labels the
@@ -299,11 +302,7 @@ export default class MacosCreate extends BaseCommand {
             `Delete it with: lim macos delete ${id}`,
         );
       }
-      const mismatch = proxyMismatch(
-        'macos',
-        instance,
-        flags['residential-proxy'] ? residentialProxy : flags.proxy,
-      );
+      const mismatch = proxyMismatch('macos', instance, requested.proxy);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);

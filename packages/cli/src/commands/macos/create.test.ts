@@ -417,6 +417,45 @@ test('--proxy and --tunnel cannot be combined', async () => {
   await expect(parse).rejects.toThrow(/cannot also be provided/);
 });
 
+// The saved proxies are read through the organization the key belongs to.
+jest.mock('../../lib/backend', () => ({
+  ...jest.requireActual('../../lib/backend'),
+  whoAmI: jest.fn().mockResolvedValue('org_test'),
+}));
+
+describe('--proxy managed', () => {
+  const withSaved = (flags: Record<string, unknown>, names: string[]) => {
+    const test = setup(flags);
+    const list = jest.fn().mockResolvedValue({ proxies: names.map((name) => ({ name })) });
+    Object.assign(test.command.client, { proxies: { list } });
+    return { ...test, list };
+  };
+
+  test('asks for the proxy Limrun runs', async () => {
+    const { command, create, list } = withSaved({ proxy: 'managed' }, ['other']);
+    create.mockResolvedValue({
+      metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+      spec: { region: 'eu-north1', residentialProxy: true },
+      status: { state: 'ready', apiUrl: 'https://example/v1/macos_test', token: 't' },
+    });
+    await command.run();
+    expect(list).toHaveBeenCalledWith({ organizationId: 'org_test' });
+    expect(create.mock.calls[0][0].spec.proxy).toBe('limrun/residential');
+  });
+
+  test('stays a saved proxy that is itself named managed', async () => {
+    const { command, create } = withSaved({ proxy: 'managed' }, ['managed']);
+    create.mockResolvedValue({
+      metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+      spec: { region: 'eu-north1', proxy: { id: 'proxy_1', name: 'managed', domains: ['example.com'] } },
+      status: { state: 'ready', apiUrl: 'https://example/v1/macos_test', token: 't' },
+    });
+    await command.run();
+    expect(create.mock.calls[0][0].spec.proxy).toBe('managed');
+    expect(command.info).toHaveBeenCalledWith(expect.stringContaining('saved proxy named managed'));
+  });
+});
+
 describe('--residential-proxy', () => {
   const made = (spec: Record<string, unknown>) => ({
     metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
@@ -446,17 +485,17 @@ describe('--residential-proxy', () => {
   test('a returned Mac that is not on it is an error, not a success', async () => {
     const direct = failing({ 'residential-proxy': true, 'reuse-if-exists': true });
     direct.create.mockResolvedValue(made({}));
-    await expect(direct.command.run()).rejects.toThrow('macos_test uses no proxy, not the residential proxy');
+    await expect(direct.command.run()).rejects.toThrow('macos_test uses no proxy, not the managed proxy');
 
     const own = failing({ 'residential-proxy': true });
     own.create.mockResolvedValue(made({ proxy: { id: 'proxy_1', name: 'mine', domains: ['*'] } }));
-    await expect(own.command.run()).rejects.toThrow('uses proxy mine, not the residential proxy');
+    await expect(own.command.run()).rejects.toThrow('uses proxy mine, not the managed proxy');
   });
 
   test('a returned Mac on it that nobody asked for is an error', async () => {
     const { command, create } = failing({ 'reuse-if-exists': true });
     create.mockResolvedValue(made({ residentialProxy: true }));
-    await expect(command.run()).rejects.toThrow('uses the residential proxy, and none was asked for');
+    await expect(command.run()).rejects.toThrow('uses the managed proxy, and none was asked for');
   });
 
   test.each([

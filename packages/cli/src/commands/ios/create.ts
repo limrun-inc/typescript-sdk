@@ -18,7 +18,7 @@ import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { formatDurationMs } from '../../lib/duration';
 import { parseDurationSeconds } from '../../lib/duration';
-import { iosResidentialProxyNote, proxyMismatch, residentialProxy } from '../../lib/proxy';
+import { proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { Ios, type IosSnapshotRequestStatus, type SimulatorAttachResult } from '@limrun/api';
@@ -43,7 +43,8 @@ export default class IosCreate extends BaseCommand {
     '<%= config.bin %> ios create --attach <xcode-instance-ID>',
     '<%= config.bin %> ios create --force-bundle-id com.example.myapp',
     '<%= config.bin %> ios create --tunnel staging',
-    '<%= config.bin %> ios create --residential-proxy',
+    '<%= config.bin %> ios create --proxy managed',
+    '<%= config.bin %> ios create --proxy my-provider',
     "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> ios create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     '<%= config.bin %> ios create --snapshot-key myapp-main',
@@ -111,18 +112,22 @@ export default class IosCreate extends BaseCommand {
     }),
     proxy: Flags.string({
       description:
-        'Name of a proxy of your own, created with lim proxy create. Not available on iOS yet: the ' +
-        'create is refused with the reason. Use --residential-proxy for the residential proxy that ' +
-        'Limrun runs.',
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. ' +
+        "The simulator's system HTTP and HTTPS proxy points at it, so Safari and apps that follow the " +
+        "system proxy send the proxy's domains through it. Managed, and a proxy saved with " +
+        '--all-traffic, carry all their requests. ' +
+        'If the proxy fails, those requests fail: they never leave directly. Traffic that ignores the ' +
+        'system proxy, such as raw sockets and UDP, leaves as usual, and lim ios proxy set and clear ' +
+        'are refused. Limrun enables managed per organization. A saved proxy that is itself named ' +
+        'managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
       exclusive: ['tunnel', 'residential-proxy'],
     }),
     'residential-proxy': Flags.boolean({
       description:
-        "Send what follows the simulator's system proxy through a residential proxy that Limrun runs, so " +
-        'sites see a residential address instead of a datacenter one. ' +
-        iosResidentialProxyNote +
-        ' Limrun enables it per organization; elsewhere the create is refused. ' +
-        '--reuse-if-exists returns only an instance that is on it too.',
+        'The residential proxy that Limrun runs, as --proxy managed. Use it when you have saved a ' +
+        'proxy of your own under the name managed.',
       default: false,
       exclusive: ['tunnel', 'proxy'],
     }),
@@ -400,8 +405,9 @@ export default class IosCreate extends BaseCommand {
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags['force-bundle-id']) params.spec!.forceBundleId = flags['force-bundle-id'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
-      if (flags.proxy) params.spec!.proxy = flags.proxy;
-      if (flags['residential-proxy']) params.spec!.proxy = residentialProxy;
+      const proxy = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (proxy.note) this.info(proxy.note);
+      if (proxy.proxy) params.spec!.proxy = proxy.proxy;
       if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
@@ -417,11 +423,7 @@ export default class IosCreate extends BaseCommand {
       const createStart = Date.now();
       const instance = await this.client.iosInstances.create(params);
       const createDurationMs = Date.now() - createStart;
-      const mismatch = proxyMismatch(
-        'ios',
-        instance,
-        flags['residential-proxy'] ? residentialProxy : flags.proxy,
-      );
+      const mismatch = proxyMismatch('ios', instance, proxy.proxy);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);

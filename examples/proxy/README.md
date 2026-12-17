@@ -5,9 +5,8 @@ print the proxy the instance recorded, and delete the instance. They create no p
 secrets.
 
 - `selected-domains.ts` uses a proxy saved with a list of domains. The instance sends those
-  domains through the proxy and everything else as usual. Android instances take such a proxy
-  the same way. An iOS instance cannot use a proxy of your own yet; it takes
-  `spec.residentialProxy` instead.
+  domains through the proxy and everything else as usual. Android and iOS instances take such a
+  proxy the same way; on iOS only traffic that follows the simulator's system proxy is carried.
 - `all-traffic.ts` uses a proxy saved for all traffic, which only macOS instances can name.
 
 Save the proxy first, in the console (Network) or with the CLI. The password stays in a secret:

@@ -41,9 +41,14 @@ export default class IosGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
-        if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
+        // A simulator's system proxy carries the proxy, so "all traffic" would claim too much.
+        if (instance.spec.proxy) {
+          this.output(
+            instanceProxyLine(instance.spec.proxy).replace('(all traffic)', '(all proxy-aware HTTP(S))'),
+          );
+        }
         if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
-          this.output('Proxy: residential, run by Limrun (system proxy)');
+          this.output('Proxy: managed, run by Limrun (system proxy)');
         }
         if (instance.status.terminationReason)
           this.output(`Termination Reason: ${instance.status.terminationReason}`);

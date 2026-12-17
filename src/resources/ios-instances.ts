@@ -391,9 +391,16 @@ export namespace IosInstanceCreateParams {
     tunnel?: string;
 
     /**
-     * Name of one of the organization's proxies. Not available on iOS yet: the API
-     * refuses an iOS create that names a proxy of your own. Use `residentialProxy`
-     * for the residential proxy that Limrun runs.
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The simulator's system
+     * HTTP and HTTPS proxy points at it before the instance turns ready and for its
+     * whole life. Safari and every app that follows the system proxy send the proxy's
+     * domains through it; a request for one of them fails if the proxy cannot carry
+     * it, and never falls back to a direct connection. Everything else leaves as
+     * usual, traffic that ignores the system proxy included. Domains added to the
+     * proxy later apply to new instances only. A proxy that takes all traffic
+     * carries every request that follows the system proxy. Not on watch simulators.
+     * An instance takes a proxy or a tunnel, not both.
      */
     proxy?: string;
 
