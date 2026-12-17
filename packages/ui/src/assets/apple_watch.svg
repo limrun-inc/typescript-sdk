@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="552" height="592" viewBox="0 0 552 592">
+  <!-- Original Limrun artwork of the 46 mm case. Screen opening: 68,48 416x496, radius 104. -->
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#96999e"/>
+      <stop offset=".16" stop-color="#62656a"/>
+      <stop offset=".48" stop-color="#25272b"/>
+      <stop offset=".77" stop-color="#414449"/>
+      <stop offset="1" stop-color="#777b80"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#3a3c41"/>
+      <stop offset=".5" stop-color="#1d1e21"/>
+      <stop offset="1" stop-color="#2d2f33"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#0c0d0f"/>
+      <stop offset=".25" stop-color="#5a5d63"/>
+      <stop offset=".5" stop-color="#34363a"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="516" y="134" width="33" height="92" rx="11" fill="url(#crown)" stroke="#17181b" stroke-width="1.5"/>
+    <path d="M535 145h12m-12 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12.5m-12.5 6h12" stroke="#0a0b0c" stroke-opacity=".7" stroke-width="1.6"/>
+    <rect x="520" y="310" width="12" height="122" rx="5" fill="url(#case)" stroke="#17181b" stroke-width="1"/>
+    <path d="M186 1h180c106 0 160.5 55 160.5 161v268c0 106-54.5 161-160.5 161H186C80 591 25.5 536 25.5 430V162C25.5 56 80 1 186 1Z" fill="url(#case)" stroke="#25272a" stroke-width="1.5"/>
+    <path d="M186 5h180c102 0 156.5 55 156.5 157v268c0 102-54.5 157-156.5 157H186C84 587 29.5 532 29.5 430V162C29.5 60 84 5 186 5Z" fill="url(#body)"/>
+    <path d="M186 15h180c96.5 0 146.5 50.5 146.5 147v268c0 96.5-50 147-146.5 147H186C89.5 577 39.5 526.5 39.5 430V162C39.5 65.5 89.5 15 186 15Z" fill="#020304" stroke="#44474d" stroke-width="1"/>
+    <rect x="68" y="48" width="416" height="496" rx="104" fill="#000"/>
+  </g>
+</svg>
