@@ -48,7 +48,10 @@ export default class IosGet extends BaseCommand {
           );
         }
         if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
-          this.output('Proxy: managed, run by Limrun (system proxy)');
+          const country = (instance.spec as { proxyCountry?: string }).proxyCountry;
+          this.output(
+            `Proxy: managed, run by Limrun (system proxy)${country ? `, exits in ${country}` : ''}`,
+          );
         }
         if (instance.status.terminationReason)
           this.output(`Termination Reason: ${instance.status.terminationReason}`);

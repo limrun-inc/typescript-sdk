@@ -116,6 +116,13 @@ export namespace MacosInstance {
      * then reports no `proxy`: that proxy is not one of the organization's.
      */
     residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in for this instance: the one its
+     * create named, or the one chosen for the site it runs on. Absent on any other
+     * instance, before the instance is placed, and where no choice is offered.
+     */
+    proxyCountry?: string;
   }
 
   export namespace Spec {
@@ -318,6 +325,15 @@ export namespace MacosInstanceCreateParams {
      * predates the residential proxy refuses instead of ignoring.
      */
     residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in, as an uppercase ISO 3166-1
+     * alpha-2 code such as `DE`. Only with `residentialProxy`. Leave it out for the
+     * country closest to the hardware the instance is placed on. A country that is
+     * not offered where the instance runs is refused, never replaced by another;
+     * the instance reports the effective one as `spec.proxyCountry`.
+     */
+    proxyCountry?: string;
 
     /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
