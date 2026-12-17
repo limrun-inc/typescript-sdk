@@ -66,7 +66,7 @@ export default class ProxyCreate extends BaseCommand {
       exactlyOne: ['domain', 'all-traffic'],
     }),
     'all-traffic': Flags.boolean({
-      description: `Send all traffic through the proxy. macOS instances only. ${allTrafficNote}`,
+      description: `Send all traffic through the proxy. macOS and iOS instances only. ${allTrafficNote}`,
       exactlyOne: ['domain', 'all-traffic'],
     }),
   };
