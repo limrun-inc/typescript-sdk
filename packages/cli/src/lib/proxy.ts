@@ -205,7 +205,7 @@ export const residentialProxyNote =
  * caller did not choose.
  */
 export function proxyMismatch(
-  platform: 'android' | 'ios' | 'macos',
+  platform: 'android' | 'ios' | 'macos' | 'windows',
   instance: {
     metadata: { id: string };
     spec?: { proxy?: { name: string }; residentialProxy?: boolean; proxyCountry?: string };
