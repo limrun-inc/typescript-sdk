@@ -33,6 +33,7 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-exclude-paths "~/**/node_modules,~/MyApp/build"',
     '<%= config.bin %> macos create --tunnel staging',
     '<%= config.bin %> macos create --proxy managed',
+    '<%= config.bin %> macos create --proxy managed --proxy-country DE',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> macos create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
@@ -101,6 +102,14 @@ export default class MacosCreate extends BaseCommand {
         'is itself named managed keeps that name. An instance takes a private tunnel or a proxy, not ' +
         'both. --reuse-if-exists returns only an instance on the same proxy with the same domains.',
       exclusive: ['tunnel', 'residential-proxy'],
+    }),
+    'proxy-country': Flags.string({
+      description:
+        'With --proxy managed, the country the proxy exits in, as a two-letter code such as DE. ' +
+        'Without it Limrun picks the country closest to the hardware the instance runs on, and get ' +
+        'shows which. A country that is not offered there is refused, never replaced by another. ' +
+        'It does not apply to a proxy of your own.',
+      exclusive: ['tunnel'],
     }),
     'residential-proxy': Flags.boolean({
       description:
@@ -302,7 +311,7 @@ export default class MacosCreate extends BaseCommand {
             `Delete it with: lim macos delete ${id}`,
         );
       }
-      const mismatch = proxyMismatch('macos', instance, requested.proxy);
+      const mismatch = proxyMismatch('macos', instance, requested.proxy, requested.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);

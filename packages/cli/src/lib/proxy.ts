@@ -139,6 +139,31 @@ export async function savedProxyNames(client: Limrun): Promise<string[]> {
  * because guessing either way could send traffic through the wrong proxy.
  */
 export async function requestedProxy(
+  flags: {
+    proxy?: string | undefined;
+    'residential-proxy'?: boolean | undefined;
+    'proxy-country'?: string | undefined;
+  },
+  saved: () => Promise<string[]>,
+): Promise<{ proxy?: string; country?: string; note?: string }> {
+  const requested = await withoutCountry(flags, saved);
+  const country = flags['proxy-country']?.toUpperCase();
+  if (country === undefined) return requested;
+  // A country on a saved proxy or on a direct instance would be accepted and do nothing.
+  if (requested.proxy !== residentialProxy) {
+    throw new Error(
+      requested.proxy === managedProxy ?
+        '--proxy-country applies to the proxy Limrun runs, and --proxy managed is your saved proxy of that name. Pass --residential-proxy with it.'
+      : '--proxy-country applies to --proxy managed only.',
+    );
+  }
+  if (!/^[A-Z]{2}$/.test(country)) {
+    throw new Error('--proxy-country takes a two-letter country code, such as DE.');
+  }
+  return { proxy: `${residentialProxy}/${country}`, country };
+}
+
+async function withoutCountry(
   flags: { proxy?: string | undefined; 'residential-proxy'?: boolean | undefined },
   saved: () => Promise<string[]>,
 ): Promise<{ proxy?: string; note?: string }> {
@@ -169,11 +194,26 @@ export const residentialProxyNote =
  */
 export function proxyMismatch(
   platform: 'android' | 'ios' | 'macos',
-  instance: { metadata: { id: string }; spec?: { proxy?: { name: string }; residentialProxy?: boolean } },
-  wanted: string | undefined,
+  instance: {
+    metadata: { id: string };
+    spec?: { proxy?: { name: string }; residentialProxy?: boolean; proxyCountry?: string };
+  },
+  requested: string | undefined,
+  country?: string,
 ): string | undefined {
+  // The request names the managed proxy with or without a country; the instance reports the two apart.
+  const wanted = requested?.startsWith(`${residentialProxy}/`) ? residentialProxy : requested;
   const recorded = instance.spec?.residentialProxy ? residentialProxy : instance.spec?.proxy?.name;
-  if (recorded === wanted) return undefined;
+  if (recorded === wanted) {
+    // An instance placed already reports where it exits. Anywhere but the country asked for is
+    // an error, never a quiet substitute.
+    const exits = instance.spec?.proxyCountry;
+    if (!country || !exits || exits === country) return undefined;
+    return (
+      `Instance ${instance.metadata.id} exits in ${exits}, not ${country}.\n` +
+      `Delete it with: lim ${platform} delete ${instance.metadata.id}`
+    );
+  }
   const named = (proxy: string) => (proxy === residentialProxy ? 'the managed proxy' : `proxy ${proxy}`);
   const id = instance.metadata.id;
   return (

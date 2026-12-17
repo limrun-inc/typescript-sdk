@@ -1000,6 +1000,7 @@ organization; elsewhere the create is refused with the reason.
 ```bash
 lim macos create --proxy managed
 lim ios create --proxy managed
+lim ios create --proxy managed --proxy-country DE
 ```
 
 - On a Mac, every TCP connection to a public IPv4 address goes through it. UDP other than DNS is
@@ -1013,6 +1014,10 @@ lim ios create --proxy managed
 - It cannot be combined with `--tunnel`, and it is not available on Android.
 - `get` shows it as `Proxy: managed, run by Limrun`, and `--reuse-if-exists` returns only an
   instance that is on it too.
+- `--proxy-country DE` picks the country it exits in. Without it Limrun picks the country closest
+  to the hardware the instance runs on, and `get` shows which (`exits in NL`). A country that is not
+  offered where the instance runs is refused, never replaced by another. It applies to
+  `--proxy managed` only: a proxy of your own exits where your provider puts it.
 - If you saved a proxy of your own under the name `managed`, `--proxy managed` still means that
   proxy, and the command says so. Pass `--residential-proxy` for the one Limrun runs, or rename
   yours.

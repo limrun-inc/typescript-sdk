@@ -44,6 +44,7 @@ export default class IosCreate extends BaseCommand {
     '<%= config.bin %> ios create --force-bundle-id com.example.myapp',
     '<%= config.bin %> ios create --tunnel staging',
     '<%= config.bin %> ios create --proxy managed',
+    '<%= config.bin %> ios create --proxy managed --proxy-country DE',
     '<%= config.bin %> ios create --proxy my-provider',
     "<%= config.bin %> ios create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> ios create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
@@ -123,6 +124,14 @@ export default class IosCreate extends BaseCommand {
         'managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
         '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
       exclusive: ['tunnel', 'residential-proxy'],
+    }),
+    'proxy-country': Flags.string({
+      description:
+        'With --proxy managed, the country the proxy exits in, as a two-letter code such as DE. ' +
+        'Without it Limrun picks the country closest to the hardware the instance runs on, and get ' +
+        'shows which. A country that is not offered there is refused, never replaced by another. ' +
+        'It does not apply to a proxy of your own.',
+      exclusive: ['tunnel'],
     }),
     'residential-proxy': Flags.boolean({
       description:
@@ -423,7 +432,7 @@ export default class IosCreate extends BaseCommand {
       const createStart = Date.now();
       const instance = await this.client.iosInstances.create(params);
       const createDurationMs = Date.now() - createStart;
-      const mismatch = proxyMismatch('ios', instance, proxy.proxy);
+      const mismatch = proxyMismatch('ios', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);

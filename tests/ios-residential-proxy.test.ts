@@ -37,6 +37,26 @@ describe('the residential proxy Limrun runs, on iOS', () => {
     expect(bodies).toEqual([{ spec: { tunnel: 'office' } }, { spec: { tunnel: 'office' } }]);
   });
 
+  test('names an exit country in the same value, and only with the residential proxy', async () => {
+    const { client, bodies } = recording();
+    await client.iosInstances.create({ spec: { residentialProxy: true, proxyCountry: 'DE' } });
+    await client.macosInstances.create({ spec: { residentialProxy: true, proxyCountry: 'US' } });
+    expect(bodies).toEqual([
+      { spec: { proxy: 'limrun/residential/DE' } },
+      { spec: { proxy: 'limrun/residential/US' } },
+    ]);
+    expect(() => client.iosInstances.create({ spec: { proxy: 'own', proxyCountry: 'DE' } })).toThrow(
+      'applies to spec.residentialProxy only',
+    );
+    expect(() => client.macosInstances.create({ spec: { proxyCountry: 'DE' } })).toThrow(
+      'applies to spec.residentialProxy only',
+    );
+    expect(() =>
+      client.iosInstances.create({ spec: { residentialProxy: true, proxyCountry: 'de' } }),
+    ).toThrow('two-letter country code');
+    expect(bodies).toHaveLength(2);
+  });
+
   test('cannot be combined with a proxy of your own or a tunnel', () => {
     const { client, bodies } = recording();
     expect(() => client.iosInstances.create({ spec: { residentialProxy: true, proxy: 'own' } })).toThrow(

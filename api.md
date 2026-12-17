@@ -198,6 +198,11 @@ of your own, with the same all-traffic behaviour. Limrun enables it per organiza
 create is refused. It cannot be combined with `spec.proxy` or `spec.tunnel`, and the instance reports
 `spec.residentialProxy: true`.
 
+With `spec.residentialProxy`, `spec.proxyCountry` names the country the proxy exits in, as an uppercase
+two-letter code such as `DE`. Without it the country closest to the hardware the instance is placed on is
+chosen. A country that is not offered there is refused, never replaced, and the instance reports the
+effective one as `spec.proxyCountry`. It does not apply to a proxy of your own.
+
 An iOS create takes `spec.residentialProxy: true` as well. The simulator's system HTTP and HTTPS proxy
 then points at that proxy before the instance turns ready, so Safari and apps that follow the system
 proxy leave through it, and a request fails instead of leaving directly when the proxy cannot carry it.
