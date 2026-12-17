@@ -103,45 +103,42 @@ test('stops when the instance is gone', async () => {
   expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'the macOS instance is gone' }));
 });
 
-test('frames a simulator only in a frame of its shape', () => {
+test('frames a simulator in the frame of its shape', () => {
   const { onChange } = watch();
-  const types = [
-    'iPhone-16-Pro',
-    'iPhone-SE-3rd-generation',
-    'iPhone-17e',
-    'iPhone-17-Pro-Max',
-    'iPad-Pro-11-inch-M5-12GB',
-    'iPad-Air-13-inch-M4',
-    'Apple-Watch-Series-11-42mm',
-    'iPhone-14',
-    'iPad-mini-A17-Pro',
-    'iPad-9th-generation',
-    'Apple-Watch-Ultra-3-49mm',
+  const frames: [type: string, deviceModel: string | undefined, framed?: boolean][] = [
+    ['iPhone-16-Pro', undefined],
+    ['iPhone-17-Pro-Max', undefined],
+    ['iPhone-SE-3rd-generation', 'iphone-se'],
+    ['iPhone-17e', 'iphone-17e'],
+    ['iPhone-14', 'iphone-17e'],
+    ['iPhone-14-Pro', undefined],
+    ['iPhone-12-mini', 'iphone-17e'],
+    ['iPad-Pro-11-inch-M5-12GB', 'ipad'],
+    ['iPad-Pro--11-inch---2nd-generation-', 'ipad'],
+    ['iPad-Air--4th-generation-', 'ipad'],
+    ['iPad-Air-13-inch-M4', 'ipad-pro-13'],
+    ['iPad-Pro--12-9-inch---4th-generation-', 'ipad-pro-13'],
+    ['iPad-mini-A20-Pro', 'ipad-mini'],
+    ['iPad-9th-generation', 'ipad-home-button'],
+    ['iPad-mini--5th-generation-', 'ipad-home-button'],
+    ['Apple-Watch-Series-11-42mm', 'watch'],
+    ['Apple-Watch-SE-3-44mm', 'watch-se'],
+    ['Apple-Watch-Ultra-3-49mm', 'watch-ultra'],
+    ['Apple-TV-4K-4th-generation-4K', undefined, false],
   ];
   FakeSocket.sockets[0]!.receive({
     type: 'simulatorsChanged',
-    simulators: types.map((type) => ({
+    simulators: frames.map(([type]) => ({
       ...iphone,
       deviceType: `com.apple.CoreSimulator.SimDeviceType.${type}`,
     })),
   });
-  const frames = onChange.mock.lastCall![0].map(
-    ({ deviceModel, framed }: { deviceModel?: string; framed: boolean }) => ({
+  const simulators: GuestSimulator[] = onChange.mock.calls[0]![0];
+  expect(
+    simulators.map(({ deviceType, deviceModel, framed }) => [
+      deviceType.split('.').pop(),
       deviceModel,
       framed,
-    }),
-  );
-  expect(frames).toEqual([
-    { deviceModel: undefined, framed: true },
-    { deviceModel: 'iphone-se', framed: true },
-    { deviceModel: 'iphone-17e', framed: true },
-    { deviceModel: undefined, framed: true },
-    { deviceModel: 'ipad', framed: true },
-    { deviceModel: 'ipad-pro-13', framed: true },
-    { deviceModel: 'watch', framed: true },
-    { deviceModel: undefined, framed: false },
-    { deviceModel: undefined, framed: false },
-    { deviceModel: undefined, framed: false },
-    { deviceModel: undefined, framed: false },
-  ]);
+    ]),
+  ).toEqual(frames.map(([type, deviceModel, framed = true]) => [type, deviceModel, framed]));
 });

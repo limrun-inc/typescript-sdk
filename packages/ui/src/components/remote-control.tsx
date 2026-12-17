@@ -398,7 +398,11 @@ export type RemoteControlDeviceModel =
   | 'iphone-duo'
   | 'ipad'
   | 'ipad-pro-13'
-  | 'watch';
+  | 'ipad-mini'
+  | 'ipad-home-button'
+  | 'watch'
+  | 'watch-se'
+  | 'watch-ultra';
 
 /** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
 type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
@@ -468,12 +472,13 @@ const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
-// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 on an 11-inch iPad, 0.75 on a
-// 13-inch one, and over 0.8 on a Watch.
+// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.65 on an iPad mini, 0.69 on an 11-inch
+// iPad, 0.75 on a 13-inch one, and over 0.8 on a Watch.
 const detectIOSModel = (width: number, height: number): FramedIOSModel | undefined => {
   const ratio = Math.min(width, height) / Math.max(width, height);
   if (ratio < 0.5) return undefined;
   if (ratio < 0.6) return 'iphone-se';
+  if (ratio < 0.67) return 'ipad-mini';
   if (ratio < 0.72) return 'ipad';
   return ratio < 0.8 ? 'ipad-pro-13' : 'watch';
 };
@@ -518,6 +523,21 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   chrome: desktopConfig,
 };
 
+// Places a portrait screen in its frame image. Both sides are set, so a screen of a slightly different
+// shape, such as an iPad Air's in the iPad Pro frame, gets black bars instead of covering the bezel.
+const screenInFrame = (
+  [width, height]: [number, number],
+  [frameWidth, frameHeight]: [number, number],
+  radius: number,
+): DeviceConfig => ({
+  videoBorderRadiusMultiplier: radius / frameWidth,
+  loadingLogoSize: '20%',
+  videoPosition: {
+    portrait: { widthMultiplier: width / frameWidth, heightMultiplier: height / frameHeight },
+    landscape: { widthMultiplier: height / frameHeight, heightMultiplier: width / frameWidth },
+  },
+});
+
 // Each model's artwork is drawn around its exact screen opening. The iPhones' come from
 // scripts/draw-iphone-frames.swift: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
 // The SE screen has square corners; the 17e's have a radius of about 47 points.
@@ -541,34 +561,17 @@ const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
       landscape: { widthMultiplier: 844 / 888 },
     },
   },
-  // The 11-inch iPad Pro's 834 × 1210 point screen in a 930 × 1306 frame. Both sides are set so that
-  // an iPad of a slightly different shape, such as an Air, gets black bars instead of covering the bezel.
-  ipad: {
-    videoBorderRadiusMultiplier: 30 / 930,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { widthMultiplier: 834 / 930, heightMultiplier: 1210 / 1306 },
-      landscape: { widthMultiplier: 1210 / 1306, heightMultiplier: 834 / 930 },
-    },
+  ipad: screenInFrame([834, 1210], [930, 1306], 30),
+  'ipad-pro-13': screenInFrame([1032, 1376], [1128, 1472], 30),
+  'ipad-mini': screenInFrame([756, 1158], [860, 1262], 49),
+  // Its home button is 58 points across, 596 below the frame's center.
+  'ipad-home-button': {
+    ...screenInFrame([810, 1080], [914, 1310], 0),
+    homeButton: { offset: 596 / 1310, diameter: 58 / 1310 },
   },
-  // The 13-inch iPad Pro's 1032 × 1376 point screen in a 1128 × 1472 frame.
-  'ipad-pro-13': {
-    videoBorderRadiusMultiplier: 30 / 1128,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { widthMultiplier: 1032 / 1128, heightMultiplier: 1376 / 1472 },
-      landscape: { widthMultiplier: 1376 / 1472, heightMultiplier: 1032 / 1128 },
-    },
-  },
-  // The 46 mm Watch's 416 × 496 pixel screen in a 552 × 592 frame.
-  watch: {
-    videoBorderRadiusMultiplier: 104 / 552,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { widthMultiplier: 416 / 552, heightMultiplier: 496 / 592 },
-      landscape: {},
-    },
-  },
+  watch: screenInFrame([416, 496], [552, 592], 104),
+  'watch-se': screenInFrame([368, 448], [540, 568], 71),
+  'watch-ultra': screenInFrame([422, 514], [602, 634], 118),
 };
 
 // A guest that has not sent video yet is laid out at this shape.

@@ -91,7 +91,16 @@ export interface GuestSimulator {
   /** The simulator's API, as an iOS instance's `apiUrl`. */
   apiUrl: string;
   /** For `RemoteControl`'s `deviceModel`. */
-  deviceModel?: 'iphone-se' | 'iphone-17e' | 'ipad' | 'ipad-pro-13' | 'watch';
+  deviceModel?:
+    | 'iphone-se'
+    | 'iphone-17e'
+    | 'ipad'
+    | 'ipad-pro-13'
+    | 'ipad-mini'
+    | 'ipad-home-button'
+    | 'watch'
+    | 'watch-se'
+    | 'watch-ultra';
   /**
    * Whether `RemoteControl` has a frame of this device's shape. Pass it as `showFrame`, since the
    * default frame is an iPhone's.

@@ -27,21 +27,26 @@ const asWebSocketUrl = (url: string) => {
   return parsed.toString();
 };
 
-/** The simulator's frame, from the device types whose shape `RemoteControl` draws. */
+/** The frame of each device type whose shape `RemoteControl` draws. The first match wins. */
+const FRAMES: [type: RegExp, deviceModel: GuestSimulator['deviceModel']][] = [
+  [/^iPhone-SE/, 'iphone-se'],
+  // The default frame: a Dynamic Island, whatever the iPhone's size.
+  [/^iPhone-(1[4-8]-Pro(-Max)?|1[5-7]|1[56]-Plus|Air)$/, undefined],
+  // The iPhones with a notch.
+  [/^iPhone-(1[1-4]|1[67]e)(-|$)/, 'iphone-17e'],
+  [/^iPad-mini-(6th|A\d)/, 'ipad-mini'],
+  [/^iPad-(9th|-8th|mini--5th|Air--3rd)-generation/, 'ipad-home-button'],
+  [/^iPad-(Pro|Air)-(13-inch|-?12-9-inch)/, 'ipad-pro-13'],
+  [/^iPad-(Pro--?11-inch|Air-(11-inch|-4th|5th)|A16|10th)/, 'ipad'],
+  [/^Apple-Watch-Ultra/, 'watch-ultra'],
+  [/^Apple-Watch-(SE|Series-[4-6]-)/, 'watch-se'],
+  [/^Apple-Watch-Series-([7-9]|1\d)-/, 'watch'],
+];
+
 const frameOf = (deviceType: string): Pick<GuestSimulator, 'deviceModel' | 'framed'> => {
   const type = deviceType.replace(/^com\.apple\.CoreSimulator\.SimDeviceType\./, '');
-  if (/^iPhone-SE/.test(type)) return { deviceModel: 'iphone-se', framed: true };
-  if (/^iPhone-1[67]e$/.test(type)) return { deviceModel: 'iphone-17e', framed: true };
-  // The default frame is an iPhone with a Dynamic Island. These have the same shape, whatever their size.
-  if (/^iPhone-(1[4-8]-Pro(-Max)?|1[5-7]|1[56]-Plus|Air)$/.test(type)) return { framed: true };
-  // These have the iPad Pro's thin, even bezels and no home button. An iPad mini is narrower.
-  if (/^iPad-(Pro-11-inch-M\d|Air-11-inch-M\d|A16|10th-generation)/.test(type)) {
-    return { deviceModel: 'ipad', framed: true };
-  }
-  if (/^iPad-(Pro|Air)-13-inch-M\d/.test(type)) return { deviceModel: 'ipad-pro-13', framed: true };
-  // Older Watches have thicker borders, and an Ultra has a case of its own.
-  if (/^Apple-Watch-Series-1[0-2]-/.test(type)) return { deviceModel: 'watch', framed: true };
-  return { framed: false };
+  const frame = FRAMES.find(([pattern]) => pattern.test(type));
+  return { deviceModel: frame?.[1], framed: !!frame };
 };
 
 /** The simulator as the instance reports it, with what `RemoteControl` needs to stream it. */

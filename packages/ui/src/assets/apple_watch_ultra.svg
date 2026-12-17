@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="602" height="634" viewBox="0 0 602 634">
+  <!-- Original Limrun artwork of the 49 mm Ultra case. Screen opening: 90,60 422x514, radius 118. -->
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#96999e"/>
+      <stop offset=".16" stop-color="#62656a"/>
+      <stop offset=".48" stop-color="#25272b"/>
+      <stop offset=".77" stop-color="#414449"/>
+      <stop offset="1" stop-color="#777b80"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#3a3c41"/>
+      <stop offset=".5" stop-color="#1d1e21"/>
+      <stop offset="1" stop-color="#2d2f33"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#0c0d0f"/>
+      <stop offset=".25" stop-color="#5a5d63"/>
+      <stop offset=".5" stop-color="#34363a"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="20" y="250" width="14" height="120" rx="6" fill="#ff7a1a" stroke="#7a3206" stroke-width="1"/>
+    <path d="M540 120C560 134 566 138 582 139Q593 140 593 151V484Q593 495 582 496C566 497 560 501 540 515Z" fill="url(#case)" stroke="#25272a" stroke-width="1.5"/>
+    <rect x="568" y="186" width="31" height="104" rx="12" fill="url(#crown)" stroke="#17181b" stroke-width="1.5"/>
+    <path d="M583 199h14M583 206.1h14M583 213.2h14M583 220.3h14M583 227.4h14M583 234.5h14M583 241.5h14M583 248.6h14M583 255.7h14M583 262.8h14M583 269.9h14M583 277h14" stroke="#0a0b0c" stroke-opacity=".7" stroke-width="1.6"/>
+    <path d="M581.5 194V282" stroke="#ff7a1a" stroke-width="3" stroke-linecap="round"/>
+    <rect x="580" y="326" width="16" height="124" rx="7" fill="url(#body)" stroke="#17181b" stroke-width="1"/>
+    <path d="M221 2H381C507.994 2 574 68.006 574 195V439C574 565.994 507.994 632 381 632H221C94.006 632 28 565.994 28 439V195C28 68.006 94.006 2 221 2Z" fill="url(#case)" stroke="#25272a" stroke-width="1.5"/>
+    <path d="M223.55 19H378.45C495.936 19 557 80.0641 557 197.55V436.45C557 553.936 495.936 615 378.45 615H223.55C106.064 615 45 553.936 45 436.45V197.55C45 80.0641 106.064 19 223.55 19Z" fill="url(#body)" stroke="#5c5f65" stroke-width="1"/>
+    <path d="M225.65 33H376.35C486.006 33 543 89.9943 543 199.65V434.35C543 544.006 486.006 601 376.35 601H225.65C115.994 601 59 544.006 59 434.35V199.65C59 89.9943 115.994 33 225.65 33Z" fill="#020304" stroke="#44474d" stroke-width="1"/>
+    <rect x="90" y="60" width="422" height="514" rx="118" fill="#000"/>
+  </g>
+</svg>

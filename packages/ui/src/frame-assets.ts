@@ -11,7 +11,13 @@ import ipadFrame from './assets/ipad_pro_portrait.svg';
 import ipadFrameLandscape from './assets/ipad_pro_landscape.svg';
 import ipadPro13Frame from './assets/ipad_pro_13_portrait.svg';
 import ipadPro13FrameLandscape from './assets/ipad_pro_13_landscape.svg';
+import ipadMiniFrame from './assets/ipad_mini_portrait.svg';
+import ipadMiniFrameLandscape from './assets/ipad_mini_landscape.svg';
+import ipadHomeButtonFrame from './assets/ipad_home_button_portrait.svg';
+import ipadHomeButtonFrameLandscape from './assets/ipad_home_button_landscape.svg';
 import watchFrame from './assets/apple_watch.svg';
+import watchSEFrame from './assets/apple_watch_se.svg';
+import watchUltraFrame from './assets/apple_watch_ultra.svg';
 import pixelFrame from './assets/pixel9_black.webp';
 import pixelFrameLandscape from './assets/pixel9_black_landscape.webp';
 import pixelTabletFrame from './assets/pixel_tablet_portrait.webp';
@@ -38,7 +44,11 @@ export const defaultRemoteControlAssets: RemoteControlAssets = {
       'iphone-17e': { frame: iphone17eFrame, frameLandscape: iphone17eFrameLandscape },
       ipad: { frame: ipadFrame, frameLandscape: ipadFrameLandscape },
       'ipad-pro-13': { frame: ipadPro13Frame, frameLandscape: ipadPro13FrameLandscape },
+      'ipad-mini': { frame: ipadMiniFrame, frameLandscape: ipadMiniFrameLandscape },
+      'ipad-home-button': { frame: ipadHomeButtonFrame, frameLandscape: ipadHomeButtonFrameLandscape },
       watch: { frame: watchFrame },
+      'watch-se': { frame: watchSEFrame },
+      'watch-ultra': { frame: watchUltraFrame },
     },
     loadingLogo: appleLogo,
     model: () => import('./duo-model').then((module) => module.default),

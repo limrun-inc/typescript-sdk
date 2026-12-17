@@ -18,9 +18,11 @@ logo is omitted. Pass your own images through the `assets` prop if you want fram
 
 ## iPad and Apple Watch
 
-An iPad streams inside an 11-inch or 13-inch iPad Pro frame in portrait and landscape, and an Apple Watch inside a Watch.
-`RemoteControl` recognizes both, and the iPhone SE, from the video's shape. Pass `deviceModel` when you
-know the model, so the iPhone frame never shows while the stream connects. Your own art for these models
+An iPad streams inside an 11-inch or 13-inch iPad Pro or an iPad mini, in portrait and landscape, and an
+Apple Watch inside a Watch. `RemoteControl` recognizes them, and the iPhone SE, from the video's shape.
+Pass `deviceModel` when you know the model, so the iPhone frame never shows while the stream connects.
+It also selects the frames a shape alone can't tell apart: `ipad-home-button`, `watch-se` and `watch-ultra`.
+Your own art for these models
 goes in `assets.ios.modelFrames`; without it they stream frameless, whatever `assets.ios.frame` holds.
 
 ## MacBook frame
