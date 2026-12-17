@@ -18,7 +18,7 @@ describe('sessionArtifactTable', () => {
   });
 
   it('shows the App column when an artifact names an app', () => {
-    const appLog = { ...recording, id: 'log-1', kind: 'app_log', bundleId: 'com.example.app' } as SessionArtifact;
+    const appLog = { ...recording, id: 'log-1', kind: 'appLog', bundleId: 'com.example.app' } as SessionArtifact;
     const { headers, rows } = sessionArtifactTable([recording, appLog]);
     expect(headers).toEqual(['ID', 'App', 'Started', 'Stopped', 'Size', 'Expires']);
     expect(rows.map((r) => r[1])).toEqual(['', 'com.example.app']);
