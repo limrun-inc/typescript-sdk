@@ -1,7 +1,9 @@
 import { Flags } from '@oclif/core';
 import { type ChromeInstanceCreateParams } from '@limrun/api/resources/chrome-instances';
 import { BaseCommand } from '../../base-command';
+import { openInBrowser } from '../../lib/browser';
 import { chromeCdpUrl } from '../../lib/chrome-cdp';
+import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
@@ -11,11 +13,13 @@ export default class ChromeCreate extends BaseCommand {
   static description =
     'Create a Chrome browser in the cloud and wait until it is ready. Drive it by connecting a Chrome DevTools ' +
     'Protocol client, such as Playwright or Puppeteer, to the CDP URL with the instance token as a Bearer ' +
-    'Authorization header. The token is status.token in the --json output.';
+    'Authorization header. The token is status.token in the --json output. The Console URL shows the browser ' +
+    'live, so a person can watch or take over.';
 
   static examples = [
     '<%= config.bin %> chrome create',
     '<%= config.bin %> chrome create --json',
+    '<%= config.bin %> chrome create --no-open',
     '<%= config.bin %> chrome create --jurisdiction eu',
     '<%= config.bin %> chrome create --label env=dev --display-name checkout-test --inactivity-timeout 10m',
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
@@ -46,6 +50,11 @@ export default class ChromeCreate extends BaseCommand {
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
+    }),
+    open: Flags.boolean({
+      description: 'Open the Console URL in your browser once the instance is ready. Use --no-open to skip.',
+      default: true,
+      allowNo: true,
     }),
     'reuse-if-exists': Flags.boolean({
       description:
@@ -81,12 +90,20 @@ export default class ChromeCreate extends BaseCommand {
       registerCreatedInstance(instance);
       const id = instance.metadata.id;
       const cdpUrl = chromeCdpUrl(instance.status.apiUrl);
+      const consoleUrl = this.consoleStreamUrl(id);
+
+      if (flags.open && !this.shouldSuppressInfo()) {
+        if (await openInBrowser(consoleUrl)) {
+          this.info('Opened the console in your browser.');
+        }
+      }
 
       if (flags.json) {
-        this.outputJson({ ...instance, ...(cdpUrl && { cdpUrl }) });
+        this.outputJson({ ...createdInstanceOutput(instance, consoleUrl), ...(cdpUrl && { cdpUrl }) });
         return;
       }
       this.output(`Created Chrome instance: ${id}`);
+      this.output(`Console URL: ${consoleUrl}`);
       if (cdpUrl) this.output(`CDP URL: ${cdpUrl}`);
       this.output(`Region: ${instance.spec.region}`);
       this.output(`Get its token with: lim chrome get ${id} --json`);

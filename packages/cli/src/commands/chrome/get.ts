@@ -6,8 +6,9 @@ import { loadLastChromeInstance } from '../../lib/config';
 export default class ChromeGet extends BaseCommand {
   static summary = 'Get a Chrome instance';
   static description =
-    'Show details of a Chrome instance by ID, including the CDP URL a Chrome DevTools Protocol client connects ' +
-    'to. The token that URL takes as a Bearer Authorization header is status.token in the --json output. ' +
+    'Show details of a Chrome instance by ID, including the Console URL that shows it live and the CDP URL a ' +
+    'Chrome DevTools Protocol client connects to. The token that URL takes as a Bearer Authorization header ' +
+    'is status.token in the --json output. ' +
     'Falls back to listing Chrome instances when no ID is given and no recent instance is remembered.';
   static examples = [
     '<%= config.bin %> chrome get',
@@ -44,13 +45,14 @@ export default class ChromeGet extends BaseCommand {
         return;
       }
       this.outputTable(
-        ['ID', 'Name', 'Region', 'State', 'CDP URL'],
+        ['ID', 'Name', 'Region', 'State', 'Console URL', 'CDP URL'],
         [
           [
             instance.metadata.id,
             instance.metadata.displayName || '',
             instance.spec.region,
             instance.status.state,
+            this.consoleStreamUrl(instance.metadata.id),
             cdpUrl ?? '',
           ],
         ],
