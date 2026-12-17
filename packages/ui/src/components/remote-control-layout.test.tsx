@@ -251,6 +251,12 @@ it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape al
     expect(parseFloat(video.style.width)).toBeCloseTo(1376);
     expect(parseFloat(video.style.height)).toBeCloseTo(1032);
 
+    // An iPad mini.
+    await setVideoSize(1488, 2266);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(
+      defaultRemoteControlAssets.ios!.modelFrames!['ipad-mini']!.frame,
+    );
+
     // A 46 mm Watch.
     video = await setVideoSize(416, 496);
     expect(host.querySelector('img')!.getAttribute('src')).toBe(watch.frame);

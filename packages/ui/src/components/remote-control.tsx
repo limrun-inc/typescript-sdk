@@ -17,6 +17,7 @@ import type {
   RemoteControlConnectionState,
   MicrophoneState,
   CameraStreamStats,
+  FramedIOSModel,
 } from '../core/stream-types';
 export type { RemoteControlConnectionState, MicrophoneState, CameraStreamStats } from '../core/stream-types';
 export { withAuthenticationToken } from '../core/stream-utils';
@@ -392,20 +393,7 @@ const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
   'landscape-right': 3,
 };
 
-export type RemoteControlDeviceModel =
-  | 'iphone-se'
-  | 'iphone-17e'
-  | 'iphone-duo'
-  | 'ipad'
-  | 'ipad-pro-13'
-  | 'ipad-mini'
-  | 'ipad-home-button'
-  | 'watch'
-  | 'watch-se'
-  | 'watch-ultra';
-
-/** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
-type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
+export type RemoteControlDeviceModel = FramedIOSModel | 'iphone-duo';
 
 export type RemoteControlPlatformAssets = {
   frame?: string;
@@ -539,28 +527,15 @@ const screenInFrame = (
 });
 
 // Each model's artwork is drawn around its exact screen opening. The iPhones' come from
-// scripts/draw-iphone-frames.swift: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
-// The SE screen has square corners; the 17e's have a radius of about 47 points.
+// scripts/draw-iphone-frames.swift.
 const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
+  // The SE has no home indicator, so its frame's home button is the way home: 64 points across,
+  // centered in the bottom bezel 389 points below the frame's center.
   'iphone-se': {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { heightMultiplier: 667 / 889 },
-      landscape: { widthMultiplier: 667 / 889 },
-    },
-    // The SE has no home indicator, so its frame's home button is the way home: 64 points across,
-    // centered in the bottom bezel 389 points below the frame's center.
+    ...screenInFrame([375, 667], [429, 889], 0),
     homeButton: { offset: 389 / 889, diameter: 64 / 889 },
   },
-  'iphone-17e': {
-    videoBorderRadiusMultiplier: 47.33 / 452,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { heightMultiplier: 844 / 888 },
-      landscape: { widthMultiplier: 844 / 888 },
-    },
-  },
+  'iphone-17e': screenInFrame([390, 844], [452, 888], 47.33),
   ipad: screenInFrame([834, 1210], [930, 1306], 30),
   'ipad-pro-13': screenInFrame([1032, 1376], [1128, 1472], 30),
   'ipad-mini': screenInFrame([756, 1158], [860, 1262], 49),

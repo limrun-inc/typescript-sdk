@@ -22,8 +22,10 @@ An iPad streams inside an 11-inch or 13-inch iPad Pro or an iPad mini, in portra
 Apple Watch inside a Watch. `RemoteControl` recognizes them, and the iPhone SE, from the video's shape.
 Pass `deviceModel` when you know the model, so the iPhone frame never shows while the stream connects.
 It also selects the frames a shape alone can't tell apart: `ipad-home-button`, `watch-se` and `watch-ultra`.
-Your own art for these models
-goes in `assets.ios.modelFrames`; without it they stream frameless, whatever `assets.ios.frame` holds.
+
+Your own art for these models goes in `assets.ios.modelFrames`, one entry per model; without it they stream
+frameless, whatever `assets.ios.frame` holds. A 13-inch iPad uses `ipad-pro-13` and an iPad mini `ipad-mini`,
+not `ipad`. Draw each screen opening to the size in `iosModelConfig`, in `src/components/remote-control.tsx`.
 
 ## MacBook frame
 

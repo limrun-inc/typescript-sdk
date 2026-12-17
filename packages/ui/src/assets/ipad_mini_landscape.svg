@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1262" height="860" viewBox="0 0 1262 860">
   <!-- Original Limrun artwork. Portrait screen opening: 52,52 756x1158, radius 49. -->
   <defs>
-    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="metal" x1="1" y1="0" x2="0" y2="1">
       <stop stop-color="#96999e"/>
       <stop offset=".16" stop-color="#62656a"/>
       <stop offset=".48" stop-color="#25272b"/>
       <stop offset=".77" stop-color="#414449"/>
       <stop offset="1" stop-color="#777b80"/>
     </linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="glass" x1="1" y1="0" x2="0" y2="1">
       <stop stop-color="#141518"/>
       <stop offset=".35" stop-color="#090a0c"/>
       <stop offset="1" stop-color="#050608"/>
     </linearGradient>
-    <linearGradient id="edge-light" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="edge-light" x1="1" y1="0" x2="0" y2="1">
       <stop stop-color="#eef0f4" stop-opacity=".5"/>
       <stop offset=".35" stop-color="#b9bdc5" stop-opacity=".12"/>
       <stop offset=".65" stop-color="#000" stop-opacity=".2"/>
       <stop offset="1" stop-color="#c4c9d1" stop-opacity=".3"/>
     </linearGradient>
-    <radialGradient id="lens" cx=".38" cy=".32" r=".7">
+    <radialGradient id="lens" cx=".68" cy=".38" r=".7">
       <stop stop-color="#26364b"/>
       <stop offset=".45" stop-color="#111b2b"/>
       <stop offset="1" stop-color="#030408"/>
