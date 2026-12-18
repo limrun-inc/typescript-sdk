@@ -16,8 +16,10 @@ import {
 export { deriveDestinationTunnelInspectionURL } from './internal/destination-tunnel-url';
 
 export interface DestinationTunnelInspectionExtension {
-  tunnelId: string;
-  selectorId: string;
+  /** Absent on a Chrome network capture, which no tunnel carries. */
+  tunnelId?: string;
+  /** Absent on a Chrome network capture, which no tunnel carries. */
+  selectorId?: string;
   error?: string;
   requestBodyTruncated?: boolean;
   responseBodyTruncated?: boolean;
@@ -91,6 +93,17 @@ export function startDestinationTunnelInspectionStream(
   token: string,
   options: DestinationTunnelInspectionStreamOptions = {},
 ): DestinationTunnelInspectionStream {
+  return followInspectionEvents(deriveDestinationTunnelInspectionURL(remoteURL, tunnelId, 0, token), options);
+}
+
+/**
+ * Follow an inspection SSE feed at `url`, which carries its credentials, such as a Chrome
+ * instance's network capture. A reconnect resumes after the last event through Last-Event-ID.
+ */
+export function followInspectionEvents(
+  url: string,
+  options: DestinationTunnelInspectionStreamOptions = {},
+): DestinationTunnelInspectionStream {
   let active = true;
   let lastSequence = 0;
 
@@ -141,7 +154,6 @@ export function startDestinationTunnelInspectionStream(
     lastSequence = sequence;
   };
 
-  const url = deriveDestinationTunnelInspectionURL(remoteURL, tunnelId, lastSequence, token);
   const source: EventSourceClient = createEventSource({
     url,
     fetch: nodeProxyTransport.fetch.bind(nodeProxyTransport),
@@ -272,8 +284,8 @@ function readComplete(record: Record<string, unknown>): DestinationTunnelInspect
 }
 
 function readExtension(record: Record<string, unknown>): void {
-  readString(record, 'tunnelId');
-  readString(record, 'selectorId');
+  readOptionalString(record, 'tunnelId');
+  readOptionalString(record, 'selectorId');
   readOptionalString(record, 'error');
   readOptionalBoolean(record, 'requestBodyTruncated');
   readOptionalBoolean(record, 'responseBodyTruncated');
