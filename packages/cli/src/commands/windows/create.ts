@@ -6,6 +6,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
+import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { desktopSnapshotFlags } from '../../lib/cache-flags';
 import {
   desktopSnapshotFromFlags,
@@ -33,6 +34,24 @@ export default class WindowsCreate extends BaseCommand {
     ...BaseCommand.baseFlags,
     ...BaseCommand.permissionFlags,
     ...desktopSnapshotFlags('windows'),
+    proxy: Flags.string({
+      description:
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The guest ' +
+        "sends a saved proxy's domains through it. Managed, and a proxy saved with --all-traffic, carry " +
+        'every TCP connection it opens to a public IPv4 address; UDP other than DNS is dropped, DNS ' +
+        'lookups still leave from Limrun, and there is no IPv6. If the proxy fails, those connections ' +
+        'fail: nothing leaves directly. Limrun enables managed per organization. A saved proxy that is ' +
+        'itself named managed keeps that name. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['residential-proxy'],
+    }),
+    'residential-proxy': Flags.boolean({
+      description: managedProxyFlagHelp.residential,
+      default: false,
+      exclusive: ['proxy'],
+    }),
+    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country }),
     name: Flags.string({
       description:
         'Immutable name that works like a folder path, for example team/preview. A permission can target the ' +
@@ -86,6 +105,8 @@ export default class WindowsCreate extends BaseCommand {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
       };
+      const requested = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (requested.note) this.info(requested.note);
       const params: WindowsInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -99,10 +120,19 @@ export default class WindowsCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(requested.proxy && { proxy: requested.proxy }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
       const instance = await this.client.windowsInstances.create(params);
+      // The published SDK's Windows type predates proxies; the API reports them all the same.
+      const mismatch = proxyMismatch(
+        'windows',
+        instance as Parameters<typeof proxyMismatch>[1],
+        requested.proxy,
+        requested.country,
+      );
+      if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 

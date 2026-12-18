@@ -1,6 +1,7 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { loadLastWindowsInstance } from '../../lib/config';
+import { instanceProxyLine, managedProxyLine } from '../../lib/proxy';
 import { envInstanceTarget } from '../../lib/set-instance';
 
 export default class WindowsGet extends BaseCommand {
@@ -48,6 +49,14 @@ export default class WindowsGet extends BaseCommand {
           ],
         ],
       );
+      // The published SDK's Windows type predates proxies; the API reports them all the same.
+      const spec = instance.spec as {
+        proxy?: { name: string; domains: string[] };
+        residentialProxy?: boolean;
+        proxyCountry?: string;
+      };
+      if (spec.proxy) this.output(instanceProxyLine(spec.proxy));
+      if (spec.residentialProxy) this.output(managedProxyLine(spec.proxyCountry));
     });
   }
 }
