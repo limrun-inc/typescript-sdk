@@ -328,6 +328,11 @@ const guest = await client.macosInstances.createClient({ instance: mac });
 await guest.restoreSnapshot({ key: 'my-mac', onProgress: (p) => console.log(p.phase, p.doneBytes) });
 ```
 
+You can also name the keys at create, as `spec.snapshot: { key: 'my-mac' }` beside the role. The
+create is then refused when the role cannot save the key, and `restoreSnapshot` restores those
+keys when you give it none: `await guest.restoreSnapshot({})`. Windows instances take the same
+field.
+
 Delete the instance when you are done with `client.macosInstances.delete(mac.metadata.id)`.
 
 ## Windows instances

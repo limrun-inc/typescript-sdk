@@ -40,7 +40,7 @@ function setup(flags: Record<string, unknown>) {
   return { command, create, createClient, guest, info, output, warn };
 }
 
-test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
+test('--snapshot-key grants the asset permissions, records the key and restores once the instance is ready', async () => {
   const { command, create, guest, info } = setup({
     'snapshot-key': 'my-pc',
     'snapshot-exclude-paths': '~\\**\\node_modules',
@@ -58,6 +58,8 @@ test('--snapshot-key grants the asset permissions and restores once the instance
             'asset:name/my-pc:update',
           ],
         },
+        // The exclusions and the encryption key go only to the instance.
+        snapshot: { key: 'my-pc' },
       },
     }),
   );

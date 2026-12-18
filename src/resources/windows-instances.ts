@@ -4,6 +4,7 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import type { DesktopSnapshotConfig } from './desktop-snapshot';
 
 /** A Windows virtual machine, streamed to the browser like a simulator. */
 export class WindowsInstances extends APIResource {
@@ -145,7 +146,8 @@ export namespace WindowsInstance {
 
     /**
      * The disk snapshot save the instance runs when it terminates, under the key a client gave
-     * `restoreSnapshot`. Absent until the instance is deleted.
+     * `restoreSnapshot` or, without one, the key of the create's `spec.snapshot`. Absent until the
+     * instance is deleted.
      */
     snapshot?: {
       save?: {
@@ -255,6 +257,13 @@ export namespace WindowsInstanceCreateParams {
       /** Asset permissions delegated by the creator. An empty array grants nothing. */
       permissions: Array<string>;
     };
+
+    /**
+     * The disk snapshot the instance restores and saves. Its keys are asset names, so `role`
+     * must grant them: read on each restore key, and upload, and create or update, on `key`.
+     * Start the restore with the guest client's `restoreSnapshot`, with no keys.
+     */
+    snapshot?: DesktopSnapshotConfig;
   }
 
   export namespace Spec {

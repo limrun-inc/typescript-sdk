@@ -738,10 +738,13 @@ export interface MacosClient extends EnvApi {
    *
    * Each restore key is tried in order: its exact name first, then the newest asset whose name
    * starts with it, skipping snapshots saved on another macOS build. Without `restoreKeys`,
-   * `key` is restored. Without either, nothing is restored and it resolves with the save's state.
-   * Call it once the instance is ready and before using the guest; asking again joins the restore
-   * already running. Resolves with the final progress event; `onProgress` sees every event, with
-   * byte counts while downloading.
+   * `key` is restored. Without either, the instance restores the keys of the `spec.snapshot` it
+   * was created with and saves under that key. An instance created without one then restores
+   * nothing and it resolves with a skipped restore, and one from before create took a snapshot
+   * rejects the request with HTTP 400. An empty `restoreKeys` restores nothing and resolves with
+   * the save's state. Call it once the instance is ready and before using the guest; asking again
+   * joins the restore already running. Resolves with the final progress event; `onProgress` sees
+   * every event, with byte counts while downloading.
    */
   restoreSnapshot(options: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress>;
 
@@ -894,9 +897,15 @@ export interface MacosClient extends EnvApi {
 }
 
 export interface MacosSnapshotRestoreOptions {
-  /** The asset name the instance saves its changes under when it terminates. Set once. */
+  /**
+   * The asset name the instance saves its changes under when it terminates. Set once. Defaults to
+   * the key of the create's `spec.snapshot`.
+   */
   key?: string;
-  /** Asset names, or name prefixes, to restore from, in order. Defaults to `key`. */
+  /**
+   * Asset names, or name prefixes, to restore from, in order. Defaults to `key`, then to the
+   * restore keys of the create's `spec.snapshot`.
+   */
   restoreKeys?: string[];
   /**
    * A base64 AES-256 key, 32 random bytes, that encrypts the save and decrypts the restore. Limrun

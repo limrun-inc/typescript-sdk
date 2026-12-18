@@ -87,6 +87,8 @@ describe('Windows client', () => {
   const signals: Array<Record<string, unknown>> = [];
   // Whether the instance's image keeps disk snapshots.
   let keepsSnapshots = true;
+  // Whether the instance restores the keys it was created with when a request names none.
+  let restoresCreateKeys = true;
 
   // Notepad as the instance's UI Automation tree has it.
   const editor = {
@@ -173,7 +175,14 @@ describe('Windows client', () => {
           res.end('this instance keeps no disk snapshots\n');
         } else if (req.url === '/snapshot' && req.method === 'POST') {
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ restore: { phase: 'resolving' }, save: { phase: 'idle' } }));
+          const { key, restoreKeys } = body as { key?: string; restoreKeys?: string[] };
+          const restores = key !== undefined || restoreKeys !== undefined || restoresCreateKeys;
+          res.end(
+            JSON.stringify({
+              restore: { phase: restores ? 'resolving' : 'disabled' },
+              save: { phase: 'idle' },
+            }),
+          );
         } else if (req.url === '/snapshot') {
           const save = { phase: 'idle', key: 'my-win' };
           const events = [
@@ -335,6 +344,48 @@ describe('Windows client', () => {
       ]);
       expect(signals).toEqual([]);
     } finally {
+      win.disconnect();
+    }
+  });
+
+  test('follows the restore of the keys the instance was created with when it names none', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    requests.length = 0;
+    try {
+      const encryptionKey = Buffer.alloc(32, 7).toString('base64');
+      const progress: string[] = [];
+      const restored = await win.restoreSnapshot({
+        encryptionKey,
+        onProgress: (p) => progress.push(p.phase),
+      });
+      expect(restored).toEqual({
+        phase: 'restored',
+        key: 'my-win',
+        matchKind: 'prefix_hit',
+        totalBytes: 10,
+        doneBytes: 10,
+      });
+      expect(progress).toEqual(['resolving', 'downloading', 'extracting', 'restored']);
+      expect(requests.map((r) => [r.method, r.path, r.body])).toEqual([
+        ['POST', '/snapshot', { encryptionKey }],
+        ['GET', '/snapshot', undefined],
+      ]);
+    } finally {
+      win.disconnect();
+    }
+  });
+
+  test('resolves with the save when an instance from before create-time keys is given none', async () => {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const win = await limrun.windowsInstances.createClient({ apiUrl, token: 'control', logLevel: 'none' });
+    restoresCreateKeys = false;
+    requests.length = 0;
+    try {
+      expect(await win.restoreSnapshot({})).toEqual({ phase: 'idle' });
+      expect(requests.map((r) => [r.method, r.path, r.body])).toEqual([['POST', '/snapshot', {}]]);
+    } finally {
+      restoresCreateKeys = true;
       win.disconnect();
     }
   });

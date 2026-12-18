@@ -571,20 +571,29 @@ export interface WindowsClient extends EnvApi {
    *
    * Each restore key is tried in order: its exact name first, then the newest asset whose name
    * starts with it, skipping snapshots saved on another Windows build or image lineage. Without
-   * `restoreKeys`, `key` is restored. Without either, nothing is restored and it resolves with the
-   * save's state. Call it once the instance is ready and before using the guest; asking again
-   * joins the restore already running. The guest signs the user out and back in at the end, which
-   * viewers do not see. Resolves with the final progress event; `onProgress` sees every event, with
-   * byte counts while downloading. An instance whose image keeps no snapshots, or one that is
-   * gone, rejects with `WindowsSnapshotUnavailableError`.
+   * `restoreKeys`, `key` is restored. Without either, the instance restores the keys of the
+   * `spec.snapshot` it was created with and saves under that key. An instance created without one
+   * then restores nothing and it resolves with a skipped restore, and one from before create took
+   * a snapshot resolves with the save's state. An empty `restoreKeys` restores nothing and resolves
+   * with the save's state. Call it once the instance is ready and before using the guest; asking
+   * again joins the restore already running. The guest signs the user out and back in at the end,
+   * which viewers do not see. Resolves with the final progress event; `onProgress` sees every
+   * event, with byte counts while downloading. An instance whose image keeps no snapshots, or one
+   * that is gone, rejects with `WindowsSnapshotUnavailableError`.
    */
   restoreSnapshot(options: WindowsSnapshotRestoreOptions): Promise<WindowsSnapshotProgress>;
 }
 
 export interface WindowsSnapshotRestoreOptions {
-  /** The asset name the instance saves its changes under when it terminates. Set once. */
+  /**
+   * The asset name the instance saves its changes under when it terminates. Set once. Defaults to
+   * the key of the create's `spec.snapshot`.
+   */
   key?: string;
-  /** Asset names, or name prefixes, to restore from, in order. Defaults to `key`. */
+  /**
+   * Asset names, or name prefixes, to restore from, in order. Defaults to `key`, then to the
+   * restore keys of the create's `spec.snapshot`.
+   */
   restoreKeys?: string[];
   /**
    * A base64 AES-256 key, 32 random bytes, that encrypts the save and decrypts the restore. Limrun
