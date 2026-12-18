@@ -23,7 +23,7 @@ export default class ChromeDelete extends BaseCommand {
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      const id = this.resolveChromeTarget(requestedId);
+      const id = this.resolveChromeTarget(requestedId).id;
       try {
         await this.client.chromeInstances.delete(id);
       } catch (err) {

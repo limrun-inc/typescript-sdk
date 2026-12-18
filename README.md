@@ -403,6 +403,24 @@ await page.goto('https://example.com');
 People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
 given `status.endpointWebSocketUrl` and `status.streamToken`.
 
+To drive the screen as a person would, create a client for the instance. It takes the mouse and
+keyboard calls of the Windows client, records the screen, and opens URLs in the browser's tab:
+
+```ts
+const browser = await client.chromeInstances.createClient({ instance: chrome });
+await browser.openUrl('https://example.com');
+const recordingId = await browser.startRecording({ persist: true });
+await browser.tap({ x: 640, y: 360 });
+await browser.typeText('hello');
+await browser.pressKey('enter');
+const jpeg = await browser.screenshot();
+await browser.stopRecording(recordingId, { localPath: './run.mp4' });
+browser.disconnect();
+```
+
+Persisted recordings stay listed with `client.chromeInstances.listRecordings(chrome.metadata.id)`
+after the instance ends, until they expire.
+
 Delete the instance when you are done with `client.chromeInstances.delete(chrome.metadata.id)`.
 
 ## Handling errors

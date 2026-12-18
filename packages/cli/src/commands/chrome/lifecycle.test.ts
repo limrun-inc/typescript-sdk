@@ -214,6 +214,23 @@ describe('chrome get', () => {
     expect(listFallback).not.toHaveBeenCalled();
   });
 
+  test('targets the instance LIM_CHROME_INSTANCE_URL and LIM_CHROME_INSTANCE_TOKEN pin instead of listing', async () => {
+    const claims = Buffer.from(JSON.stringify({ iss: 'limrun', scopes: [`chrome:${ID}:all`] })).toString(
+      'base64url',
+    );
+    process.env['LIM_CHROME_INSTANCE_URL'] = `https://node.example.test/v1/${ID}`;
+    process.env['LIM_CHROME_INSTANCE_TOKEN'] = `lim_st_eyJhbGciOiJFZERTQSJ9.${claims}.c2ln`;
+    try {
+      const { command, calls, listFallback } = setup(ChromeGet, []);
+      await command.run();
+      expect(listFallback).not.toHaveBeenCalled();
+      expect(calls.map((call) => call.path)).toEqual([`/v1/chrome_instances/${ID}`]);
+    } finally {
+      delete process.env['LIM_CHROME_INSTANCE_URL'];
+      delete process.env['LIM_CHROME_INSTANCE_TOKEN'];
+    }
+  });
+
   test('lists instances when no ID is given and none is remembered', async () => {
     const { command, calls, listFallback } = setup(ChromeGet, []);
     await command.run();
