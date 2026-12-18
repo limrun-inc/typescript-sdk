@@ -7,6 +7,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
+import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 
 export default class ChromeCreate extends BaseCommand {
   static summary = 'Create a new Chrome instance';
@@ -23,6 +24,8 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --jurisdiction eu',
     '<%= config.bin %> chrome create --label env=dev --display-name checkout-test --inactivity-timeout 10m',
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
+    '<%= config.bin %> chrome create --proxy managed',
+    '<%= config.bin %> chrome create --proxy my-proxy',
   ];
 
   static flags = {
@@ -47,6 +50,24 @@ export default class ChromeCreate extends BaseCommand {
     'inactivity-timeout': Flags.string({
       description: "Inactivity timeout (e.g. 1m, 10m, 3h). Default: the organization's Chrome default",
     }),
+    proxy: Flags.string({
+      description:
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The browser ' +
+        "sends a saved proxy's domains through it. Managed, and a proxy saved with --all-traffic, carry " +
+        'every request it makes, and WebRTC then sends no UDP outside the proxy. If the proxy fails, ' +
+        'those requests fail: nothing leaves directly. A DevTools script cannot give a browser context ' +
+        'a proxy of its own. Limrun enables managed per organization. A saved proxy that is itself ' +
+        'named managed keeps that name. An instance with a proxy takes no tunnel. --reuse-if-exists ' +
+        'returns only an instance on the same proxy with the same domains.',
+      exclusive: ['residential-proxy'],
+    }),
+    'residential-proxy': Flags.boolean({
+      description: managedProxyFlagHelp.residential,
+      default: false,
+      exclusive: ['proxy'],
+    }),
+    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
@@ -75,6 +96,8 @@ export default class ChromeCreate extends BaseCommand {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
       };
+      const proxy = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (proxy.note) this.info(proxy.note);
       const params: ChromeInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -83,10 +106,13 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(proxy.proxy && { proxy: proxy.proxy }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
       const instance = await this.client.chromeInstances.create(params);
+      const mismatch = proxyMismatch('chrome', instance, proxy.proxy, proxy.country);
+      if (mismatch) this.error(mismatch);
       registerCreatedInstance(instance);
       const id = instance.metadata.id;
       const cdpUrl = chromeCdpUrl(instance.status.apiUrl);
