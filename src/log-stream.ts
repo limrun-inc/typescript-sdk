@@ -83,6 +83,10 @@ export class LogStream extends EventEmitter {
         // Ignore send errors during shutdown
       }
       this.ws.close();
+    } else if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
+      // Not open yet: the 'open' handler can no longer reach the socket once this.ws is cleared.
+      // The resulting 'error' is dropped by the handler below because the stream is stopped.
+      this.ws.close();
     }
     this.ws = null;
     this.emit('close');
