@@ -67,6 +67,18 @@ export interface ImperativeKeyboardEvent {
   metaKey?: boolean;
 }
 
+/** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
+export type FramedIOSModel =
+  | 'iphone-se'
+  | 'iphone-17e'
+  | 'ipad'
+  | 'ipad-pro-13'
+  | 'ipad-mini'
+  | 'ipad-home-button'
+  | 'watch'
+  | 'watch-se'
+  | 'watch-ultra';
+
 /**
  * An iOS simulator that the user of a macOS instance booted inside it, with `xcrun simctl`,
  * Xcode or Simulator.app, as `useGuestSimulators` and `watchGuestSimulators` report it. It streams
@@ -91,7 +103,7 @@ export interface GuestSimulator {
   /** The simulator's API, as an iOS instance's `apiUrl`. */
   apiUrl: string;
   /** For `RemoteControl`'s `deviceModel`. */
-  deviceModel?: 'iphone-se' | 'iphone-17e';
+  deviceModel?: FramedIOSModel;
   /**
    * Whether `RemoteControl` has a frame of this device's shape. Pass it as `showFrame`, since the
    * default frame is an iPhone's.
