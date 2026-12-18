@@ -16,7 +16,14 @@ import { ChromeInstances, type ChromeInstance } from './chrome-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
-import { type SessionArtifact } from './session-artifacts';
+import { type SessionArtifact, type SessionLogLine } from './session-artifacts';
+import { persistFields, type PersistOption } from '../internal/persist-option';
+import { streamSessionEntries } from '../internal/session-stream';
+import {
+  followInspectionEvents,
+  type DestinationTunnelInspectionErrorCallback,
+  type DestinationTunnelInspectionEventCallback,
+} from '../destination-tunnel-inspection';
 
 export type ChromeCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: ChromeInstance }
@@ -50,6 +57,24 @@ export type ChromeFileEntry = DesktopFileEntry;
  * absolute ones must lie inside it.
  */
 export const chromeFilesFolder = '/var/lib/limchrome/files';
+
+/** Options of {@link ChromeClient.startNetworkCapture}. */
+export interface ChromeNetworkCaptureOptions {
+  /**
+   * Upload the capture as a HAR, a `networkLog` session artifact, when it stops; list it with
+   * `chromeInstances.listNetworkLogs`.
+   */
+  persist?: PersistOption;
+  /**
+   * The most bytes of each request and response body to keep, up to 64 MiB. Without it, the capture
+   * keeps no bodies. The browser hands a response body over whole, so one larger than this on the
+   * wire is left out and marked truncated.
+   */
+  bodyLimit?: number;
+}
+
+// A stop answers once the capture is uploaded, which grows with its length.
+const captureStopTimeoutMs = 300_000;
 
 /** Options of {@link ChromeClient.openUrl}. */
 export interface ChromeOpenUrlOptions {
@@ -140,6 +165,50 @@ export interface ChromeClient {
 
   /** Delete a file, or a folder with everything in it. `uploads` and `downloads` stay. */
   deleteFile(path: string): Promise<void>;
+
+  /**
+   * Start capturing the browser's console, the app log of the other platforms: what every page,
+   * frame and worker logs, their uncaught errors, and what the browser itself reports, such as a
+   * blocked request. Resolves with the capture's ID once the open pages report to it, with the
+   * console lines they kept. One capture runs at a time. Pages can notice a capture, so the browser
+   * runs without one until a client starts it. `persist` uploads it as an `appLog` session
+   * artifact when it stops; list it with `chromeInstances.listAppLogs`.
+   */
+  startAppLogCapture(options?: { persist?: PersistOption }): Promise<string>;
+
+  /** Stop the console capture, and upload it when it was started with `persist`. */
+  stopAppLogCapture(): Promise<void>;
+
+  /**
+   * Follow the console capture's lines: the last 1000 first, then `onReplayed`, then new lines as
+   * they come. A reconnect resumes where the stream broke. Returns a function that closes it.
+   */
+  streamAppLogCapture(handlers: {
+    onLine: (line: SessionLogLine) => void;
+    onReplayed?: () => void;
+    onError?: (error: Error) => void;
+  }): () => void;
+
+  /**
+   * Start capturing the browser's network: every request of every page, frame and worker as a HAR
+   * entry, read from the browser itself, so HTTPS needs no certificate. Resolves with the capture's
+   * ID once the open pages report to it. One capture runs at a time, and pages can notice it, as
+   * with {@link startAppLogCapture}.
+   */
+  startNetworkCapture(options?: ChromeNetworkCaptureOptions): Promise<string>;
+
+  /** Stop the network capture, and upload it when it was started with `persist`. */
+  stopNetworkCapture(): Promise<void>;
+
+  /**
+   * Follow the running network capture's events, as a tunnel's inspection stream carries them:
+   * body chunks, then each request's HAR entry. `DestinationTunnelHARAssembler` joins them into
+   * entries. The stream ends when the capture stops; close it then with the returned function.
+   */
+  streamNetworkCapture(handlers: {
+    onEvent: DestinationTunnelInspectionEventCallback;
+    onError?: DestinationTunnelInspectionErrorCallback;
+  }): () => void;
 }
 
 declare module './chrome-instances' {
@@ -148,6 +217,10 @@ declare module './chrome-instances' {
     createClient(params: ChromeCreateClientParams): Promise<ChromeClient>;
     /** List the instance's persisted screen recordings, also after it ends, until each expires. */
     listRecordings(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
+    /** List the instance's persisted console captures, also after it ends, until each expires. */
+    listAppLogs(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
+    /** List the instance's persisted network captures, each a HAR, until each expires. */
+    listNetworkLogs(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
   }
 }
 
@@ -185,6 +258,49 @@ class ChromeInstancesHelpers extends ChromeInstances {
         return openChromeUrl({ apiUrl, token }, url, options);
       },
       ...desktopFilesApi({ apiUrl, token, guestPath: nodePath.posix, home: chromeFilesFolder }),
+      startAppLogCapture(options) {
+        return send(
+          'startAppLogCapture',
+          persistFields(options?.persist),
+          (msg) => msg['captureId'] as string,
+        );
+      },
+      stopAppLogCapture() {
+        return send('stopAppLogCapture', {}, undefined, captureStopTimeoutMs);
+      },
+      streamAppLogCapture(handlers) {
+        return streamSessionEntries<SessionLogLine>({
+          url: `${apiUrl}/session/applogs/events`,
+          token,
+          onEntry: handlers.onLine,
+          onReplayed: handlers.onReplayed,
+          onError: handlers.onError,
+        });
+      },
+      startNetworkCapture(options) {
+        const bodyLimit = options?.bodyLimit;
+        if (bodyLimit !== undefined && (!Number.isInteger(bodyLimit) || bodyLimit < 0)) {
+          throw new Error('bodyLimit must be a non-negative integer');
+        }
+        return send(
+          'startNetworkCapture',
+          { ...persistFields(options?.persist), ...(bodyLimit ? { bodyLimit } : {}) },
+          (msg) => msg['captureId'] as string,
+        );
+      },
+      stopNetworkCapture() {
+        return send('stopNetworkCapture', {}, undefined, captureStopTimeoutMs);
+      },
+      streamNetworkCapture(handlers) {
+        const url = new URL(`${apiUrl}/session/network/events`);
+        // EventSource sends no headers, so the token rides in the query, as on a tunnel's stream.
+        url.searchParams.set('token', token);
+        const stream = followInspectionEvents(url.toString(), {
+          onEvent: handlers.onEvent,
+          ...(handlers.onError ? { onError: handlers.onError } : {}),
+        });
+        return stream.close;
+      },
     };
   }
 }
@@ -286,9 +402,26 @@ export async function openChromeUrl(
 
 ChromeInstances.prototype.createClient = ChromeInstancesHelpers.prototype.createClient;
 
-ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+function listChromeSessionArtifacts(
+  this: ChromeInstances,
+  id: string,
+  kind: SessionArtifact['kind'],
+  options?: RequestOptions,
+): APIPromise<SessionArtifact[]> {
   return this._client.get(path`/v1/chrome_instances/${id}/session_artifacts`, {
     ...options,
-    query: { ...options?.query, kind: 'recording' },
+    query: { ...options?.query, kind },
   });
+}
+
+ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+  return listChromeSessionArtifacts.call(this, id, 'recording', options);
+};
+
+ChromeInstances.prototype.listAppLogs = function (this: ChromeInstances, id, options) {
+  return listChromeSessionArtifacts.call(this, id, 'appLog', options);
+};
+
+ChromeInstances.prototype.listNetworkLogs = function (this: ChromeInstances, id, options) {
+  return listChromeSessionArtifacts.call(this, id, 'networkLog', options);
 };

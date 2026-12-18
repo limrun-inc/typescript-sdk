@@ -1582,6 +1582,17 @@ lim chrome record start --persist       # Uploaded when it stops or the instance
 lim chrome recordings                   # Lists persisted recordings with download URLs
 ```
 
+Read the browser's console and network. Pages can notice either capture, so each runs only while its command
+does. The browser reports its own traffic, so HTTPS needs no certificate:
+
+```bash
+lim chrome console-log                  # The last lines the open pages logged
+lim chrome console-log --follow         # Keeps printing new lines until Ctrl-C
+lim chrome har --har ./capture.har      # One line per request until Ctrl-C, then the HAR file
+lim chrome har --persist                # Also keeps the HAR as a session artifact
+lim chrome console-logs                 # Lists persisted console captures
+```
+
 `create` and `get` print the CDP URL, a WebSocket that takes the instance's token as a Bearer `Authorization`
 header. The token is never printed as plain text; read both from the JSON output:
 
