@@ -33,7 +33,6 @@ function setup(
       return { bundleId: 'com.example.app', assetName };
     }),
     installApp: jest.fn().mockResolvedValue({ bundleId: 'com.example.app' }),
-    sendAsset: jest.fn().mockResolvedValue(undefined),
   };
   const disconnect = jest.fn();
   jest.mocked(getIosInstanceClient).mockResolvedValue({ client: device, disconnect } as never);
@@ -134,7 +133,6 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
       expect(device.installAppByName.mock.calls[0]?.[0]).toBe(path.basename(file));
       expect(update).toHaveBeenCalledTimes(hasGrant ? 0 : 1);
       expect(device.installApp).not.toHaveBeenCalled();
-      expect(device.sendAsset).not.toHaveBeenCalled();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -155,7 +153,7 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
         120_000,
       );
     else if (platform === 'ios') expect(device.installApp).toHaveBeenCalledWith(url, undefined);
-    else expect(device.sendAsset).toHaveBeenCalledWith(url);
+    else expect(device.installApp).toHaveBeenCalledWith(url);
   });
 
   test('falls back to a direct connection for an older background session', async () => {
