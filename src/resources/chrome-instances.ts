@@ -4,6 +4,7 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import { withResidentialProxy } from '../internal/residential-proxy';
 
 /**
  * One Chrome browser on Linux. Scripts drive it through the DevTools protocol at
@@ -14,7 +15,7 @@ export class ChromeInstances extends APIResource {
    * Create a Chrome instance
    */
   create(params: ChromeInstanceCreateParams, options?: RequestOptions): APIPromise<ChromeInstance> {
-    const { reuseIfExists, wait, ...body } = params;
+    const { reuseIfExists, wait, ...body } = withResidentialProxy(params);
     return this._client.post('/v1/chrome_instances', {
       query: { reuseIfExists, wait },
       body,
@@ -111,6 +112,41 @@ export namespace ChromeInstance {
 
     /** Current effective permissions. Present on live GETs; historical records may omit it. */
     role?: { permissions: string[] };
+
+    /**
+     * The proxy the instance named at create, as recorded then. The browser sends
+     * these domains through this proxy for its whole life.
+     */
+    proxy?: Spec.Proxy;
+
+    /**
+     * The browser sends its traffic through the residential proxy Limrun runs. It
+     * then reports no `proxy`: that proxy is not one of the organization's.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in for this instance: the one its
+     * create named, or the one chosen for the site it runs on. Absent on any other
+     * instance, before the instance is placed, and where no choice is offered.
+     */
+    proxyCountry?: string;
+  }
+
+  export namespace Spec {
+    export interface Proxy {
+      /**
+       * The proxy's ID. A proxy made again under the same name is another proxy.
+       */
+      id: string;
+
+      name: string;
+
+      /**
+       * The proxy's domains when the instance was created, or `*` for all traffic.
+       */
+      domains: Array<string>;
+    }
   }
 
   export interface Status {
@@ -248,6 +284,40 @@ export namespace ChromeInstanceCreateParams {
       /** Asset permissions delegated by the creator. An empty array grants nothing. */
       permissions: Array<string>;
     };
+
+    /**
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The browser sends the
+     * proxy's domains through it for its whole life and everything else as usual; a
+     * request to one of those domains fails if the proxy cannot carry it, and never
+     * falls back to a direct one. Domains added to the proxy later apply to new
+     * instances only. A proxy whose domains are `*` carries every request. A DevTools
+     * script cannot give a browser context a proxy of its own while one is set. An
+     * instance with a proxy takes no tunnel.
+     */
+    proxy?: string;
+
+    /**
+     * Send the browser's traffic through a residential proxy that Limrun runs, so
+     * sites see a residential address instead of a datacenter one. Every request goes
+     * through it for the instance's whole life, and WebRTC sends no UDP outside it.
+     * If the proxy cannot carry a request it fails, and never falls back to a direct
+     * one. Limrun enables this per organization; elsewhere the create is refused. It
+     * cannot be combined with `proxy`.
+     *
+     * The request carries it as `proxy: 'limrun/residential'`, which an API that
+     * predates the residential proxy refuses instead of ignoring.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in, as an uppercase ISO 3166-1
+     * alpha-2 code such as `DE`. Only with `residentialProxy`. Leave it out for the
+     * country closest to the hardware the instance is placed on. A country that is
+     * not offered where the instance runs is refused, never replaced by another;
+     * the instance reports the effective one as `spec.proxyCountry`.
+     */
+    proxyCountry?: string;
   }
 
   export namespace Spec {

@@ -17,6 +17,18 @@ import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { type SessionArtifact } from './session-artifacts';
+import {
+  destinationTunnelDialOptions,
+  startDestinationTcpTunnel,
+  type DestinationTcpTunnel,
+  type DestinationTunnelStartOptions,
+} from '../destination-tunnel-dialer';
+import {
+  getDestinationTunnelStatus,
+  stopDestinationTunnel,
+  type DestinationTunnelStatus,
+} from '../internal/destination-tunnel-management';
+import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
 
 export type ChromeCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: ChromeInstance }
@@ -44,6 +56,15 @@ export type ChromeRecordingDestination = DesktopRecordingDestination;
 
 /** One entry of {@link ChromeClient.listFiles}. */
 export type ChromeFileEntry = DesktopFileEntry;
+
+/**
+ * Options of {@link ChromeClient.startTunnel}. The browser's tunnel carries its traffic untouched,
+ * so it takes no inspection options.
+ */
+export type ChromeTunnelOptions = Omit<
+  DestinationTunnelStartOptions,
+  'inspection' | 'onInspectionEvent' | 'onInspectionError'
+>;
 
 /**
  * The folder the browser shares with the client's file methods. Relative paths start here, and
@@ -140,6 +161,21 @@ export interface ChromeClient {
 
   /** Delete a file, or a folder with everything in it. `uploads` and `downloads` stay. */
   deleteFile(path: string): Promise<void>;
+
+  /**
+   * Let the browser reach destinations on this machine through a destination tunnel.
+   * `localhost:port` selectors are reached at that address in the browser; domain and `IPv4:port`
+   * selectors are dialed from this machine when the browser requests them. One tunnel serves an
+   * instance at a time, and an instance on a proxy takes none. Connections the browser opened
+   * before the tunnel started keep their route until they close.
+   */
+  startTunnel(options: ChromeTunnelOptions): Promise<DestinationTcpTunnel>;
+
+  /** The instance's tunnel, if one is active. */
+  getTunnelStatus(): Promise<DestinationTunnelStatus>;
+
+  /** Stop the tunnel with this ID; another tunnel that replaced it keeps running. */
+  stopTunnel(tunnelId: string): Promise<void>;
 }
 
 declare module './chrome-instances' {
@@ -185,6 +221,22 @@ class ChromeInstancesHelpers extends ChromeInstances {
         return openChromeUrl({ apiUrl, token }, url, options);
       },
       ...desktopFilesApi({ apiUrl, token, guestPath: nodePath.posix, home: chromeFilesFolder }),
+      startTunnel(tunnelOptions) {
+        return startDestinationTcpTunnel(
+          deriveDestinationTunnelURL(apiUrl),
+          token,
+          destinationTunnelDialOptions(
+            { ...tunnelOptions, inspection: { enabled: false } },
+            params.logLevel ?? 'info',
+          ),
+        );
+      },
+      getTunnelStatus() {
+        return getDestinationTunnelStatus(apiUrl, token);
+      },
+      async stopTunnel(tunnelId) {
+        await stopDestinationTunnel(apiUrl, token, tunnelId);
+      },
     };
   }
 }
