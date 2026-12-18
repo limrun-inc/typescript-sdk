@@ -1,9 +1,12 @@
+import nodePath from 'path';
 import { WebSocket } from 'ws';
 
 import { nodeProxyTransport } from '../internal/proxy-transport';
 import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { type LogLevel } from './daemon-client-shared';
 import { connectDesktopClient, type DesktopPoint } from './desktop-client-shared';
+import { desktopFilesApi, type DesktopFileEntry } from './desktop-guest-api';
+import { type PullResult } from '../internal/file-transfer';
 import {
   desktopRecording,
   type DesktopRecordingDestination,
@@ -39,6 +42,15 @@ export type ChromeRecordingOptions = Pick<DesktopRecordingOptions, 'recordingId'
 /** Where a stopped recording goes, besides the instance's own download URL. */
 export type ChromeRecordingDestination = DesktopRecordingDestination;
 
+/** One entry of {@link ChromeClient.listFiles}. */
+export type ChromeFileEntry = DesktopFileEntry;
+
+/**
+ * The folder the browser shares with the client's file methods. Relative paths start here, and
+ * absolute ones must lie inside it.
+ */
+export const chromeFilesFolder = '/var/lib/limchrome/files';
+
 /** Options of {@link ChromeClient.openUrl}. */
 export interface ChromeOpenUrlOptions {
   /** How long to wait for the browser to take the URL. Defaults to 30 seconds. */
@@ -47,7 +59,8 @@ export interface ChromeOpenUrlOptions {
 
 /**
  * ChromeClient drives the screen of a running Chrome instance with the mouse and keyboard, records
- * it, and opens URLs in the browser's tab. Scripts that need more of the browser connect a Chrome
+ * it, opens URLs in the browser's tab, and moves files in and out of the folder the browser
+ * shares. Scripts that need more of the browser connect a Chrome
  * DevTools Protocol client to `<apiUrl>/cdp` instead.
  *
  * Screen commands go over the instance's signaling WebSocket, as on macOS and Windows, which the
@@ -105,6 +118,28 @@ export interface ChromeClient {
 
   /** Open a URL in the browser's first tab, as {@link openChromeUrl} does. */
   openUrl(url: string, options?: ChromeOpenUrlOptions): Promise<void>;
+
+  /**
+   * Upload a local file to the browser's folder, {@link chromeFilesFolder}, such as
+   * `uploads/report.pdf`. Parent folders are created and a file already there is replaced. Resolves
+   * with the absolute path, which a page's file input takes through DevTools'
+   * `DOM.setFileInputFiles`. Playwright's `setInputFiles` needs no upload for files under 50 MB.
+   */
+  pushFile(localPath: string, remotePath: string): Promise<string>;
+
+  /**
+   * Download a file or folder from the browser's folder to `localPath`; a folder is unpacked there,
+   * merging with what is already there. When `localPath` is an existing folder, the file or folder
+   * lands inside it under the remote's name. Defaults to the remote's name in the current
+   * directory. The browser saves its downloads in `downloads`.
+   */
+  pull(remotePath: string, localPath?: string): Promise<PullResult>;
+
+  /** List a folder inside the browser's folder, the folder itself when `path` is omitted. */
+  listFiles(path?: string): Promise<ChromeFileEntry[]>;
+
+  /** Delete a file, or a folder with everything in it. `uploads` and `downloads` stay. */
+  deleteFile(path: string): Promise<void>;
 }
 
 declare module './chrome-instances' {
@@ -149,6 +184,7 @@ class ChromeInstancesHelpers extends ChromeInstances {
       openUrl(url, options) {
         return openChromeUrl({ apiUrl, token }, url, options);
       },
+      ...desktopFilesApi({ apiUrl, token, guestPath: nodePath.posix, home: chromeFilesFolder }),
     };
   }
 }
