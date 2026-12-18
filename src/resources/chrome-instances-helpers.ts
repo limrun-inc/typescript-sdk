@@ -170,7 +170,9 @@ export async function openChromeUrl(
   if (!url) throw new Error('url must not be empty');
   const { token } = instance;
   const timeoutMs = options?.timeoutMs ?? openUrlTimeoutMs;
-  const cdpUrl = `${instance.apiUrl.replace(/^http/, 'ws').replace(/\/+$/, '')}/cdp`;
+  let base = instance.apiUrl;
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  const cdpUrl = `${base.replace(/^http/, 'ws')}/cdp`;
   const agent = nodeProxyTransport.getWebSocketAgent(cdpUrl);
   const ws = new WebSocket(cdpUrl, {
     headers: { Authorization: `Bearer ${token}` },
