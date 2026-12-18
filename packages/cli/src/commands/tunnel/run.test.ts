@@ -40,8 +40,8 @@ describe('tunnel run flags', () => {
       verbose: false,
       inspect: true,
       persist: false,
-      'reset-inactivity-timeout': true,
     });
+    expect(flags['reset-inactivity-timeout']).toBeUndefined();
     expect(flags.name).toBeUndefined();
     expect(flags.selector).toBeUndefined();
     expect(TunnelRun.flags).not.toHaveProperty('har');
@@ -90,7 +90,6 @@ describe('tunnel run command', () => {
           persist: true,
           ttl: 3600,
           'har-body-limit': 1024,
-          'reset-inactivity-timeout': true,
           ...flags,
         },
       }),
@@ -151,11 +150,13 @@ describe('tunnel run command', () => {
 
   test('passes --[no-]reset-inactivity-timeout to the connector', async () => {
     await setup({ token: tunnelToken }).command.run();
-    expect(options()).toMatchObject({ resetsInactivityTimeout: true });
+    expect(options().resetsInactivityTimeout).toBeUndefined();
 
-    jest.clearAllMocks();
-    await setup({ token: tunnelToken, 'reset-inactivity-timeout': false }).command.run();
-    expect(options()).toMatchObject({ resetsInactivityTimeout: false });
+    for (const value of [true, false]) {
+      jest.clearAllMocks();
+      await setup({ token: tunnelToken, 'reset-inactivity-timeout': value }).command.run();
+      expect(options()).toMatchObject({ resetsInactivityTimeout: value });
+    }
   });
 
   test("creates a quick tunnel for --name with --selector and runs it with the tunnel's token", async () => {

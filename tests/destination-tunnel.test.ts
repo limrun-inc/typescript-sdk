@@ -71,9 +71,9 @@ describe('destination tunnel wire contract', () => {
   test('pins the canonical limrun protocol source', () => {
     expect(upstream).toEqual({
       repository: 'limrun-inc/limrun',
-      commit: '925d3d37abec2829e2cc221779a36d27c7c43eb7',
+      commit: 'a1202948325618842809e3db89d8fd872424efd2',
       path: 'design/destination-tunnel/v1',
-      messagesSha256: 'b9273bab71ac41d22cf154a56f2c6c2742198a621647ad15dbb0c84da9d30c38',
+      messagesSha256: 'fbd8d74c2ca3a7f3abf48753cb66d29aca0a459c9d70b91e3896073ec232d229',
       binarySha256: 'e6da913a0ff85a3402f09de6cbbb18d4f9b2e76007ca48b85f4d35b66810da7d',
     });
     // The SDK fixture extends the shared vectors with TypeScript-specific
