@@ -7,6 +7,8 @@ import { openInBrowser } from '../../lib/browser';
 import { chromeCdpUrl } from '../../lib/chrome-cdp';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
+import { desktopSnapshotPermissions } from '../../lib/desktop-snapshot';
+import { parseSnapshotConfig } from '../../lib/cache';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 
@@ -27,6 +29,7 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
     '<%= config.bin %> chrome create --screen 1920x1080 --locale de-DE --timezone Europe/Berlin',
     '<%= config.bin %> chrome create --install-extension ./my-extension.zip',
+    '<%= config.bin %> chrome create --snapshot-key logged-in',
   ];
 
   static flags = {
@@ -64,7 +67,8 @@ export default class ChromeCreate extends BaseCommand {
       description: 'Screen size in pixels as WIDTHxHEIGHT, both even and from 320 to 3840. Default: 1280x800',
     }),
     locale: Flags.string({
-      description: 'Language tag the browser uses for its interface and asks pages for, such as de-DE. Default: en-US',
+      description:
+        'Language tag the browser uses for its interface and asks pages for, such as de-DE. Default: en-US',
     }),
     timezone: Flags.string({
       description: 'IANA time zone the browser and its pages run in, such as Europe/Berlin. Default: UTC',
@@ -82,6 +86,17 @@ export default class ChromeCreate extends BaseCommand {
     'install-extension-url': Flags.string({
       description: 'Download URL of a zipped extension to load. Repeat for multiple URLs.',
       multiple: true,
+    }),
+    'snapshot-key': Flags.string({
+      description:
+        'Asset name the browser profile is saved under when the instance terminates, and restored from before it ' +
+        'is ready when --snapshot-restore-keys is omitted. The profile keeps cookies, site storage, saved logins ' +
+        'and preferences. The instance gets the asset permissions it needs.',
+    }),
+    'snapshot-restore-keys': Flags.string({
+      description:
+        'Comma-separated profile asset names to restore from, tried in this order: exact name first, then the ' +
+        'newest name starting with it. A profile saved by a later Chromium is skipped for the next key.',
     }),
     'reuse-if-exists': Flags.boolean({
       description:
@@ -102,6 +117,15 @@ export default class ChromeCreate extends BaseCommand {
         this.error(`--screen ${flags.screen} is not WIDTHxHEIGHT, such as 1920x1080`);
       }
       screen = { width: Number(match[1]), height: Number(match[2]) };
+    }
+    // A profile is an asset: the instance's role grants it, and the instance restores it before it is
+    // ready and saves it when it terminates.
+    const snapshot = parseSnapshotConfig({
+      'snapshot-key': flags['snapshot-key'],
+      'snapshot-restore-keys': flags['snapshot-restore-keys'],
+    });
+    if (snapshot && flags['reuse-if-exists']) {
+      this.info('A reused instance keeps the profile and permissions it was created with.');
     }
     for (const file of flags['install-extension'] ?? []) {
       if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
@@ -134,7 +158,12 @@ export default class ChromeCreate extends BaseCommand {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
-          role: { permissions: delegatedPermissionsFromFlags(flags) ?? [] },
+          role: {
+            permissions: [
+              ...(delegatedPermissionsFromFlags(flags) ?? []),
+              ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
+            ],
+          },
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
@@ -142,6 +171,12 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.locale && { locale: flags.locale }),
           ...(flags.timezone && { timezone: flags.timezone }),
           ...(initialAssets.length > 0 && { initialAssets }),
+          ...(snapshot && {
+            snapshot: {
+              ...(snapshot.key && { key: snapshot.key }),
+              ...(snapshot.restoreKeys && { restoreKeys: snapshot.restoreKeys }),
+            },
+          }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };

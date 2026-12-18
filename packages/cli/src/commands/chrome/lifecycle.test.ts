@@ -155,6 +155,33 @@ describe('chrome create', () => {
     ]);
   });
 
+  test('a profile key restores and saves the profile, and the role lets the instance do both', async () => {
+    const { command, calls } = setup(ChromeCreate, [
+      '--snapshot-key',
+      'logged-in',
+      '--snapshot-restore-keys',
+      'logged-in,team-base',
+      '--permission',
+      'asset:name/fixtures/*:read',
+    ]);
+    await command.run();
+    expect(calls[0]?.body).toEqual({
+      spec: {
+        role: {
+          permissions: [
+            'asset:name/fixtures/*:read',
+            'asset:name/logged-in*:read',
+            'asset:name/team-base*:read',
+            'asset:name/logged-in:create',
+            'asset:name/logged-in:upload',
+            'asset:name/logged-in:update',
+          ],
+        },
+        snapshot: { key: 'logged-in', restoreKeys: ['logged-in', 'team-base'] },
+      },
+    });
+  });
+
   test('--json returns the instance with its Console and CDP URLs, without opening the console', async () => {
     const { command, json, output } = setup(ChromeCreate, ['--json']);
     await command.run();

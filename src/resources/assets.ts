@@ -66,7 +66,7 @@ export class Assets extends APIResource {
 export interface Asset {
   id: string;
 
-  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot' | 'ChromeSnapshot';
 
   name: string;
 
@@ -141,7 +141,7 @@ export type AssetListResponse = Array<Asset>;
 export interface AssetGetOrCreateResponse {
   id: string;
 
-  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
+  kind: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot' | 'ChromeSnapshot';
 
   name: string;
 
@@ -184,7 +184,7 @@ export interface AssetListParams {
   /**
    * Filters assets by kind.
    */
-  kindFilter?: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
+  kindFilter?: 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot' | 'ChromeSnapshot';
 
   /**
    * Maximum number of items to be returned. The default is 50.
@@ -269,7 +269,7 @@ export interface AssetGetOrCreateParams {
   deeplink?: string;
 }
 
-export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot';
+export type AssetKind = 'App' | 'Keychain' | 'MacOSSnapshot' | 'WindowsSnapshot' | 'ChromeSnapshot';
 
 export type AssetPlatform = 'ios' | 'android' | 'xcode' | 'macos';
 
