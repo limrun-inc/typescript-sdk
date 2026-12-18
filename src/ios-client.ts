@@ -612,6 +612,8 @@ export type StoreKitDiscoverOptions = {
    * server-side to [1, 300]. Default 120.
    */
   timeoutSeconds?: number;
+  /** Stops waiting when it fires; the call then rejects with the signal's reason. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -1763,6 +1765,9 @@ export type InstanceClient = {
    *
    * // Disconnect from the instance when the command finishes
    * const execution2 = client.simctl(['status'], { disconnectOnExit: true });
+   *
+   * // Stop a command that streams until stopped
+   * const execution3 = client.simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 5000 });
    * ```
    */
   simctl: (args: string[], opts?: SimctlOptions) => SimctlExecution;
@@ -2029,6 +2034,16 @@ export type SimctlOptions = {
   disconnectOnExit?: boolean;
   /** Data written to the command's standard input, which is then closed */
   stdin?: string | Buffer;
+  /**
+   * Stops the command after this many milliseconds. The execution then ends with an
+   * `error` event whose error is a `TimeoutError`, so `wait()` rejects.
+   */
+  timeoutMs?: number;
+  /**
+   * Stops the command when it fires. The execution then ends with an `error` event
+   * carrying the signal's reason, so `wait()` rejects.
+   */
+  signal?: AbortSignal;
 };
 
 // Simctl uses streaming, so it's handled separately
@@ -2176,9 +2191,11 @@ export class SimctlExecution extends EventEmitter {
   private stdoutLineBuffer = '';
   private stderrLineBuffer = '';
   private exitCodeValue: number | null = null;
+  private failure: Error | null = null;
   private completed = false;
   private waitPromise: Promise<{ code: number; stdout: string; stderr: string }> | null = null;
   private stopCallback: (() => void) | null = null;
+  private disarmCallback: (() => void) | null = null;
   private encoding: BufferEncoding;
 
   public get isRunning(): boolean {
@@ -2229,6 +2246,10 @@ export class SimctlExecution extends EventEmitter {
     }
 
     this.waitPromise = new Promise((resolve, reject) => {
+      if (this.failure) {
+        reject(this.failure);
+        return;
+      }
       if (this.completed) {
         resolve({
           code: this.exitCodeValue!,
@@ -2255,13 +2276,30 @@ export class SimctlExecution extends EventEmitter {
   }
 
   /**
-   * Stop the running simctl command (if supported by server).
-   * This cleans up the execution tracking.
+   * Stop the running command on the simulator. The execution then ends with an `exit` event,
+   * and `wait()` resolves with the exit code of the stopped command. Its timeout and signal no
+   * longer apply.
    */
   stop(): void {
+    this.disarm();
     if (this.stopCallback) {
       this.stopCallback();
     }
+  }
+
+  /** @internal - Runs once, when the execution is stopped, exits or fails */
+  _onDisarm(callback: () => void): void {
+    this.disarmCallback = callback;
+  }
+
+  private disarm(): void {
+    this.disarmCallback?.();
+    this.disarmCallback = null;
+  }
+
+  private markEnded(): void {
+    this.completed = true;
+    this.disarm();
   }
 
   /** @internal - Handle stdout data from server */
@@ -2300,6 +2338,8 @@ export class SimctlExecution extends EventEmitter {
 
   /** @internal - Handle exit code from server */
   _handleExit(code: number): void {
+    if (this.completed) return;
+
     // Emit any remaining partial lines before exit
     if (this.stdoutLineBuffer) {
       this.emit('line-stdout', this.stdoutLineBuffer);
@@ -2311,13 +2351,16 @@ export class SimctlExecution extends EventEmitter {
     }
 
     this.exitCodeValue = code;
-    this.completed = true;
+    this.markEnded();
     this.emit('exit', code);
   }
 
   /** @internal - Handle errors from server or connection */
   _handleError(error: Error): void {
-    this.completed = true;
+    // An execution ends once: a late send failure after a stop must not emit a second error.
+    if (this.completed) return;
+    this.failure = error;
+    this.markEnded();
     this.emit('error', error);
   }
 }
@@ -3647,6 +3690,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       execution: E,
       request: SimctlRequest | LldbRequest,
       disconnectOnExit: boolean | undefined,
+      signal?: AbortSignal,
     ): E => {
       simctlExecutions.set(id, execution);
 
@@ -3660,6 +3704,26 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           logger.debug(`Execution ${id} errored, disconnecting due to disconnectOnExit`);
           disconnect();
         });
+      }
+
+      if (signal?.aborted) {
+        // Defer the error to the next tick so the caller can attach listeners.
+        process.nextTick(() => {
+          simctlExecutions.delete(id);
+          execution._handleError(signal.reason);
+        });
+        return execution;
+      }
+      if (signal) {
+        // Ends the command on the simulator too, then fails the execution at once
+        // instead of waiting for the simulator to report the exit.
+        const onAbort = () => {
+          transport.send({ type: 'simctlTerminate', id });
+          simctlExecutions.delete(id);
+          execution._handleError(signal.reason);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        execution._onDisarm(() => signal.removeEventListener('abort', onAbort));
       }
 
       // Send request asynchronously
@@ -3685,14 +3749,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return execution;
     };
 
-    /** Forgets a stopped command, and disconnects when its caller asked for that. */
-    const stopExecution = (id: string, disconnectOnExit: boolean | undefined) => () => {
-      simctlExecutions.delete(id);
-      if (disconnectOnExit) {
-        logger.debug(`Execution ${id} cancelled, disconnecting due to disconnectOnExit`);
-        disconnect();
+    /**
+     * Asks the instance to end a streamed command. The command stays tracked: the instance answers
+     * with its exit, which is what ends `wait()`.
+     */
+    const stopExecution = (id: string, execution: SimctlExecution): void => {
+      if (!execution.isRunning) return;
+      if (!transport.send({ type: 'simctlTerminate', id })) {
+        // Without a connection the instance has already ended the command and cannot say so.
+        simctlExecutions.delete(id);
+        execution._handleExit(143);
       }
-      logger.debug(`Execution ${id} cancelled`);
     };
 
     const simctl = (args: string[], opts: SimctlOptions = {}): SimctlExecution => {
@@ -3704,11 +3771,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         args,
         ...(opts.stdin !== undefined && { stdin: Buffer.from(opts.stdin).toString('base64') }),
       };
+      const signals = [
+        opts.signal,
+        opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
+      ].filter((s) => s !== undefined);
+      const execution: SimctlExecution = new SimctlExecution(() => stopExecution(id, execution));
       return startExecution(
         id,
-        new SimctlExecution(stopExecution(id, opts.disconnectOnExit)),
+        execution,
         request,
         opts.disconnectOnExit,
+        signals.length > 0 ? AbortSignal.any(signals) : undefined,
       );
     };
 
@@ -3723,16 +3796,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           ...(close && { close }),
         });
       };
-      const execution: LldbExecution = new LldbExecution(() => {
-        // The session stays tracked: the instance answers with the exit of LLDB, which is what
-        // ends `wait()`. A session dropped without `end` would otherwise keep the app stopped.
-        if (!execution.isRunning) return;
-        if (!transport.send({ type: 'simctlTerminate', id })) {
-          // Without a connection the instance has already ended the session and cannot say so.
-          simctlExecutions.delete(id);
-          execution._handleExit(143);
-        }
-      }, sendInput);
+      // A session dropped without `end` would otherwise keep the app stopped.
+      const execution: LldbExecution = new LldbExecution(() => stopExecution(id, execution), sendInput);
       const request: LldbRequest = {
         type: 'lldb',
         id,
@@ -3920,38 +3985,34 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const url = `${options.apiUrl}/payments/storeKitConfigs/${encodeURIComponent(bundleId)}/discover`;
       // Give the client 10 extra seconds beyond the server's own deadline
       // so we never abort before the server returns its 408.
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), (timeoutSeconds + 10) * 1000);
-      try {
-        const response = await nodeProxyTransport.fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
-          },
-          body: JSON.stringify({ timeoutSeconds }),
-          signal: controller.signal,
-        } as any);
-        if (!response.ok) {
-          const errorBody = await response.text();
-          throw new Error(`discoverStoreKitConfig failed: ${response.status} ${errorBody}`);
-        }
-        const result = (await response.json()) as {
-          ok: boolean;
-          itemsFound: number;
-          productsCount: number;
-          subscriptionsCount: number;
-          subscriptionGroupsCount: number;
-        };
-        return {
-          itemsFound: result.itemsFound,
-          productsCount: result.productsCount,
-          subscriptionsCount: result.subscriptionsCount,
-          subscriptionGroupsCount: result.subscriptionGroupsCount,
-        };
-      } finally {
-        clearTimeout(timer);
+      const timeout = AbortSignal.timeout((timeoutSeconds + 10) * 1000);
+      const signal = discoverOptions?.signal ? AbortSignal.any([timeout, discoverOptions.signal]) : timeout;
+      const response = await nodeProxyTransport.fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${options.token}`,
+        },
+        body: JSON.stringify({ timeoutSeconds }),
+        signal,
+      } as any);
+      if (!response.ok) {
+        const errorBody = await response.text();
+        throw new Error(`discoverStoreKitConfig failed: ${response.status} ${errorBody}`);
       }
+      const result = (await response.json()) as {
+        ok: boolean;
+        itemsFound: number;
+        productsCount: number;
+        subscriptionsCount: number;
+        subscriptionGroupsCount: number;
+      };
+      return {
+        itemsFound: result.itemsFound,
+        productsCount: result.productsCount,
+        subscriptionsCount: result.subscriptionsCount,
+        subscriptionGroupsCount: result.subscriptionGroupsCount,
+      };
     };
 
     const softReset = async (bundleId: string, resetOptions?: SoftResetOptions): Promise<SoftResetResult> => {
