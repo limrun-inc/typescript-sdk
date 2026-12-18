@@ -33,7 +33,7 @@ describe('login-required errors', () => {
 });
 
 describe('CLI browser authentication telemetry', () => {
-  it('carries the anonymous ID and records completion with the organization', async () => {
+  it('carries the anonymous ID and records the user who approved the login', async () => {
     const fetcher = jest
       .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
       .mockResolvedValueOnce(
@@ -50,12 +50,14 @@ describe('CLI browser authentication telemetry', () => {
         jsonResponse(200, {
           apiKey: 'lim_api_key',
           organizationId: 'org_123',
+          userTid: 'user_123',
         }),
       );
     const telemetry = jest
       .fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>()
       .mockResolvedValue(true);
     const configWriter = jest.fn();
+    const telemetryUserWriter = jest.fn();
 
     await loginWithOptions({
       apiEndpoint: 'https://api.example.test',
@@ -66,6 +68,7 @@ describe('CLI browser authentication telemetry', () => {
       fetcher,
       telemetry,
       configWriter,
+      telemetryUserWriter,
       opener: jest.fn(),
       log: jest.fn(),
     });
@@ -77,6 +80,7 @@ describe('CLI browser authentication telemetry', () => {
       anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
     });
     expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_api_key' });
+    expect(telemetryUserWriter).toHaveBeenCalledWith('user_123');
     expect(telemetry).toHaveBeenNthCalledWith(1, 'cli_auth_started', {
       auth_method: 'browser',
     });

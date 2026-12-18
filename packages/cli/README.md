@@ -2019,7 +2019,10 @@ API keys, tokens, or raw error messages.
 
 Before login, events use a random installation ID stored in
 `~/.lim/telemetry.json`. Login links that ID to the authenticated account so the
-journey remains continuous. Set `LIM_DISABLE_TELEMETRY=1` to disable collection.
+journey remains continuous, and later events use the account's user ID.
+`lim logout` and `lim set-api-key` forget both, so the next events start from a
+new installation ID. Set `LIM_DISABLE_TELEMETRY=1` to disable collection; a login
+then still records its user ID in that file, and nothing is sent.
 
 ---
 
