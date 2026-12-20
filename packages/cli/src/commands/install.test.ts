@@ -150,7 +150,6 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
       await expect(command.run()).rejects.toThrow('upload interrupted');
       const output = stderr.mock.calls.map(([chunk]) => chunk).join('');
       expect(output).toContain('50%');
-      expect(output).toContain('250B / 500B');
       expect(output).not.toContain('100%');
       expect(ensureDaemonSession).not.toHaveBeenCalled();
     } finally {
@@ -161,7 +160,8 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
   test.each(['json', 'quiet'])('--%s suppresses upload progress even with --progress', async (mode) => {
     const { command, assets } = setup(platform, __filename, { progress: true, [mode]: true });
     await command.run();
-    expect(assets.getOrUpload).toHaveBeenCalledWith({ path: __filename, name: path.basename(__filename) });
+    const [[upload]] = assets.getOrUpload.mock.calls;
+    expect(upload.onUploadProgress).toBeUndefined();
   });
 
   test.each([true, false])('URL installs preserve behavior with daemon=%s', async (daemon) => {

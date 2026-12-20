@@ -3,7 +3,7 @@ import { formatBytes } from './bytes';
 
 /**
  * Byte-transfer progress reporting on stderr, shared by commands that move
- * files (asset push/pull, sync basis download). On a TTY it renders a live
+ * files (install, asset push/pull, sync basis download). On a TTY it renders a live
  * progress bar; on non-interactive output (CI, pipes) it prints at most four
  * milestone lines (25/50/75/100%) so logs stay short. Everything is a no-op
  * when the owning command is in --json/--quiet mode, so callers don't need to
@@ -37,9 +37,10 @@ export class ByteProgressBar {
     }
     if (!this.bar) {
       this.bar = new SingleBar({
-        format: `${this.label} [{bar}] {percentage}% | {transferred} / {size}`,
+        format: `${this.label} {percentage}% [{bar}] | {transferred} / {size}`,
         stream: process.stderr,
-        hideCursor: true,
+        // Ctrl-C can exit before stop() runs. Leave cursor visibility and wrapping alone.
+        linewrap: true,
         barCompleteChar: '\u2588',
         barIncompleteChar: '\u2591',
       });
