@@ -4,6 +4,7 @@ import os from 'os';
 import { execFileSync } from 'child_process';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { uploadAsset, uploadProgressFlag } from '../../lib/asset-upload';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
@@ -19,7 +20,7 @@ export default class IosInstall extends BaseCommand {
 
   static examples = [
     '<%= config.bin %> ios install --asset-name releases/app.zip',
-    '<%= config.bin %> ios install ./MyApp.ipa',
+    '<%= config.bin %> ios install ./MyApp.ipa --progress',
     '<%= config.bin %> ios install https://example.com/MyApp.ipa --json',
     '<%= config.bin %> ios install ./MyApp.ipa --id <instance-ID>',
     '<%= config.bin %> ios install ./MyApp.ipa --launch-mode RelaunchIfRunning',
@@ -50,6 +51,7 @@ export default class IosInstall extends BaseCommand {
       description: 'Launch behavior after installation. Omit to install without launching.',
       options: ['ForegroundIfRunning', 'RelaunchIfRunning'],
     }),
+    progress: uploadProgressFlag,
     'asset-ttl': Flags.string({
       description:
         'When uploading a local file, set its asset time-to-live as a Go duration (e.g. "24h", min 1m). Defaults to no expiry.',
@@ -95,11 +97,11 @@ export default class IosInstall extends BaseCommand {
         }
         try {
           this.info(`Uploading ${name}...`);
-          const asset = await this.client.assets.getOrUpload({
-            path: uploadPath,
-            name,
-            ttl: flags['asset-ttl'],
-          });
+          const asset = await uploadAsset(
+            this.client,
+            { path: uploadPath, name, ttl: flags['asset-ttl'] },
+            flags.progress && !this.shouldSuppressInfo() ? 'Uploading' : undefined,
+          );
           assetName = asset.name;
           assetId = asset.id;
         } finally {

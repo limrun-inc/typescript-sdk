@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { APIError } from '@limrun/api';
+import Limrun, { APIError } from '@limrun/api';
 import IosInstall from './ios/install';
 import AndroidInstall from './android/install';
 import {
@@ -51,7 +51,7 @@ function setup(
   });
   const get = jest.fn(() => ({ withResponse: live }));
   const assets = {
-    getOrUpload: jest.fn(async ({ name }: { name: string }) => ({
+    getOrUpload: jest.fn(async ({ name }: Limrun.AssetGetOrUploadParams) => ({
       name,
       id: 'asset_test',
       signedDownloadUrl: 'https://storage.example/app',
@@ -61,7 +61,6 @@ function setup(
   };
   const command = Object.assign(Object.create((platform === 'ios' ? IosInstall : AndroidInstall).prototype), {
     parse: async () => ({ args: { path_or_url: source }, flags }),
-    setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     resolveIosInstance: () => target,
     resolveAndroidInstance: () => target,
@@ -138,6 +137,31 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('reports partial uploads on stderr and stops before install on failure', async () => {
+    const { command, assets } = setup(platform, __filename, { progress: true });
+    assets.getOrUpload.mockImplementationOnce(async ({ onUploadProgress }) => {
+      onUploadProgress?.(250, 500);
+      throw new Error('upload interrupted');
+    });
+    const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      await expect(command.run()).rejects.toThrow('upload interrupted');
+      const output = stderr.mock.calls.map(([chunk]) => chunk).join('');
+      expect(output).toContain('50%');
+      expect(output).toContain('250B / 500B');
+      expect(output).not.toContain('100%');
+      expect(ensureDaemonSession).not.toHaveBeenCalled();
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  test.each(['json', 'quiet'])('--%s suppresses upload progress even with --progress', async (mode) => {
+    const { command, assets } = setup(platform, __filename, { progress: true, [mode]: true });
+    await command.run();
+    expect(assets.getOrUpload).toHaveBeenCalledWith({ path: __filename, name: path.basename(__filename) });
   });
 
   test.each([true, false])('URL installs preserve behavior with daemon=%s', async (daemon) => {

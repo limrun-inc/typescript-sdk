@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { uploadAsset, uploadProgressFlag } from '../../lib/asset-upload';
 import {
   getAndroidInstanceClient,
   ensureDaemonSession,
@@ -17,7 +18,7 @@ export default class AndroidInstall extends BaseCommand {
 
   static examples = [
     '<%= config.bin %> android install --asset-name releases/app.apk',
-    '<%= config.bin %> android install ./app.apk',
+    '<%= config.bin %> android install ./app.apk --progress',
     '<%= config.bin %> android install https://example.com/app.apk --id <instance-ID>',
   ];
 
@@ -38,6 +39,7 @@ export default class AndroidInstall extends BaseCommand {
       description:
         'Android instance ID to install the app on. Defaults to the last created Android instance.',
     }),
+    progress: uploadProgressFlag,
     'asset-ttl': Flags.string({
       description:
         'When uploading a local file, set its asset time-to-live as a Go duration (e.g. "24h", min 1m). Defaults to no expiry.',
@@ -71,7 +73,11 @@ export default class AndroidInstall extends BaseCommand {
         }
         const name = path.basename(filePath);
         this.info(`Uploading ${name}...`);
-        const asset = await this.client.assets.getOrUpload({ path: filePath, name, ttl: flags['asset-ttl'] });
+        const asset = await uploadAsset(
+          this.client,
+          { path: filePath, name, ttl: flags['asset-ttl'] },
+          flags.progress && !this.shouldSuppressInfo() ? 'Uploading' : undefined,
+        );
         assetName = asset.name;
         assetId = asset.id;
       }
