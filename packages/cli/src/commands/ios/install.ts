@@ -96,7 +96,7 @@ export default class IosInstall extends BaseCommand {
           execFileSync('tar', ['-czf', uploadPath, '-C', path.dirname(filePath), name]);
         }
         try {
-          if (!flags.progress) this.info(`Uploading ${name}...`);
+          this.info(`${flags.progress ? 'Preparing' : 'Uploading'} ${name}...`);
           const asset = await uploadAsset(
             this.client,
             { path: uploadPath, name, ttl: flags['asset-ttl'] },

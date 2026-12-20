@@ -142,6 +142,7 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
   test('reports partial uploads on stderr and stops before install on failure', async () => {
     const { command, assets } = setup(platform, __filename, { progress: true });
     assets.getOrUpload.mockImplementationOnce(async ({ onUploadProgress }) => {
+      expect(command.info).toHaveBeenCalledWith(expect.stringContaining(path.basename(__filename)));
       onUploadProgress?.(250, 500);
       throw new Error('upload interrupted');
     });

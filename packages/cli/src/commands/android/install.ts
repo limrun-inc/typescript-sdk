@@ -72,7 +72,7 @@ export default class AndroidInstall extends BaseCommand {
           this.error(`File not found: ${filePath}`);
         }
         const name = path.basename(filePath);
-        if (!flags.progress) this.info(`Uploading ${name}...`);
+        this.info(`${flags.progress ? 'Preparing' : 'Uploading'} ${name}...`);
         const asset = await uploadAsset(
           this.client,
           { path: filePath, name, ttl: flags['asset-ttl'] },
