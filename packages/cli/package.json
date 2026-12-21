@@ -1,6 +1,6 @@
 {
   "name": "lim",
-  "version": "0.84.0",
+  "version": "0.85.0",
   "description": "Use remote XCode, Gradle, iOS Simulator, Android Emulator and more to build and test apps from Linux, Windows or macOS.",
   "bin": {
     "lim": "./bin/run.js",
@@ -27,7 +27,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
-    "@limrun/api": "0.102.0",
+    "@limrun/api": "0.103.0",
     "@limrun/apple-auth": "^0.6.2",
     "@limrun/play-auth": "^0.4.0",
     "@oclif/core": "^4",
@@ -112,7 +112,7 @@
         "description": "List, inspect and delete Windows disk snapshots: list, get, delete"
       },
       "chrome": {
-        "description": "Create and manage remote Chrome browsers that scripts drive over the Chrome DevTools Protocol: create, list, get, delete"
+        "description": "Create, drive and record remote Chrome browsers, which scripts can also drive over the Chrome DevTools Protocol: create, list, get, delete, set-instance, open-url, screenshot, record, recordings, tap, type, press-key, scroll, drag (swipe)"
       },
       "ios": {
         "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"

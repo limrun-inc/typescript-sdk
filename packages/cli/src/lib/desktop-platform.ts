@@ -3,14 +3,21 @@ import { Flags } from '@oclif/core';
 /** The virtual machine platforms whose commands share an implementation. */
 export type DesktopPlatform = 'macos' | 'windows';
 
-/** How messages name each desktop platform. */
-export const desktopLabels = { macos: 'macOS', windows: 'Windows' } as const satisfies Record<
-  DesktopPlatform,
-  string
->;
+/**
+ * The platforms whose screen recording commands share an implementation: the virtual machines and
+ * Chrome, whose daemon speaks their protocol. Chrome has no guest to run commands or move files in.
+ */
+export type ScreenPlatform = DesktopPlatform | 'chrome';
 
-/** The --id flag of a desktop platform's commands. */
-export function desktopIdFlag(platform: DesktopPlatform) {
+/** How messages name each platform. */
+export const desktopLabels = {
+  macos: 'macOS',
+  windows: 'Windows',
+  chrome: 'Chrome',
+} as const satisfies Record<ScreenPlatform, string>;
+
+/** The --id flag of a platform's commands. */
+export function desktopIdFlag(platform: ScreenPlatform) {
   const label = desktopLabels[platform];
   return Flags.string({
     description: `${label} instance ID. Defaults to the last created ${label} instance.`,

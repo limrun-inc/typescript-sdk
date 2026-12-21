@@ -344,7 +344,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
 - [Windows](#windows): Create, manage and drive Windows virtual machines
-- [Chrome](#chrome): Create and manage Chrome browsers that scripts drive over the Chrome DevTools Protocol
+- [Chrome](#chrome): Create, drive and record Chrome browsers, which scripts can also drive over the Chrome DevTools Protocol
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -1555,7 +1555,32 @@ lim chrome get [ID]      # Show an instance and its CDP URL
 lim chrome delete [ID]   # Delete an instance and discard its browser
 ```
 
-`get` and `delete` default to the last Chrome instance created in the current workspace.
+`get`, `delete` and the commands below default to the last Chrome instance created in the current workspace.
+To hand one browser to an agent without an API key, pin it with
+`lim chrome set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_CHROME_INSTANCE_URL` and `LIM_CHROME_INSTANCE_TOKEN`.
+
+Open a page and drive the screen. Coordinates are pixels of `lim chrome screenshot`, from the top-left corner:
+
+```bash
+lim chrome open-url https://example.com   # Loads it in the browser's tab
+lim chrome screenshot screen.jpg
+lim chrome tap 640 360                    # Click (--right for a context menu)
+lim chrome type "hello" --enter
+lim chrome press-key l --modifier control
+lim chrome scroll down --amount 600 --coordinate 640,400
+lim chrome drag --from 200,300 --to 600,300   # Also lim chrome swipe
+```
+
+Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
+also has the instance upload it:
+
+```bash
+lim chrome record start                 # Prints the recording ID
+lim chrome record stop -o run.mp4       # Stops the latest recording
+lim chrome record start --persist       # Uploaded when it stops or the instance ends
+lim chrome recordings                   # Lists persisted recordings with download URLs
+```
 
 `create` and `get` print the CDP URL, a WebSocket that takes the instance's token as a Bearer `Authorization`
 header. The token is never printed as plain text; read both from the JSON output:
@@ -2019,7 +2044,10 @@ API keys, tokens, or raw error messages.
 
 Before login, events use a random installation ID stored in
 `~/.lim/telemetry.json`. Login links that ID to the authenticated account so the
-journey remains continuous. Set `LIM_DISABLE_TELEMETRY=1` to disable collection.
+journey remains continuous, and later events use the account's user ID.
+`lim logout` and `lim set-api-key` forget both, so the next events start from a
+new installation ID. Set `LIM_DISABLE_TELEMETRY=1` to disable collection; a login
+then still records its user ID in that file, and nothing is sent.
 
 ---
 

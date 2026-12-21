@@ -107,7 +107,9 @@ export function buildTunnelServeArgs(options: {
     ...(options.ttlSeconds !== undefined ? ['--ttl', String(options.ttlSeconds)] : []),
     ...(options.harPath ? ['--har', options.harPath] : []),
     ...(options.harBodyLimit !== undefined ? ['--har-body-limit', String(options.harBodyLimit)] : []),
-    ...(options.resetsInactivityTimeout === false ? ['--no-reset-inactivity-timeout'] : []),
+    ...(options.resetsInactivityTimeout === undefined ?
+      []
+    : [options.resetsInactivityTimeout ? '--reset-inactivity-timeout' : '--no-reset-inactivity-timeout']),
     ...formatTunnelSelectors(options.selectors).flatMap((selector) => ['--selector', selector]),
   ];
 }

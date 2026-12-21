@@ -35,6 +35,7 @@ import {
   type LastGradleInstance,
   type LastMacosInstance,
   type LastWindowsInstance,
+  type LastChromeInstance,
 } from './lib/config';
 import { usesWorkloadIdentity } from './lib/load-env';
 import { isLoginRequiredError, login } from './lib/auth';
@@ -53,7 +54,8 @@ import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
 import type { WindowsClient } from '@limrun/api/resources/windows-instances-helpers';
-import { desktopLabels, type DesktopPlatform } from './lib/desktop-platform';
+import type { ChromeClient } from '@limrun/api/resources/chrome-instances-helpers';
+import { desktopLabels, type DesktopPlatform, type ScreenPlatform } from './lib/desktop-platform';
 import {
   checkSnapshotEncryptionKey,
   gradleSnapshotConfig,
@@ -488,11 +490,11 @@ export abstract class BaseCommand extends Command {
           if (explicitId) {
             await this.deleteCreatedInstance(explicitId);
           }
-          // macOS and Windows commands never create an instance on their own, so a missing one
-          // is not replaced.
+          // macOS, Windows and Chrome commands never create an instance on their own, so a
+          // missing one is not replaced.
           if (
             options.createReplacement !== false &&
-            !/^(?:macos|windows)_/.test(instanceId) &&
+            !/^(?:macos|windows|chrome)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
             // A target set by URL and token, such as a simulator in a macOS instance, has no
@@ -1924,42 +1926,53 @@ export abstract class BaseCommand extends Command {
     );
   }
 
-  /** The ID of the Chrome instance a command targets: --id, or the last one created here. */
-  protected resolveChromeTarget(providedId: string | undefined): string {
-    const id = providedId ?? loadLastChromeInstance()?.id;
-    if (!id) {
-      throw new Error(
-        `No instance ID provided and no recent Chrome instance found${this.scopeSuffix()}.\n` +
-          'Provide an instance ID, or create one first with: lim chrome create',
-      );
-    }
-    if (!id.startsWith('chrome_')) {
-      throw new Error(`Expected a Chrome instance, got ${id}`);
-    }
-    this._lastResolvedInstanceId = id;
-    return id;
+  protected resolveChromeTarget(providedId: string | undefined): LastChromeInstance {
+    return this.resolveDesktopTarget(
+      'chrome',
+      providedId,
+      envInstanceTarget('chrome'),
+      loadLastChromeInstance,
+    );
   }
 
-  /** The macOS or Windows instance a command targets: --id, or the last one created here. */
+  /** The macOS, Windows or Chrome instance a command targets: --id, or the last one created here. */
   protected resolvePlatformTarget(
     platform: DesktopPlatform,
     providedId: string | undefined,
-  ): LastMacosInstance | LastWindowsInstance {
+  ): LastMacosInstance | LastWindowsInstance;
+  protected resolvePlatformTarget(
+    platform: ScreenPlatform,
+    providedId: string | undefined,
+  ): LastMacosInstance | LastWindowsInstance | LastChromeInstance;
+  protected resolvePlatformTarget(
+    platform: ScreenPlatform,
+    providedId: string | undefined,
+  ): LastMacosInstance | LastWindowsInstance | LastChromeInstance {
+    if (platform === 'chrome') return this.resolveChromeTarget(providedId);
     return platform === 'macos' ? this.resolveMacosTarget(providedId) : this.resolveWindowsTarget(providedId);
   }
 
-  /** A client for the macOS or Windows instance a command targets. */
+  /** A client for the macOS, Windows or Chrome instance a command targets. */
   protected resolvePlatformClient(
     platform: DesktopPlatform,
     providedId: string | undefined,
-  ): Promise<{ id: string; client: MacosClient | WindowsClient }> {
+  ): Promise<{ id: string; client: MacosClient | WindowsClient }>;
+  protected resolvePlatformClient(
+    platform: ScreenPlatform,
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: MacosClient | WindowsClient | ChromeClient }>;
+  protected resolvePlatformClient(
+    platform: ScreenPlatform,
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: MacosClient | WindowsClient | ChromeClient }> {
+    if (platform === 'chrome') return this.resolveChromeClient(providedId);
     return platform === 'macos' ? this.resolveMacosClient(providedId) : this.resolveWindowsClient(providedId);
   }
 
-  // macOS and Windows commands never create an instance on their own, so a target is an
+  // macOS, Windows and Chrome commands never create an instance on their own, so a target is an
   // explicit id, the instance LIM_<PLATFORM>_INSTANCE_URL and LIM_<PLATFORM>_INSTANCE_TOKEN
   // pin, or the last instance of that platform created or set in this workspace.
-  private resolveDesktopTarget<T extends LastMacosInstance | LastWindowsInstance>(
+  private resolveDesktopTarget<T extends LastMacosInstance | LastWindowsInstance | LastChromeInstance>(
     type: T['type'],
     providedId: string | undefined,
     envTarget: T | null,
@@ -2052,8 +2065,16 @@ export abstract class BaseCommand extends Command {
     return { id: target.id, client: await this.connectDesktopClient(target, this.client.windowsInstances) };
   }
 
+  /** A client for the Chrome instance a command targets: --id, or the last one created here. */
+  protected async resolveChromeClient(
+    providedId: string | undefined,
+  ): Promise<{ id: string; client: ChromeClient }> {
+    const target = this.resolveChromeTarget(providedId);
+    return { id: target.id, client: await this.connectDesktopClient(target, this.client.chromeInstances) };
+  }
+
   private async connectDesktopClient<C extends { disconnect(): void }>(
-    target: LastMacosInstance | LastWindowsInstance,
+    target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
     instances: {
       get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }>;
       createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
@@ -2065,9 +2086,9 @@ export abstract class BaseCommand extends Command {
     return client;
   }
 
-  /** A macOS or Windows instance's apiUrl and token, from the cache or, failing that, the API. */
+  /** A macOS, Windows or Chrome instance's apiUrl and token, from the cache or, failing that, the API. */
   protected async desktopConnection(
-    target: LastMacosInstance | LastWindowsInstance,
+    target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
     instances: { get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }> },
   ): Promise<{ apiUrl: string; token: string }> {
     let apiUrl = target.apiUrl;
@@ -2088,7 +2109,7 @@ export abstract class BaseCommand extends Command {
     return { apiUrl, token };
   }
 
-  /** macOS and Windows clients this command opened; their signaling sockets close when it finishes. */
+  /** Desktop and Chrome clients this command opened; their signaling sockets close when it finishes. */
   private desktopClients: Array<{ disconnect(): void }> = [];
 
   protected override async finally(error: Error | undefined): Promise<any> {

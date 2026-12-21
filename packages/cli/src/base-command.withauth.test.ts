@@ -241,10 +241,12 @@ describe('workload identity selection', () => {
 });
 
 describe('withAuth on a missing instance', () => {
-  it.each(['macos_us_abc', 'windows_us_abc'])(
+  it.each(['macos_us_abc', 'windows_us_abc', 'chrome_us_abc'])(
     'never offers to replace %s, which is never created on its own',
     async (id) => {
       const cmd = makeCommand({});
+      // A command whose own instances are replaced, so only the ID's platform keeps this one from it.
+      cmd.id = 'ios:tap';
       (cmd as unknown as { _lastResolvedInstanceId: string })._lastResolvedInstanceId = id;
       const gone = new NotFoundError(404, { message: 'instance not found' }, undefined, new Headers());
       await expect(cmd.runWithAuth(() => Promise.reject(gone))).rejects.toThrow(

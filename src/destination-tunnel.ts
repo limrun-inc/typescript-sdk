@@ -140,7 +140,7 @@ export type DestinationTunnelClientMessage =
       window: number;
       /** Private tunnel this session serves. The instance only echoes it in status. */
       name?: string;
-      /** Whether relayed data resets the instance's inactivity timeout. Absent means true. */
+      /** Whether relayed data resets the instance's inactivity timeout. Absent leaves it to the server. */
       resetsInactivityTimeout?: boolean;
     }
   | {
@@ -468,7 +468,6 @@ export function encodeDestinationTunnelClientMessage(message: DestinationTunnelC
         }),
       );
       const inspection = readInspectionConfig(record);
-      const { resetsInactivityTimeout } = readOptionalBoolean(record, 'resetsInactivityTimeout');
       return JSON.stringify({
         type,
         version,
@@ -476,8 +475,7 @@ export function encodeDestinationTunnelClientMessage(message: DestinationTunnelC
         inspection,
         window: readWindow(record),
         ...readOptionalString(record, 'name'),
-        // Only the opt-out goes on the wire, so default frames match older servers.
-        ...(resetsInactivityTimeout === false ? { resetsInactivityTimeout } : {}),
+        ...readOptionalBoolean(record, 'resetsInactivityTimeout'),
       });
     }
     case 'openOk':
