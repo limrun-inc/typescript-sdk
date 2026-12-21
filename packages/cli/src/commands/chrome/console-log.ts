@@ -39,26 +39,34 @@ export default class ChromeConsoleLog extends BaseCommand {
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
       const { client } = await this.resolveChromeClient(flags.id);
-      // A capture another client started keeps running when this command ends, so only this
-      // command's own capture gets a stop, and only once.
-      let attached = false;
-      let stopRequest: Promise<void> | undefined;
-      let stop: (() => Promise<void>) | undefined;
-      const interrupt = interruption(() =>
-        attached ? Promise.resolve() : stopBeforeQuitting('console capture', stop),
-      );
-      try {
-        try {
-          await client.startAppLogCapture();
-          stop = () => (stopRequest ??= client.stopAppLogCapture());
-        } catch (e) {
+      // Resolves to whether this command started the capture. A capture another client started
+      // keeps running when this command ends, so only this command's own capture gets a stop.
+      const started = client.startAppLogCapture().then(
+        () => true,
+        (e: unknown) => {
           const message = e instanceof Error ? e.message : String(e);
-          if (!/already running/.test(message)) {
-            this.error(`Could not start a console capture: ${message}`);
-          }
-          attached = true;
-          this.warn('Attaching to the console capture already running.');
+          if (!/already running/.test(message))
+            throw new Error(`Could not start a console capture: ${message}`);
+          return false;
+        },
+      );
+      // The stop waits for the start, so a quit while the capture starts still stops it, and it
+      // runs once.
+      let stopRequest: Promise<boolean> | undefined;
+      const stop = () =>
+        (stopRequest ??= started.then(
+          (own) => (own ? client.stopAppLogCapture().then(() => true) : false),
+          () => false,
+        ));
+      const interrupt = interruption(() => stopBeforeQuitting('console capture', stop));
+      try {
+        let own: boolean;
+        try {
+          own = await started;
+        } catch (e) {
+          this.error(e instanceof Error ? e.message : String(e));
         }
+        if (!own) this.warn('Attaching to the console capture already running.');
         if (!flags.follow) {
           const lines = await replayedLines(client.streamAppLogCapture.bind(client), interrupt.signalled);
           if (!lines) return;
@@ -77,7 +85,7 @@ export default class ChromeConsoleLog extends BaseCommand {
         await interrupt.signalled;
         close();
       } finally {
-        await stop?.().catch(() => {
+        await stop().catch(() => {
           // The instance may already be gone; nothing to clean up then.
         });
         interrupt.release();

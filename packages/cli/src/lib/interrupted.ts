@@ -43,29 +43,33 @@ export function interruption(onQuit?: () => Promise<void>): Interruption {
   return { signalled, release };
 }
 
+/** Resolves when promise settles or after ms, whichever comes first. */
+export async function waitAtMost(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    promise.catch(() => {}),
+    new Promise<void>((resolve) => (timer = setTimeout(resolve, ms))),
+  ]);
+  clearTimeout(timer);
+}
+
 /**
  * Makes sure a capture's stop reaches the instance as the user quits, since pages can notice a
  * capture that keeps running. It waits a bounded time for the answer and says where the capture
- * stands. stop is undefined while the capture is still starting.
+ * stands. stop resolves to false when there was no capture of this command's to stop.
  */
-export async function stopBeforeQuitting(
-  what: string,
-  stop: (() => Promise<unknown>) | undefined,
-): Promise<void> {
-  if (!stop) {
-    process.stderr.write(`Quitting while the ${what} starts; it may keep running until the instance ends.\n`);
-    return;
-  }
+export async function stopBeforeQuitting(what: string, stop: () => Promise<boolean>): Promise<void> {
   process.stderr.write(`Stopping the ${what} before quitting...\n`);
   let timer: NodeJS.Timeout | undefined;
   const outcome = await Promise.race([
     stop().then(
-      () => 'stopped' as const,
+      (stopped) => (stopped ? ('stopped' as const) : ('none' as const)),
       (e: unknown) => (e instanceof Error ? e.message : String(e)),
     ),
     new Promise<'waiting'>((resolve) => (timer = setTimeout(() => resolve('waiting'), quitStopWaitMs))),
   ]);
   clearTimeout(timer);
+  if (outcome === 'none') return;
   if (outcome === 'stopped') {
     process.stderr.write(`Stopped the ${what}.\n`);
   } else if (outcome === 'waiting') {
