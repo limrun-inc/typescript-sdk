@@ -184,39 +184,23 @@ export function planSkillDirectoryCopy(sourceDir: string, targetDir: string): { 
 
 export function applySkillDirectoryCopy(sourceDir: string, targetDir: string): void {
   const parentDir = path.dirname(targetDir);
-  const baseName = path.basename(targetDir);
-  const suffix = `${process.pid}-${Date.now()}`;
-  const tempDir = path.join(parentDir, `.${baseName}.tmp-${suffix}`);
-  const backupDir = path.join(parentDir, `.${baseName}.backup-${suffix}`);
-  let backedUp = false;
-  let installed = false;
-
+  const backupDir = path.join(parentDir, `.${path.basename(targetDir)}.backup-${process.pid}-${Date.now()}`);
   fs.mkdirSync(parentDir, { recursive: true });
 
+  // The skill is copied straight into place. Windows refuses to rename a
+  // directory while antivirus or a sync client scans files just written in it.
+  const backedUp = fs.existsSync(targetDir);
+  if (backedUp) fs.renameSync(targetDir, backupDir);
   try {
-    fs.cpSync(sourceDir, tempDir, { recursive: true });
-
-    if (fs.existsSync(targetDir)) {
-      fs.renameSync(targetDir, backupDir);
-      backedUp = true;
-    }
-
-    fs.renameSync(tempDir, targetDir);
-    installed = true;
+    fs.cpSync(sourceDir, targetDir, { recursive: true });
   } catch (err) {
-    if (backedUp && !installed && !fs.existsSync(targetDir) && fs.existsSync(backupDir)) {
-      try {
-        fs.renameSync(backupDir, targetDir);
-        backedUp = false;
-      } catch {
-        // Preserve the original error; rollback failure leaves the backup for manual recovery.
-      }
+    try {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+      if (backedUp) fs.renameSync(backupDir, targetDir);
+    } catch {
+      // Preserve the original error; rollback failure leaves the backup for manual recovery.
     }
     throw err;
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    if (installed || !backedUp) {
-      fs.rmSync(backupDir, { recursive: true, force: true });
-    }
   }
+  if (backedUp) fs.rmSync(backupDir, { recursive: true, force: true });
 }

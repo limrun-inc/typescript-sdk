@@ -23,22 +23,12 @@ describe('applySkillDirectoryCopy', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  // Windows refuses to rename a directory while another process holds a
-  // handle inside it, as antivirus does on files that were just written.
-  function refuseRenamingStagedCopy(): void {
-    const rename = fs.renameSync.bind(fs);
+  it('installs a skill where Windows refuses to rename freshly written directories', () => {
     jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (path.basename(String(from)).includes('.tmp-')) {
-        throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), {
-          code: 'EPERM',
-        });
-      }
-      rename(from, to);
+      throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), {
+        code: 'EPERM',
+      });
     });
-  }
-
-  it('installs a skill when Windows refuses to rename the staged copy', () => {
-    refuseRenamingStagedCopy();
 
     applySkillDirectoryCopy(source, target);
 
@@ -47,11 +37,10 @@ describe('applySkillDirectoryCopy', () => {
     expect(fs.readdirSync(path.dirname(target))).toEqual(['limrun-xcode']);
   });
 
-  it('replaces an existing skill when Windows refuses to rename the staged copy', () => {
+  it('replaces an existing skill without keeping its stale files', () => {
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, 'SKILL.md'), 'old skill\n');
     fs.writeFileSync(path.join(target, 'removed.md'), 'gone\n');
-    refuseRenamingStagedCopy();
 
     applySkillDirectoryCopy(source, target);
 
