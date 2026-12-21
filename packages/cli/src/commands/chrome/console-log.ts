@@ -54,7 +54,8 @@ export default class ChromeConsoleLog extends BaseCommand {
           this.warn('Attaching to the console capture already running.');
         }
         if (!flags.follow) {
-          const lines = await replayedLines(client.streamAppLogCapture.bind(client));
+          const lines = await replayedLines(client.streamAppLogCapture.bind(client), interrupt.signalled);
+          if (!lines) return;
           const recent = lines.slice(-flags.tail);
           if (flags.json) this.outputJson(recent);
           else for (const line of recent) process.stdout.write(formatConsoleLine(line) + '\n');
@@ -87,8 +88,14 @@ type StreamAppLog = (handlers: {
   onError?: (error: Error) => void;
 }) => () => void;
 
-/** The lines the capture holds now: its stream's replay, up to the marker that ends it. */
-function replayedLines(stream: StreamAppLog): Promise<SessionLogLine[]> {
+/**
+ * The lines the capture holds now: its stream's replay, up to the marker that ends it. An
+ * interrupt ends the wait with nothing to print.
+ */
+function replayedLines(
+  stream: StreamAppLog,
+  interrupted: Promise<void>,
+): Promise<SessionLogLine[] | undefined> {
   return new Promise((resolve, reject) => {
     const lines: SessionLogLine[] = [];
     const close = stream({
@@ -97,7 +104,14 @@ function replayedLines(stream: StreamAppLog): Promise<SessionLogLine[]> {
         close();
         resolve(lines);
       },
-      onError: reject,
+      onError: (error) => {
+        close();
+        reject(error);
+      },
+    });
+    void interrupted.then(() => {
+      close();
+      resolve(undefined);
     });
   });
 }
