@@ -75,6 +75,7 @@ import {
   type BuildRunOptions,
   createDaemonLogger,
   instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -1055,7 +1056,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
     const log = createDaemonLogger('[XcodeInstance]', params.logLevel ?? 'info');
     const client = this._client;
     const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
-    const instanceEnded = instanceId && instanceEndedProbe(instanceId, (id) => this.get(id));
+    const instanceEnded = instanceId && instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions));
 
     // Shared local closures. The methods below live in an object literal over
     // these closures (not `this`), so anything reused across methods is defined

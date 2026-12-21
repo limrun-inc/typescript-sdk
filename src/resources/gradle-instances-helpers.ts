@@ -38,6 +38,7 @@ import {
   type BuildRunOptions,
   createDaemonLogger,
   instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -228,7 +229,7 @@ class GradleInstancesHelpers extends GradleInstances {
       apiUrl,
       token,
       log,
-      ...(instanceId && { instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id)) }),
+      ...(instanceId && { instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)) }),
     };
 
     async function emulatorRequest(

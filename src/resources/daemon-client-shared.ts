@@ -102,6 +102,9 @@ export type BuildRunOptions = {
   timeoutSeconds?: number;
 };
 
+/** Keeps the lookup short, so a slow API neither delays the next one nor outlives the command. */
+export const instanceLookupOptions = { timeout: 10_000, maxRetries: 0 };
+
 type InstanceStatus = { state: string; terminationReason?: string; errorMessage?: string };
 
 /**
