@@ -468,7 +468,7 @@ ChromeInstances.prototype.listSessionArtifacts = function (
     ...options,
     query: { ...options?.query, ...(kind && { kind }) },
   });
-}
+};
 
 ChromeInstances.prototype.listAppLogs = function (this: ChromeInstances, id, options) {
   return this.listSessionArtifacts(id, 'appLog', options);
