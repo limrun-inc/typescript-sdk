@@ -229,7 +229,9 @@ class GradleInstancesHelpers extends GradleInstances {
       apiUrl,
       token,
       log,
-      ...(instanceId && { instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)) }),
+      ...(instanceId && {
+        instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)),
+      }),
     };
 
     async function emulatorRequest(
