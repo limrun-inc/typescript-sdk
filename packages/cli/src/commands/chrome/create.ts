@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { Flags } from '@oclif/core';
 import { type ChromeInstanceCreateParams } from '@limrun/api/resources/chrome-instances';
 import { BaseCommand } from '../../base-command';
@@ -25,6 +27,8 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --jurisdiction eu',
     '<%= config.bin %> chrome create --label env=dev --display-name checkout-test --inactivity-timeout 10m',
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
+    '<%= config.bin %> chrome create --screen 1920x1080 --locale de-DE --timezone Europe/Berlin',
+    '<%= config.bin %> chrome create --install-extension ./my-extension.zip',
     '<%= config.bin %> chrome create --proxy managed',
     '<%= config.bin %> chrome create --proxy my-proxy',
     '<%= config.bin %> chrome create --tunnel staging',
@@ -100,6 +104,30 @@ export default class ChromeCreate extends BaseCommand {
       default: true,
       allowNo: true,
     }),
+    screen: Flags.string({
+      description: 'Screen size in pixels as WIDTHxHEIGHT, both even and from 320 to 3840. Default: 1280x800',
+    }),
+    locale: Flags.string({
+      description:
+        'Language tag the browser uses for its interface and asks pages for, such as de-DE. Default: en-US',
+    }),
+    timezone: Flags.string({
+      description: 'IANA time zone the browser and its pages run in, such as Europe/Berlin. Default: UTC',
+    }),
+    'install-extension': Flags.string({
+      description:
+        'Zip of an unpacked Manifest V3 extension, the folder that holds manifest.json, to upload and load ' +
+        'before the instance is ready. Repeat for multiple extensions.',
+      multiple: true,
+    }),
+    'install-extension-asset': Flags.string({
+      description: 'Existing asset name of a zipped extension to load. Repeat for multiple assets.',
+      multiple: true,
+    }),
+    'install-extension-url': Flags.string({
+      description: 'Download URL of a zipped extension to load. Repeat for multiple URLs.',
+      multiple: true,
+    }),
     'reuse-if-exists': Flags.boolean({
       description:
         'Return a running instance with the same --name, or whose labels exactly match --label, instead of ' +
@@ -130,7 +158,43 @@ export default class ChromeCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
 
+    let screen: { width: number; height: number } | undefined;
+    if (flags.screen) {
+      const match = /^(\d+)x(\d+)$/.exec(flags.screen);
+      if (!match) {
+        this.error(`--screen ${flags.screen} is not WIDTHxHEIGHT, such as 1920x1080`);
+      }
+      screen = { width: Number(match[1]), height: Number(match[2]) };
+    }
+    // Each zip is uploaded as an asset named after its file, so two zips of one name would replace
+    // each other and the browser would load one of them twice.
+    const extensionNames = new Set<string>();
+    for (const file of flags['install-extension'] ?? []) {
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+        this.error(`${file} is a folder; zip it first, for example: cd ${file} && zip -r ../extension.zip .`);
+      }
+      const name = path.basename(path.resolve(file));
+      if (extensionNames.has(name)) {
+        this.error(`Two extensions are named ${name}; rename one of the zips.`);
+      }
+      extensionNames.add(name);
+    }
+
     await this.withAuth(async () => {
+      const initialAssets: NonNullable<ChromeInstanceCreateParams.Spec['initialAssets']> = [];
+      for (const file of flags['install-extension'] ?? []) {
+        const resolved = path.resolve(file);
+        const name = path.basename(resolved);
+        this.info(`Uploading ${name}...`);
+        const asset = await this.client.assets.getOrUpload({ path: resolved, name });
+        initialAssets.push({ kind: 'Extension', source: 'AssetID', assetId: asset.id });
+      }
+      for (const assetName of flags['install-extension-asset'] ?? []) {
+        initialAssets.push({ kind: 'Extension', source: 'AssetName', assetName });
+      }
+      for (const url of flags['install-extension-url'] ?? []) {
+        initialAssets.push({ kind: 'Extension', source: 'URL', url });
+      }
       const labels = parseLabels(flags.label);
       const metadata = {
         ...(flags.name && { name: flags.name }),
@@ -147,6 +211,10 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(screen && { screen }),
+          ...(flags.locale && { locale: flags.locale }),
+          ...(flags.timezone && { timezone: flags.timezone }),
+          ...(initialAssets.length > 0 && { initialAssets }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(proxy.proxy && { proxy: proxy.proxy }),
           ...(tunnelHeaders && { tunnelHeaders }),

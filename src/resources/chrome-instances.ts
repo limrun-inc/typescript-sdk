@@ -270,11 +270,24 @@ export namespace ChromeInstanceCreateParams {
     inactivityTimeout?: string;
 
     /**
+     * Extensions the browser loads before the instance turns ready, at most 10. Each
+     * is a zip of an unpacked Manifest V3 extension, the folder that holds
+     * manifest.json. Upload it as an asset, or give a URL to download it from.
+     */
+    initialAssets?: Array<Spec.InitialAsset>;
+
+    /**
      * Restricts scheduling to regions in the given jurisdiction. Unlike region, this
      * is a hard constraint: the request never overflows to a region outside the
      * jurisdiction and fails when no region in the jurisdiction has capacity.
      */
     jurisdiction?: 'us' | 'eu';
+
+    /**
+     * The BCP 47 language tag the browser uses for its interface and asks pages for,
+     * such as de-DE. Omit to keep en-US.
+     */
+    locale?: string;
 
     /**
      * @deprecated A region is only a preference, not a hard pin; use jurisdiction to
@@ -287,6 +300,18 @@ export namespace ChromeInstanceCreateParams {
       /** Asset permissions delegated by the creator. An empty array grants nothing. */
       permissions: Array<string>;
     };
+
+    /**
+     * The size of the browser's screen in pixels. Both sides are even numbers from 320
+     * to 3840. Omit to keep 1280x800.
+     */
+    screen?: Spec.Screen;
+
+    /**
+     * The IANA time zone the browser and its pages run in, such as Europe/Berlin.
+     * Omit to keep UTC.
+     */
+    timezone?: string;
 
     /**
      * Names a private tunnel, created in the console (Network) or the API, that
@@ -349,6 +374,24 @@ export namespace ChromeInstanceCreateParams {
   }
 
   export namespace Spec {
+    export interface InitialAsset {
+      kind: 'Extension';
+
+      source: 'URL' | 'AssetName' | 'AssetID';
+
+      assetId?: string;
+
+      assetName?: string;
+
+      url?: string;
+    }
+
+    export interface Screen {
+      height: number;
+
+      width: number;
+    }
+
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation';
 
