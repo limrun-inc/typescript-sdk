@@ -59,7 +59,6 @@ export async function waitAtMost(promise: Promise<unknown>, ms: number): Promise
  * stands. stop resolves to false when there was no capture of this command's to stop.
  */
 export async function stopBeforeQuitting(what: string, stop: () => Promise<boolean>): Promise<void> {
-  process.stderr.write(`Stopping the ${what} before quitting...\n`);
   let timer: NodeJS.Timeout | undefined;
   const outcome = await Promise.race([
     stop().then(

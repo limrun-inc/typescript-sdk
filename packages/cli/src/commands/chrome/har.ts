@@ -89,7 +89,9 @@ export default class ChromeHar extends BaseCommand {
         this.error(`Could not start a network capture: ${message}`);
       }
       if (quitting) {
-        // The user quit while the capture started; the quit stops it and exits.
+        // The user quit while the capture started. The quit stops it and exits; the client stays
+        // connected until that stop is answered.
+        await stop().catch(() => {});
         interrupt.release();
         return;
       }

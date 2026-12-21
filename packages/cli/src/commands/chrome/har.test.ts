@@ -125,7 +125,8 @@ describe('chrome har', () => {
     const har = path.join(dir, 'capture.har');
     fs.writeFileSync(har, 'an earlier capture');
     const { command, client, start, stop } = setup(['--har', har]);
-    const running = command.run().catch(() => {});
+    let finished = false;
+    const running = command.run().finally(() => (finished = true));
     while (client.startNetworkCapture.mock.calls.length === 0) await tick();
 
     process.emit('SIGINT');
@@ -136,14 +137,15 @@ describe('chrome har', () => {
     start.resolve('network-1');
     await tick();
     expect(client.stopNetworkCapture).toHaveBeenCalledTimes(1);
+    // Ending the command disconnects the client, which would cut the stop off.
+    expect(finished).toBe(false);
     stop.resolve();
     while (exit.mock.calls.length === 0) await tick();
     expect(exit).toHaveBeenCalledWith(130);
     expect(stderr).toHaveBeenCalledWith('Stopped the network capture.\n');
     expect(fs.readFileSync(har, 'utf8')).toBe('an earlier capture');
 
-    // The command itself goes on to its own stop, which is the same request.
-    await Promise.race([running, new Promise((resolve) => setTimeout(resolve, 100))]);
+    await running;
     expect(client.stopNetworkCapture).toHaveBeenCalledTimes(1);
   });
 });
