@@ -74,10 +74,21 @@ export interface DesktopSshAccess {
 }
 
 /**
+ * The file routes macOS, Windows and Chrome instances serve alike: one file up or down, a folder
+ * down, a listing and a deletion. Each client documents them for its platform.
+ */
+export interface DesktopFilesApi {
+  pushFile(localPath: string, remotePath: string): Promise<string>;
+  pull(remotePath: string, localPath?: string): Promise<PullResult>;
+  listFiles(path?: string): Promise<DesktopFileEntry[]>;
+  deleteFile(path: string): Promise<void>;
+}
+
+/**
  * The guest routes macOS and Windows instances serve alike: commands, files, folder sync, port
  * forwarding and SSH. Each client documents them for its platform.
  */
-export interface DesktopGuestApi extends EnvApi {
+export interface DesktopGuestApi extends EnvApi, DesktopFilesApi {
   run(commandLine: string, options?: BuildRunOptions): ExecChildProcess;
   enableSsh(publicKey: string): Promise<DesktopSshAccess>;
   startPortForward(
@@ -86,10 +97,6 @@ export interface DesktopGuestApi extends EnvApi {
     options?: TcpTunnelOptions & { hostname?: string },
   ): Promise<Tunnel>;
   sync(localFolder: string, options?: DesktopSyncOptions): Promise<DesktopSyncResult>;
-  pushFile(localPath: string, remotePath: string): Promise<string>;
-  pull(remotePath: string, localPath?: string): Promise<PullResult>;
-  listFiles(path?: string): Promise<DesktopFileEntry[]>;
-  deleteFile(path: string): Promise<void>;
 }
 
 /**
@@ -110,16 +117,10 @@ export function desktopGuestApi({
   send: DesktopSend;
   guestPath: nodePath.PlatformPath;
 }): DesktopGuestApi {
-  const filesUrl = (path: string, extra = '') =>
-    `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
-  const checked = async (response: Response, what: string) => {
-    if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
-    return response;
-  };
-
   return {
     run: createBuildRun({ apiUrl, token, log }),
     ...createEnvApi({ apiUrl, token }),
+    ...desktopFilesApi({ apiUrl, token, guestPath }),
 
     enableSsh(publicKey) {
       return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
@@ -185,7 +186,33 @@ export function desktopGuestApi({
         ...(result.stopWatching ? { stopWatching: result.stopWatching } : {}),
       };
     },
+  };
+}
 
+/**
+ * desktopFilesApi implements {@link DesktopFilesApi} for one instance. `guestPath` is the instance's
+ * path flavor, which decides how a path's last name is read. `home` names the folder a listing
+ * without a path shows, for error messages.
+ */
+export function desktopFilesApi({
+  apiUrl,
+  token,
+  guestPath,
+  home = '~',
+}: {
+  apiUrl: string;
+  token: string;
+  guestPath: nodePath.PlatformPath;
+  home?: string;
+}): DesktopFilesApi {
+  const filesUrl = (path: string, extra = '') =>
+    `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
+  const checked = async (response: Response, what: string) => {
+    if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
+    return response;
+  };
+
+  return {
     pushFile(localPath, remotePath) {
       if (!remotePath) throw new Error('remotePath must not be empty');
       return pushLocalFile(filesUrl(remotePath), token, localPath, true);
@@ -202,7 +229,7 @@ export function desktopGuestApi({
       const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      await checked(response as unknown as Response, `Listing of '${path ?? '~'}'`);
+      await checked(response as unknown as Response, `Listing of '${path ?? home}'`);
       return ((await response.json()) as { entries: DesktopFileEntry[] }).entries;
     },
 
