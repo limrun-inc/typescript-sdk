@@ -16,7 +16,19 @@ import { ChromeInstances, type ChromeInstance } from './chrome-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
-import { type SessionArtifact } from './session-artifacts';
+import { type SessionArtifact, type SessionArtifactKind } from './session-artifacts';
+import {
+  destinationTunnelDialOptions,
+  startDestinationTcpTunnel,
+  type DestinationTcpTunnel,
+  type DestinationTunnelStartOptions,
+} from '../destination-tunnel-dialer';
+import {
+  getDestinationTunnelStatus,
+  stopDestinationTunnel,
+  type DestinationTunnelStatus,
+} from '../internal/destination-tunnel-management';
+import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
 
 export type ChromeCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: ChromeInstance }
@@ -44,6 +56,12 @@ export type ChromeRecordingDestination = DesktopRecordingDestination;
 
 /** One entry of {@link ChromeClient.listFiles}. */
 export type ChromeFileEntry = DesktopFileEntry;
+
+/**
+ * Options of {@link ChromeClient.startTunnel}, as on iOS, Android and macOS: inspection is on and
+ * bodies are off unless `inspection` says otherwise.
+ */
+export type ChromeTunnelOptions = DestinationTunnelStartOptions;
 
 /**
  * The folder the browser shares with the client's file methods. Relative paths start here, and
@@ -140,12 +158,37 @@ export interface ChromeClient {
 
   /** Delete a file, or a folder with everything in it. `uploads` and `downloads` stay. */
   deleteFile(path: string): Promise<void>;
+
+  /**
+   * Let the browser reach destinations on this machine through a destination tunnel.
+   * `localhost:port` selectors are reached at that address in the browser; domain and `IPv4:port`
+   * selectors are dialed from this machine when the browser requests them. One tunnel serves an
+   * instance at a time, and an instance on a proxy takes none. Connections the browser opened
+   * before the tunnel started keep their route until they close.
+   */
+  startTunnel(options: ChromeTunnelOptions): Promise<DestinationTcpTunnel>;
+
+  /** The instance's tunnel, if one is active. */
+  getTunnelStatus(): Promise<DestinationTunnelStatus>;
+
+  /** Stop the tunnel with this ID; another tunnel that replaced it keeps running. */
+  stopTunnel(tunnelId: string): Promise<void>;
 }
 
 declare module './chrome-instances' {
   interface ChromeInstances {
     /** Create a client that drives the screen of a running Chrome instance. */
     createClient(params: ChromeCreateClientParams): Promise<ChromeClient>;
+    /**
+     * List the instance's persisted session artifacts, optionally narrowed to one kind, also after
+     * it ends, until each expires: `recording` for screen recordings, `networkLog` for the
+     * captures of a tunnel started with `inspection.persist`.
+     */
+    listSessionArtifacts(
+      id: string,
+      kind?: SessionArtifactKind,
+      options?: RequestOptions,
+    ): APIPromise<SessionArtifact[]>;
     /** List the instance's persisted screen recordings, also after it ends, until each expires. */
     listRecordings(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
   }
@@ -185,6 +228,19 @@ class ChromeInstancesHelpers extends ChromeInstances {
         return openChromeUrl({ apiUrl, token }, url, options);
       },
       ...desktopFilesApi({ apiUrl, token, guestPath: nodePath.posix, home: chromeFilesFolder }),
+      startTunnel(tunnelOptions) {
+        return startDestinationTcpTunnel(
+          deriveDestinationTunnelURL(apiUrl),
+          token,
+          destinationTunnelDialOptions(tunnelOptions, params.logLevel ?? 'info'),
+        );
+      },
+      getTunnelStatus() {
+        return getDestinationTunnelStatus(apiUrl, token);
+      },
+      async stopTunnel(tunnelId) {
+        await stopDestinationTunnel(apiUrl, token, tunnelId);
+      },
     };
   }
 }
@@ -286,9 +342,17 @@ export async function openChromeUrl(
 
 ChromeInstances.prototype.createClient = ChromeInstancesHelpers.prototype.createClient;
 
-ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+ChromeInstances.prototype.listSessionArtifacts = function (
+  this: ChromeInstances,
+  id: string,
+  kind?: SessionArtifactKind,
+  options?: RequestOptions,
+): APIPromise<SessionArtifact[]> {
   return this._client.get(path`/v1/chrome_instances/${id}/session_artifacts`, {
     ...options,
-    query: { ...options?.query, kind: 'recording' },
+    query: { ...options?.query, ...(kind && { kind }) },
   });
+};
+ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+  return this.listSessionArtifacts(id, 'recording', options);
 };

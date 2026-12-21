@@ -197,6 +197,7 @@ export {
   type ChromeRecordingDestination,
   type ChromeOpenUrlOptions,
   type ChromeFileEntry,
+  type ChromeTunnelOptions,
   chromeFilesFolder,
   openChromeUrl,
 } from './chrome-instances-helpers';

@@ -78,7 +78,7 @@ test('Chrome instances use their own routes, query params and conditional update
   expect(calls[4]!.body).toEqual({ spec: { role: { permissions: [] } } });
 });
 
-test("Chrome recordings are listed from the instance's session artifacts", async () => {
+test("Chrome recordings and tunnel captures are listed from the instance's session artifacts", async () => {
   const urls: string[] = [];
   const client = new Limrun({
     apiKey: 'key',
@@ -90,7 +90,13 @@ test("Chrome recordings are listed from the instance's session artifacts", async
     },
   });
   expect(await client.chromeInstances.listRecordings('chrome_eu_01h')).toEqual([]);
-  expect(urls).toEqual(['/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=recording']);
+  await client.chromeInstances.listSessionArtifacts('chrome_eu_01h', 'networkLog');
+  await client.chromeInstances.listSessionArtifacts('chrome_eu_01h');
+  expect(urls).toEqual([
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=recording',
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=networkLog',
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts',
+  ]);
 });
 
 describe('Chrome client', () => {
@@ -351,4 +357,77 @@ describe('Chrome client', () => {
       chrome.disconnect();
     }
   });
+});
+
+test('a Chrome instance asks for the residential proxy as a proxy value an older API refuses', async () => {
+  const bodies: unknown[] = [];
+  const client = new Limrun({
+    apiKey: 'key',
+    baseURL: 'https://api.example.test',
+    fetch: async (_input, init) => {
+      bodies.push(JSON.parse(init?.body as string));
+      return Response.json({ ...instance, spec: { ...instance.spec, residentialProxy: true } });
+    },
+  });
+  const created = await client.chromeInstances.create({ spec: { residentialProxy: true } });
+  await client.chromeInstances.create({ spec: { proxy: 'office' } });
+  expect(bodies).toEqual([{ spec: { proxy: 'limrun/residential' } }, { spec: { proxy: 'office' } }]);
+  expect(created.spec.residentialProxy).toBe(true);
+});
+
+// The browser's tunnel inspects HTTP by default, without bodies, as the other products' tunnels do.
+test('a Chrome tunnel dials the instance with its token and inspects by default', async () => {
+  const { WebSocketServer } = await import('ws');
+  const { destinationTunnelConfigHash, normalizeDestinationTunnelInspection } = await import(
+    '../src/destination-tunnel'
+  );
+  const relay = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>((resolve) => relay.once('listening', () => resolve()));
+  const port = (relay.address() as import('net').AddressInfo).port;
+  const seen: Array<{ path: string; auth?: string; start: Record<string, unknown> }> = [];
+  relay.on('connection', (ws, req) => {
+    ws.once('message', (data) => {
+      const start = JSON.parse(data.toString()) as Record<string, unknown>;
+      seen.push({
+        path: req.url!,
+        ...(req.headers.authorization && { auth: req.headers.authorization }),
+        start,
+      });
+      ws.send(
+        JSON.stringify({
+          type: 'ready',
+          version: 1,
+          tunnelId: 'tun-1',
+          configHash: destinationTunnelConfigHash(
+            ['localhost:3000'],
+            normalizeDestinationTunnelInspection({ enabled: true, captureBodies: false }),
+          ),
+          selectors: [{ id: 'selector-1', kind: 'route', value: 'localhost:3000' }],
+        }),
+      );
+    });
+  });
+  try {
+    const limrun = new Limrun({ apiKey: 'key', baseURL: 'https://api.example.test' });
+    const browser = await limrun.chromeInstances.createClient({
+      apiUrl: `http://127.0.0.1:${port}/v1/chrome_eu_01h/api`,
+      token: 'control',
+      logLevel: 'none',
+    });
+    const tunnel = await browser.startTunnel({ selectors: ['localhost:3000'] });
+    expect(tunnel.tunnelId).toBe('tun-1');
+    tunnel.close();
+    browser.disconnect();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.path).toBe('/v1/chrome_eu_01h/api/tunnel');
+    expect(seen[0]!.auth).toBe('Bearer control');
+    expect(seen[0]!.start).toMatchObject({
+      type: 'start',
+      selectors: ['localhost:3000'],
+      inspection: { enabled: true, captureBodies: false },
+    });
+  } finally {
+    for (const client of relay.clients) client.terminate();
+    await new Promise<void>((resolve) => relay.close(() => resolve()));
+  }
 });
