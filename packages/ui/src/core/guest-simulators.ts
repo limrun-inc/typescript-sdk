@@ -27,14 +27,27 @@ const asWebSocketUrl = (url: string) => {
   return parsed.toString();
 };
 
-/** The simulator's frame, from the device types whose shape `RemoteControl` draws. */
+/** The frame of each device type whose shape `RemoteControl` draws. The first match wins. */
+const FRAMES: [type: RegExp, deviceModel: GuestSimulator['deviceModel']][] = [
+  [/^iPhone-SE/, 'iphone-se'],
+  // The default frame: a Dynamic Island, whatever the iPhone's size.
+  [/^iPhone-(1[4-8]-Pro(-Max)?|1[5-7]|1[56]-Plus|Air)$/, undefined],
+  // The iPhones with a notch.
+  [/^iPhone-(X[RS]?|1[1-4]|1[67]e)(-|$)/, 'iphone-17e'],
+  [/^iPad-mini-(6th|A\d)/, 'ipad-mini'],
+  [/^iPad-(9th|-[78]th|mini--5th|Air--3rd)-generation/, 'ipad-home-button'],
+  // Not the 12.9-inch iPad Pros with a home button: no frame has their shape.
+  [/^iPad-(Pro|Air)-(13-inch|-?12-9-inch(?!---2nd))/, 'ipad-pro-13'],
+  [/^iPad-(Pro--?11-inch|Air-(11-inch|-4th|5th)|A16|10th)/, 'ipad'],
+  [/^Apple-Watch-Ultra/, 'watch-ultra'],
+  [/^Apple-Watch-(SE|Series-[4-6]-)/, 'watch-se'],
+  [/^Apple-Watch-Series-([7-9]|1\d)-/, 'watch'],
+];
+
 const frameOf = (deviceType: string): Pick<GuestSimulator, 'deviceModel' | 'framed'> => {
   const type = deviceType.replace(/^com\.apple\.CoreSimulator\.SimDeviceType\./, '');
-  if (/^iPhone-SE/.test(type)) return { deviceModel: 'iphone-se', framed: true };
-  if (/^iPhone-1[67]e$/.test(type)) return { deviceModel: 'iphone-17e', framed: true };
-  // The default frame is a 6.1-inch iPhone with a Dynamic Island, which these share.
-  if (/^iPhone-(14-Pro|15|15-Pro|16|16-Pro|17|17-Pro)$/.test(type)) return { framed: true };
-  return { framed: false };
+  const frame = FRAMES.find(([pattern]) => pattern.test(type));
+  return { deviceModel: frame?.[1], framed: !!frame };
 };
 
 /** The simulator as the instance reports it, with what `RemoteControl` needs to stream it. */

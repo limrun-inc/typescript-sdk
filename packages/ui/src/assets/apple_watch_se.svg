@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="568" viewBox="0 0 540 568">
+  <!-- Original Limrun artwork of the 44 mm SE case. Screen opening: 86,60 368x448, radius 71. -->
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#96999e"/>
+      <stop offset=".16" stop-color="#62656a"/>
+      <stop offset=".48" stop-color="#25272b"/>
+      <stop offset=".77" stop-color="#414449"/>
+      <stop offset="1" stop-color="#777b80"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#3a3c41"/>
+      <stop offset=".5" stop-color="#1d1e21"/>
+      <stop offset="1" stop-color="#2d2f33"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#0c0d0f"/>
+      <stop offset=".25" stop-color="#5a5d63"/>
+      <stop offset=".5" stop-color="#34363a"/>
+      <stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="504" y="126" width="33" height="88" rx="11" fill="url(#crown)" stroke="#17181b" stroke-width="1.5"/>
+    <path d="M523 137h12.5M523 143h12.5M523 149h12.5M523 155h12.5M523 161h12.5M523 167h12.5M523 173h12.5M523 179h12.5M523 185h12.5M523 191h12.5M523 197h12.5M523 203h12.5" stroke="#0a0b0c" stroke-opacity=".7" stroke-width="1.6"/>
+    <rect x="508" y="302" width="12" height="114" rx="5" fill="url(#case)" stroke="#17181b" stroke-width="1"/>
+    <path d="M161 2H379C467.83 2 514 48.17 514 137V431C514 519.83 467.83 566 379 566H161C72.17 566 26 519.83 26 431V137C26 48.17 72.17 2 161 2Z" fill="url(#case)" stroke="#25272a" stroke-width="1.5"/>
+    <path d="M161.8 6H378.2C464.924 6 510 51.0756 510 137.8V430.2C510 516.924 464.924 562 378.2 562H161.8C75.0756 562 30 516.924 30 430.2V137.8C30 51.0756 75.0756 6 161.8 6Z" fill="url(#body)"/>
+    <path d="M163.8 16H376.2C457.66 16 500 58.3396 500 139.8V428.2C500 509.66 457.66 552 376.2 552H163.8C82.3396 552 40 509.66 40 428.2V139.8C40 58.3396 82.3396 16 163.8 16Z" fill="#020304" stroke="#44474d" stroke-width="1"/>
+    <rect x="86" y="60" width="368" height="448" rx="71" fill="#000"/>
+  </g>
+</svg>

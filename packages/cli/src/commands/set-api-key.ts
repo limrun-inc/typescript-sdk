@@ -2,6 +2,7 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../base-command';
 import { CONFIG_KEYS, writeConfig } from '../lib/config';
 import { readStdin } from '../lib/stdin';
+import { resetTelemetryIdentity } from '../lib/telemetry';
 
 const setApiKeyFlags = {
   quiet: BaseCommand.baseFlags.quiet,
@@ -38,6 +39,8 @@ export default class SetApiKey extends BaseCommand {
       this.error('API key must be a single line.');
     }
     writeConfig({ [CONFIG_KEYS.apiKey]: apiKey });
+    // The key may belong to another account, and it does not say whose it is.
+    resetTelemetryIdentity();
     this.info('API key saved.');
   }
 }
