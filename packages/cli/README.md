@@ -977,14 +977,19 @@ lim proxy delete residential
   the proxy's domains through it. Traffic that ignores the system proxy, such as raw sockets, UDP
   and an app that sets its own proxy configuration, leaves as on any instance. `lim ios proxy set`
   and `lim ios proxy clear` are refused on such an instance. Not on watch simulators.
+- In a Chrome instance the browser sends every request through the instance, which carries the
+  proxy's domains through the proxy, so pages and service workers follow it alike. The browser
+  restarts once before the instance turns ready, and a CDP client cannot give a browser context a
+  proxy of its own.
 - This is not the device proxy of `lim android proxy set`, which points a running device's
   system proxy at a host and port and takes no credentials.
 
 What `--all-traffic` covers:
 
 - On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
-  the system proxy request. The rest of this list is about a Mac and an Android
-  device.
+  the system proxy request.
+- In a Chrome instance it carries every connection the browser opens. The browser never uses
+  QUIC, and WebRTC sends no UDP that would bypass the proxy. The rest of this list is about a Mac and an Android device.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
@@ -993,14 +998,15 @@ What `--all-traffic` covers:
 
 #### The managed proxy
 
-Without a provider of your own, a Mac, an iOS simulator or an Android device can use a residential proxy that Limrun
-runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
+Without a provider of your own, a Mac, an iOS simulator, an Android device or a Chrome instance can use a residential
+proxy that Limrun runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
 organization; elsewhere the create is refused with the reason.
 
 ```bash
 lim macos create --proxy managed
 lim ios create --proxy managed
 lim android create --proxy managed
+lim chrome create --proxy managed
 lim ios create --proxy managed --proxy-country DE
 ```
 
@@ -1011,6 +1017,7 @@ lim ios create --proxy managed --proxy-country DE
   the system proxy is not carried: raw sockets, UDP and an app that sets its own proxy
   configuration leave as on any instance. Check such an app before relying on its address.
   `lim ios proxy set` and `lim ios proxy clear` are refused while it is on. Not on watch simulators.
+- In a Chrome instance it carries every connection the browser opens, as `--all-traffic` does.
 - If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
 - It cannot be combined with `--tunnel`.
 - `get` shows it as `Proxy: managed, run by Limrun`, and `--reuse-if-exists` returns only an
@@ -1572,6 +1579,24 @@ lim chrome scroll down --amount 600 --coordinate 640,400
 lim chrome drag --from 200,300 --to 600,300   # Also lim chrome swipe
 ```
 
+The browser reaches services on your machine, such as a dev server, through a destination tunnel. The tunnel
+relays traffic untouched, and an instance created with `--proxy` takes none:
+
+```bash
+lim chrome tunnel --selector localhost:3000            # The browser's localhost:3000 is this machine's
+lim chrome tunnel --selector "*.corp.example" --detach  # Requested names are dialed from here
+lim chrome tunnel status
+lim chrome tunnel stop
+```
+
+Send the browser's traffic through a proxy you saved with `lim proxy create`, or through the residential proxy
+Limrun runs (see [Proxies](#proxies)):
+
+```bash
+lim chrome create --proxy my-proxy
+lim chrome create --proxy managed
+```
+
 Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
 also has the instance upload it:
 
@@ -1624,6 +1649,8 @@ await page.goto('https://example.com');
 | `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
 | `--display-name <value>`       | Name shown in listings                                                                    |
 | `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--proxy <value>`              | Send the browser's traffic through this saved proxy, or `managed` for Limrun's            |
+| `--residential-proxy`          | Use the residential proxy Limrun runs                                                     |
 | `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---

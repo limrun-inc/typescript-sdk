@@ -284,6 +284,7 @@ export {
   type ChromeOpenUrlOptions,
   type ChromeNetworkCaptureOptions,
   type ChromeFileEntry,
+  type ChromeTunnelOptions,
   chromeFilesFolder,
   openChromeUrl,
 } from './resources/chrome-instances-helpers';
