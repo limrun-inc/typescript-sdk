@@ -127,10 +127,18 @@ export default class ChromeCreate extends BaseCommand {
     if (snapshot && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the profile and permissions it was created with.');
     }
+    // Each zip is uploaded as an asset named after its file, so two zips of one name would replace
+    // each other and the browser would load one of them twice.
+    const extensionNames = new Set<string>();
     for (const file of flags['install-extension'] ?? []) {
       if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
         this.error(`${file} is a folder; zip it first, for example: cd ${file} && zip -r ../extension.zip .`);
       }
+      const name = path.basename(path.resolve(file));
+      if (extensionNames.has(name)) {
+        this.error(`Two extensions are named ${name}; rename one of the zips.`);
+      }
+      extensionNames.add(name);
     }
 
     await this.withAuth(async () => {
