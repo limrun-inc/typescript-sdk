@@ -17,7 +17,7 @@ function collect(directory: string, topics: string[], into: Record<string, Comma
     }
     const match = /^(.+)\.(js|ts)$/.exec(entry.name);
     if (!match || /\.(d|test|spec)$/.test(match[1]!)) continue;
-
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const module = require(file) as { COMMANDS?: Record<string, Command.Class>; default?: Command.Class };
     const commands = module.COMMANDS ?? {
       [[...topics, match[1] === 'index' ? '' : match[1]!].filter(Boolean).join(':')]: module.default!,
