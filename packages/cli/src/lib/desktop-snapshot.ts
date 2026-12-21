@@ -30,6 +30,11 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
   // Without a snapshot the key goes nowhere. It may come from LIM_SNAPSHOT_ENCRYPTION_KEY, which
   // Gradle builds read too, so it is not an error.
   if (!parsed) return undefined;
+  // The role names each key as an asset pattern, where * and ? would match other assets' names.
+  // Limrun refuses both in snapshot keys too; this stops the create before anything is uploaded.
+  for (const name of [...(parsed.key ? [parsed.key] : []), ...(parsed.restoreKeys ?? [])]) {
+    if (/[*?]/.test(name)) throw new Error(`Snapshot key "${name}" must not contain * or ?.`);
+  }
   const encryptionKey = flags['snapshot-encryption-key'];
   if (encryptionKey) checkSnapshotEncryptionKey(encryptionKey);
   const excludePaths = splitList(flags['snapshot-exclude-paths']);

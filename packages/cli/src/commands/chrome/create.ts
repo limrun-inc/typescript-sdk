@@ -7,8 +7,7 @@ import { openInBrowser } from '../../lib/browser';
 import { chromeCdpUrl } from '../../lib/chrome-cdp';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
-import { desktopSnapshotPermissions } from '../../lib/desktop-snapshot';
-import { parseSnapshotConfig } from '../../lib/cache';
+import { desktopSnapshotFromFlags, desktopSnapshotPermissions } from '../../lib/desktop-snapshot';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
@@ -182,7 +181,7 @@ export default class ChromeCreate extends BaseCommand {
     }
     // A profile is an asset: the instance's role grants it, and the instance restores it before it is
     // ready and saves it when it terminates.
-    const snapshot = parseSnapshotConfig({
+    const snapshot = desktopSnapshotFromFlags({
       'snapshot-key': flags['snapshot-key'],
       'snapshot-restore-keys': flags['snapshot-restore-keys'],
     });

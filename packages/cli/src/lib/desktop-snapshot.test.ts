@@ -60,6 +60,16 @@ describe('desktopSnapshotFromFlags', () => {
     expect(desktopSnapshotFromFlags({ 'snapshot-encryption-key': 'not-a-key' })).toBeUndefined();
   });
 
+  // The role names each key as an asset pattern, where * and ? match other assets' names.
+  it('refuses a wildcard in a key, before the role could grant other assets', () => {
+    expect(() => desktopSnapshotFromFlags({ 'snapshot-key': 'dev-*' })).toThrow(
+      'Snapshot key "dev-*" must not contain * or ?',
+    );
+    expect(() => desktopSnapshotFromFlags({ 'snapshot-restore-keys': 'main,pr-?' })).toThrow(
+      'Snapshot key "pr-?" must not contain * or ?',
+    );
+  });
+
   it('refuses a malformed encryption key for a snapshot', () => {
     expect(() =>
       desktopSnapshotFromFlags({ 'snapshot-key': 'my-pc', 'snapshot-encryption-key': 'a2V5' }),
