@@ -591,7 +591,7 @@ This is the iOS-oriented equivalent of `lim xcode attach-simulator ios_abc123 --
 #### App Management (iOS only)
 
 ```bash
-# Install an app (local file auto-uploads, or use URL)
+# Local installs show progress in a terminal. Use --progress in scripts.
 lim ios install ./MyApp.ipa
 lim ios install https://example.com/app.ipa
 lim ios install https://example.com/app.ipa --md5 <hex-digest>
@@ -875,7 +875,7 @@ lim android perform --file ./actions.yaml
 # UI inspection
 lim android element-tree
 
-# Install app
+# Local installs show progress in a terminal. Use --progress in scripts.
 lim android install ./app.apk
 
 # Open URL

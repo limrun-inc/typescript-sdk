@@ -37,10 +37,9 @@
     <rect x="10" y="10" width="910" height="1286" rx="68" fill="url(#glass)" stroke="#292b30" stroke-width=".9"/>
     <rect x="47.3" y="47.3" width="835.4" height="1211.4" rx="30.7" fill="#000" stroke="#222429" stroke-width=".8"/>
     <rect x="48" y="48" width="834" height="1210" rx="30" fill="#000"/>
-    <circle cx="903" cy="653" r="7" fill="#050609" stroke="#24272d" stroke-width=".8"/>
-    <circle cx="903" cy="653" r="4.5" fill="url(#lens)"/>
-    <circle cx="901.8" cy="651.7" r="1" fill="#74849b" fill-opacity=".35"/>
-    <circle cx="903" cy="628" r="2.3" fill="#050609" stroke="#17191e" stroke-width=".6"/>
-    <circle cx="903" cy="682" r="1.4" fill="#030407"/>
+    <circle cx="897" cy="609" r="7" fill="#050609" stroke="#24272d" stroke-width=".8"/>
+    <circle cx="897" cy="609" r="4.5" fill="url(#lens)"/>
+    <circle cx="895.8" cy="607.7" r="1" fill="#74849b" fill-opacity=".35"/>
+    <circle cx="897" cy="697" r="2.3" fill="#050609" stroke="#17191e" stroke-width=".6"/>
   </g>
 </svg>
