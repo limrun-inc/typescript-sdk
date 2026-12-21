@@ -302,11 +302,7 @@ export default class Run extends BaseCommand {
     const projectRoot = detection.projectDir;
     const projectPath = humanPath(projectRoot);
     this.reporter.success(`Detected ${projectLabel(detection, this.platform)} project at ${projectPath}`);
-    this.runFailureStage = 'skills_install';
-    const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
-      installProjectSkills({ projectRoot, skillNames }),
-    );
-    this.printSkillSummary(results);
+    await this.installSkills(projectRoot, skillNames);
 
     const streamUrl = await this.buildAndLaunchProject({
       projectRoot,
@@ -425,6 +421,23 @@ export default class Run extends BaseCommand {
     return response.choice !== 'sample';
   }
 
+  // The skills serve the agent that edits the project next. The build does
+  // not need them, so a failed install warns and the run goes on.
+  private async installSkills(projectRoot: string, skillNames: string[]): Promise<void> {
+    this.runFailureStage = 'skills_install';
+    let results: SkillInstallResult[];
+    try {
+      results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
+        installProjectSkills({ projectRoot, skillNames }),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.warn(`Could not install Limrun agent skills: ${message}. Retry later with lim skills install.`);
+      return;
+    }
+    this.printSkillSummary(results);
+  }
+
   private printSkillSummary(results: SkillInstallResult[]): void {
     const installed = results.filter((result) => result.status === 'installed').length;
     const unchanged = results.filter((result) => result.status === 'unchanged').length;
@@ -506,15 +519,11 @@ export default class Run extends BaseCommand {
     if (sampleApp.platform !== 'ios') {
       // The iOS samples ship their skills; install the Mac or Android ones so
       // the agent that opens the sample next has the current workflows.
-      this.runFailureStage = 'skills_install';
       const skillNames =
         sampleApp.platform === 'android' ?
           [GRADLE_SKILL, ANDROID_EMULATOR_SKILL]
         : [XCODE_SKILL, MACOS_SKILL];
-      const results = await this.reporter.withProgress('Installing Limrun agent skills', () =>
-        installProjectSkills({ projectRoot: sample.path, skillNames }),
-      );
-      this.printSkillSummary(results);
+      await this.installSkills(sample.path, skillNames);
     }
 
     const streamUrl = await this.buildAndLaunchProject({
