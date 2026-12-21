@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import {
   type LastAndroidInstance,
+  type LastChromeInstance,
   type LastGradleInstance,
   type LastIosInstance,
   type LastMacosInstance,
@@ -16,11 +17,12 @@ export type ManualInstanceRecord =
   | LastXcodeInstance
   | LastGradleInstance
   | LastMacosInstance
-  | LastWindowsInstance;
+  | LastWindowsInstance
+  | LastChromeInstance;
 
-// The instance types set-instance can pin. macOS and Windows instances take no
+// The instance types set-instance can pin. macOS, Windows and Chrome instances take no
 // daemon session, so they sit outside InstanceType's client dispatch.
-export type ManualInstanceType = InstanceType | 'macos' | 'windows';
+export type ManualInstanceType = InstanceType | 'macos' | 'windows' | 'chrome';
 
 // TID prefixes an instance of each type can carry. Xcode instances appear
 // both standalone (xcode_) and as sandboxes nested in iOS instances (sandbox_).
@@ -31,6 +33,7 @@ const ID_PREFIXES: Record<ManualInstanceType, string[]> = {
   gradle: ['gradle'],
   macos: ['macos'],
   windows: ['windows'],
+  chrome: ['chrome'],
 };
 
 /**
@@ -99,6 +102,8 @@ export function buildManualInstanceRecord(input: ManualInstanceInput): ManualIns
       return { id, type: 'macos', apiUrl: input.apiUrl, token: input.token };
     case 'windows':
       return { id, type: 'windows', apiUrl: input.apiUrl, token: input.token };
+    case 'chrome':
+      return { id, type: 'chrome', apiUrl: input.apiUrl, token: input.token };
   }
 }
 
@@ -118,6 +123,7 @@ export function envInstanceTarget(type: 'xcode'): LastXcodeInstance | null;
 export function envInstanceTarget(type: 'gradle'): LastGradleInstance | null;
 export function envInstanceTarget(type: 'macos'): LastMacosInstance | null;
 export function envInstanceTarget(type: 'windows'): LastWindowsInstance | null;
+export function envInstanceTarget(type: 'chrome'): LastChromeInstance | null;
 export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null;
 export function envInstanceTarget(type: ManualInstanceType): ManualInstanceRecord | null {
   const apiUrl = process.env[envVarName(type, 'URL')]?.trim();

@@ -47,4 +47,15 @@ describe('Chrome last-instance memory', () => {
     expect(config.loadLastChromeInstance()).toBeNull();
     expect(config.loadLastXcodeInstance()).toMatchObject({ id: XCODE_TID });
   });
+
+  it('fills in credentials fetched later for the remembered Chrome instance', () => {
+    config.setLastInstance({ id: CHROME_TID, type: 'chrome' });
+    config.saveInstanceCache(CHROME_TID, { apiUrl: 'https://node.example/api', token: 'control-token' });
+    expect(config.loadLastChromeInstance()).toEqual({
+      id: CHROME_TID,
+      type: 'chrome',
+      apiUrl: 'https://node.example/api',
+      token: 'control-token',
+    });
+  });
 });

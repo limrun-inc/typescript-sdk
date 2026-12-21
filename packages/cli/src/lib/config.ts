@@ -777,7 +777,8 @@ export function saveInstanceCache(
     | Partial<LastXcodeInstance>
     | Partial<LastGradleInstance>
     | Partial<LastMacosInstance>
-    | Partial<LastWindowsInstance>,
+    | Partial<LastWindowsInstance>
+    | Partial<LastChromeInstance>,
 ): void {
   mutate((file) => {
     let changed = false;
@@ -820,6 +821,10 @@ export function saveInstanceCache(
       }
       if (scope.windows?.id === instanceId) {
         scope.windows = { ...scope.windows, ...(data as Partial<LastWindowsInstance>), type: 'windows' };
+        changed = true;
+      }
+      if (scope.chrome?.id === instanceId) {
+        scope.chrome = { ...scope.chrome, ...(data as Partial<LastChromeInstance>), type: 'chrome' };
         changed = true;
       }
     }

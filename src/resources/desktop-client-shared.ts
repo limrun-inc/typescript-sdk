@@ -54,8 +54,8 @@ export interface DesktopLaunchAppResult {
 const launchAppTimeoutMs = 90_000;
 
 /**
- * Opens the signaling WebSocket of a macOS or Windows instance. Both daemons speak one protocol, so
- * `commands` holds the calls the two clients share; each client adds its platform's own.
+ * Opens the signaling WebSocket of a macOS, Windows or Chrome instance. Their daemons speak one
+ * protocol, so `commands` holds the calls the clients share; each client adds its platform's own.
  * `handleMessage` takes messages that are not replies, as the transport's option does.
  */
 export async function connectDesktopClient(

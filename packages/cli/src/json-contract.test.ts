@@ -160,6 +160,7 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
     resolveGradleClient: async () => client,
     resolveMacosClient: async () => ({ id: target.id, client }),
     resolveWindowsClient: async () => ({ id: target.id, client }),
+    resolveChromeClient: async () => ({ id: target.id, client }),
     consoleStreamUrl: () => 'https://console.example.test',
     consoleBuildUrl: () => 'https://console.example.test/builds',
     signedStreamUrl: () => undefined,
@@ -754,7 +755,7 @@ test('iOS launch reports the effective relaunch mode without echoing environment
   });
 });
 
-test.each(['ios', 'android', 'macos', 'windows'])(
+test.each(['ios', 'android', 'macos', 'windows', 'chrome'])(
   '%s recording reports requested quality and parsed retention',
   async (platform) => {
     await command(

@@ -26,8 +26,8 @@ export interface DesktopRecordingDestination {
 const recordingStopTimeoutMs = 180_000;
 
 /**
- * desktopRecording implements screen recordings for a macOS or Windows instance, which take the
- * same commands and serve the finished MP4 at `GET /files?name=`.
+ * desktopRecording implements screen recordings for a macOS, Windows or Chrome instance, which take
+ * the same commands and serve the finished MP4 at `GET /files?name=`.
  */
 export function desktopRecording({
   apiUrl,

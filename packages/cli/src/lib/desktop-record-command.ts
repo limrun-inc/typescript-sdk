@@ -1,17 +1,18 @@
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../base-command';
-import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
+import { desktopIdFlag, desktopLabels, type ScreenPlatform } from './desktop-platform';
 import { recordPersist, recordPersistFlags, recordStarted } from './record-persist';
 
-/** What each desktop platform records besides the screen. */
-const sound: Record<DesktopPlatform, string> = {
+/** What each platform records besides the screen. */
+const sound: Record<ScreenPlatform, string> = {
   macos: "Recordings include the guest's speaker as an audio track; use --no-audio to leave it out.",
   windows: 'Recordings have no sound.',
+  chrome: 'Recordings have no sound.',
 };
 
-/** `lim <platform> record`: start or stop a screen recording on a macOS or Windows instance. */
-export function desktopRecordCommand(platform: DesktopPlatform): typeof BaseCommand {
+/** `lim <platform> record`: start or stop a screen recording on a macOS, Windows or Chrome instance. */
+export function desktopRecordCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   const hasAudio = platform === 'macos';
   return class DesktopRecord extends BaseCommand {
