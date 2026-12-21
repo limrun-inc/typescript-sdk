@@ -433,7 +433,7 @@ export default class Run extends BaseCommand {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.warn(
-        `Could not install Limrun agent skills: ${message}. Retry later by running lim skills install in ${humanPath(
+        `Could not install Limrun agent skills: ${message}. Retry later by running lim skills install in ${userFacingAbsolutePath(
           projectRoot,
         )}.`,
       );
