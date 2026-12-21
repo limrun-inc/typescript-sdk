@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.104.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.103.0...v0.104.0) (2026-12-21)
+
+
+### Features
+
+* **cli:** drive, record and open URLs in Chrome instances ([#1000](https://github.com/limrun-inc/typescript-sdk/issues/1000)) ([5cec85a](https://github.com/limrun-inc/typescript-sdk/commit/5cec85ae72bada9071251dc37def4ce1ac7865a3))
+* **cli:** show upload progress during iOS and Android installs ([#1018](https://github.com/limrun-inc/typescript-sdk/issues/1018)) ([e98db71](https://github.com/limrun-inc/typescript-sdk/commit/e98db7141d2edbf4dacb57feec085ab468930550))
+* **ui:** frame every iPhone, iPad and Apple Watch simulator ([#998](https://github.com/limrun-inc/typescript-sdk/issues/998)) ([4503364](https://github.com/limrun-inc/typescript-sdk/commit/4503364dc13368987fd5b0f03fca1bb0d60005a8))
+
+
+### Bug Fixes
+
+* **tunnel:** send resetsInactivityTimeout whenever the caller sets it ([#1020](https://github.com/limrun-inc/typescript-sdk/issues/1020)) ([ca95d8f](https://github.com/limrun-inc/typescript-sdk/commit/ca95d8fecd12791eec7058c6c6c2421e93de9d8b))
+
+
+### Chores
+
+* **cli:** release 0.85.0 with SDK 0.103.0 ([#1015](https://github.com/limrun-inc/typescript-sdk/issues/1015)) ([22e2816](https://github.com/limrun-inc/typescript-sdk/commit/22e2816963105199468c402c273025af39ab26da))
+
 ## [0.103.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.102.0...v0.103.0) (2026-12-18)
 
 
