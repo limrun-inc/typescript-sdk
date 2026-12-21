@@ -58,12 +58,25 @@ export interface SessionArtifact {
 export interface SessionLogLine {
   /**
    * Epoch milliseconds: logcat's own timestamp on Android, receipt time on
-   * iOS. Shares the clock of the recording artifact's `startedAt`, so lines
-   * can be aligned with video playback offsets.
+   * iOS, the browser's own timestamp on Chrome. Shares the clock of the
+   * recording artifact's `startedAt`, so lines can be aligned with video
+   * playback offsets.
    */
   ts: number;
 
   line: string;
+
+  /** A Chrome console line's level: `log`, `info`, `warning`, `error` or `debug`. */
+  level?: string;
+
+  /**
+   * What wrote a Chrome console line: `console` for a page's console calls, `exception` for an
+   * uncaught error, or the browser's own source, such as `network` or `security`.
+   */
+  source?: string;
+
+  /** The script or page a Chrome console line came from. */
+  url?: string;
 }
 
 export type SessionEventType = 'tap' | 'drag' | 'scroll' | 'key' | 'text' | 'command';

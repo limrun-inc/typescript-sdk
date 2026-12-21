@@ -99,6 +99,55 @@ test("Chrome recordings and tunnel captures are listed from the instance's sessi
   ]);
 });
 
+test("Chrome console and network captures are listed from the instance's session artifacts", async () => {
+  const urls: string[] = [];
+  const client = new Limrun({
+    apiKey: 'key',
+    baseURL: 'https://api.example.test',
+    fetch: async (input) => {
+      const url = new URL(input.toString());
+      urls.push(url.pathname + url.search);
+      return Response.json([]);
+    },
+  });
+  await client.chromeInstances.listAppLogs('chrome_eu_01h');
+  await client.chromeInstances.listNetworkLogs('chrome_eu_01h');
+  expect(urls).toEqual([
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=appLog',
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=networkLog',
+  ]);
+});
+
+// A HAR entry of the browser's own network capture, which names no tunnel.
+const browserEntry = {
+  startedDateTime: '2026-12-18T00:00:00.000Z',
+  time: 12,
+  request: {
+    method: 'GET',
+    url: 'https://example.com/',
+    httpVersion: 'HTTP/2.0',
+    headers: [],
+    queryString: [],
+    cookies: [],
+    headersSize: -1,
+    bodySize: 0,
+  },
+  response: {
+    status: 200,
+    statusText: 'OK',
+    httpVersion: 'HTTP/2.0',
+    headers: [],
+    cookies: [],
+    content: { size: -1, mimeType: 'text/html' },
+    redirectURL: '',
+    headersSize: -1,
+    bodySize: -1,
+  },
+  cache: {},
+  timings: { blocked: -1, dns: -1, connect: -1, ssl: -1, send: 0, wait: 10, receive: 2 },
+  _limrun: {},
+};
+
 describe('Chrome client', () => {
   let server: import('http').Server;
   let signaling: import('ws').WebSocketServer;
@@ -124,6 +173,16 @@ describe('Chrome client', () => {
       if (req.url === '/files?name=recording_rec-1.mp4') {
         res.setHeader('Content-Type', 'video/mp4');
         res.end('mp4');
+      } else if (req.url === '/session/applogs/events' && req.headers.authorization === 'Bearer control') {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.write(
+          'id: 1\ndata: {"ts":1,"line":"low disk","level":"warning","source":"console"}\n\n' +
+            'event: replayed\ndata: {}\n\n',
+        );
+      } else if (req.url === '/session/network/events?token=control') {
+        res.setHeader('Content-Type', 'text/event-stream');
+        const frame = { sequence: 1, type: 'complete', requestId: '1', data: browserEntry };
+        res.write(`id: 1\ndata: ${JSON.stringify(frame)}\n\n`);
       } else {
         res.statusCode = 404;
         res.end();
@@ -153,6 +212,8 @@ describe('Chrome client', () => {
             { base64: Buffer.from('jpeg').toString('base64'), width: 2, height: 1 }
           : msg['type'] === 'startVideoRecordingSession' || msg['type'] === 'stopVideoRecordingSession' ?
             { recordingId: msg['recordingId'] ?? 'rec-1' }
+          : msg['type'] === 'startAppLogCapture' ? { captureId: 'applog-1' }
+          : msg['type'] === 'startNetworkCapture' ? { captureId: 'network-1' }
           : {};
         ws.send(JSON.stringify({ type: `${msg['type']}Result`, id: msg['id'], ...fields }));
       });
@@ -258,6 +319,50 @@ describe('Chrome client', () => {
       ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+      chrome.disconnect();
+    }
+  });
+
+  test("captures the console and network with the other platforms' commands and streams", async () => {
+    const chrome = await connect();
+    try {
+      expect(await chrome.startAppLogCapture({ persist: { ttlSeconds: 600 } })).toBe('applog-1');
+      const lines: unknown[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const close = chrome.streamAppLogCapture({
+          onLine: (line) => lines.push(line),
+          onReplayed: () => {
+            close();
+            resolve();
+          },
+          onError: reject,
+        });
+      });
+      expect(lines).toEqual([{ ts: 1, line: 'low disk', level: 'warning', source: 'console' }]);
+      await chrome.stopAppLogCapture();
+
+      expect(await chrome.startNetworkCapture({ persist: true, bodyLimit: 1024 })).toBe('network-1');
+      const entry = await new Promise<unknown>((resolve, reject) => {
+        const close = chrome.streamNetworkCapture({
+          onEvent: (event) => {
+            if (event.type !== 'complete') return;
+            close();
+            resolve(event.data);
+          },
+          onError: reject,
+        });
+      });
+      expect(entry).toEqual(browserEntry);
+      await chrome.stopNetworkCapture();
+      expect(() => chrome.startNetworkCapture({ bodyLimit: -1 })).toThrow('bodyLimit');
+
+      expect(sent()).toEqual([
+        { type: 'startAppLogCapture', persist: true, ttlSeconds: 600 },
+        { type: 'stopAppLogCapture' },
+        { type: 'startNetworkCapture', persist: true, bodyLimit: 1024 },
+        { type: 'stopNetworkCapture' },
+      ]);
+    } finally {
       chrome.disconnect();
     }
   });

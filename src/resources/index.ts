@@ -196,6 +196,7 @@ export {
   type ChromeRecordingOptions,
   type ChromeRecordingDestination,
   type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
   type ChromeFileEntry,
   type ChromeTunnelOptions,
   chromeFilesFolder,

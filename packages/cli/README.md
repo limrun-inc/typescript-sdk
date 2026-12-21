@@ -591,7 +591,7 @@ This is the iOS-oriented equivalent of `lim xcode attach-simulator ios_abc123 --
 #### App Management (iOS only)
 
 ```bash
-# Local installs show progress in a terminal. Use --progress in scripts.
+# Install an app (local file auto-uploads, or use URL)
 lim ios install ./MyApp.ipa
 lim ios install https://example.com/app.ipa
 lim ios install https://example.com/app.ipa --md5 <hex-digest>
@@ -875,7 +875,7 @@ lim android perform --file ./actions.yaml
 # UI inspection
 lim android element-tree
 
-# Local installs show progress in a terminal. Use --progress in scripts.
+# Install app
 lim android install ./app.apk
 
 # Open URL
@@ -1607,6 +1607,17 @@ lim chrome record start --persist       # Uploaded when it stops or the instance
 lim chrome recordings                   # Lists persisted recordings with download URLs
 ```
 
+Read the browser's console and network. Pages can notice either capture, so each runs only while its command
+does. The browser reports its own traffic, so HTTPS needs no certificate:
+
+```bash
+lim chrome console-log                  # The last lines the open pages logged
+lim chrome console-log --follow         # Keeps printing new lines until Ctrl-C
+lim chrome har --har ./capture.har      # One line per request until Ctrl-C, then the HAR file
+lim chrome har --persist                # Also keeps the HAR as a session artifact
+lim chrome console-logs                 # Lists persisted console captures
+```
+
 `create` and `get` print the CDP URL, a WebSocket that takes the instance's token as a Bearer `Authorization`
 header. The token is never printed as plain text; read both from the JSON output:
 
@@ -2071,10 +2082,7 @@ API keys, tokens, or raw error messages.
 
 Before login, events use a random installation ID stored in
 `~/.lim/telemetry.json`. Login links that ID to the authenticated account so the
-journey remains continuous, and later events use the account's user ID.
-`lim logout` and `lim set-api-key` forget both, so the next events start from a
-new installation ID. Set `LIM_DISABLE_TELEMETRY=1` to disable collection; a login
-then still records its user ID in that file, and nothing is sent.
+journey remains continuous. Set `LIM_DISABLE_TELEMETRY=1` to disable collection.
 
 ---
 
