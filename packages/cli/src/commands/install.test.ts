@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Limrun, { APIError } from '@limrun/api';
+import { Config } from '@oclif/core';
 import IosInstall from './ios/install';
 import AndroidInstall from './android/install';
 import {
@@ -78,7 +79,26 @@ function setup(
   return { command, device, disconnect, update, get, live, assets, events, target };
 }
 
+function captureStderr() {
+  let output = '';
+  jest.spyOn(console, 'error').mockImplementation((line) => {
+    output += line + '\n';
+  });
+  jest.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    output += chunk;
+    return true;
+  });
+  return () => output;
+}
+
+let config: Config;
+beforeAll(async () => {
+  config = await Config.load({ root: path.resolve(__dirname, '../..') });
+});
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
   test.each([true, false])('grants read before installing with daemon=%s', async (daemon) => {
@@ -139,30 +159,44 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
     }
   });
 
-  test('reports partial uploads on stderr and stops before install on failure', async () => {
+  test('a rejected upload never reports completion or starts installation', async () => {
     const { command, assets } = setup(platform, __filename, { progress: true });
     assets.getOrUpload.mockImplementationOnce(async ({ onUploadProgress }) => {
-      expect(command.info).toHaveBeenCalledWith(expect.stringContaining(path.basename(__filename)));
-      onUploadProgress?.(250, 500);
-      throw new Error('upload interrupted');
+      onUploadProgress?.(256, 600);
+      onUploadProgress?.(600, 600);
+      throw new Error('upload rejected');
     });
-    const stderr = jest.spyOn(process.stderr, 'write').mockReturnValue(true);
-    try {
-      await expect(command.run()).rejects.toThrow('upload interrupted');
-      const output = stderr.mock.calls.map(([chunk]) => chunk).join('');
-      expect(output).toContain('50%');
-      expect(output).not.toContain('100%');
-      expect(ensureDaemonSession).not.toHaveBeenCalled();
-    } finally {
-      stderr.mockRestore();
-    }
+    const stderr = captureStderr();
+    await expect(command.run()).rejects.toThrow('upload rejected');
+    expect(stderr()).toContain('42%');
+    expect(stderr()).toContain('Waiting for storage');
+    expect(stderr()).not.toMatch(/100%|Uploaded|Installing/);
+    expect(ensureDaemonSession).not.toHaveBeenCalled();
   });
 
-  test.each(['json', 'quiet'])('--%s suppresses upload progress even with --progress', async (mode) => {
-    const { command, assets } = setup(platform, __filename, { progress: true, [mode]: true });
+  test.each([false, true])('keeps --json parseable with --progress and quiet=%s', async (quiet) => {
+    const args = [__filename, '--progress', '--json'];
+    if (quiet) args.push('--quiet');
+    const command = platform === 'ios' ? new IosInstall(args, config) : new AndroidInstall(args, config);
+    const { command: fixture, assets } = setup(platform);
+    Object.assign(command, {
+      withAuth: fixture.withAuth,
+      resolveIosInstance: fixture.resolveIosInstance,
+      resolveAndroidInstance: fixture.resolveAndroidInstance,
+    });
+    Object.defineProperty(command, 'client', { value: fixture.client });
+    jest.mocked(ensureDaemonSession).mockResolvedValue(false);
+    assets.getOrUpload.mockImplementationOnce(async ({ name, onUploadProgress }) => {
+      onUploadProgress?.(500, 500);
+      return { id: 'asset_test', name, signedDownloadUrl: 'https://storage.example/app' };
+    });
+    const stdout = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const stderr = captureStderr();
     await command.run();
-    const [[upload]] = assets.getOrUpload.mock.calls;
-    expect(upload.onUploadProgress).toBeUndefined();
+    const result = JSON.parse(stdout.mock.calls.map(([line]) => line).join('\n'));
+    expect(result).toMatchObject(platform === 'ios' ? { bundleId: 'com.example.app' } : { ok: true });
+    if (quiet) expect(stderr()).toBe('');
+    else expect(stderr()).toMatch(/Preparing.*Waiting for storage.*100%.*Installing/s);
   });
 
   test.each([true, false])('URL installs preserve behavior with daemon=%s', async (daemon) => {

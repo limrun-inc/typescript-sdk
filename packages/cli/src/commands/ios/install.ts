@@ -2,9 +2,10 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { execFileSync } from 'child_process';
+import { inspect } from 'util';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { uploadAsset, uploadProgressFlag } from '../../lib/asset-upload';
+import { uploadAsset, installProgressFlag } from '../../lib/asset-upload';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
@@ -51,7 +52,7 @@ export default class IosInstall extends BaseCommand {
       description: 'Launch behavior after installation. Omit to install without launching.',
       options: ['ForegroundIfRunning', 'RelaunchIfRunning'],
     }),
-    progress: uploadProgressFlag,
+    progress: installProgressFlag,
     'asset-ttl': Flags.string({
       description:
         'When uploading a local file, set its asset time-to-live as a Go duration (e.g. "24h", min 1m). Defaults to no expiry.',
@@ -72,6 +73,7 @@ export default class IosInstall extends BaseCommand {
         this.error('ios install only supports iOS instances');
       }
 
+      const showProgress = flags.progress && !flags.quiet;
       let downloadUrl: string | undefined;
       let assetName = flags['asset-name'];
       let assetId: string | undefined;
@@ -90,17 +92,19 @@ export default class IosInstall extends BaseCommand {
         // server detects the archive type from content, not the asset name,
         // so the asset keeps the original directory name.
         if (fs.statSync(filePath).isDirectory()) {
-          this.info(`Archiving ${name}...`);
+          if (showProgress) this.logToStderr(`Archiving ${inspect(name)}...`);
+          else this.info(`Archiving ${name}...`);
           tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-install-app-'));
           uploadPath = path.join(tmpDir, `${name}.tar.gz`);
           execFileSync('tar', ['-czf', uploadPath, '-C', path.dirname(filePath), name]);
         }
         try {
-          this.info(`${flags.progress ? 'Preparing' : 'Uploading'} ${name}...`);
+          if (showProgress) this.logToStderr(`Preparing ${inspect(name)}...`);
+          else this.info(`Uploading ${name}...`);
           const asset = await uploadAsset(
             this.client,
             { path: uploadPath, name, ttl: flags['asset-ttl'] },
-            flags.progress && !this.shouldSuppressInfo() ? 'Uploading' : undefined,
+            showProgress ? 'Uploading' : undefined,
           );
           assetName = asset.name;
           assetId = asset.id;
@@ -123,6 +127,7 @@ export default class IosInstall extends BaseCommand {
 
       if (assetName) await this.ensureInstallPermissions(id, assetName, assetId);
 
+      if (showProgress && assetId) this.logToStderr('Installing on the simulator...');
       if (await ensureDaemonSession(resolvedInstance)) {
         try {
           const result = await sendSessionCommand(

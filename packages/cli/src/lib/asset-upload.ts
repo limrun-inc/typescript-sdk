@@ -1,9 +1,11 @@
 import type Limrun from '@limrun/api';
 import { Flags } from '@oclif/core';
 import { ByteProgressBar } from './byte-progress';
+import { formatBytes } from './bytes';
 
-export const uploadProgressFlag = Flags.boolean({
-  description: 'Show upload progress for local files on stderr. `--json` and `--quiet` suppress progress.',
+export const installProgressFlag = Flags.boolean({
+  description:
+    'Show upload and install progress for local files on stderr, including with `--json`. `--quiet` suppresses progress.',
 });
 
 export async function uploadAsset(
@@ -15,11 +17,21 @@ export async function uploadAsset(
   if (!progressLabel) return client.assets.getOrUpload(params);
 
   const bar = new ByteProgressBar(progressLabel, false);
+  let uploadSize = 0;
   try {
-    return await client.assets.getOrUpload({
+    const asset = await client.assets.getOrUpload({
       ...params,
-      onUploadProgress: (sent, total) => bar.update(sent, total),
+      onUploadProgress(sent, total) {
+        if (sent < total) return bar.update(sent, total);
+
+        // The SDK queues the last chunk before storage accepts the upload.
+        bar.stop();
+        uploadSize = total;
+        process.stderr.write('Waiting for storage to confirm the upload...\n');
+      },
     });
+    if (uploadSize) process.stderr.write(`Uploaded ${formatBytes(uploadSize)} (100%)\n`);
+    return asset;
   } finally {
     bar.stop();
   }

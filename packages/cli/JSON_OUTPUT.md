@@ -12,6 +12,10 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 - CLI, validation, and API errors emit `{"error":{"code":"CLI_ERROR","message":"..."}}` on stderr. A specific error code replaces `CLI_ERROR` when available; HTTP errors also include numeric `status`. iOS, macOS and Windows device commands use the instance's code, such as `no_focused_element`, `element_not_found`, `action_failed`, or `timeout` from `ax wait-for`, and iOS `type`, `ax set-value` and `press-key` add `written`: `none` when nothing reached the app, `unknown` when input had started. stderr may also contain diagnostics, so do not parse the whole stream as one JSON document. Explicit process exits after an execution result preserve the exit status without adding another result.
 - Pass the CLI's `--json` before `--`. Flags after `--` belong to the invoked tool. Interactive commands such as `login` reject `--json` when their help omits it.
 
+## Install an app
+
+For a local file, `lim ios install` and `lim android install` accept `--json --progress` together. Read progress from stderr as the command runs. The upload reaches 100% when storage accepts the file. Wait for the command to exit successfully before reading the install result from stdout. `--quiet` suppresses progress.
+
 ## Run an app
 
 `lim run --json` writes one object after the app launches. For iOS, macOS and Android, the object contains `platform` and `streamUrl`. Treat the URL as sensitive because it can include a signed token. For Windows, the object contains `platform`, `instanceId` and `consoleUrl`.
