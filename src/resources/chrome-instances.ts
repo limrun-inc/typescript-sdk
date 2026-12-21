@@ -195,6 +195,27 @@ export namespace ChromeInstance {
      *   details when available.
      */
     terminationReason?: string;
+
+    /**
+     * The profile save the instance runs when it terminates, under spec.snapshot.key.
+     * Absent until the instance is deleted.
+     */
+    snapshot?: {
+      save?: {
+        phase:
+          | 'requested'
+          | 'quiescing'
+          | 'archiving'
+          | 'uploading'
+          | 'published'
+          | 'skipped'
+          | 'failed'
+          | 'timed_out'
+          | string;
+        reason?: string;
+        message?: string;
+      };
+    };
   }
 }
 
@@ -308,6 +329,14 @@ export namespace ChromeInstanceCreateParams {
     screen?: Spec.Screen;
 
     /**
+     * The browser profile to restore before the instance turns ready, and to save
+     * when it terminates: cookies, site storage, saved logins and preferences. A
+     * profile is an asset of kind ChromeSnapshot, so spec.role must let the instance
+     * read the names it restores and create, upload and update the key it saves.
+     */
+    snapshot?: Spec.Snapshot;
+
+    /**
      * The IANA time zone the browser and its pages run in, such as Europe/Berlin.
      * Omit to keep UTC.
      */
@@ -390,6 +419,21 @@ export namespace ChromeInstanceCreateParams {
       height: number;
 
       width: number;
+    }
+
+    export interface Snapshot {
+      /**
+       * Asset name the profile is saved under when the instance terminates, and
+       * restored from when restoreKeys is omitted.
+       */
+      key?: string;
+
+      /**
+       * Names to restore from, tried in order: the exact name first, then the newest
+       * name starting with it. A profile saved by a later Chromium is skipped for the
+       * next name.
+       */
+      restoreKeys?: Array<string>;
     }
 
     export interface Clue {

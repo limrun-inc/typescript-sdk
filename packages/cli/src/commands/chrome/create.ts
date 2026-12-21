@@ -7,6 +7,7 @@ import { openInBrowser } from '../../lib/browser';
 import { chromeCdpUrl } from '../../lib/chrome-cdp';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
+import { desktopSnapshotFromFlags, desktopSnapshotPermissions } from '../../lib/desktop-snapshot';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
@@ -34,6 +35,7 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --tunnel staging',
     "<%= config.bin %> chrome create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
     "<%= config.bin %> chrome create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
+    '<%= config.bin %> chrome create --snapshot-key logged-in',
   ];
 
   static flags = {
@@ -128,6 +130,17 @@ export default class ChromeCreate extends BaseCommand {
       description: 'Download URL of a zipped extension to load. Repeat for multiple URLs.',
       multiple: true,
     }),
+    'snapshot-key': Flags.string({
+      description:
+        'Asset name the browser profile is saved under when the instance terminates, and restored from before it ' +
+        'is ready when --snapshot-restore-keys is omitted. The profile keeps cookies, site storage, saved logins ' +
+        'and preferences. The instance gets the asset permissions it needs.',
+    }),
+    'snapshot-restore-keys': Flags.string({
+      description:
+        'Comma-separated profile asset names to restore from, tried in this order: exact name first, then the ' +
+        'newest name starting with it. A profile saved by a later Chromium is skipped for the next key.',
+    }),
     'reuse-if-exists': Flags.boolean({
       description:
         'Return a running instance with the same --name, or whose labels exactly match --label, instead of ' +
@@ -165,6 +178,15 @@ export default class ChromeCreate extends BaseCommand {
         this.error(`--screen ${flags.screen} is not WIDTHxHEIGHT, such as 1920x1080`);
       }
       screen = { width: Number(match[1]), height: Number(match[2]) };
+    }
+    // A profile is an asset: the instance's role grants it, and the instance restores it before it is
+    // ready and saves it when it terminates.
+    const snapshot = desktopSnapshotFromFlags({
+      'snapshot-key': flags['snapshot-key'],
+      'snapshot-restore-keys': flags['snapshot-restore-keys'],
+    });
+    if (snapshot && flags['reuse-if-exists']) {
+      this.info('A reused instance keeps the profile and permissions it was created with.');
     }
     // Each zip is uploaded as an asset named after its file, so two zips of one name would replace
     // each other and the browser would load one of them twice.
@@ -207,7 +229,12 @@ export default class ChromeCreate extends BaseCommand {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
         spec: {
-          role: { permissions: delegatedPermissionsFromFlags(flags) ?? [] },
+          role: {
+            permissions: [
+              ...(delegatedPermissionsFromFlags(flags) ?? []),
+              ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
+            ],
+          },
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
@@ -219,6 +246,12 @@ export default class ChromeCreate extends BaseCommand {
           ...(proxy.proxy && { proxy: proxy.proxy }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
+          ...(snapshot && {
+            snapshot: {
+              ...(snapshot.key && { key: snapshot.key }),
+              ...(snapshot.restoreKeys && { restoreKeys: snapshot.restoreKeys }),
+            },
+          }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };

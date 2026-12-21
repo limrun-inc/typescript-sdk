@@ -60,6 +60,16 @@ describe('desktopSnapshotFromFlags', () => {
     expect(desktopSnapshotFromFlags({ 'snapshot-encryption-key': 'not-a-key' })).toBeUndefined();
   });
 
+  // The role names each key as an asset pattern, where * and ? match other assets' names.
+  it('refuses a wildcard in a key, before the role could grant other assets', () => {
+    expect(() => desktopSnapshotFromFlags({ 'snapshot-key': 'dev-*' })).toThrow(
+      'Snapshot key "dev-*" must not contain * or ?',
+    );
+    expect(() => desktopSnapshotFromFlags({ 'snapshot-restore-keys': 'main,pr-?' })).toThrow(
+      'Snapshot key "pr-?" must not contain * or ?',
+    );
+  });
+
   it('refuses a malformed encryption key for a snapshot', () => {
     expect(() =>
       desktopSnapshotFromFlags({ 'snapshot-key': 'my-pc', 'snapshot-encryption-key': 'a2V5' }),
@@ -231,7 +241,11 @@ describe('waitDesktopSnapshotSave', () => {
       if (next === 404) throw Object.assign(new Error('not found'), { status: 404 });
       return { status: { state: next.state ?? 'terminating', snapshot: next.save && { save: next.save } } };
     });
-    return { macosInstances: { get }, windowsInstances: { get } } as unknown as Limrun;
+    return {
+      macosInstances: { get },
+      windowsInstances: { get },
+      chromeInstances: { get },
+    } as unknown as Limrun;
   }
 
   beforeEach(() => jest.useFakeTimers());
@@ -239,13 +253,23 @@ describe('waitDesktopSnapshotSave', () => {
 
   async function wait(
     c: Limrun,
-    platform: 'macos' | 'windows' = 'macos',
+    platform: 'macos' | 'windows' | 'chrome' = 'macos',
   ): Promise<{ ok: boolean; lines: string[] }> {
     const lines: string[] = [];
     const waiting = waitDesktopSnapshotSave(platform, c, `${platform}_test`, (line) => lines.push(line));
     await jest.runAllTimersAsync();
     return { ok: await waiting, lines };
   }
+
+  it("follows a Chrome instance's profile save", async () => {
+    const c = client([{ save: { phase: 'uploading' } }, { save: { phase: 'published' } }]);
+    const { ok, lines } = await wait(c, 'chrome');
+    expect(ok).toBe(true);
+    expect(lines).toEqual(['Browser profile: uploading', 'Browser profile: published']);
+    expect(
+      (c as unknown as { chromeInstances: { get: jest.Mock } }).chromeInstances.get,
+    ).toHaveBeenCalledWith('chrome_test');
+  });
 
   it('follows the save until it is published', async () => {
     const { ok, lines } = await wait(

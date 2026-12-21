@@ -3,7 +3,7 @@ import { MacosSnapshotEncryptionUnsupportedError, WindowsSnapshotUnavailableErro
 import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
 import { checkSnapshotEncryptionKey, parseSnapshotConfig, splitList } from './cache';
-import { type DesktopPlatform } from './desktop-platform';
+import { type DesktopPlatform, type ScreenPlatform } from './desktop-platform';
 
 /** What a desktop snapshot needs from the create flags: where it saves, and what it restores. */
 export interface DesktopSnapshotFlags {
@@ -30,6 +30,11 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
   // Without a snapshot the key goes nowhere. It may come from LIM_SNAPSHOT_ENCRYPTION_KEY, which
   // Gradle builds read too, so it is not an error.
   if (!parsed) return undefined;
+  // The role names each key as an asset pattern, where * and ? would match other assets' names.
+  // Limrun refuses both in snapshot keys too; this stops the create before anything is uploaded.
+  for (const name of [...(parsed.key ? [parsed.key] : []), ...(parsed.restoreKeys ?? [])]) {
+    if (/[*?]/.test(name)) throw new Error(`Snapshot key "${name}" must not contain * or ?.`);
+  }
   const encryptionKey = flags['snapshot-encryption-key'];
   if (encryptionKey) checkSnapshotEncryptionKey(encryptionKey);
   const excludePaths = splitList(flags['snapshot-exclude-paths']);
@@ -41,17 +46,26 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
   };
 }
 
-/** The asset kind each desktop saves its snapshots as. */
-export const snapshotKinds = { macos: 'MacOSSnapshot', windows: 'WindowsSnapshot' } as const satisfies Record<
-  DesktopPlatform,
-  string
->;
+/** The asset kind each platform saves its snapshots as. */
+export const snapshotKinds = {
+  macos: 'MacOSSnapshot',
+  windows: 'WindowsSnapshot',
+  chrome: 'ChromeSnapshot',
+} as const satisfies Record<ScreenPlatform, string>;
 
-/** What a snapshot's compat key names on each desktop, for messages. */
+/** What a snapshot's compat key names on each platform, for messages. */
 export const snapshotCompat = {
   macos: 'macOS build',
   windows: 'Windows build or image lineage',
-} as const satisfies Record<DesktopPlatform, string>;
+  chrome: 'Chromium major version',
+} as const satisfies Record<ScreenPlatform, string>;
+
+/** What each platform's snapshot holds, for messages: a VM's disk, or Chrome's browser profile. */
+export const snapshotNouns = {
+  macos: 'disk snapshot',
+  windows: 'disk snapshot',
+  chrome: 'browser profile',
+} as const satisfies Record<ScreenPlatform, string>;
 
 /**
  * The role permissions a desktop snapshot needs. A snapshot is an asset, so the instance reads the
@@ -195,13 +209,15 @@ const SAVE_TERMINAL = new Set(['published', 'skipped', 'failed', 'timed_out']);
  * to see the last phase first.
  */
 export async function waitDesktopSnapshotSave(
-  platform: DesktopPlatform,
+  platform: ScreenPlatform,
   client: Limrun,
   id: string,
   info: (line: string) => void,
   timeoutMs = 12 * 60 * 1000,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
+  const noun = snapshotNouns[platform];
+  const title = noun.charAt(0).toUpperCase() + noun.slice(1);
   let last = '';
   const gone = () => {
     if (!SAVE_TERMINAL.has(last))
@@ -211,9 +227,9 @@ export async function waitDesktopSnapshotSave(
   while (Date.now() < deadline) {
     let save: { phase: string; reason?: string; message?: string } | undefined;
     try {
-      const instance = await (platform === 'macos' ?
-        client.macosInstances.get(id)
-      : client.windowsInstances.get(id));
+      const instance = await (platform === 'macos' ? client.macosInstances.get(id)
+      : platform === 'windows' ? client.windowsInstances.get(id)
+      : client.chromeInstances.get(id));
       save = instance.status.snapshot?.save;
       if (!save && instance.status.state === 'terminated') return gone();
     } catch (err) {
@@ -222,11 +238,11 @@ export async function waitDesktopSnapshotSave(
     }
     if (save && save.phase !== last) {
       last = save.phase;
-      info(`Disk snapshot: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
+      info(`${title}: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
     }
     if (save && SAVE_TERMINAL.has(save.phase)) return save.phase === 'published' || save.phase === 'skipped';
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  info('Timed out waiting for the disk snapshot save; it may still finish.');
+  info(`Timed out waiting for the ${noun} save; it may still finish.`);
   return false;
 }
