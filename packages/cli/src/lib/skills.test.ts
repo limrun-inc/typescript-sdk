@@ -37,6 +37,29 @@ describe('applySkillDirectoryCopy', () => {
     expect(fs.readdirSync(path.dirname(target))).toEqual(['limrun-xcode']);
   });
 
+  it('names the backup when a failed update cannot be rolled back', () => {
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, 'SKILL.md'), 'old skill\n');
+    jest.spyOn(fs, 'cpSync').mockImplementation((_from, to) => {
+      fs.mkdirSync(String(to), { recursive: true });
+      throw Object.assign(new Error('EBUSY: resource busy or locked, copyfile'), { code: 'EBUSY' });
+    });
+    jest.spyOn(fs, 'rmSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM: operation not permitted, rmdir'), { code: 'EPERM' });
+    });
+
+    let message = '';
+    try {
+      applySkillDirectoryCopy(source, target);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+
+    const backup = /kept in (.+)\.$/.exec(message)?.[1];
+    expect(message).toMatch(/^EBUSY/);
+    expect(backup && fs.readFileSync(path.join(backup, 'SKILL.md'), 'utf8')).toBe('old skill\n');
+  });
+
   it('replaces an existing skill without keeping its stale files', () => {
     fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(target, 'SKILL.md'), 'old skill\n');

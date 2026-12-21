@@ -195,10 +195,12 @@ export function applySkillDirectoryCopy(sourceDir: string, targetDir: string): v
     fs.cpSync(sourceDir, targetDir, { recursive: true });
   } catch (err) {
     try {
-      fs.rmSync(targetDir, { recursive: true, force: true });
+      // Node retries EPERM and EBUSY removals, which the same Windows scans cause.
+      fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 5 });
       if (backedUp) fs.renameSync(backupDir, targetDir);
     } catch {
-      // Preserve the original error; rollback failure leaves the backup for manual recovery.
+      // The copy error explains the failure; the message says where the previous skill is.
+      if (backedUp && err instanceof Error) err.message += ` The previous skill is kept in ${backupDir}.`;
     }
     throw err;
   }
