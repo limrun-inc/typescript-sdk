@@ -2,7 +2,7 @@ import { Flags } from '@oclif/core';
 import type { SessionLogLine } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { desktopIdFlag } from '../../lib/desktop-platform';
-import { interrupted } from '../../lib/interrupted';
+import { interruption } from '../../lib/interrupted';
 
 export default class ChromeConsoleLog extends BaseCommand {
   static summary = "Print or follow the browser's console on a Chrome instance";
@@ -39,19 +39,20 @@ export default class ChromeConsoleLog extends BaseCommand {
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
       const { client } = await this.resolveChromeClient(flags.id);
+      const interrupt = interruption();
       // A capture another client started keeps running when this command ends.
       let started = false;
       try {
-        await client.startAppLogCapture();
-        started = true;
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        if (!/already running/.test(message)) {
-          this.error(`Could not start a console capture: ${message}`);
+        try {
+          await client.startAppLogCapture();
+          started = true;
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          if (!/already running/.test(message)) {
+            this.error(`Could not start a console capture: ${message}`);
+          }
+          this.warn('Attaching to the console capture already running.');
         }
-        this.warn('Attaching to the console capture already running.');
-      }
-      try {
         if (!flags.follow) {
           const lines = await replayedLines(client.streamAppLogCapture.bind(client));
           const recent = lines.slice(-flags.tail);
@@ -66,9 +67,10 @@ export default class ChromeConsoleLog extends BaseCommand {
           },
           onError: (err) => this.warn(`Console stream error: ${err.message}`),
         });
-        await interrupted();
+        await interrupt.signalled;
         close();
       } finally {
+        interrupt.release();
         if (started) {
           await client.stopAppLogCapture().catch(() => {
             // The instance may already be gone; nothing to clean up then.

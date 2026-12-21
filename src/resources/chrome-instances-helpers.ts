@@ -284,7 +284,7 @@ class ChromeInstancesHelpers extends ChromeInstances {
         }
         return send(
           'startNetworkCapture',
-          { ...persistFields(options?.persist), ...(bodyLimit ? { bodyLimit } : {}) },
+          { ...persistFields(options?.persist), ...(bodyLimit !== undefined ? { bodyLimit } : {}) },
           (msg) => msg['captureId'] as string,
         );
       },

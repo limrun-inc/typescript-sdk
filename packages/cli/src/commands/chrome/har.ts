@@ -1,6 +1,6 @@
 import { BaseCommand } from '../../base-command';
 import { desktopIdFlag } from '../../lib/desktop-platform';
-import { interrupted } from '../../lib/interrupted';
+import { interruption } from '../../lib/interrupted';
 import { createTunnelHarRecorder, formatInspectionSummary } from '../../lib/tunnel-har';
 import { tunnelInspectionFlags } from '../../lib/tunnel-inspection-flags';
 
@@ -33,10 +33,15 @@ export default class ChromeHar extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(ChromeHar);
     this.setParsedFlags(flags);
+    // dependsOn misses --ttl alone, because --persist defaults to false.
+    if (flags.ttl !== undefined && !flags.persist) {
+      this.error('--ttl is only valid with --persist.');
+    }
     const keepBodies = flags.har !== undefined || flags.persist;
     await this.withAuth(async () => {
       const { client } = await this.resolveChromeClient(flags.id);
       const recorder = flags.har ? createTunnelHarRecorder(flags.har, flags['har-body-limit']) : undefined;
+      const interrupt = interruption();
       let captureId: string;
       try {
         captureId = await client.startNetworkCapture({
@@ -44,6 +49,7 @@ export default class ChromeHar extends BaseCommand {
           ...(keepBodies ? { bodyLimit: flags['har-body-limit'] } : {}),
         });
       } catch (e) {
+        interrupt.release();
         recorder?.close();
         const message = e instanceof Error ? e.message : String(e);
         this.error(`Could not start a network capture: ${message}`);
@@ -70,17 +76,30 @@ export default class ChromeHar extends BaseCommand {
         },
       });
 
-      await interrupted();
+      await interrupt.signalled;
       stopping = true;
+      let stopError: unknown;
+      let drainTimer: NodeJS.Timeout | undefined;
       try {
         await client.stopNetworkCapture();
-        await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, drainTimeoutMs))]);
+        await Promise.race([
+          ended,
+          new Promise((resolve) => (drainTimer = setTimeout(resolve, drainTimeoutMs))),
+        ]);
+      } catch (e) {
+        stopError = e;
       } finally {
+        clearTimeout(drainTimer);
         close();
       }
+      // The requests streamed so far are worth keeping even when the stop failed.
       if (recorder) {
         await recorder.finalize();
         this.info(`Saved HAR to ${flags.har}`);
+      }
+      if (stopError !== undefined) {
+        const message = stopError instanceof Error ? stopError.message : String(stopError);
+        this.error(`Could not stop the network capture: ${message}`);
       }
       if (flags.persist) {
         this.info(`Persisted network capture ${captureId}.`);
