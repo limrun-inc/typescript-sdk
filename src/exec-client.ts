@@ -35,6 +35,9 @@ export const sseStreamPolicy = {
 /** The event stream kept failing past the give-up window; remote state unknown. */
 export class ExecStreamLostError extends Error {}
 
+/** The instance ended while its event stream was failing; the execution is gone. */
+export class ExecInstanceEndedError extends Error {}
+
 /** The server closed the event stream for good (HTTP 204). */
 export class ExecStreamClosedError extends Error {}
 
@@ -342,6 +345,12 @@ export type ExecOptions = {
   token: string;
   log?: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
   /**
+   * Asked while the event stream is failing. Resolves with why the instance
+   * ended, or undefined while it is still running or its state is unknown.
+   * An answer ends the wait at once instead of after the give-up window.
+   */
+  instanceEnded?: () => Promise<string | undefined>;
+  /**
    * Called for each XCTest event as it streams from a build-for-testing run:
    * one per finished test case, then the terminal summary. The same data
    * lands accumulated on ExecResult.xctest.
@@ -383,9 +392,13 @@ export type ExecResult = {
    * 'timeout' is the completion budget expiring on a live stream;
    * 'stream-lost' means the event stream kept failing (the execution may
    * no longer exist); 'stream-closed' means the server ended the stream
-   * for good.
+   * for good; 'instance-ended' means the instance was terminated while the
+   * execution ran, and the message says why.
    */
-  incomplete?: { reason: 'timeout' | 'stream-lost' | 'stream-closed'; message: string };
+  incomplete?: {
+    reason: 'timeout' | 'stream-lost' | 'stream-closed' | 'instance-ended';
+    message: string;
+  };
 };
 
 export type XctestCaseEvent = {
@@ -574,6 +587,7 @@ type FollowExecEventStreamOptions = {
   onEvent: (event: ExecLogEvent) => void;
   onStreamDeadSince?: (since: number) => void;
   failOnClientError?: boolean;
+  instanceEnded?: ExecOptions['instanceEnded'];
   log?: ExecOptions['log'];
 };
 
@@ -601,6 +615,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     let proofOfLifeThisCycle = false;
     let cleanResponseThisCycle = false;
     let lastStreamError: Error | undefined;
+    let askingInstance = false;
     const cleanup = () => {
       eventSource?.close();
       signal?.removeEventListener('abort', onAbort);
@@ -618,6 +633,24 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       reject(error);
     };
     const onAbort = () => fail(options.abortError());
+    // A failing stream cannot tell a network outage from an instance that
+    // ended, so the instance's own record decides. A failed lookup says
+    // nothing and leaves the give-up clock in charge.
+    const askInstance = () => {
+      if (!options.instanceEnded || askingInstance) return;
+      askingInstance = true;
+      options
+        .instanceEnded()
+        .then(
+          (why) => {
+            if (why !== undefined) fail(new ExecInstanceEndedError(why));
+          },
+          () => {},
+        )
+        .finally(() => {
+          askingInstance = false;
+        });
+    };
 
     // Stream health is judged at the fetch surface, where the response
     // status is visible; the library fires onConnect for error responses
@@ -694,6 +727,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
           lastStreamError = undefined;
           return;
         }
+        askInstance();
         if (streamDeadSince === 0) {
           streamDeadSince = now;
           options.onStreamDeadSince?.(streamDeadSince);
@@ -1002,6 +1036,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
         const streakMs = this.streamDeadSince > 0 ? Date.now() - this.streamDeadSince : 0;
         let reason: NonNullable<ExecResult['incomplete']>['reason'] =
           err instanceof ExecStreamClosedError ? 'stream-closed'
+          : err instanceof ExecInstanceEndedError ? 'instance-ended'
           : err instanceof ExecStreamLostError ? 'stream-lost'
           : 'timeout';
         if (reason === 'timeout' && streakMs > 0) {
@@ -1077,6 +1112,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       signal: this.abortController.signal,
       abortError: () => new Error('killed'),
       log: this.log,
+      ...(this.options.instanceEnded && { instanceEnded: this.options.instanceEnded }),
       onStreamDeadSince: (since) => {
         this.streamDeadSince = since;
       },

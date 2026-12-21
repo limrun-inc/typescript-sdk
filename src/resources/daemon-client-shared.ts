@@ -6,6 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { NotFoundError } from '../core/error';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 
@@ -100,6 +101,31 @@ export type BuildRunOptions = {
   /** Command timeout in seconds, from 1 to 21600. Defaults to 3600. */
   timeoutSeconds?: number;
 };
+
+type InstanceStatus = { state: string; terminationReason?: string; errorMessage?: string };
+
+/**
+ * Builds the ExecOptions.instanceEnded answer for one instance from its API
+ * record, so a build cut short says the instance ran out of memory or timed
+ * out instead of only that its stream died.
+ */
+export function instanceEndedProbe(
+  id: string,
+  get: (id: string) => Promise<{ status: InstanceStatus }>,
+): NonNullable<ExecOptions['instanceEnded']> {
+  return async () => {
+    let status: InstanceStatus;
+    try {
+      status = (await get(id)).status;
+    } catch (err) {
+      if (err instanceof NotFoundError) return `instance ${id} no longer exists`;
+      throw err;
+    }
+    if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
+    const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
+    return `instance ${id} was terminated while the command was running${why ? ` (${why})` : ''}`;
+  };
+}
 
 /** Create the shared shell command runner for build sandboxes. */
 export function createBuildRun(execOptions: ExecOptions) {
