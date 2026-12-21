@@ -58,13 +58,10 @@ export type ChromeRecordingDestination = DesktopRecordingDestination;
 export type ChromeFileEntry = DesktopFileEntry;
 
 /**
- * Options of {@link ChromeClient.startTunnel}. The browser's tunnel carries its traffic untouched,
- * so it takes no inspection options.
+ * Options of {@link ChromeClient.startTunnel}, as on iOS, Android and macOS: inspection is on and
+ * bodies are off unless `inspection` says otherwise.
  */
-export type ChromeTunnelOptions = Omit<
-  DestinationTunnelStartOptions,
-  'inspection' | 'onInspectionEvent' | 'onInspectionError'
->;
+export type ChromeTunnelOptions = DestinationTunnelStartOptions;
 
 /**
  * The folder the browser shares with the client's file methods. Relative paths start here, and
@@ -225,10 +222,7 @@ class ChromeInstancesHelpers extends ChromeInstances {
         return startDestinationTcpTunnel(
           deriveDestinationTunnelURL(apiUrl),
           token,
-          destinationTunnelDialOptions(
-            { ...tunnelOptions, inspection: { enabled: false } },
-            params.logLevel ?? 'info',
-          ),
+          destinationTunnelDialOptions(tunnelOptions, params.logLevel ?? 'info'),
         );
       },
       getTunnelStatus() {

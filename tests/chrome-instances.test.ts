@@ -369,8 +369,8 @@ test('a Chrome instance asks for the residential proxy as a proxy value an older
   expect(created.spec.residentialProxy).toBe(true);
 });
 
-// The browser's tunnel inspects nothing, so its start turns inspection off for an instance that runs none.
-test('a Chrome tunnel dials the instance with its token and asks for no inspection', async () => {
+// The browser's tunnel inspects HTTP by default, without bodies, as the other products' tunnels do.
+test('a Chrome tunnel dials the instance with its token and inspects by default', async () => {
   const { WebSocketServer } = await import('ws');
   const { destinationTunnelConfigHash, normalizeDestinationTunnelInspection } = await import(
     '../src/destination-tunnel'
@@ -394,7 +394,7 @@ test('a Chrome tunnel dials the instance with its token and asks for no inspecti
           tunnelId: 'tun-1',
           configHash: destinationTunnelConfigHash(
             ['localhost:3000'],
-            normalizeDestinationTunnelInspection({ enabled: false }),
+            normalizeDestinationTunnelInspection({ enabled: true, captureBodies: false }),
           ),
           selectors: [{ id: 'selector-1', kind: 'route', value: 'localhost:3000' }],
         }),
@@ -418,7 +418,7 @@ test('a Chrome tunnel dials the instance with its token and asks for no inspecti
     expect(seen[0]!.start).toMatchObject({
       type: 'start',
       selectors: ['localhost:3000'],
-      inspection: { enabled: false, captureBodies: false },
+      inspection: { enabled: true, captureBodies: false },
     });
   } finally {
     for (const client of relay.clients) client.terminate();

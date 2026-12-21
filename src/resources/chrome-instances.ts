@@ -113,6 +113,9 @@ export namespace ChromeInstance {
     /** Current effective permissions. Present on live GETs; historical records may omit it. */
     role?: { permissions: string[] };
 
+    /** The private tunnel the instance named at create. */
+    tunnel?: string;
+
     /**
      * The proxy the instance named at create, as recorded then. The browser sends
      * these domains through this proxy for its whole life.
@@ -286,6 +289,15 @@ export namespace ChromeInstanceCreateParams {
     };
 
     /**
+     * Names a private tunnel, created in the console (Network) or the API, that
+     * serves this instance. Creation fails while no connector (`lim tunnel run`)
+     * holds it, and the instance becomes ready only after the tunnel attaches. The
+     * browser then reaches the tunnel's destinations through it. An instance takes a
+     * tunnel or a proxy, not both.
+     */
+    tunnel?: string;
+
+    /**
      * Name of one of the organization's proxies, created in the console (Network),
      * with `client.proxies.create` or with `lim proxy create`. The browser sends the
      * proxy's domains through it for its whole life and everything else as usual; a
@@ -293,7 +305,7 @@ export namespace ChromeInstanceCreateParams {
      * falls back to a direct one. Domains added to the proxy later apply to new
      * instances only. A proxy whose domains are `*` carries every request. A DevTools
      * script cannot give a browser context a proxy of its own while one is set. An
-     * instance with a proxy takes no tunnel.
+     * instance takes a proxy or a tunnel, not both.
      */
     proxy?: string;
 
@@ -318,6 +330,22 @@ export namespace ChromeInstanceCreateParams {
      * the instance reports the effective one as `spec.proxyCountry`.
      */
     proxyCountry?: string;
+
+    /**
+     * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
+     * request it sends through a tunnel, so a service behind one shared tunnel can tell
+     * instances apart. The network capture shows them, so do not put secrets here.
+     */
+    tunnelHeaders?: { [name: string]: string };
+
+    /**
+     * Headers every inspected tunnel request carries, read from the organization's
+     * secrets instead of given as values: header names mapped to secret TIDs or
+     * `name/<exact-name>`. The instance reads each secret with its own role's
+     * permissions when it starts and keeps the value in memory; Limrun APIs never
+     * receive it. Together with `tunnelHeaders`, at most 16.
+     */
+    tunnelHeadersFromSecret?: { [name: string]: string };
   }
 
   export namespace Spec {

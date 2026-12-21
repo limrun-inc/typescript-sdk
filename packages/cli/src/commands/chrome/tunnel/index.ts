@@ -1,5 +1,5 @@
 import { Flags } from '@oclif/core';
-import { DESTINATION_TUNNEL_DEFAULT_MAX_BODY_BYTES, type DestinationTunnelSelectors } from '@limrun/api';
+import type { DestinationTunnelSelectors } from '@limrun/api';
 import { BaseCommand } from '../../../base-command';
 import {
   runTunnelForeground,
@@ -11,6 +11,11 @@ import {
   type TunnelLogLevel,
   type TunnelSettings,
 } from '../../../lib/tunnel-command';
+import {
+  tunnelInspectionContext,
+  tunnelInspectionFlags,
+  type TunnelInspectionContext,
+} from '../../../lib/tunnel-inspection-flags';
 import { tunnelActivityFlags } from '../../../lib/tunnel-activity-flags';
 import { parseTunnelSelectors } from '../../../lib/tunnel-process';
 
@@ -20,12 +25,15 @@ export default class ChromeTunnel extends BaseCommand {
     'Start one destination tunnel so the browser reaches services on this machine, such as a dev server. ' +
     'Exact --selector destinations (localhost:port or IPv4:port) are reachable at those addresses in the ' +
     'browser. Domain selectors are dialed from this machine when the browser requests them, whether or not ' +
-    'the name resolves on public DNS. The tunnel carries traffic untouched. An instance created with a proxy ' +
-    'takes no tunnel. Use --detach to keep the tunnel running after this command returns. ' +
+    'the name resolves on public DNS. HTTP and HTTPS through the tunnel is inspected by default, with a CA ' +
+    'only this instance holds and its browser trusts; use --no-inspect to relay traffic untouched. An ' +
+    'instance created with a proxy takes no tunnel. Use --detach to keep the tunnel running after this ' +
+    'command returns. ' +
     'Connections the browser opened before the tunnel started keep their route until they close.';
   static examples = [
     '<%= config.bin %> chrome tunnel --selector localhost:3000 --id <instance-ID>',
     '<%= config.bin %> chrome tunnel --selector "*.corp.example" --detach',
+    '<%= config.bin %> chrome tunnel --selector api.corp.example --har ./capture.har',
     '<%= config.bin %> chrome tunnel status --id <instance-ID>',
     '<%= config.bin %> chrome tunnel stop --id <instance-ID>',
   ];
@@ -51,11 +59,8 @@ export default class ChromeTunnel extends BaseCommand {
         'Log every forwarded connection and dial failure. With --detach, the lines go to the tunnel log file (see tunnel status).',
       default: false,
     }),
+    ...tunnelInspectionFlags,
     ...tunnelActivityFlags,
-    // The detached process is started with the flags every product's tunnel takes; the browser's
-    // tunnel inspects nothing, so they change nothing here.
-    inspect: Flags.boolean({ default: false, allowNo: true, hidden: true }),
-    'har-body-limit': Flags.integer({ default: DESTINATION_TUNNEL_DEFAULT_MAX_BODY_BYTES, hidden: true }),
     serve: Flags.boolean({
       description: 'Internal: own the detached tunnel transport.',
       default: false,
@@ -74,10 +79,15 @@ export default class ChromeTunnel extends BaseCommand {
     if (flags.detach && flags.serve) {
       this.error('--detach cannot be combined with internal --serve mode.');
     }
+    let inspection: TunnelInspectionContext;
+    try {
+      inspection = tunnelInspectionContext(flags);
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
     const selectors = parseTunnelSelectors(flags.selector);
     const settings: TunnelSettings = {
-      inspect: false,
-      harBodyLimit: DESTINATION_TUNNEL_DEFAULT_MAX_BODY_BYTES,
+      ...inspection,
       resetsInactivityTimeout: flags['reset-inactivity-timeout'],
     };
 

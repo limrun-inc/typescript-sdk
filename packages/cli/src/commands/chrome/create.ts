@@ -8,6 +8,7 @@ import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 
 export default class ChromeCreate extends BaseCommand {
   static summary = 'Create a new Chrome instance';
@@ -26,6 +27,9 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
     '<%= config.bin %> chrome create --proxy managed',
     '<%= config.bin %> chrome create --proxy my-proxy',
+    '<%= config.bin %> chrome create --tunnel staging',
+    "<%= config.bin %> chrome create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> chrome create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
   ];
 
   static flags = {
@@ -50,6 +54,12 @@ export default class ChromeCreate extends BaseCommand {
     'inactivity-timeout': Flags.string({
       description: "Inactivity timeout (e.g. 1m, 10m, 3h). Default: the organization's Chrome default",
     }),
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
+        'instance must attach to before it becomes ready.',
+      exclusive: ['proxy', 'residential-proxy'],
+    }),
     proxy: Flags.string({
       description:
         'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
@@ -58,16 +68,29 @@ export default class ChromeCreate extends BaseCommand {
         'every request it makes, and WebRTC then sends no UDP outside the proxy. If the proxy fails, ' +
         'those requests fail: nothing leaves directly. A DevTools script cannot give a browser context ' +
         'a proxy of its own. Limrun enables managed per organization. A saved proxy that is itself ' +
-        'named managed keeps that name. An instance with a proxy takes no tunnel. --reuse-if-exists ' +
-        'returns only an instance on the same proxy with the same domains.',
-      exclusive: ['residential-proxy'],
+        'named managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['tunnel', 'residential-proxy'],
     }),
     'residential-proxy': Flags.boolean({
       description: managedProxyFlagHelp.residential,
       default: false,
-      exclusive: ['proxy'],
+      exclusive: ['tunnel', 'proxy'],
     }),
-    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country }),
+    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country, exclusive: ['tunnel'] }),
+    'tunnel-header': Flags.string({
+      description:
+        "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
+        'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
+      multiple: true,
+    }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
@@ -88,6 +111,24 @@ export default class ChromeCreate extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(ChromeCreate);
     this.setParsedFlags(flags);
+    // Parsed before the instance is created so a bad header fails before billing.
+    let tunnelHeaders: Record<string, string> | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    try {
+      tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
 
     await this.withAuth(async () => {
       const labels = parseLabels(flags.label);
@@ -106,7 +147,10 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
+          ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(proxy.proxy && { proxy: proxy.proxy }),
+          ...(tunnelHeaders && { tunnelHeaders }),
+          ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
