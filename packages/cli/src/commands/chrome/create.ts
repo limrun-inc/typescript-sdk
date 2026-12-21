@@ -64,7 +64,8 @@ export default class ChromeCreate extends BaseCommand {
       description: 'Screen size in pixels as WIDTHxHEIGHT, both even and from 320 to 3840. Default: 1280x800',
     }),
     locale: Flags.string({
-      description: 'Language tag the browser uses for its interface and asks pages for, such as de-DE. Default: en-US',
+      description:
+        'Language tag the browser uses for its interface and asks pages for, such as de-DE. Default: en-US',
     }),
     timezone: Flags.string({
       description: 'IANA time zone the browser and its pages run in, such as Europe/Berlin. Default: UTC',
@@ -103,10 +104,18 @@ export default class ChromeCreate extends BaseCommand {
       }
       screen = { width: Number(match[1]), height: Number(match[2]) };
     }
+    // Each zip is uploaded as an asset named after its file, so two zips of one name would replace
+    // each other and the browser would load one of them twice.
+    const extensionNames = new Set<string>();
     for (const file of flags['install-extension'] ?? []) {
       if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
         this.error(`${file} is a folder; zip it first, for example: cd ${file} && zip -r ../extension.zip .`);
       }
+      const name = path.basename(path.resolve(file));
+      if (extensionNames.has(name)) {
+        this.error(`Two extensions are named ${name}; rename one of the zips.`);
+      }
+      extensionNames.add(name);
     }
 
     await this.withAuth(async () => {

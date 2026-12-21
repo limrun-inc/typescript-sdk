@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { Parser } from '@oclif/core';
 import Limrun from '@limrun/api';
 import ChromeCreate from './create';
@@ -153,6 +156,26 @@ describe('chrome create', () => {
         },
       },
     ]);
+  });
+
+  test('refuses two extension zips of one name before uploading either', async () => {
+    const dirs = [
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-a-')),
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-b-')),
+    ];
+    const zips = dirs.map((dir, i) => {
+      const zip = path.join(dir, 'extension.zip');
+      fs.writeFileSync(zip, `zip ${i}`);
+      return zip;
+    });
+    const { command, calls } = setup(ChromeCreate, [
+      '--install-extension',
+      zips[0]!,
+      '--install-extension',
+      zips[1]!,
+    ]);
+    await expect(command.run()).rejects.toThrow('Two extensions are named extension.zip');
+    expect(calls).toEqual([]);
   });
 
   test('--json returns the instance with its Console and CDP URLs, without opening the console', async () => {
