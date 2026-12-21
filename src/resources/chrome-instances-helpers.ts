@@ -16,7 +16,7 @@ import { ChromeInstances, type ChromeInstance } from './chrome-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
-import { type SessionArtifact } from './session-artifacts';
+import { type SessionArtifact, type SessionArtifactKind } from './session-artifacts';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -179,6 +179,16 @@ declare module './chrome-instances' {
   interface ChromeInstances {
     /** Create a client that drives the screen of a running Chrome instance. */
     createClient(params: ChromeCreateClientParams): Promise<ChromeClient>;
+    /**
+     * List the instance's persisted session artifacts, optionally narrowed to one kind, also after
+     * it ends, until each expires: `recording` for screen recordings, `networkLog` for the
+     * captures of a tunnel started with `inspection.persist`.
+     */
+    listSessionArtifacts(
+      id: string,
+      kind?: SessionArtifactKind,
+      options?: RequestOptions,
+    ): APIPromise<SessionArtifact[]>;
     /** List the instance's persisted screen recordings, also after it ends, until each expires. */
     listRecordings(id: string, options?: RequestOptions): APIPromise<SessionArtifact[]>;
   }
@@ -332,9 +342,17 @@ export async function openChromeUrl(
 
 ChromeInstances.prototype.createClient = ChromeInstancesHelpers.prototype.createClient;
 
-ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+ChromeInstances.prototype.listSessionArtifacts = function (
+  this: ChromeInstances,
+  id: string,
+  kind?: SessionArtifactKind,
+  options?: RequestOptions,
+): APIPromise<SessionArtifact[]> {
   return this._client.get(path`/v1/chrome_instances/${id}/session_artifacts`, {
     ...options,
-    query: { ...options?.query, kind: 'recording' },
+    query: { ...options?.query, ...(kind && { kind }) },
   });
+};
+ChromeInstances.prototype.listRecordings = function (this: ChromeInstances, id, options) {
+  return this.listSessionArtifacts(id, 'recording', options);
 };

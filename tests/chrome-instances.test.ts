@@ -78,7 +78,7 @@ test('Chrome instances use their own routes, query params and conditional update
   expect(calls[4]!.body).toEqual({ spec: { role: { permissions: [] } } });
 });
 
-test("Chrome recordings are listed from the instance's session artifacts", async () => {
+test("Chrome recordings and tunnel captures are listed from the instance's session artifacts", async () => {
   const urls: string[] = [];
   const client = new Limrun({
     apiKey: 'key',
@@ -90,7 +90,13 @@ test("Chrome recordings are listed from the instance's session artifacts", async
     },
   });
   expect(await client.chromeInstances.listRecordings('chrome_eu_01h')).toEqual([]);
-  expect(urls).toEqual(['/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=recording']);
+  await client.chromeInstances.listSessionArtifacts('chrome_eu_01h', 'networkLog');
+  await client.chromeInstances.listSessionArtifacts('chrome_eu_01h');
+  expect(urls).toEqual([
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=recording',
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=networkLog',
+    '/v1/chrome_instances/chrome_eu_01h/session_artifacts',
+  ]);
 });
 
 describe('Chrome client', () => {
