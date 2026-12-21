@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1472" height="1128" viewBox="0 0 1472 1128">
+  <!-- Original Limrun artwork. Portrait screen opening: 48,48 1032x1376, radius 30. -->
+  <defs>
+    <linearGradient id="metal" x1="1" y1="0" x2="0" y2="1">
+      <stop stop-color="#96999e"/>
+      <stop offset=".16" stop-color="#62656a"/>
+      <stop offset=".48" stop-color="#25272b"/>
+      <stop offset=".77" stop-color="#414449"/>
+      <stop offset="1" stop-color="#777b80"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="1" y1="0" x2="0" y2="1">
+      <stop stop-color="#141518"/>
+      <stop offset=".35" stop-color="#090a0c"/>
+      <stop offset="1" stop-color="#050608"/>
+    </linearGradient>
+    <linearGradient id="edge-light" x1="1" y1="0" x2="0" y2="1">
+      <stop stop-color="#eef0f4" stop-opacity=".5"/>
+      <stop offset=".35" stop-color="#b9bdc5" stop-opacity=".12"/>
+      <stop offset=".65" stop-color="#000" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#c4c9d1" stop-opacity=".3"/>
+    </linearGradient>
+    <radialGradient id="lens" cx=".68" cy=".38" r=".7">
+      <stop stop-color="#26364b"/>
+      <stop offset=".45" stop-color="#111b2b"/>
+      <stop offset="1" stop-color="#030408"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(0 1128) rotate(-90)">
+    <g fill="url(#metal)" stroke="#25272a" stroke-width=".8">
+      <rect x="987" y=".8" width="63" height="6" rx="2.2"/>
+      <rect x="1121.2" y="104" width="6" height="52" rx="2.2"/>
+      <rect x="1121.2" y="167" width="6" height="52" rx="2.2"/>
+    </g>
+    <rect x="4" y="4" width="1120" height="1464" rx="74" fill="url(#metal)" stroke="#25272a" stroke-width="1.5"/>
+    <rect x="5.6" y="5.6" width="1116.8" height="1460.8" rx="72.4" fill="none" stroke="url(#edge-light)" stroke-width="1"/>
+    <rect x="8.5" y="8.5" width="1111" height="1455" rx="69.5" fill="#020304"/>
+    <rect x="10" y="10" width="1108" height="1452" rx="68" fill="url(#glass)" stroke="#292b30" stroke-width=".9"/>
+    <rect x="47.3" y="47.3" width="1033.4" height="1377.4" rx="30.7" fill="#000" stroke="#222429" stroke-width=".8"/>
+    <rect x="48" y="48" width="1032" height="1376" rx="30" fill="#000"/>
+    <circle cx="1095" cy="692" r="7" fill="#050609" stroke="#24272d" stroke-width=".8"/>
+    <circle cx="1095" cy="692" r="4.5" fill="url(#lens)"/>
+    <circle cx="1093.8" cy="690.7" r="1" fill="#74849b" fill-opacity=".35"/>
+    <circle cx="1095" cy="780" r="2.3" fill="#050609" stroke="#17191e" stroke-width=".6"/>
+  </g>
+</svg>
