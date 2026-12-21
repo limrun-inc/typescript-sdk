@@ -282,6 +282,8 @@ export {
   type ChromeRecordingOptions,
   type ChromeRecordingDestination,
   type ChromeOpenUrlOptions,
+  type ChromeFileEntry,
+  chromeFilesFolder,
   openChromeUrl,
 } from './resources/chrome-instances-helpers';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';

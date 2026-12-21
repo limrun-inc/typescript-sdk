@@ -4,8 +4,9 @@ import { Flags } from '@oclif/core';
 export type DesktopPlatform = 'macos' | 'windows';
 
 /**
- * The platforms whose screen recording commands share an implementation: the virtual machines and
- * Chrome, whose daemon speaks their protocol. Chrome has no guest to run commands or move files in.
+ * The platforms whose screen, recording and file commands share an implementation: the virtual
+ * machines and Chrome, whose daemon speaks their protocol. Chrome has no guest to run commands in,
+ * and its files live in one folder the browser shares.
  */
 export type ScreenPlatform = DesktopPlatform | 'chrome';
 
@@ -36,4 +37,8 @@ export const guestPaths = {
     home: "the logged-on user's profile folder",
     form: "absolute, such as C:\\work, or relative to the logged-on user's profile folder",
   },
-} as const satisfies Record<DesktopPlatform, { home: string; form: string }>;
+  chrome: {
+    home: "the browser's folder, /var/lib/limchrome/files",
+    form: 'relative to /var/lib/limchrome/files, or absolute inside it',
+  },
+} as const satisfies Record<ScreenPlatform, { home: string; form: string }>;
