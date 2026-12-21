@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { ByteProgressBar } from '../../lib/byte-progress';
+import { uploadAsset } from '../../lib/asset-upload';
 import { parseUploadOptions } from '../../lib/upload-options';
 
 export default class AssetPush extends BaseCommand {
@@ -51,26 +51,11 @@ export default class AssetPush extends BaseCommand {
       this.error(err instanceof Error ? err.message : String(err));
     }
     await this.withAuth(async () => {
-      // Only opt into the streaming upload path when progress would actually be
-      // reported (bar on a TTY, milestone lines otherwise); --json/--quiet keeps
-      // the plain buffered upload.
-      const showProgress = !this.shouldSuppressInfo();
-      const bar = new ByteProgressBar('Pushing', !showProgress);
-      let asset;
-      try {
-        asset = await this.client.assets.getOrUpload({
-          path: filePath,
-          name: assetName,
-          ttl: flags.ttl,
-          ...(uploadOptions && { uploadOptions }),
-          ...(showProgress && {
-            onUploadProgress: (uploadedBytes: number, totalBytes: number) =>
-              bar.update(uploadedBytes, totalBytes),
-          }),
-        });
-      } finally {
-        bar.stop();
-      }
+      const asset = await uploadAsset(
+        this.client,
+        { path: filePath, name: assetName, ttl: flags.ttl, ...(uploadOptions && { uploadOptions }) },
+        this.shouldSuppressInfo() ? undefined : 'Pushing',
+      );
 
       if (flags.json) {
         this.outputJson(asset);

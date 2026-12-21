@@ -118,7 +118,7 @@ describe('destination tunnel dialer', () => {
     await waitFor(() => localSocket?.destroyed === true);
   });
 
-  test.each([{ name: 'staging' }, { resetsInactivityTimeout: false }])(
+  test.each([{ name: 'staging' }, { resetsInactivityTimeout: true }, { resetsInactivityTimeout: false }])(
     'sends optional START field %o outside the config hash',
     async (field) => {
       const startup = startDestinationTcpTunnel(remoteURL(), 'test-token', {

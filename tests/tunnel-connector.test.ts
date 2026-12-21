@@ -281,14 +281,14 @@ describe('tunnel connector', () => {
       .find((message) => message['instanceId'] === instanceId && message['terminal']);
   }
 
-  test('asks every instance tunnel not to reset the inactivity timeout when told', async () => {
-    connect({ resetsInactivityTimeout: false });
+  test('asks every instance tunnel to reset the inactivity timeout when told', async () => {
+    connect({ resetsInactivityTimeout: true });
     await activate();
     attach('ios_1');
     await waitFor(() => backend.of('attached').length === 1);
 
     expect(pod.instance('ios_1').starts).toEqual([
-      expect.objectContaining({ type: 'start', name: 'staging', resetsInactivityTimeout: false }),
+      expect.objectContaining({ type: 'start', name: 'staging', resetsInactivityTimeout: true }),
     ]);
   });
 
