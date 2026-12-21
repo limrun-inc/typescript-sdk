@@ -1,7 +1,9 @@
 import path from 'path';
 import fs from 'fs';
+import { inspect } from 'util';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { installProgressFlag, shouldShowInstallProgress, uploadAsset } from '../../lib/asset-upload';
 import {
   getAndroidInstanceClient,
   ensureDaemonSession,
@@ -18,6 +20,7 @@ export default class AndroidInstall extends BaseCommand {
   static examples = [
     '<%= config.bin %> android install --asset-name releases/app.apk',
     '<%= config.bin %> android install ./app.apk',
+    '<%= config.bin %> android install ./app.apk --json --progress',
     '<%= config.bin %> android install https://example.com/app.apk --id <instance-ID>',
   ];
 
@@ -38,6 +41,7 @@ export default class AndroidInstall extends BaseCommand {
       description:
         'Android instance ID to install the app on. Defaults to the last created Android instance.',
     }),
+    progress: installProgressFlag,
     'asset-ttl': Flags.string({
       description:
         'When uploading a local file, set its asset time-to-live as a Go duration (e.g. "24h", min 1m). Defaults to no expiry.',
@@ -58,6 +62,7 @@ export default class AndroidInstall extends BaseCommand {
         this.error('android install only supports Android instances');
       }
 
+      const showProgress = shouldShowInstallProgress(flags);
       let downloadUrl: string | undefined;
       let assetName = flags['asset-name'];
       let assetId: string | undefined;
@@ -70,14 +75,20 @@ export default class AndroidInstall extends BaseCommand {
           this.error(`File not found: ${filePath}`);
         }
         const name = path.basename(filePath);
-        this.info(`Uploading ${name}...`);
-        const asset = await this.client.assets.getOrUpload({ path: filePath, name, ttl: flags['asset-ttl'] });
+        if (showProgress) this.logToStderr(`Preparing ${inspect(name)}...`);
+        else this.info(`Uploading ${name}...`);
+        const asset = await uploadAsset(
+          this.client,
+          { path: filePath, name, ttl: flags['asset-ttl'] },
+          showProgress ? 'Uploading' : undefined,
+        );
         assetName = asset.name;
         assetId = asset.id;
       }
 
       if (assetName) await this.ensureInstallPermissions(id, assetName, assetId);
 
+      if (showProgress && assetId) this.logToStderr('Installing on the emulator...');
       if (await ensureDaemonSession(resolvedInstance)) {
         try {
           await sendSessionCommand(
