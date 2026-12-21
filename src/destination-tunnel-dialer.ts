@@ -83,8 +83,10 @@ export interface DestinationTcpTunnelOptions {
   name?: string;
   /**
    * Whether data relayed through the tunnel resets the instance's inactivity
-   * timeout. Defaults to true. Set false when the traffic does not mean anyone
-   * is using the device, such as a dev server that polls the app forever.
+   * timeout. Set true when tunnel traffic alone should keep the instance
+   * alive. Unset leaves it to the server, which does not count tunnel data,
+   * because traffic such as a dev server polling the app does not mean anyone
+   * is using the device.
    */
   resetsInactivityTimeout?: boolean;
   logLevel?: LogLevel;
@@ -836,7 +838,9 @@ export async function startDestinationTcpTunnel(
         inspection,
         window: creditWindow,
         ...(options.name === undefined ? {} : { name: options.name }),
-        resetsInactivityTimeout: options.resetsInactivityTimeout ?? true,
+        ...(options.resetsInactivityTimeout === undefined ?
+          {}
+        : { resetsInactivityTimeout: options.resetsInactivityTimeout }),
       });
       pingInterval = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
