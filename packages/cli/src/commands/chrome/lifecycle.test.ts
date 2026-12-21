@@ -103,6 +103,34 @@ describe('chrome create', () => {
     expect(openInBrowser).toHaveBeenCalledWith(CONSOLE_URL);
   });
 
+  test('sends the residential proxy as the API names it, and a saved proxy by name', async () => {
+    const onProxy = (proxy: object) => () =>
+      Response.json({ ...instance, spec: { ...instance.spec, ...proxy } });
+    const managed = setup(
+      ChromeCreate,
+      ['--residential-proxy', '--no-open'],
+      onProxy({ residentialProxy: true }),
+    );
+    await managed.command.run();
+    expect(managed.calls[0]?.body).toEqual({
+      spec: { role: { permissions: [] }, proxy: 'limrun/residential' },
+    });
+
+    const saved = setup(
+      ChromeCreate,
+      ['--proxy', 'office', '--no-open'],
+      onProxy({ proxy: { id: 'proxy_1', name: 'office', domains: ['*'] } }),
+    );
+    await saved.command.run();
+    expect(saved.calls[0]?.body).toEqual({ spec: { role: { permissions: [] }, proxy: 'office' } });
+  });
+
+  test('a returned browser that is not on the proxy asked for is an error, not a success', async () => {
+    const { command } = setup(ChromeCreate, ['--proxy', 'office', '--no-open']);
+    await expect(command.run()).rejects.toThrow(`Instance ${ID} uses no proxy, not office.`);
+    expect(registerCreatedInstance).not.toHaveBeenCalled();
+  });
+
   test('--no-open leaves the browser closed', async () => {
     const { command } = setup(ChromeCreate, ['--no-open']);
     await command.run();
