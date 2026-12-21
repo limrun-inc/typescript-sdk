@@ -3,7 +3,7 @@ import fs from 'fs';
 import { inspect } from 'util';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { uploadAsset, installProgressFlag } from '../../lib/asset-upload';
+import { installProgressFlag, shouldShowInstallProgress, uploadAsset } from '../../lib/asset-upload';
 import {
   getAndroidInstanceClient,
   ensureDaemonSession,
@@ -19,7 +19,8 @@ export default class AndroidInstall extends BaseCommand {
 
   static examples = [
     '<%= config.bin %> android install --asset-name releases/app.apk',
-    '<%= config.bin %> android install ./app.apk --progress',
+    '<%= config.bin %> android install ./app.apk',
+    '<%= config.bin %> android install ./app.apk --json --progress',
     '<%= config.bin %> android install https://example.com/app.apk --id <instance-ID>',
   ];
 
@@ -61,7 +62,7 @@ export default class AndroidInstall extends BaseCommand {
         this.error('android install only supports Android instances');
       }
 
-      const showProgress = flags.progress && !flags.quiet;
+      const showProgress = shouldShowInstallProgress(flags);
       let downloadUrl: string | undefined;
       let assetName = flags['asset-name'];
       let assetId: string | undefined;

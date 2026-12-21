@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process';
 import { inspect } from 'util';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { uploadAsset, installProgressFlag } from '../../lib/asset-upload';
+import { installProgressFlag, shouldShowInstallProgress, uploadAsset } from '../../lib/asset-upload';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
@@ -21,7 +21,8 @@ export default class IosInstall extends BaseCommand {
 
   static examples = [
     '<%= config.bin %> ios install --asset-name releases/app.zip',
-    '<%= config.bin %> ios install ./MyApp.ipa --progress',
+    '<%= config.bin %> ios install ./MyApp.ipa',
+    '<%= config.bin %> ios install ./MyApp.ipa --json --progress',
     '<%= config.bin %> ios install https://example.com/MyApp.ipa --json',
     '<%= config.bin %> ios install ./MyApp.ipa --id <instance-ID>',
     '<%= config.bin %> ios install ./MyApp.ipa --launch-mode RelaunchIfRunning',
@@ -73,7 +74,7 @@ export default class IosInstall extends BaseCommand {
         this.error('ios install only supports iOS instances');
       }
 
-      const showProgress = flags.progress && !flags.quiet;
+      const showProgress = shouldShowInstallProgress(flags);
       let downloadUrl: string | undefined;
       let assetName = flags['asset-name'];
       let assetId: string | undefined;

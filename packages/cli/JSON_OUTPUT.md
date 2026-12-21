@@ -14,7 +14,11 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 
 ## Install an app
 
-For a local file, `lim ios install` and `lim android install` accept `--json --progress` together. Read progress from stderr as the command runs. The upload reaches 100% when storage accepts the file. Wait for the command to exit successfully before reading the install result from stdout. `--quiet` suppresses progress.
+For local files, `lim ios install` and `lim android install` show progress automatically when stdout and stderr are terminals and `CI` is unset or empty.
+
+Use `--json` for just the final result on stdout. Add `--progress` to follow updates on stderr, even in CI or when redirecting output. `--quiet` always suppresses progress.
+
+The upload reaches 100% when storage accepts the file. Wait for exit code 0 before launching the app.
 
 ## Run an app
 

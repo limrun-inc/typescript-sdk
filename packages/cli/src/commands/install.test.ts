@@ -145,7 +145,7 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
       const { command, assets, device, update } = setup(
         platform,
         file,
-        { 'asset-ttl': '24h' },
+        { 'asset-ttl': '24h', quiet: true },
         hasGrant ? ['asset:asset_test:read'] : [],
       );
       await command.run();
@@ -157,6 +157,30 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test.each([
+    { stdout: true, stderr: true, ci: '', flags: {}, visible: true },
+    { stdout: false, stderr: true, ci: '', flags: {}, visible: false },
+    { stdout: true, stderr: false, ci: '', flags: {}, visible: false },
+    { stdout: true, stderr: true, ci: 'true', flags: {}, visible: false },
+    { stdout: true, stderr: true, ci: '', flags: { json: true }, visible: false },
+    { stdout: true, stderr: true, ci: '', flags: { quiet: true }, visible: false },
+    { stdout: false, stderr: false, ci: 'true', flags: { progress: true }, visible: true },
+  ])('local install output with %j', async ({ stdout, stderr, ci, flags, visible }) => {
+    jest.replaceProperty(process, 'env', { ...process.env, CI: ci });
+    jest
+      .spyOn(process, 'stdout', 'get')
+      .mockReturnValue(Object.create(process.stdout, { isTTY: { value: stdout } }));
+    jest
+      .spyOn(process, 'stderr', 'get')
+      .mockReturnValue(Object.create(process.stderr, { isTTY: { value: stderr } }));
+    const { command, assets } = setup(platform, __filename, flags);
+    const output = captureStderr();
+    await command.run();
+    expect(output().includes('Installing')).toBe(visible);
+    const [[upload]] = assets.getOrUpload.mock.calls;
+    expect(Boolean(upload.onUploadProgress)).toBe(visible);
   });
 
   test('a rejected upload never reports completion or starts installation', async () => {

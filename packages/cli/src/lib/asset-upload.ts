@@ -5,8 +5,20 @@ import { formatBytes } from './bytes';
 
 export const installProgressFlag = Flags.boolean({
   description:
-    'Show upload and install progress for local files on stderr, including with `--json`. `--quiet` suppresses progress.',
+    'Show local install progress on stderr. Automatic in interactive terminals. Use this flag in CI, with redirects or with `--json`. `--quiet` suppresses progress.',
 });
+
+export function shouldShowInstallProgress(flags: {
+  progress?: boolean;
+  json: boolean;
+  quiet: boolean;
+}): boolean {
+  if (flags.quiet) return false;
+  if (flags.progress) return true;
+
+  // Keep the existing output when a script captures either stream.
+  return Boolean(process.stdout.isTTY && process.stderr.isTTY && !flags.json && !process.env['CI']);
+}
 
 export async function uploadAsset(
   client: Limrun,
