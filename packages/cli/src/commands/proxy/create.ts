@@ -17,8 +17,8 @@ export default class ProxyCreate extends BaseCommand {
   static description =
     'Save your own forward proxy, such as a residential proxy provider, so instances created with ' +
     '--proxy <name> reach the domains you choose from its address. Everything else leaves as usual. ' +
-    'With --all-traffic, a macOS instance sends everything through the proxy and an iOS simulator all ' +
-    'proxy-aware HTTP(S); an Android instance cannot use such a proxy. The password is never given here: save it with lim secret create and ' +
+    'With --all-traffic, a macOS, Android or Chrome instance sends everything through the proxy and an ' +
+    'iOS simulator all proxy-aware HTTP(S). The password is never given here: save it with lim secret create and ' +
     'lim secret write, and name that secret with --password-secret. It never enters an instance. ' +
     'Needs read permission on each secret it names.';
   static examples = [
@@ -66,7 +66,7 @@ export default class ProxyCreate extends BaseCommand {
       exactlyOne: ['domain', 'all-traffic'],
     }),
     'all-traffic': Flags.boolean({
-      description: `Send all traffic through the proxy. macOS and iOS instances only. ${allTrafficNote}`,
+      description: `Send all traffic through the proxy. An iOS simulator sends its proxy-aware HTTP(S). ${allTrafficNote}`,
       exactlyOne: ['domain', 'all-traffic'],
     }),
   };

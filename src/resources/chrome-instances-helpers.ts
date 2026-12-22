@@ -148,8 +148,8 @@ export interface ChromeClient {
   drag(from: ChromePoint, to: ChromePoint, options?: { durationMs?: number }): Promise<void>;
 
   /**
-   * Start recording the screen and return the recording's ID. Up to eight recordings may be active
-   * or finishing at once.
+   * Start recording the screen and return the recording's ID. One recording runs at a time; start
+   * fails while another is active or finishing.
    */
   startRecording(options?: ChromeRecordingOptions): Promise<string>;
 

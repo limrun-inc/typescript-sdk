@@ -11,8 +11,9 @@ const allTraffic = '*';
 
 /** What a macOS instance sends through a proxy that takes all traffic, and what it does not. */
 export const allTrafficNote =
-  'Every TCP connection the Mac opens to a public address goes through the proxy. UDP other than DNS ' +
-  'is dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6. If the proxy fails, ' +
+  'On macOS, Android and Chrome, every TCP connection the instance opens to a public address goes ' +
+  'through the proxy and UDP other than DNS does not leave, so QUIC falls back to TCP. A Mac and an ' +
+  'Android emulator still look up names from Limrun, and a Mac has no IPv6. If the proxy fails, ' +
   'connections fail: nothing leaves directly.';
 
 /** Checks a proxy name the way the API does: a lowercase DNS label. */

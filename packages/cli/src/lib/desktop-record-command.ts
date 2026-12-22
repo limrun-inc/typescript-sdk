@@ -4,6 +4,13 @@ import { BaseCommand } from '../base-command';
 import { desktopIdFlag, desktopLabels, type ScreenPlatform } from './desktop-platform';
 import { recordPersist, recordPersistFlags, recordStarted } from './record-persist';
 
+/** How many recordings each daemon runs at once. Chrome keeps one encoder inside its memory limit. */
+const concurrency: Record<ScreenPlatform, string> = {
+  macos: 'Up to eight recordings can run at once.',
+  windows: 'Up to eight recordings can run at once.',
+  chrome: 'One recording runs at a time; start the next after the last one stops.',
+};
+
 /** What each platform records besides the screen. */
 const sound: Record<ScreenPlatform, string> = {
   macos: "Recordings include the guest's speaker as an audio track; use --no-audio to leave it out.",
@@ -19,8 +26,8 @@ export function desktopRecordCommand(platform: ScreenPlatform): typeof BaseComma
     static summary = `Start or stop a screen recording on a ${label} instance`;
     static description =
       `Record the screen of a running ${label} instance. Start returns a recording ID; stop takes one, or stops ` +
-      'the most recently started recording that is still active. Up to eight recordings can run at once. ' +
-      `${sound[platform]} Stop downloads the MP4 to a local file, and with \`--presigned-url\` the instance ` +
+      'the most recently started recording that is still active. ' +
+      `${concurrency[platform]} ${sound[platform]} Stop downloads the MP4 to a local file, and with \`--presigned-url\` the instance ` +
       'also uploads it there.';
     static examples = [
       `<%= config.bin %> ${platform} record start`,
