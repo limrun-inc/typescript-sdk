@@ -58,12 +58,12 @@
     "react-test-renderer": "^19.2.8",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1",
-    "vite": "^7.1.4",
+    "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
     "vitest": "^4.1.11"
   },
   "resolutions": {
-    "vite": "^7.1.4",
+    "vite": "^7.3.8",
     "@vitest/mocker": "4.1.12",
     "**/@microsoft/api-extractor/minimatch": "11.0.10",
     "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
