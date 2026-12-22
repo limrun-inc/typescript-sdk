@@ -3,7 +3,7 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { clearLastInstanceId } from '../../lib/config';
 import { waitSnapshotFlag } from '../../lib/cache-flags';
-import { waitDesktopSnapshotSave } from '../../lib/desktop-snapshot';
+import { deleteFollowingSave } from '../../lib/desktop-snapshot';
 
 export default class WindowsDelete extends BaseCommand {
   static summary = 'Delete a Windows instance';
@@ -34,20 +34,24 @@ export default class WindowsDelete extends BaseCommand {
 
     await this.withAuth(async () => {
       const id = this.resolveWindowsTarget(requestedId).id;
-      try {
-        await this.client.windowsInstances.delete(id);
-      } catch (err) {
-        if (!(err instanceof NotFoundError)) {
-          throw err;
+      const remove = async () => {
+        let existed = true;
+        try {
+          await this.client.windowsInstances.delete(id);
+        } catch (err) {
+          if (!(err instanceof NotFoundError)) {
+            throw err;
+          }
+          existed = false;
         }
-      }
-      clearLastInstanceId(id);
-      // The instance is held until its snapshot is saved, so the save is reported first.
-      if (
-        flags['wait-snapshot'] &&
-        !(await waitDesktopSnapshotSave('windows', this.client, id, (line) => this.info(line)))
-      ) {
-        this.error('The snapshot was not published.');
+        clearLastInstanceId(id);
+        return existed;
+      };
+      // The instance is held until its save ends, so the save is reported before the deletion.
+      if (flags['wait-snapshot']) {
+        await deleteFollowingSave('windows', this.client, id, remove, (line) => this.info(line));
+      } else {
+        await remove();
       }
       this.outputResult({ ok: true, id }, `Deleted Windows instance: ${id}`);
     });

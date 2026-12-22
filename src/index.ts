@@ -400,6 +400,14 @@ export {
   type GradleSnapshotFollowTarget,
 } from './gradle-snapshot';
 export {
+  isSnapshotSaveTerminal,
+  SnapshotSaveGoneError,
+  SnapshotSaveTimeoutError,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from './snapshot-save';
+export {
   LimrunError,
   APIError,
   APIConnectionError,

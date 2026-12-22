@@ -4,6 +4,12 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followSnapshotSave,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 import { withResidentialProxy } from '../internal/residential-proxy';
 
 /**
@@ -61,6 +67,19 @@ export class ChromeInstances extends APIResource {
    */
   get(id: string, options?: RequestOptions): APIPromise<ChromeInstance> {
     return this._client.get(path`/v1/chrome_instances/${id}`, options);
+  }
+
+  /** How far the save of the browser profile got. Empty until the instance is deleted. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<InstanceSnapshotSave> {
+    return this._client.get(path`/v1/chrome_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Follow the save of the browser profile until it ends. Start before `delete`, and delete once `onOpen`
+   * is called: the instance stops reporting its save as soon as the save ends.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'chrome_instances', id, options);
   }
 }
 
@@ -200,22 +219,7 @@ export namespace ChromeInstance {
      * The profile save the instance runs when it terminates, under spec.snapshot.key.
      * Absent until the instance is deleted.
      */
-    snapshot?: {
-      save?: {
-        phase:
-          | 'requested'
-          | 'quiescing'
-          | 'archiving'
-          | 'uploading'
-          | 'published'
-          | 'skipped'
-          | 'failed'
-          | 'timed_out'
-          | string;
-        reason?: string;
-        message?: string;
-      };
-    };
+    snapshot?: InstanceSnapshotSave;
   }
 }
 
