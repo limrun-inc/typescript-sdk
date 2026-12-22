@@ -4,6 +4,12 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followSnapshotSave,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 /** A macOS virtual machine, streamed to the browser like a simulator. */
 export class MacosInstances extends APIResource {
@@ -50,6 +56,19 @@ export class MacosInstances extends APIResource {
    */
   get(id: string, options?: RequestOptions): APIPromise<MacosInstance> {
     return this._client.get(path`/v1/macos_instances/${id}`, options);
+  }
+
+  /** How far the save of the disk snapshot got. Empty until the instance is deleted. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<InstanceSnapshotSave> {
+    return this._client.get(path`/v1/macos_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Follow the save of the disk snapshot until it ends. Start before `delete`, and delete once `onOpen`
+   * is called: the instance stops reporting its save as soon as the save ends.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'macos_instances', id, options);
   }
 }
 
@@ -185,21 +204,7 @@ export namespace MacosInstance {
      * The disk snapshot save the instance runs when it terminates, under the key a client gave
      * `restoreSnapshot`. Absent until the instance is deleted.
      */
-    snapshot?: {
-      save?: {
-        phase:
-          | 'requested'
-          | 'archiving'
-          | 'uploading'
-          | 'published'
-          | 'skipped'
-          | 'failed'
-          | 'timed_out'
-          | string;
-        reason?: string;
-        message?: string;
-      };
-    };
+    snapshot?: InstanceSnapshotSave;
   }
 }
 

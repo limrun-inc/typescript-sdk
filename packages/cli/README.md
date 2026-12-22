@@ -1403,7 +1403,7 @@ returns after it already restored keeps its disk as it is.
 
 ```bash
 lim macos create --snapshot-key my-mac
-lim macos delete --wait-snapshot         # Wait until the save is published
+lim macos delete --wait-snapshot         # Wait until the save is published; fails if it is not
 lim macos snapshot list                  # List saved snapshots; snapshot get and delete take a name
 ```
 
@@ -1529,7 +1529,7 @@ lineage, and an instance restores at most once.
 
 ```bash
 lim windows create --snapshot-key my-pc --snapshot-exclude-paths '~\**\node_modules'
-lim windows delete --wait-snapshot         # Wait until the save is published
+lim windows delete --wait-snapshot         # Wait until the save is published; fails if it is not
 lim windows snapshot list                  # List saved snapshots; snapshot get and delete take a name
 ```
 

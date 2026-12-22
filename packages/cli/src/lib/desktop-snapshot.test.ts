@@ -1,13 +1,19 @@
 import type Limrun from '@limrun/api';
-import { WindowsSnapshotUnavailableError } from '@limrun/api';
+import {
+  SnapshotSaveGoneError,
+  WindowsSnapshotUnavailableError,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '@limrun/api';
 import type { DesktopSnapshotProgress } from '@limrun/api/resources/desktop-snapshot';
 import {
+  deleteFollowingSave,
   desktopSnapshotFromFlags,
   desktopSnapshotPermissions,
   restoreDesktopSnapshot,
-  waitDesktopSnapshotSave,
   type SnapshotGuest,
 } from './desktop-snapshot';
+import type { ScreenPlatform } from './desktop-platform';
 
 // A valid key, 32 bytes in standard base64.
 const key = Buffer.alloc(32, 7).toString('base64');
@@ -234,80 +240,114 @@ describe('restoreDesktopSnapshot after an error', () => {
   });
 });
 
-describe('waitDesktopSnapshotSave', () => {
-  function client(reads: Array<{ save?: { phase: string }; state?: string } | 404>) {
-    const get = jest.fn(async () => {
-      const next = reads.shift()!;
-      if (next === 404) throw Object.assign(new Error('not found'), { status: 404 });
-      return { status: { state: next.state ?? 'terminating', snapshot: next.save && { save: next.save } } };
-    });
-    return {
-      macosInstances: { get },
-      windowsInstances: { get },
-      chromeInstances: { get },
-    } as unknown as Limrun;
+describe('deleteFollowingSave', () => {
+  type State = { save?: { phase: string; message?: string } };
+  type Follow = (options: SnapshotSaveFollowOptions) => Promise<SnapshotSaveFollowResult>;
+
+  /** Streams states once the instance is deleted, as the server does, then ends as `gone` says. */
+  function streaming(states: State[], gone: boolean): Follow {
+    return async ({ onOpen, onUpdate }) => {
+      onOpen?.();
+      onUpdate?.({});
+      await deleted;
+      for (const state of states) onUpdate?.(state);
+      return { snapshot: states[states.length - 1] ?? {}, gone };
+    };
   }
 
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  const unknown = 'The instance is gone, and the outcome of its browser profile save could not be read.';
 
-  async function wait(
-    c: Limrun,
-    platform: 'macos' | 'windows' | 'chrome' = 'macos',
-  ): Promise<{ ok: boolean; lines: string[] }> {
+  let deleted: Promise<void>;
+  let markDeleted: () => void;
+  beforeEach(() => {
+    deleted = new Promise((resolve) => (markDeleted = resolve));
+  });
+
+  async function run(follow: Follow, { platform = 'chrome' as ScreenPlatform, existed = true } = {}) {
     const lines: string[] = [];
-    const waiting = waitDesktopSnapshotSave(platform, c, `${platform}_test`, (line) => lines.push(line));
-    await jest.runAllTimersAsync();
-    return { ok: await waiting, lines };
+    const followSnapshot = jest.fn((_id: string, options: SnapshotSaveFollowOptions) => follow(options));
+    const client = { [`${platform}Instances`]: { followSnapshot } } as unknown as Limrun;
+    const remove = async () => {
+      lines.push('(deleted)');
+      markDeleted();
+      return existed;
+    };
+    const error = await deleteFollowingSave(platform, client, 'id_1', remove, (line) =>
+      lines.push(line),
+    ).then(
+      () => undefined,
+      (err: Error) => err.message,
+    );
+    expect(followSnapshot).toHaveBeenCalledWith('id_1', expect.anything());
+    return { error, lines };
   }
 
-  it("follows a Chrome instance's profile save", async () => {
-    const c = client([{ save: { phase: 'uploading' } }, { save: { phase: 'published' } }]);
-    const { ok, lines } = await wait(c, 'chrome');
-    expect(ok).toBe(true);
-    expect(lines).toEqual(['Browser profile: uploading', 'Browser profile: published']);
-    expect(
-      (c as unknown as { chromeInstances: { get: jest.Mock } }).chromeInstances.get,
-    ).toHaveBeenCalledWith('chrome_test');
+  it.each([
+    ['chrome', 'Browser profile'],
+    ['windows', 'Disk snapshot'],
+    ['macos', 'Disk snapshot'],
+  ] as const)('reports each step of the save on %s, through its own resource', async (platform, title) => {
+    const states = [{ save: { phase: 'uploading' } }, { save: { phase: 'published' } }];
+    expect(await run(streaming(states, false), { platform })).toEqual({
+      error: undefined,
+      lines: ['(deleted)', `${title}: uploading`, `${title}: published`],
+    });
   });
 
-  it('follows the save until it is published', async () => {
-    const { ok, lines } = await wait(
-      client([
-        { save: { phase: 'archiving' } },
-        { save: { phase: 'uploading' } },
-        { save: { phase: 'published' } },
-      ]),
+  it('deletes only once the stream is open', async () => {
+    const order: string[] = [];
+    const { lines } = await run(async (options) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push('open');
+      options.onOpen?.();
+      await deleted;
+      order.push('deleted');
+      return { snapshot: { save: { phase: 'published' } }, gone: false };
+    });
+    expect(order).toEqual(['open', 'deleted']);
+    expect(lines).toEqual(['(deleted)']);
+  });
+
+  it('fails on a failed save, and says why', async () => {
+    const { error, lines } = await run(
+      streaming([{ save: { phase: 'failed', message: 'no route' } }], false),
     );
-    expect(ok).toBe(true);
-    expect(lines).toEqual([
-      'Disk snapshot: archiving',
-      'Disk snapshot: uploading',
-      'Disk snapshot: published',
-    ]);
+    expect(error).toBe('The browser profile was not published.');
+    expect(lines).toContain('Browser profile: failed: no route');
   });
 
-  it('follows a Windows instance through its own route', async () => {
-    const c = client([{ save: { phase: 'published' } }]);
-    expect((await wait(c, 'windows')).ok).toBe(true);
-    expect(
-      (c as unknown as { windowsInstances: { get: jest.Mock } }).windowsInstances.get,
-    ).toHaveBeenCalledWith('windows_test');
+  it('fails when the instance left before its save ended', async () => {
+    const { error } = await run(streaming([{ save: { phase: 'quiescing' } }], true));
+    expect(error).toBe(unknown);
   });
 
-  it('reports a failed save', async () => {
-    expect((await wait(client([{ save: { phase: 'failed' } }]))).ok).toBe(false);
+  it('succeeds when the instance had nothing to save', async () => {
+    const { error, lines } = await run(streaming([], true));
+    expect(error).toBeUndefined();
+    expect(lines).toEqual(['(deleted)', 'The instance reported no browser profile save.']);
   });
 
-  it.each([[404 as const], [{ state: 'terminated' }]])(
-    'treats an instance that is gone (%j) as a save that ended',
-    async (gone) => {
-      const { ok, lines } = await wait(client([{ save: { phase: 'uploading' } }, gone]));
-      expect(ok).toBe(true);
-      expect(lines).toEqual([
-        'Disk snapshot: uploading',
-        'The instance is gone; its save ended before its outcome could be read.',
-      ]);
-    },
-  );
+  it('fails on a stream that answered 404, unless the delete did too', async () => {
+    const follow = async () => Promise.reject(new SnapshotSaveGoneError('id_1'));
+    expect((await run(follow, { existed: true })).error).toBe(unknown);
+    expect((await run(follow, { existed: false })).error).toBeUndefined();
+  });
+
+  it('ends the stream when the delete fails', async () => {
+    let signal: AbortSignal | undefined;
+    const client = {
+      chromeInstances: {
+        followSnapshot: (_id: string, options: SnapshotSaveFollowOptions) => {
+          signal = options.signal;
+          options.onOpen?.();
+          return new Promise(() => {});
+        },
+      },
+    } as unknown as Limrun;
+    const refused = () => Promise.reject(new Error('forbidden'));
+    await expect(deleteFollowingSave('chrome', client, 'id_1', refused, () => {})).rejects.toThrow(
+      'forbidden',
+    );
+    expect(signal?.aborted).toBe(true);
+  });
 });
