@@ -10,6 +10,7 @@ import crypto from 'crypto';
 import { downloadFileToLocalPath } from './internal/download-file';
 import { bootstrapAndroidBasisCache } from './internal/android-basis-cache';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { HANDSHAKE_TIMEOUT_MS, isTransientHandshakeError } from './internal/signaling-transport';
 import { startTcpTunnel, isNonRetryableError } from './tunnel';
 import type { Tunnel } from './tunnel';
 import { syncFolder, type FolderSyncOptions, type SyncFolderResult } from './folder-sync';
@@ -1325,6 +1326,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
   let connectionState: ConnectionState = 'connecting';
   let reconnectAttempts = 0;
   let reconnectTimeout: NodeJS.Timeout | undefined;
+  let handshakeDeadline: NodeJS.Timeout | undefined;
   let intentionalDisconnect = false;
   let lastError: string | undefined;
   const pendingRequests: Map<string, PendingRequest<unknown>> = new Map();
@@ -1383,6 +1385,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       clearTimeout(reconnectTimeout);
       reconnectTimeout = undefined;
     }
+    clearTimeout(handshakeDeadline);
     if (pingInterval) {
       clearInterval(pingInterval);
       pingInterval = undefined;
@@ -1390,6 +1393,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     if (ws) {
       ws.removeAllListeners();
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        // A socket abandoned mid-handshake still reports its failure after the listeners are gone.
+        ws.on('error', () => {});
         ws.close();
       }
       ws = undefined;
@@ -1403,6 +1408,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
   return new Promise<InstanceClient>((resolveConnection, rejectConnection) => {
     let hasResolved = false;
+    let retriedHandshake = false;
 
     const nextRequestId = (prefix: string): string => {
       requestCounter += 1;
@@ -1565,7 +1571,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       updateConnectionState('connecting');
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(serverAddress);
-      ws = new WebSocket(serverAddress, proxyAgent ? { agent: proxyAgent } : {});
+      let opened = false;
+      let handshakeError: Error | undefined;
+      const socket = new WebSocket(serverAddress, proxyAgent ? { agent: proxyAgent } : {});
+      ws = socket;
+      // Without a deadline, a peer that never answers holds the connect until the OS gives up.
+      handshakeDeadline = setTimeout(() => {
+        handshakeError = Object.assign(new Error('Opening handshake has timed out'), { code: 'ETIMEDOUT' });
+        socket.terminate();
+      }, HANDSHAKE_TIMEOUT_MS);
 
       ws.on('message', (data: Data) => {
         let message: ServerMessage;
@@ -1695,12 +1709,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         const errMessage = err.message;
         lastError = errMessage;
         logger.debug('WebSocket error:', errMessage);
-        if (!hasResolved && (ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN)) {
-          rejectConnection(err);
-        }
+        // ws reports a failed handshake with the socket already closing, so it settles on close.
+        if (!opened) handshakeError ??= err;
       });
 
       ws.on('close', () => {
+        clearTimeout(handshakeDeadline);
         if (pingInterval) {
           clearInterval(pingInterval);
           pingInterval = undefined;
@@ -1716,6 +1730,20 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
         failPendingRequests('Connection closed');
 
+        if (!hasResolved) {
+          // The first connect settles with the error that failed it. Only a transient failure
+          // is retried, once; reconnect backoff is for a client that was already connected.
+          const err = handshakeError ?? new Error('Connection closed before the client was ready');
+          if (!retriedHandshake && maxReconnectAttempts > 0 && isTransientHandshakeError(err)) {
+            retriedHandshake = true;
+            updateConnectionState('reconnecting');
+            reconnectTimeout = setTimeout(setupWebSocket, 100 + Math.floor(Math.random() * 151));
+          } else {
+            cleanup();
+            rejectConnection(err);
+          }
+          return;
+        }
         if (shouldReconnect) {
           scheduleReconnect();
         } else if (isNonRetryableError(lastError ?? '')) {
@@ -1728,6 +1756,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       });
 
       ws.on('open', () => {
+        clearTimeout(handshakeDeadline);
+        opened = true;
         logger.debug(`Connected to ${serverAddress}`);
         reconnectAttempts = 0;
         lastError = undefined;
