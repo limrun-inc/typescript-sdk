@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.105.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.104.0...v0.105.0) (2026-12-22)
+
+
+### Features
+
+* **chrome:** capture the browser's console and network ([#1013](https://github.com/limrun-inc/typescript-sdk/issues/1013)) ([2fca18e](https://github.com/limrun-inc/typescript-sdk/commit/2fca18e5564cfe08d4f33b03a13ee42c69ac3c7f))
+* **chrome:** keep a browser profile between instances ([#1017](https://github.com/limrun-inc/typescript-sdk/issues/1017)) ([997e16c](https://github.com/limrun-inc/typescript-sdk/commit/997e16c93f32fdac187dd9fd27c26bc26a461b4d))
+* **chrome:** move files in and out of the browser's folder ([#1011](https://github.com/limrun-inc/typescript-sdk/issues/1011)) ([#1024](https://github.com/limrun-inc/typescript-sdk/issues/1024)) ([219f815](https://github.com/limrun-inc/typescript-sdk/commit/219f8158ad4c42f4135c6131da3f45dbee326b46))
+* **chrome:** proxies and a tunnel to localhost ([#1014](https://github.com/limrun-inc/typescript-sdk/issues/1014)) ([b11a63e](https://github.com/limrun-inc/typescript-sdk/commit/b11a63ebee4a7708d76b19a7d6749439928e3a3c))
+* **chrome:** screen size, locale, timezone and extensions at create ([#1012](https://github.com/limrun-inc/typescript-sdk/issues/1012)) ([21b3868](https://github.com/limrun-inc/typescript-sdk/commit/21b38682458e871ca4f7663338340a9e3b93a9f7))
+
+
+### Chores
+
+* **cli:** release 0.86.0 with SDK 0.104.0 ([#1021](https://github.com/limrun-inc/typescript-sdk/issues/1021)) ([19e1fe2](https://github.com/limrun-inc/typescript-sdk/commit/19e1fe25491b19b72961cdf233e004e9bf8d1e73))
+
 ## [0.104.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.103.0...v0.104.0) (2026-12-21)
 
 
