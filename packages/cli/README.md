@@ -22,11 +22,11 @@ In your project folder:
 lim run
 ```
 
-The first time, it opens your browser so you can sign in. `lim run` then finds your iOS, Android or macOS project, builds it, opens it on a cloud device and prints a link where you can watch and control it. In a folder without a project, it offers a sample app instead. To choose the platform yourself, use `lim run ios`, `lim run android` or `lim run macos`.
+The first time, it opens your browser so you can sign in. `lim run` then finds your iOS, Android or macOS project, builds it, opens it on a cloud device and prints a link where you can watch and control it. It also adds the Limrun [agent skills](#use-it-with-a-coding-agent) to your project. In a folder without a project, it offers to download a sample app into a new folder instead. To choose the platform yourself, use `lim run ios`, `lim run android` or `lim run macos`.
 
 ## Build and test step by step
 
-Sign in once with `lim login`. For iOS, build first, then start a simulator attached to the build machine:
+You can also run each step yourself. Sign in once with `lim login`, then go to your project folder. For iOS, build first, then start a simulator attached to the build machine:
 
 ```bash
 lim xcode build .
@@ -35,20 +35,13 @@ lim ios create --attach
 
 The simulator opens your app. Each later `lim xcode build .` updates it.
 
-Now use the app:
+Now use the app, with labels from your own screens:
 
 ```bash
 lim ios ax tree                          # read what is on screen
 lim ios ax tap --ax-label "Sign in"
 lim ios type "ada@example.com" --enter
 lim ios screenshot screen.png
-```
-
-Delete both when you're done. If you forget, they are deleted after a period without activity.
-
-```bash
-lim ios delete
-lim xcode delete
 ```
 
 Android works the same way:
@@ -64,6 +57,17 @@ lim android screenshot screen.png
 ```
 
 `lim android create` also connects the emulator to `adb` on your computer, if you have it.
+
+Delete what you created when you're done. Without an ID, `delete` removes the last instance of that type:
+
+```bash
+lim ios delete
+lim xcode delete
+lim android delete
+lim gradle delete
+```
+
+By default, instances you forget are deleted after a period without activity.
 
 ## Use it with a coding agent
 
@@ -117,13 +121,15 @@ See the [JSON output format][json] and the [GitHub Actions guide](https://docs.l
 
 Each CLI [release](https://github.com/limrun-inc/typescript-sdk/releases) has a [DotSlash](https://dotslash-cli.com/) file named `lim`. Commit it to your repository to give everyone the same version. The first run downloads the right build for macOS, Linux or Windows, with Node.js included.
 
+[Install DotSlash](https://dotslash-cli.com/docs/installation/), then:
+
 ```bash
 curl -LOSf https://github.com/limrun-inc/typescript-sdk/releases/download/lim-v0.87.1/lim
 chmod +x lim
 ./lim --version
 ```
 
-On Windows, run `dotslash lim --version`. If you don't use DotSlash, download the archive for your platform from the same release.
+On Windows, run `dotslash lim --version`. If you don't use DotSlash, download the archive for your platform from the same release. For `lim bazel`, install from npm instead.
 
 ## Moving from `@limrun/cli`
 
@@ -136,7 +142,7 @@ npm install -g lim
 
 ## Telemetry
 
-The CLI reports which kinds of actions people use, such as logging in or starting a build. Reports carry a random installation ID, which is linked to your account once you log in. They never include command arguments, file or repository paths, hostnames, email addresses, keys or raw error messages. Set `LIM_DISABLE_TELEMETRY=1` to turn it off.
+The CLI reports which kinds of actions people use, such as logging in or starting a build. Before you log in, reports carry a random installation ID. Logging in links that ID to your account, and later reports carry your user ID. They never include command arguments, file or repository paths, hostnames, email addresses, keys or raw error messages. Set `LIM_DISABLE_TELEMETRY=1` to turn it off.
 
 ## Help
 

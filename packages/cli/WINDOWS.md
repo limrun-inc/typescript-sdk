@@ -14,6 +14,8 @@ To hand one instance to an agent without an API key, pin it with
 `lim windows set-instance --api-url <status.apiUrl> --token <status.token>`, or export
 `LIM_WINDOWS_INSTANCE_URL` and `LIM_WINDOWS_INSTANCE_TOKEN`.
 
+## Run commands and apps
+
 Work inside the guest as the logged-on user, who has administrator rights. `run` takes a PowerShell command line
 and streams its output as it arrives; Ctrl-C ends it. Guest paths are absolute, such as `C:\work\app`, or relative to
 the user's profile folder. Name an app by its executable's path, a packaged app's AppUserModelID, or its name:
@@ -26,6 +28,10 @@ lim windows launch-app 'C:\Windows\notepad.exe'
 lim windows terminate-app 'C:\Windows\notepad.exe'
 lim windows ca add ./proxy-ca.pem                   # Trust a CA certificate machine-wide
 ```
+
+To give every later `run` the same environment variables, set them once with `lim windows setenv KEY=VALUE`.
+
+## Move files and reach servers
 
 Move files and folders in and out, reach the guest's servers through localhost, and log in over SSH. `sync`
 sends only what changed after the first sync, and `--watch` keeps sending changes; `forward` and `ssh` run in the
@@ -41,6 +47,8 @@ lim windows forward 8080:3000                       # localhost:8080 reaches the
 lim windows ssh 2222                                # Prints the ssh command to run
 ```
 
+## Install apps
+
 Install an app from an `.msi` or `.exe` installer, a portable `.exe`, or a zip or tar.gz of the app's folder, as a
 local file or folder, an asset name or a URL. Installers run silently where the instance knows their switches, and
 apps land in the user's `%LOCALAPPDATA%\Programs` and the Start menu; `lim windows install --help` says which `.exe`
@@ -51,6 +59,8 @@ lim windows install ./dist/MyApp --launch-mode ForegroundIfRunning
 lim windows install ./MyApp.msi
 lim windows install --asset-name preview/my-app/pr-12-windows
 ```
+
+## Use the screen
 
 Drive the screen. Coordinates are pixels of `lim windows screenshot`, from the top-left corner:
 
@@ -63,6 +73,8 @@ lim windows scroll down --amount 600 --coordinate 640,400
 lim windows drag --from 200,300 --to 600,300   # Also lim windows swipe
 ```
 
+## Record the screen
+
 Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
 also has the instance upload it:
 
@@ -72,6 +84,8 @@ lim windows record stop -o run.mp4       # Stops the latest recording
 lim windows record start --persist       # Uploaded when it stops or the instance ends
 lim windows recordings                   # Lists persisted recordings with download URLs
 ```
+
+## Use apps by element
 
 Drive apps by element through Windows UI Automation. The commands are those of `lim macos ax`; elements and selector
 flags use UI Automation's own property names, as Inspect.exe shows them: `--automation-id`, `--name`, `--name-contains`,
@@ -89,6 +103,8 @@ lim windows ax wait-for --control-type Window --name Font --timeout 10
 Listing a menu bar with `ax menu` opens each menu and closes it again, as Windows builds a submenu only while it is
 open. `ax find-text` and `ax replace-text` refuse password fields.
 
+## Keep changes with snapshots
+
 Keep the guest's changes between instances with a disk snapshot, an asset of kind `WindowsSnapshot`: installed
 apps and tools, services, scheduled tasks, certificates, and the user's files and settings. `--snapshot-key` names
 the asset the instance saves under when it terminates, and restores from once it is ready;
@@ -103,7 +119,7 @@ lim windows delete --wait-snapshot         # Wait until the save is published; f
 lim windows snapshot list                  # List saved snapshots; snapshot get and delete take a name
 ```
 
-**Flags for `windows create`:**
+## Flags for `windows create`
 
 | Flag                                | Description                                                                               |
 | ----------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -119,6 +135,8 @@ lim windows snapshot list                  # List saved snapshots; snapshot get 
 | `--snapshot-exclude-paths <value>`  | Comma-separated guest paths the snapshot leaves out, such as `~\**\node_modules`          |
 | `--snapshot-encryption-key <value>` | Base64 AES-256 key that encrypts the snapshot (env `LIM_SNAPSHOT_ENCRYPTION_KEY`)         |
 
+To send the instance's traffic through a proxy, pass `--proxy` to `lim windows create`. See `lim windows create --help` and [Proxies](https://docs.limrun.com/networking/proxies).
+
 ## Run an installer
 
 `lim run windows` installs an app from a downloadable MSI or unattended EXE installer and opens it. The
@@ -127,5 +145,7 @@ If the app is already installed, find its ID with `lim windows list-apps` and op
 `lim windows launch-app`.
 
 ```bash
-lim run windows --install-url https://example.com/app.msi --id "$WINDOWS_ID"
+lim run windows --install-url https://example.com/app.msi
 ```
+
+This creates a new instance. To use one that is already running, add `--id <ID>`.

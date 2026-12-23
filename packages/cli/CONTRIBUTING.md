@@ -26,8 +26,8 @@ node bin/run.js ios list
 
 ## Test with local SDK changes (`limx`)
 
-Most CLI changes also touch the SDK (`@limrun/api`). `npm link` only links the CLI, so it
-keeps running the published SDK from the registry. The `limx-from` helper builds both the SDK
+Most CLI changes also touch the SDK (`@limrun/api`). A plain build of the CLI
+uses the published SDK from the registry. The `limx-from` helper builds both the SDK
 and the CLI from a checkout, links the locally built SDK into the CLI, and installs a separate
 `limx` binary that runs that build, so it never clashes with a real `lim` on your PATH.
 
@@ -61,7 +61,6 @@ Set `LIM_API_ENDPOINT` and `LIM_CONSOLE_ENDPOINT`, or the same settings in `~/.l
 
 | Key                | Default                      | Description                    |
 | ------------------ | ---------------------------- | ------------------------------ |
-| `api-key`          | none                         | Limrun API key                 |
 | `api-endpoint`     | `https://api.limrun.com`     | API base URL                   |
 | `console-endpoint` | `https://console.limrun.com` | Console that `lim login` opens |
 
