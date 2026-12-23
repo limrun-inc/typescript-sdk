@@ -169,6 +169,20 @@ export interface PerformanceSample {
    * up to roughly, not exactly, the app's `cpuPercent`.
    */
   topThreads?: PerformanceThread[];
+
+  /**
+   * Frames the app drew since the last sample that carried this. Only Android samples have the
+   * three frame figures, and only while the app is on screen. They count what Android's own
+   * renderer draws, which is Views and Compose; Flutter and games draw their own frames, which
+   * are not in it. An app that hangs answers late, so its next sample covers the hang.
+   */
+  framesRendered?: number;
+
+  /** How many of those frames missed their deadline. */
+  jankyFrames?: number;
+
+  /** How long the slowest of those frames took. Absent when the app drew none. */
+  slowestFrameMs?: number;
 }
 
 /**

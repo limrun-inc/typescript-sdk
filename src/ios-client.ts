@@ -38,7 +38,6 @@ import {
   type DestinationTunnelStatus,
 } from './internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from './internal/destination-tunnel-url';
-import { LimrunError } from './core/error';
 import {
   startHttpProxy as startLocalHttpProxy,
   startForwardHttpProxy as startLocalForwardHttpProxy,
@@ -47,6 +46,7 @@ import {
 import { startXcrunShim as startClientXcrunShim } from './ios-shim';
 import { deriveTargetHttpPortUrlPrefix } from './target-http-port';
 import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
+import { profileApp, type InstanceAddress } from './internal/app-profiling';
 import { streamSessionEntries } from './internal/session-stream';
 import type { SessionLogLine, SessionEvent, PerformanceSample } from './resources/session-artifacts';
 import { LogStream } from './log-stream';
@@ -58,6 +58,7 @@ import {
   type SignalingTransport,
 } from './internal/signaling-transport';
 
+export { AppProfilingUnavailableError, type InstanceAddress } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
 export { LogStream, type LogStreamEvents } from './log-stream';
 
@@ -472,19 +473,6 @@ export type MemoryReport = {
   /** The memory regions, from `vmmap --summary`. */
   regions: string;
 };
-
-/**
- * The instance answered 404 to a stack sample or memory report: its runtime
- * predates them, or the instance no longer exists.
- */
-export class AppProfilingUnavailableError extends LimrunError {
-  constructor() {
-    super(
-      'This instance cannot profile apps: its runtime predates stack samples and memory reports, or the instance no longer exists.',
-    );
-    this.name = 'AppProfilingUnavailableError';
-  }
-}
 
 export type DuoDisplay = 'outer' | 'inner';
 
@@ -2418,59 +2406,6 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
   });
 }
 
-/** Where an instance's runtime answers, and the token it accepts. */
-export type InstanceAddress = {
-  /** The instance's status.apiUrl. */
-  apiUrl: string;
-  /** The instance token. */
-  token: string;
-};
-
-// The instance ends a profiling tool that overruns `serverSeconds`; the extra ten seconds
-// let its own answer arrive before this side gives up.
-async function profileApp<T>(
-  address: InstanceAddress,
-  operation: string,
-  path: string,
-  body: object,
-  serverSeconds: number,
-): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), (serverSeconds + 10) * 1000);
-  try {
-    const response = await nodeProxyTransport.fetch(`${address.apiUrl}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${address.token}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    } as any);
-    if (response.status === 404) {
-      throw new AppProfilingUnavailableError();
-    }
-    if (!response.ok) {
-      const text = await response.text();
-      // The instance answers JSON with a message; a proxy in between may answer anything.
-      let message: string | undefined;
-      try {
-        message = (JSON.parse(text) as { message?: string }).message;
-      } catch {}
-      message ||= `${operation} failed: ${response.status} ${text.trim().slice(0, 200)}`.trim();
-      throw Object.assign(new Error(message), { status: response.status, body: text });
-    }
-    return (await response.json()) as T;
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`${operation} got no answer from the instance within ${serverSeconds + 10} seconds`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Samples a running app's call stacks with only the instance's apiUrl and token, without the
  * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.sampleStacks}.
@@ -2486,6 +2421,7 @@ export async function sampleStacks(options: SampleStacksOptions & InstanceAddres
     '/performance/stacks',
     { bundleId: options.bundleId, durationSeconds },
     durationSeconds + 30,
+    (response) => response.json() as Promise<StackSample>,
   );
 }
 
@@ -2495,7 +2431,14 @@ export async function sampleStacks(options: SampleStacksOptions & InstanceAddres
  */
 export async function memoryReport(options: MemoryReportOptions & InstanceAddress): Promise<MemoryReport> {
   // The instance runs three tools, each with a minute to finish.
-  return profileApp(options, 'memoryReport', '/performance/memory', { bundleId: options.bundleId }, 180);
+  return profileApp(
+    options,
+    'memoryReport',
+    '/performance/memory',
+    { bundleId: options.bundleId },
+    180,
+    (response) => response.json() as Promise<MemoryReport>,
+  );
 }
 
 /**
