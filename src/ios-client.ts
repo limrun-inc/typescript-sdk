@@ -419,7 +419,11 @@ export type InstalledApp = {
   pid?: number;
   /** App icon as a base64-encoded 64px PNG; absent when the runtime could not extract one. */
   icon?: string;
-  /** Install time as epoch milliseconds; absent when the runtime cannot tell (e.g. iOS system apps). */
+  /**
+   * When the current build was installed, as epoch milliseconds, from the simulator's own install record.
+   * Installing an update or restoring a snapshot resets it. Absent for system apps and when the simulator
+   * recorded no install.
+   */
   installedAt?: number;
 };
 
