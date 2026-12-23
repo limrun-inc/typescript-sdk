@@ -483,21 +483,23 @@ export async function startDestinationTcpTunnel(
     };
 
     // A service may listen on only some of its name's addresses, as a dev server on 127.0.0.1
-    // does for a name that also resolves to ::1. So an address that fails hands over to the next.
+    // does for a name that also resolves to ::1. So an address that fails hands over to the next,
+    // and each gets an equal share of the time left, or one that never answers would use it all.
     const connectToFirst = async (
       hosts: readonly string[],
       message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
+      deadline: number,
       signal: AbortSignal,
     ): Promise<TcpConnectResult> => {
       let firstError: unknown;
-      for (const host of hosts) {
+      for (const [index, host] of hosts.entries()) {
         try {
           return await nodeProxyTransport.connectTcp({
             host,
             port: message.port,
             proxyLookupHost: message.host,
             proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
-            timeoutMs: connectTimeoutMs,
+            timeoutMs: (deadline - Date.now()) / (hosts.length - index),
             signal,
           });
         } catch (error) {
@@ -568,6 +570,7 @@ export async function startDestinationTcpTunnel(
       }
 
       const abortController = new AbortController();
+      const connectDeadline = Date.now() + connectTimeoutMs;
       const connectTimer = setTimeout(() => {
         if (connections.get(message.connId)?.phase !== 'connecting') return;
         logger.warn(`Failed to connect to ${message.host}:${message.port}: timed out`);
@@ -600,7 +603,7 @@ export async function startDestinationTcpTunnel(
         if (connections.get(message.connId) !== connection || closed) return;
 
         const connectStartedAt = Date.now();
-        const tcp = await connectToFirst(hosts, message, abortController.signal);
+        const tcp = await connectToFirst(hosts, message, connectDeadline, abortController.signal);
         const connectMs = Date.now() - connectStartedAt;
         if (connections.get(message.connId) !== connection || closed) {
           tcp.socket.destroy();

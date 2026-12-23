@@ -356,6 +356,39 @@ describe('destination tunnel dialer', () => {
     );
   });
 
+  test('moves on from an address that never answers while time is left', async () => {
+    const localPort = await listenLocal(() => {});
+    const connect = net.createConnection;
+    jest
+      .spyOn(net, 'createConnection')
+      .mockImplementation(((options: net.NetConnectOpts) =>
+        'host' in options && options.host === '192.0.2.1' ?
+          new net.Socket()
+        : connect(options)) as typeof net.createConnection);
+    jest.spyOn(require('dns').promises, 'lookup').mockResolvedValue([
+      { address: '192.0.2.1', family: 4 },
+      { address: '127.0.0.1', family: 4 },
+    ]);
+    tunnel = await establish([{ host: 'localhost', port: localPort }], {
+      domains: ['app.corp.example'],
+      connectTimeoutMs: 1_000,
+    });
+
+    sendControl({
+      type: 'open',
+      connId: 95,
+      selectorId: 'selector-2',
+      host: 'app.corp.example',
+      port: localPort,
+      transport: { type: 'tcp' },
+      window: DESTINATION_TUNNEL_DEFAULT_WINDOW,
+    });
+    await waitFor(() => hasControl('openOk', 95) || hasControl('openFail', 95));
+    expect(controlFor('openOk', 95)).toEqual(
+      expect.objectContaining({ transport: expect.objectContaining({ remoteAddress: '127.0.0.1' }) }),
+    );
+  });
+
   test('proxies TLS to a locally validated domain IP while retaining hostname SNI', async () => {
     let serverName: string | undefined;
     const localPort = await listenTls((socket) => {
@@ -569,6 +602,7 @@ describe('destination tunnel dialer', () => {
       maxPendingBytesPerConnection?: number;
       maxTotalPendingBytes?: number;
       livenessTimeoutMs?: number;
+      connectTimeoutMs?: number;
       domains?: string[];
     } = {},
   ): Promise<DestinationTcpTunnel> {
