@@ -43,6 +43,7 @@ test('heapDump saves the bytes the instance sends', async () => {
   await heapDump(localPath, address);
   expect(fetch.mock.calls[0]![0]).toBe('https://android.example.test/performance/heap');
   expect(new Uint8Array(fs.readFileSync(localPath))).toEqual(bytes);
+  if (process.platform !== 'win32') expect(fs.statSync(localPath).mode & 0o777).toBe(0o600);
 });
 
 test('a refusal carries the message and status, and leaves an earlier dump alone', async () => {
