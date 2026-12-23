@@ -203,17 +203,50 @@ async function extractAppEntries(
   }
 
   // Each target above is checked as written, which misses a link that leaves
-  // the bundle only through another link. A link to a missing file is harmless.
+  // the bundle only through another link.
   const realRoot = await fs.promises.realpath(appPath);
   for (const { entry, target } of links) {
-    const resolved = await fs.promises.realpath(target).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
-      throw err;
-    });
-    if (resolved !== null && !isWithin(realRoot, resolved)) {
+    if (!(await linkStaysWithin(realRoot, path.join(realRoot, path.relative(appPath, target))))) {
       throw new Error(`ZIP/IPA symlink escapes app bundle: ${entry.fileName}`);
     }
   }
+}
+
+/**
+ * Follows the symlink at linkPath the way the kernel would and reports whether
+ * every step stays inside realRoot. A path that stops at a missing entry stays
+ * inside, because nothing can be reached through it. realpath cannot answer
+ * this: it fails on a dangling link without saying where the link led.
+ */
+async function linkStaysWithin(realRoot: string, linkPath: string): Promise<boolean> {
+  let current = path.dirname(linkPath);
+  const pending = [path.basename(linkPath)];
+  let followed = 0;
+  while (pending.length > 0) {
+    const part = pending.shift()!;
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      current = path.dirname(current);
+      if (!isWithin(realRoot, current)) return false;
+      continue;
+    }
+    const next = path.join(current, part);
+    const stat = await fs.promises.lstat(next).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
+      throw err;
+    });
+    if (stat === null) return true;
+    if (!stat.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    // The kernel gives up after 40 links.
+    if (++followed > 40) return false;
+    const linkTarget = await fs.promises.readlink(next);
+    if (path.isAbsolute(linkTarget)) return false;
+    pending.unshift(...linkTarget.split(path.sep).join('/').split('/'));
+  }
+  return true;
 }
 
 /**

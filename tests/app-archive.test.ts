@@ -136,12 +136,12 @@ describe('app archive preparation', () => {
   });
 
   // d/up points at the bundle root, so out leaves the bundle only through it.
-  function writeChainedLinks(work: string, zipPath: string): void {
+  function writeChainedLinks(work: string, zipPath: string, outTarget = 'd/up/..'): void {
     const appDir = path.join(work, 'Payload', 'Evil.app');
     fs.mkdirSync(path.join(appDir, 'd'), { recursive: true });
     fs.writeFileSync(path.join(appDir, 'Info.plist'), 'plist');
     fs.symlinkSync('..', path.join(appDir, 'd', 'up'));
-    fs.symlinkSync('d/up/..', path.join(appDir, 'out'));
+    fs.symlinkSync(outTarget, path.join(appDir, 'out'));
     fs.rmSync(zipPath, { force: true });
     execFileSync('zip', ['-qry', zipPath, 'Payload'], { cwd: work });
   }
@@ -162,13 +162,16 @@ describe('app archive preparation', () => {
     expect(fs.existsSync(appPath)).toBe(false);
   });
 
-  test('rejects symlinks that escape the app bundle only through another symlink', async () => {
-    const work = tempDir();
-    const zipPath = path.join(work, 'evil.ipa');
-    writeChainedLinks(work, zipPath);
+  test.each(['d/up/..', 'd/up/../missing'])(
+    'rejects a symlink to %s, which escapes the app bundle only through another symlink',
+    async (outTarget) => {
+      const work = tempDir();
+      const zipPath = path.join(work, 'evil.ipa');
+      writeChainedLinks(work, zipPath, outTarget);
 
-    await expect(extractAppArchiveToStablePath(zipPath)).rejects.toThrow(/symlink escapes app bundle/);
-  });
+      await expect(extractAppArchiveToStablePath(zipPath)).rejects.toThrow(/symlink escapes app bundle/);
+    },
+  );
 
   test('keeps symlinks that stay inside the app bundle', async () => {
     const work = tempDir();
