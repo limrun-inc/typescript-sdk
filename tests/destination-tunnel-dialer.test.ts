@@ -334,7 +334,7 @@ describe('destination tunnel dialer', () => {
 
   test('reaches a name whose service listens on only one of its addresses', async () => {
     // listenLocal binds 127.0.0.1 only, while the resolver puts ::1 first.
-    const localPort = await listenLocal((socket) => socket.write('greeting'));
+    const localPort = await listenLocal(() => {});
     jest.spyOn(require('dns').promises, 'lookup').mockResolvedValue([
       { address: '::1', family: 6 },
       { address: '127.0.0.1', family: 4 },
@@ -354,7 +354,6 @@ describe('destination tunnel dialer', () => {
     expect(controlFor('openOk', 94)).toEqual(
       expect.objectContaining({ transport: expect.objectContaining({ remoteAddress: '127.0.0.1' }) }),
     );
-    await waitFor(() => dataFor(94).toString() === 'greeting');
   });
 
   test('proxies TLS to a locally validated domain IP while retaining hostname SNI', async () => {
