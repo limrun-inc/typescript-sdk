@@ -16,9 +16,9 @@ export type DaemonSnapshotOptions<T> = {
   /** Takes one status as the daemon reports it, and returns true once it is the last one needed. */
   onStatus: (status: T) => boolean;
   /**
-   * The error for a 404 on POST /snapshot, which an image without snapshot requests answers. A 404
-   * on the status that follows is the daemon's error instead, since the request was taken and a
-   * caller must not send it again another way.
+   * The error for a 404 or 405 on POST /snapshot, which an image without snapshot requests answers:
+   * one that serves only the status answers 405. A 404 on the status that follows is the daemon's
+   * error instead, since the request was taken and a caller must not send it again another way.
    */
   unavailableError: () => Error;
   timeoutError: (last: T | undefined) => Error;
@@ -42,7 +42,7 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
     return options.onStatus(status);
   };
   const failed = async (response: Response, request: boolean): Promise<Error> => {
-    if (request && response.status === 404) {
+    if (request && (response.status === 404 || response.status === 405)) {
       await response.text().catch(() => undefined);
       return options.unavailableError();
     }

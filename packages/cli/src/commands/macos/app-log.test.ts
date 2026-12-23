@@ -1,4 +1,5 @@
 import MacosAppLog from './app-log';
+import { stubRunMacosCommand } from '../../lib/macos-command-stub';
 
 type Handlers = { onEntry: (line: string) => void; onError?: (error: Error) => void };
 
@@ -22,6 +23,7 @@ function setup(flags: Record<string, unknown>) {
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     resolveMacosClient: async () => ({ id: 'macos_test', client }),
+    runMacosCommand: stubRunMacosCommand(client),
     outputResult,
     outputEvent,
   });

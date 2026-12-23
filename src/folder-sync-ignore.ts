@@ -35,6 +35,12 @@ export type IgnoreFnOptions = {
    */
   xcodeDefaults?: boolean;
   /**
+   * The caller's own default excludes, such as Gradle's root build/ and
+   * local.properties. They are never the user's mistake, so unlike `additional`
+   * they drop tracked paths without a warning. --include overrides them.
+   */
+  builtinExcludes?: IgnoreFn;
+  /**
    * Honor .gitignore files in nested directories, not just the project root.
    * Defaults to whatever `xcodeDefaults` is, so existing callers are unchanged;
    * a caller can enable it independently (e.g. gradle sync, whose nested module
@@ -111,7 +117,7 @@ const XCODE_DEFAULT_EXCLUDE_PREFIXES = [
  *  2. User include (--include): explicit intent beats --ignore and every
  *     overridable exclusion.
  *  3. User ignore (--ignore): explicit exclusion beats built-in force-includes.
- *  4. `.git` and `.DS_Store`.
+ *  4. `.git`, `.DS_Store` and the caller's builtinExcludes.
  *  5. Default Xcode/dependency excludes (when xcodeDefaults is set).
  *  6. Built-in force-include: `*.xcconfig` and `.env` files (gitignored
  *     xcconfigs and env files are still required to reproduce the build
@@ -197,6 +203,17 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
   const log = options.log;
   // Dedupe by .gitignore rule so a single bad rule doesn't spam the log per matched file.
   const warnedRules = new Set<string>();
+  // The --ignore predicate hides which pattern matched, so only its first tracked drop is reported.
+  let warnedAdditional = false;
+  const warn = (msg: string) => {
+    if (log) {
+      log('warn', msg);
+    } else {
+      console.warn('[FolderSync]', msg);
+    }
+  };
+  const isTracked = (p: string) =>
+    !!trackedSets && (trackedSets.tracked.has(p) || trackedSets.prefixes.has(p));
 
   return (relativePath: string) => {
     const normalized = normalizeRelativePath(relativePath);
@@ -213,16 +230,26 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
     }
     // 2. User include.
     if (options.include?.(normalized)) return false;
-    // 3. User ignore.
-    if (options.additional?.(normalized)) return true;
-    // 4. Built-in excludes.
+    // 3. User ignore. A regex like `.build` also matches `android/build.gradle.kts`,
+    // so dropping a tracked path is reported.
+    if (options.additional?.(normalized)) {
+      if (!warnedAdditional && isTracked(withoutTrailingSlash)) {
+        warnedAdditional = true;
+        warn(
+          `An ignore pattern is dropping '${withoutTrailingSlash}', which is tracked in git, so it will not sync. If that is not intended, check the pattern: a regular expression is unanchored, so '.' matches any character and a match can start anywhere in the path. Escape dots and anchor it, for example '^\\.build/'.`,
+        );
+      }
+      return true;
+    }
+    // 4. Built-in excludes, including the caller's.
     if (
       withoutTrailingSlash === '.git' ||
       withoutTrailingSlash.startsWith('.git/') ||
       withoutTrailingSlash.endsWith('/.git') ||
       withoutTrailingSlash.includes('/.git/') ||
       withoutTrailingSlash === '.DS_Store' ||
-      withoutTrailingSlash.endsWith('/.DS_Store')
+      withoutTrailingSlash.endsWith('/.DS_Store') ||
+      options.builtinExcludes?.(normalized)
     ) {
       return true;
     }
@@ -245,19 +272,13 @@ export async function createIgnoreFn(rootDir: string, options: IgnoreFnOptions):
     // 7. The .gitignore chain.
     const decision = gitignoreDecision(normalized);
     if (decision?.ignored) {
-      if (
-        trackedSets &&
-        (trackedSets.tracked.has(withoutTrailingSlash) || trackedSets.prefixes.has(withoutTrailingSlash))
-      ) {
+      if (isTracked(withoutTrailingSlash)) {
         const rule = decision.rule ?? '<unknown>';
         if (!warnedRules.has(rule)) {
           warnedRules.add(rule);
-          const msg = `.gitignore rule '${rule}' is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. Remove or scope the rule, or pass --include, if you need it synced.`;
-          if (log) {
-            log('warn', msg);
-          } else {
-            console.warn('[FolderSync]', msg);
-          }
+          warn(
+            `.gitignore rule '${rule}' is dropping '${withoutTrailingSlash}', which is tracked in git. The remote build will not see this path. Remove or scope the rule, or pass --include, if you need it synced.`,
+          );
         }
       }
       return true;

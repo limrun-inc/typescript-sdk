@@ -1,4 +1,4 @@
-import { parseTunnelHeaders } from './tunnel-headers';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from './tunnel-headers';
 
 describe('parseTunnelHeaders', () => {
   test('returns undefined without entries', () => {
@@ -53,4 +53,56 @@ describe('parseTunnelHeaders', () => {
       'Duplicate --egress-header name "a".',
     );
   });
+});
+
+describe('parseHeaderSecrets', () => {
+  test('returns undefined without entries', () => {
+    expect(parseHeaderSecrets(undefined, '--tunnel-header-from-secret')).toBeUndefined();
+  });
+
+  test('maps names to secret TIDs or name/ targets, adding name/ to a bare name', () => {
+    expect(
+      parseHeaderSecrets(
+        [' Authorization = proxy-key', 'X-Team=name/team/id', 'X-Tid=secret_0123456789abcdefghjkmnpqrs'],
+        '--tunnel-header-from-secret',
+      ),
+    ).toEqual({
+      Authorization: 'name/proxy-key',
+      'X-Team': 'name/team/id',
+      'X-Tid': 'secret_0123456789abcdefghjkmnpqrs',
+    });
+  });
+
+  test('rejects an entry without a name, a secret or with a wildcard', () => {
+    for (const entry of ['Authorization', '=proxy-key', 'Authorization=', 'Authorization=name/proxy-*']) {
+      expect(() => parseHeaderSecrets([entry], '--egress-header-from-secret')).toThrow(
+        "--egress-header-from-secret #1 must look like 'Name=name/<secret>', with an exact secret name.",
+      );
+    }
+  });
+
+  test('rejects duplicate names regardless of case', () => {
+    expect(() => parseHeaderSecrets(['A=one', 'a=two'], '--tunnel-header-from-secret')).toThrow(
+      'Duplicate --tunnel-header-from-secret name "a".',
+    );
+  });
+});
+
+test('assertDistinctHeaderNames rejects a name given as a value and as a secret, regardless of case', () => {
+  expect(() =>
+    assertDistinctHeaderNames(
+      { 'X-A': '1' },
+      '--egress-header',
+      { 'X-B': 'name/b' },
+      '--egress-header-from-secret',
+    ),
+  ).not.toThrow();
+  expect(() =>
+    assertDistinctHeaderNames(
+      { 'x-a': '1' },
+      '--egress-header',
+      { 'X-A': 'name/a' },
+      '--egress-header-from-secret',
+    ),
+  ).toThrow('Header "X-A" is in both --egress-header and --egress-header-from-secret.');
 });

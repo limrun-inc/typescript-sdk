@@ -8,7 +8,8 @@ import { instanceToken } from '@limrun/api/instance-token';
 import { parseApp, sleep, type NoInput, type ResolveApp, type ToolDefinition } from './shared.js';
 
 const PLATFORMS = ['ios', 'android', 'macos'] as const;
-type Platform = (typeof PLATFORMS)[number];
+/** A kind of device: iOS simulator, Android emulator or macOS virtual machine. */
+export type Platform = (typeof PLATFORMS)[number];
 
 type WithInstanceId<T, Prefix extends string> = {
   [K in keyof T as `${Prefix}${Capitalize<K & string>}`]: T[K] extends Tool<infer I, infer O> ?
@@ -27,22 +28,41 @@ type InstanceSummary = {
 type CreateInput = { apps?: string[]; inactivityTimeout?: string; tunnel?: string };
 type UploadedApp = { name: string; platform?: string };
 
-/** Tools in {@link LimrunTools.tools}. */
-export type LimrunToolSet = WithInstanceId<IosTools, 'ios'> &
-  WithInstanceId<AndroidTools, 'android'> &
-  WithInstanceId<MacosTools, 'macos'> & {
-    createIosSimulator: Tool<CreateInput, InstanceSummary>;
-    createAndroidEmulator: Tool<CreateInput, InstanceSummary>;
-    createMacosInstance: Tool<Omit<CreateInput, 'apps'>, InstanceSummary>;
-    getInstance: Tool<{ instanceId: string }, InstanceSummary>;
-    listInstances: Tool<NoInput, { instances: InstanceSummary[]; truncated: boolean }>;
-    deleteInstance: Tool<{ instanceId: string }, { deleted: string }>;
-    listUploadedApps: Tool<{ namePrefix?: string }, { apps: UploadedApp[]; truncated: boolean }>;
-  };
+type IosToolSet = WithInstanceId<IosTools, 'ios'> & {
+  createIosSimulator: Tool<CreateInput, InstanceSummary>;
+};
+type AndroidToolSet = WithInstanceId<AndroidTools, 'android'> & {
+  createAndroidEmulator: Tool<CreateInput, InstanceSummary>;
+};
+type MacosToolSet = WithInstanceId<MacosTools, 'macos'> & {
+  createMacosInstance: Tool<Omit<CreateInput, 'apps'>, InstanceSummary>;
+};
+
+/**
+ * Tools in {@link LimrunTools.tools}: the management tools, and the create and device
+ * tools of each platform in `P`.
+ */
+export type LimrunToolSet<P extends Platform = Platform> = {
+  getInstance: Tool<{ instanceId: string }, InstanceSummary>;
+  listInstances: Tool<NoInput, { instances: InstanceSummary[]; truncated: boolean }>;
+  deleteInstance: Tool<{ instanceId: string }, { deleted: string }>;
+  listUploadedApps: Tool<{ namePrefix?: string }, { apps: UploadedApp[]; truncated: boolean }>;
+} & ('ios' extends P ? IosToolSet : unknown) &
+  ('android' extends P ? AndroidToolSet : unknown) &
+  ('macos' extends P ? MacosToolSet : unknown);
+
+/** Options for {@link limrunTools}. */
+export type LimrunToolsOptions<P extends Platform = Platform> = {
+  /**
+   * The platforms the model gets tools for. Defaults to all three. Every tool's schema goes
+   * to the model on each step, so leaving out platforms the agent does not use saves tokens.
+   */
+  platforms?: readonly P[];
+};
 
 /** Returned by {@link limrunTools}. */
-export type LimrunTools = {
-  tools: LimrunToolSet;
+export type LimrunTools<P extends Platform = Platform> = {
+  tools: LimrunToolSet<P>;
   /**
    * Disconnects from every device the tools connected to, and deletes the devices the model
    * created and did not delete. Throws an AggregateError naming each device it could not delete.
@@ -67,17 +87,21 @@ function toDevice<C extends { getConnectionState(): string; disconnect(): void }
 }
 
 const deviceKind = {
-  ios: 'an iOS simulator',
-  android: 'an Android emulator',
-  macos: 'a macOS virtual machine',
-} satisfies Record<Platform, string>;
+  ios: { one: 'an iOS simulator', many: 'iOS simulators' },
+  android: { one: 'an Android emulator', many: 'Android emulators' },
+  macos: { one: 'a macOS virtual machine', many: 'macOS virtual machines' },
+} satisfies Record<Platform, { one: string; many: string }>;
 
-function platformOf(instanceId: string): Platform {
-  for (const platform of PLATFORMS) {
-    if (instanceId.startsWith(`${platform}_`)) return platform;
+function parsePlatform(instanceId: string): Platform {
+  const platform = PLATFORMS.find((p) => instanceId.startsWith(`${p}_`));
+  if (!platform) {
+    throw new Error(`${instanceId} is not an instance ID. IDs start with ios_, android_, or macos_.`);
   }
-  throw new Error(`${instanceId} is not an instance ID. IDs start with ios_, android_, or macos_.`);
+  return platform;
 }
+
+const andList = new Intl.ListFormat('en', { type: 'conjunction' });
+const orList = new Intl.ListFormat('en', { type: 'disjunction' });
 
 function summarize(platform: Platform, instance: Instance): InstanceSummary {
   const { state, terminationReason, errorMessage } = instance.status;
@@ -152,9 +176,9 @@ function withInstanceId(
         description,
         inputSchema: inputSchema.extend({ instanceId: instanceIdInput }),
         execute: async ({ instanceId, ...input }: { instanceId: string }, options) => {
-          const platform = platformOf(instanceId);
+          const platform = parsePlatform(instanceId);
           if (platform !== prefix) {
-            throw new Error(`${instanceId} is ${deviceKind[platform]}, not ${deviceKind[prefix]}.`);
+            throw new Error(`${instanceId} is ${deviceKind[platform].one}, not ${deviceKind[prefix].one}.`);
           }
           const { execute } = (await device(instanceId, options.abortSignal)).tools[name]!;
           return execute!(input, options);
@@ -175,10 +199,36 @@ const LIST_LIMIT = 50;
  * simulators, Android emulators and macOS virtual machines in your organization.
  *
  * The model acts with the API key of `lim` on every instance the key can reach.
+ * With `options.platforms`, it gets tools only for those platforms: `listInstances` lists
+ * only their devices, and the tools refuse an instance ID of any other platform.
  *
  * @param lim A Limrun client. Defaults to one that reads `LIM_API_KEY`.
  */
-export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
+export function limrunTools<P extends Platform = Platform>(
+  lim: Limrun = new Limrun(),
+  options: LimrunToolsOptions<P> = {},
+): LimrunTools<P> {
+  const enabled = [...new Set<Platform>(options.platforms ?? PLATFORMS)];
+  if (!enabled.length || enabled.some((p) => !PLATFORMS.includes(p))) {
+    throw new Error(
+      `platforms must name at least one of ${PLATFORMS.join(', ')}; got ${JSON.stringify(
+        options.platforms,
+      )}.`,
+    );
+  }
+  // Such as "iOS simulators and Android emulators".
+  const enabledKinds = andList.format(enabled.map((p) => deviceKind[p].many));
+
+  function enabledPlatformOf(instanceId: string): Platform {
+    const platform = parsePlatform(instanceId);
+    if (!enabled.includes(platform)) {
+      throw new Error(
+        `${instanceId} is ${deviceKind[platform].one}, and these tools drive only ${enabledKinds}.`,
+      );
+    }
+    return platform;
+  }
+
   // Signs an uploaded app's name with the API key, since a device's own token may not
   // be allowed to read the organization's uploads.
   const resolveApp =
@@ -211,6 +261,7 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
     return { apiUrl, token: instanceToken(instance) };
   }
 
+  // Each platform's tools are built only when the platform is chosen.
   const platforms = {
     ios: {
       instances: lim.iosInstances,
@@ -218,6 +269,15 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
         const client = await Ios.createInstanceClient(connection(instance));
         return toDevice(client, createIosTools(client, resolveApp('ios')));
       },
+      tools: (): Record<string, Tool> => ({
+        createIosSimulator: tool({
+          description:
+            'Create an iOS simulator, install any apps given, and wait until it is ready. Returns its instanceId.',
+          inputSchema: createInput,
+          execute: async (input) => adopt('ios', await lim.iosInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('ios', iosToolDefinitions, connect),
+      }),
     },
     android: {
       instances: lim.androidInstances,
@@ -225,6 +285,15 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
         const client = await createInstanceClient(connection(instance));
         return toDevice(client, createAndroidTools(client, resolveApp('android')));
       },
+      tools: (): Record<string, Tool> => ({
+        createAndroidEmulator: tool({
+          description:
+            'Create an Android emulator, install any apps given, and wait until it is ready. Returns its instanceId.',
+          inputSchema: createInput,
+          execute: async (input) => adopt('android', await lim.androidInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('android', androidToolDefinitions, connect),
+      }),
     },
     macos: {
       instances: lim.macosInstances,
@@ -232,13 +301,22 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
         const client = await lim.macosInstances.createClient(connection(instance));
         return toDevice(client, createMacosTools(client, resolveApp('macos')));
       },
+      tools: (): Record<string, Tool> => ({
+        createMacosInstance: tool({
+          description:
+            'Create a macOS virtual machine and wait until it is ready. Returns its instanceId. macOS is enabled per organization, and creation fails with a message where it is not.',
+          inputSchema: createInput.omit({ apps: true }),
+          execute: async (input) => adopt('macos', await lim.macosInstances.create(createBody(input))),
+        }),
+        ...withInstanceId('macos', macosToolDefinitions, connect),
+      }),
     },
   };
 
   async function readyInstance(instanceId: string, abortSignal: AbortSignal): Promise<Instance> {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     for (;;) {
-      const instance: Instance = await platforms[platformOf(instanceId)].instances.get(instanceId, {
+      const instance: Instance = await platforms[enabledPlatformOf(instanceId)].instances.get(instanceId, {
         signal: abortSignal,
       });
       const { state, terminationReason, errorMessage } = instance.status;
@@ -279,7 +357,7 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
       open?.disconnect();
       devices.delete(instanceId);
     }
-    const { open } = platforms[platformOf(instanceId)];
+    const { open } = platforms[enabledPlatformOf(instanceId)];
     const response = createResponses.get(instanceId);
     createResponses.delete(instanceId);
     const opening = (async () => {
@@ -311,7 +389,7 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
   async function deleteInstance(instanceId: string) {
     disconnect(instanceId);
     try {
-      await platforms[platformOf(instanceId)].instances.delete(instanceId);
+      await platforms[enabledPlatformOf(instanceId)].instances.delete(instanceId);
     } catch (error) {
       // Already gone, which is what deleting asks for.
       if (!(error instanceof NotFoundError)) throw error;
@@ -348,43 +426,22 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
   }
 
   const tools = {
-    createIosSimulator: tool({
-      description:
-        'Create an iOS simulator, install any apps given, and wait until it is ready. Returns its instanceId.',
-      inputSchema: createInput,
-      execute: async (input) => adopt('ios', await lim.iosInstances.create(createBody(input))),
-    }),
-
-    createAndroidEmulator: tool({
-      description:
-        'Create an Android emulator, install any apps given, and wait until it is ready. Returns its instanceId.',
-      inputSchema: createInput,
-      execute: async (input) => adopt('android', await lim.androidInstances.create(createBody(input))),
-    }),
-
-    createMacosInstance: tool({
-      description:
-        'Create a macOS virtual machine and wait until it is ready. Returns its instanceId. macOS is enabled per organization, and creation fails with a message where it is not.',
-      inputSchema: createInput.omit({ apps: true }),
-      execute: async (input) => adopt('macos', await lim.macosInstances.create(createBody(input))),
-    }),
-
     getInstance: tool({
       description:
         "Read a device's state, such as creating, ready, or failed, and the error message of a device that failed to start.",
       inputSchema: z.object({ instanceId: instanceIdInput }),
       execute: async ({ instanceId }) => {
-        const platform = platformOf(instanceId);
+        const platform = enabledPlatformOf(instanceId);
         return summarize(platform, await platforms[platform].instances.get(instanceId));
       },
     }),
 
     listInstances: tool({
-      description: `List the iOS simulators, Android emulators and macOS virtual machines in the organization that are starting or ready, the newest ${LIST_LIMIT} of each.`,
+      description: `List the ${enabledKinds} in the organization that are starting or ready, the newest ${LIST_LIMIT} of each.`,
       inputSchema: z.object({}),
       execute: async () => {
         const lists = await Promise.all(
-          PLATFORMS.map(async (platform) =>
+          enabled.map(async (platform) =>
             (await list(platform)).map((instance) => summarize(platform, instance)),
           ),
         );
@@ -396,7 +453,7 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
     }),
 
     deleteInstance: tool({
-      description: 'Delete an iOS simulator, Android emulator or macOS virtual machine by instanceId.',
+      description: `Delete ${orList.format(enabled.map((p) => deviceKind[p].one))} by instanceId.`,
       inputSchema: z.object({ instanceId: instanceIdInput }),
       execute: async ({ instanceId }) => {
         await deleteInstance(instanceId);
@@ -425,10 +482,8 @@ export function limrunTools(lim: Limrun = new Limrun()): LimrunTools {
       },
     }),
 
-    ...withInstanceId('ios', iosToolDefinitions, connect),
-    ...withInstanceId('android', androidToolDefinitions, connect),
-    ...withInstanceId('macos', macosToolDefinitions, connect),
-  } as LimrunToolSet;
+    ...Object.assign({}, ...enabled.map((platform) => platforms[platform].tools())),
+  } as LimrunToolSet<P>;
 
   return {
     tools,

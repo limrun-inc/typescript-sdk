@@ -29,7 +29,7 @@ export default class IosXcodebuild extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosXcodebuild as any);
+    const parsed = await this.parsePassthrough(IosXcodebuild as any);
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);

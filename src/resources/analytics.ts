@@ -84,7 +84,7 @@ export namespace AnalyticsInstancesResponse {
       /**
        * Platform name.
        */
-      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos';
+      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos' | 'windows';
 
       /**
        * Actual runtime minutes before platform multiplier
@@ -229,6 +229,11 @@ export namespace AnalyticsResponse {
     macos?: { [key: string]: Series.Macos };
 
     /**
+     * Map of region to analytics stats for Windows. Absent from servers that predate it.
+     */
+    windows?: { [key: string]: Series.Windows };
+
+    /**
      * RFC3339 timestamp for the start of the bucket in the requested timezone,
      * including the local offset
      */
@@ -338,6 +343,11 @@ export namespace AnalyticsResponse {
      * Analytics for macOS instances in a region, the same shape as Gradle's.
      */
     export type Macos = Gradle;
+
+    /**
+     * Analytics for Windows instances in a region, the same shape as Gradle's.
+     */
+    export type Windows = Gradle;
 
     /**
      * Complete analytics for a specific region including billing breakdown
@@ -625,7 +635,7 @@ export namespace AnalyticsResponse {
       /**
        * Platform name.
        */
-      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos';
+      platform: 'android' | 'ios' | 'xcode' | 'gradle' | 'macos' | 'windows';
 
       /**
        * Actual runtime minutes before platform multiplier
@@ -746,6 +756,11 @@ export namespace AnalyticsResponse {
     macos?: { [key: string]: Summary.Macos };
 
     /**
+     * Map of region to analytics stats for Windows. Absent from servers that predate it.
+     */
+    windows?: { [key: string]: Summary.Windows };
+
+    /**
      * Map of region to analytics stats for Xcode
      */
     xcode: { [key: string]: Summary.Xcode };
@@ -844,6 +859,11 @@ export namespace AnalyticsResponse {
      * Analytics for macOS instances in a region, the same shape as Gradle's.
      */
     export type Macos = Gradle;
+
+    /**
+     * Analytics for Windows instances in a region, the same shape as Gradle's.
+     */
+    export type Windows = Gradle;
 
     /**
      * Complete analytics for a specific region including billing breakdown

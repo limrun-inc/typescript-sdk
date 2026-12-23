@@ -1,5 +1,496 @@
 # Changelog
 
+## [0.105.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.0...v0.105.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** reject a failed first connect with its error ([#1030](https://github.com/limrun-inc/typescript-sdk/issues/1030)) ([44f5c5f](https://github.com/limrun-inc/typescript-sdk/commit/44f5c5fc0f573610fa3ad701364baa2bdb439caa))
+* **cli:** report how a deleted instance's save ended ([#1029](https://github.com/limrun-inc/typescript-sdk/issues/1029)) ([b649624](https://github.com/limrun-inc/typescript-sdk/commit/b649624134a27647f517d26b860bf3f54dfae9e0))
+* **cli:** state Chrome's one recording and which instances take an all-traffic proxy ([#1028](https://github.com/limrun-inc/typescript-sdk/issues/1028)) ([a296452](https://github.com/limrun-inc/typescript-sdk/commit/a2964527a07a9916718d2f9203b7cad6c15655d1))
+* **tunnel:** let the open's timer report the last address's timeout ([d078261](https://github.com/limrun-inc/typescript-sdk/commit/d0782612493792ad59288d240a3cfe947788f63d))
+* **tunnel:** share the connect time between a name's addresses ([2d122f5](https://github.com/limrun-inc/typescript-sdk/commit/2d122f58886567ee95ea35f0c43e5fc80f636a0e))
+* **tunnel:** time the connect over every address tried ([52a35ed](https://github.com/limrun-inc/typescript-sdk/commit/52a35edea96979fd13a4c70e3e74b4ca65b0afa8))
+* **tunnel:** try every address a tunnel name resolves to ([48a01f8](https://github.com/limrun-inc/typescript-sdk/commit/48a01f82e3aa82f62430a1e94980200539a8d695))
+
+
+### Chores
+
+* **cli:** release 0.87.0 with SDK 0.105.0 ([#1026](https://github.com/limrun-inc/typescript-sdk/issues/1026)) ([b2a34f6](https://github.com/limrun-inc/typescript-sdk/commit/b2a34f6c65ba1848690bdad94e296e2c326b948b))
+
+## [0.105.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.104.0...v0.105.0) (2026-12-22)
+
+
+### Features
+
+* **chrome:** capture the browser's console and network ([#1013](https://github.com/limrun-inc/typescript-sdk/issues/1013)) ([2fca18e](https://github.com/limrun-inc/typescript-sdk/commit/2fca18e5564cfe08d4f33b03a13ee42c69ac3c7f))
+* **chrome:** keep a browser profile between instances ([#1017](https://github.com/limrun-inc/typescript-sdk/issues/1017)) ([997e16c](https://github.com/limrun-inc/typescript-sdk/commit/997e16c93f32fdac187dd9fd27c26bc26a461b4d))
+* **chrome:** move files in and out of the browser's folder ([#1011](https://github.com/limrun-inc/typescript-sdk/issues/1011)) ([#1024](https://github.com/limrun-inc/typescript-sdk/issues/1024)) ([219f815](https://github.com/limrun-inc/typescript-sdk/commit/219f8158ad4c42f4135c6131da3f45dbee326b46))
+* **chrome:** proxies and a tunnel to localhost ([#1014](https://github.com/limrun-inc/typescript-sdk/issues/1014)) ([b11a63e](https://github.com/limrun-inc/typescript-sdk/commit/b11a63ebee4a7708d76b19a7d6749439928e3a3c))
+* **chrome:** screen size, locale, timezone and extensions at create ([#1012](https://github.com/limrun-inc/typescript-sdk/issues/1012)) ([21b3868](https://github.com/limrun-inc/typescript-sdk/commit/21b38682458e871ca4f7663338340a9e3b93a9f7))
+
+
+### Chores
+
+* **cli:** release 0.86.0 with SDK 0.104.0 ([#1021](https://github.com/limrun-inc/typescript-sdk/issues/1021)) ([19e1fe2](https://github.com/limrun-inc/typescript-sdk/commit/19e1fe25491b19b72961cdf233e004e9bf8d1e73))
+
+## [0.104.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.103.0...v0.104.0) (2026-12-21)
+
+
+### Features
+
+* **cli:** drive, record and open URLs in Chrome instances ([#1000](https://github.com/limrun-inc/typescript-sdk/issues/1000)) ([5cec85a](https://github.com/limrun-inc/typescript-sdk/commit/5cec85ae72bada9071251dc37def4ce1ac7865a3))
+* **cli:** show upload progress during iOS and Android installs ([#1018](https://github.com/limrun-inc/typescript-sdk/issues/1018)) ([e98db71](https://github.com/limrun-inc/typescript-sdk/commit/e98db7141d2edbf4dacb57feec085ab468930550))
+* **ui:** frame every iPhone, iPad and Apple Watch simulator ([#998](https://github.com/limrun-inc/typescript-sdk/issues/998)) ([4503364](https://github.com/limrun-inc/typescript-sdk/commit/4503364dc13368987fd5b0f03fca1bb0d60005a8))
+
+
+### Bug Fixes
+
+* **tunnel:** send resetsInactivityTimeout whenever the caller sets it ([#1020](https://github.com/limrun-inc/typescript-sdk/issues/1020)) ([ca95d8f](https://github.com/limrun-inc/typescript-sdk/commit/ca95d8fecd12791eec7058c6c6c2421e93de9d8b))
+
+
+### Chores
+
+* **cli:** release 0.85.0 with SDK 0.103.0 ([#1015](https://github.com/limrun-inc/typescript-sdk/issues/1015)) ([22e2816](https://github.com/limrun-inc/typescript-sdk/commit/22e2816963105199468c402c273025af39ab26da))
+
+## [0.103.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.102.0...v0.103.0) (2026-12-18)
+
+
+### Features
+
+* choose the managed proxy's exit country ([#994](https://github.com/limrun-inc/typescript-sdk/issues/994)) ([e22d3ee](https://github.com/limrun-inc/typescript-sdk/commit/e22d3ee7b7e8bc0c600b20ad37aedc09f1fe3796))
+* **cli:** --proxy managed, and a proxy of your own on iOS ([#992](https://github.com/limrun-inc/typescript-sdk/issues/992)) ([27059b9](https://github.com/limrun-inc/typescript-sdk/commit/27059b9336d338cf54e43018273d3123f34d549f))
+* **cli:** print the Console URL for Chrome instances ([#999](https://github.com/limrun-inc/typescript-sdk/issues/999)) ([c625fe7](https://github.com/limrun-inc/typescript-sdk/commit/c625fe76274bb31a0421e1f320924751091b3d8c))
+* send an iOS simulator's proxied traffic through a residential proxy that Limrun runs ([#988](https://github.com/limrun-inc/typescript-sdk/issues/988)) ([b7de1f2](https://github.com/limrun-inc/typescript-sdk/commit/b7de1f2e83ca257004d41162b81066c2eab99fcb))
+* the managed proxy and a proxy for all traffic on Android ([#996](https://github.com/limrun-inc/typescript-sdk/issues/996)) ([84ba8bf](https://github.com/limrun-inc/typescript-sdk/commit/84ba8bf28bda72960de875afacede9de2c04a11f))
+* **ui:** frame iPads and Apple Watches, release 0.32.0 ([#993](https://github.com/limrun-inc/typescript-sdk/issues/993)) ([6d2f2f1](https://github.com/limrun-inc/typescript-sdk/commit/6d2f2f17b703ae0107e8cb652af2aa2beed638fc))
+
+
+### Bug Fixes
+
+* **cli:** build every record command's persist flags from one helper ([4cde98f](https://github.com/limrun-inc/typescript-sdk/commit/4cde98fd53311d6974d7bcd15a6421cbadbd755f))
+* **cli:** refuse every misused record flag before reaching the instance ([0dd2ee4](https://github.com/limrun-inc/typescript-sdk/commit/0dd2ee4670d684ecba5ddbf2157ec3dd0ddbd8ee))
+* **cli:** send telemetry under the user who logged in ([#953](https://github.com/limrun-inc/typescript-sdk/issues/953)) ([5df6790](https://github.com/limrun-inc/typescript-sdk/commit/5df67907cf68fc816bc85579d4e3bfde0c7e32eb))
+
+
+### Chores
+
+* **cli:** build macOS and Windows recordings from one desktop command ([ba05817](https://github.com/limrun-inc/typescript-sdk/commit/ba05817c310b98de9fa0e4a173cce0b2013a0b83))
+* **cli:** release 0.84.0 with lim windows recordings and SDK 0.102.0 ([4910e59](https://github.com/limrun-inc/typescript-sdk/commit/4910e599acae55c6492f6fdb6b74dcfe552d89a8))
+* **cli:** say which .exe installers run as is and which install as portable apps ([55480bc](https://github.com/limrun-inc/typescript-sdk/commit/55480bcb95947c7bb3c33d5df86ee7e8cef83d0c))
+
+
+### Documentation
+
+* say that an iOS instance takes the residential proxy, not a proxy of your own ([#989](https://github.com/limrun-inc/typescript-sdk/issues/989)) ([7155994](https://github.com/limrun-inc/typescript-sdk/commit/7155994e2ad115821b2801dacbdaa1311f5719e2))
+
+## [0.102.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.101.0...v0.102.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** keep screen recordings after the instance ends ([54b7004](https://github.com/limrun-inc/typescript-sdk/commit/54b70045c25056445e483a2eebfb5bd36361dfaa))
+
+
+### Bug Fixes
+
+* **windows:** keep the recording filter when the caller passes a query ([020afb4](https://github.com/limrun-inc/typescript-sdk/commit/020afb4e0b599bb6f7090b867e9865283028256a))
+
+
+### Chores
+
+* **cli:** release 0.83.0 with SDK 0.101.0 ([#983](https://github.com/limrun-inc/typescript-sdk/issues/983)) ([905db36](https://github.com/limrun-inc/typescript-sdk/commit/905db363c7f7aa7500b81fd384acaf19b1dc6141))
+
+## [0.101.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.100.0...v0.101.0) (2026-12-16)
+
+
+### Features
+
+* send a Mac's traffic through a residential proxy that Limrun runs ([#981](https://github.com/limrun-inc/typescript-sdk/issues/981)) ([8ac95ae](https://github.com/limrun-inc/typescript-sdk/commit/8ac95ae3beecc9e54dcb8e3439af3bb901ddd271))
+* **xcode:** encrypt Xcode snapshots with a key the caller holds ([#972](https://github.com/limrun-inc/typescript-sdk/issues/972)) ([49d6dec](https://github.com/limrun-inc/typescript-sdk/commit/49d6decff01e147a3f3e7ced5aba1aa6c6e868be))
+
+
+### Chores
+
+* **cli:** release 0.82.0 with lim windows record and installs from assets ([bd9f5c5](https://github.com/limrun-inc/typescript-sdk/commit/bd9f5c5acaa725e4eb57e87b43ea6173b07a291c))
+
+## [0.100.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.99.0...v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** lim chrome commands for Chrome instances ([#967](https://github.com/limrun-inc/typescript-sdk/issues/967)) ([e3689d9](https://github.com/limrun-inc/typescript-sdk/commit/e3689d90d651033e5ba1869afc685d49738b32d5))
+* **ui:** frame Chrome instances in a browser window, release 0.30.0 ([#973](https://github.com/limrun-inc/typescript-sdk/issues/973)) ([2d318dc](https://github.com/limrun-inc/typescript-sdk/commit/2d318dcf207f3c2fff5b6cda43027a33ede93ab2))
+* **ui:** paste the viewer's clipboard into Chrome instances, release 0.31.0 ([#975](https://github.com/limrun-inc/typescript-sdk/issues/975)) ([e2e1d74](https://github.com/limrun-inc/typescript-sdk/commit/e2e1d746ab51a2314f3eb4d5596a0d045a23ab9d))
+* **windows:** install apps from assets and app archives ([072d487](https://github.com/limrun-inc/typescript-sdk/commit/072d487b9c373f9b5c73e1df4ef65c7f0c407de5))
+* **windows:** record a Windows instance's screen ([a0b0752](https://github.com/limrun-inc/typescript-sdk/commit/a0b0752007806efb195a325559914027161a5634))
+
+
+### Chores
+
+* **cli:** release 0.80.0 with SDK 0.99.0 ([#969](https://github.com/limrun-inc/typescript-sdk/issues/969)) ([435b13a](https://github.com/limrun-inc/typescript-sdk/commit/435b13a5a2316e146834c538ef27c8f5bf157bd5))
+* **cli:** release 0.81.0 with lim chrome ([#971](https://github.com/limrun-inc/typescript-sdk/issues/971)) ([4621e3c](https://github.com/limrun-inc/typescript-sdk/commit/4621e3c0fd6d7d7087d7fe5f17f7f6d0e01a6946))
+
+## [0.99.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.98.0...v0.99.0) (2026-12-15)
+
+
+### Features
+
+* **chrome:** rename Linux Chrome instances to Chrome instances ([#965](https://github.com/limrun-inc/typescript-sdk/issues/965)) ([5e7aacd](https://github.com/limrun-inc/typescript-sdk/commit/5e7aacd35702597ded118f1c03daf97da6cc24f3))
+* **ios:** configure simulator snapshots as spec.snapshot, like Xcode and Gradle ([#798](https://github.com/limrun-inc/typescript-sdk/issues/798)) ([d8516a7](https://github.com/limrun-inc/typescript-sdk/commit/d8516a7935e4ac96f81f145d9dabfe0ebf90796b))
+* **ios:** encrypt simulator snapshots with a key the caller holds ([#968](https://github.com/limrun-inc/typescript-sdk/issues/968)) ([835313c](https://github.com/limrun-inc/typescript-sdk/commit/835313c6cce4d23f052359a5bbefabce17cb594a))
+* **linux-chrome:** Linux Chrome instances in the SDK ([#961](https://github.com/limrun-inc/typescript-sdk/issues/961)) ([b847bd5](https://github.com/limrun-inc/typescript-sdk/commit/b847bd52a41a44ea0e9ca018f0c77d1335b645e4))
+* send chosen domains, or all of a Mac's traffic, through your own proxy ([#964](https://github.com/limrun-inc/typescript-sdk/issues/964)) ([87d2546](https://github.com/limrun-inc/typescript-sdk/commit/87d254675f6373c7b041c20eb6df1348b0f6fdf0))
+* **ui:** drive Linux Chrome instances with desktop input, release 0.27.0 ([#959](https://github.com/limrun-inc/typescript-sdk/issues/959)) ([2cc88af](https://github.com/limrun-inc/typescript-sdk/commit/2cc88afb0ab6b6a2d17205f97509a39eb5049b57))
+* **ui:** put text copied in a guest on the viewer's clipboard, release 0.28.0 ([#962](https://github.com/limrun-inc/typescript-sdk/issues/962)) ([c406cc8](https://github.com/limrun-inc/typescript-sdk/commit/c406cc81be704aa1a1caab004e3b91f39a2117c1))
+* **ui:** stream Chrome instances under their new chrome_ IDs, release 0.29.0 ([#966](https://github.com/limrun-inc/typescript-sdk/issues/966)) ([29d97af](https://github.com/limrun-inc/typescript-sdk/commit/29d97af75ee323d6c0d0d7a2bf5f8c908f3b0b24))
+
+
+### Bug Fixes
+
+* **cli:** keep repeated arguments after -- in the order typed ([7ac2e88](https://github.com/limrun-inc/typescript-sdk/commit/7ac2e88a5180b310c52750d3e58b92e55d0d9c91))
+* **cli:** sample stacks and report memory without the control WebSocket ([21e17cc](https://github.com/limrun-inc/typescript-sdk/commit/21e17cc0fe405df48134e568206ef8fc1d7885f2))
+* **cli:** type the iOS connection as the SDK's InstanceAddress ([37063c4](https://github.com/limrun-inc/typescript-sdk/commit/37063c479bf83a92c0f6019ec65cda774f95e0a9))
+
+
+### Chores
+
+* **cli:** release 0.79.1 with SDK 0.98.0 ([53fd4d3](https://github.com/limrun-inc/typescript-sdk/commit/53fd4d37dd9a984f710c83d93e2f93611fbc8fb4))
+
+## [0.98.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.97.0...v0.98.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** export the instance address type and check standalone results ([dc55ef9](https://github.com/limrun-inc/typescript-sdk/commit/dc55ef94252cae1ac3341199da195aa2d8b290a5))
+* **ios:** sample stacks and report memory with only the apiUrl and token ([fc513b6](https://github.com/limrun-inc/typescript-sdk/commit/fc513b68f9654d286352f793c1af6fab5d7bdb7d))
+
+
+### Bug Fixes
+
+* **cli:** report an instance the API lists as terminated as not found, not as an old runtime ([a5083a7](https://github.com/limrun-inc/typescript-sdk/commit/a5083a74adcd9311999368a970a121a2dd5a05eb))
+* **cli:** upload local files given to lim ios simctl addmedia and push ([7237361](https://github.com/limrun-inc/typescript-sdk/commit/7237361c75e3b0616834e2f1c7a332d37439fe15))
+* **cli:** validate a cached rbe sandbox with the shared gone check ([fab8067](https://github.com/limrun-inc/typescript-sdk/commit/fab8067b581f4d6b95c36b4703b71be18de46253))
+* **ui:** frame Windows guests in a laptop, in 2D and 3D, release 0.26.0 ([ec35b4a](https://github.com/limrun-inc/typescript-sdk/commit/ec35b4add9cd49b44d40b22edefabbc199b80354))
+* **ui:** make room for the 2D and 3D switch only when it shows ([44134ad](https://github.com/limrun-inc/typescript-sdk/commit/44134ad331074d29e91178997b32ef642d5ce657))
+* **ui:** name the laptop and Windows in 3D, and never draw a MacBook around Windows ([b445b9a](https://github.com/limrun-inc/typescript-sdk/commit/b445b9aec10e9d15de0222650c91e1e2098aa2c1))
+
+
+### Chores
+
+* **cli:** release 0.79.0 with SDK 0.97.0 ([fb78a80](https://github.com/limrun-inc/typescript-sdk/commit/fb78a807beae7cd02a699733ad087927949ae520))
+
+## [0.97.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.96.0...v0.97.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** disk snapshots on Windows instances ([cc427e4](https://github.com/limrun-inc/typescript-sdk/commit/cc427e47c033e802383157dfc327756b21a7131f))
+
+
+### Bug Fixes
+
+* **cli:** keep the API key out of project files and argv; accept --id on get and delete ([#929](https://github.com/limrun-inc/typescript-sdk/issues/929)) ([a8227c5](https://github.com/limrun-inc/typescript-sdk/commit/a8227c5e103502862d8a2c8349c113abe16c1b90))
+* **cli:** stop at a snapshot restore that may still run ([e3b8015](https://github.com/limrun-inc/typescript-sdk/commit/e3b801560e940b38c58bdf91b654ddbf010db753))
+* **cli:** warn only when the instance takes no snapshot requests ([c4c2c17](https://github.com/limrun-inc/typescript-sdk/commit/c4c2c172203d407b10855835fd79a6acf07fcc03))
+* **windows:** name a gone instance in the snapshot 404 error ([aed8b5e](https://github.com/limrun-inc/typescript-sdk/commit/aed8b5e18fd61653bf804a0f5c07de00492687e5))
+* **windows:** wait out a Windows restore, check the encryption key first, keep a created instance ([026c340](https://github.com/limrun-inc/typescript-sdk/commit/026c34023be3c1317c131ec9b98a09d3dfc2e379))
+
+
+### Chores
+
+* **cli:** release 0.78.5 with SDK 0.96.0 ([#945](https://github.com/limrun-inc/typescript-sdk/issues/945)) ([ba4338b](https://github.com/limrun-inc/typescript-sdk/commit/ba4338b62a8e91d81c1a3b1b85da486d0286318f))
+
+## [0.96.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.95.0...v0.96.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** --enable-identity-token gives a new instance identity tokens ([#939](https://github.com/limrun-inc/typescript-sdk/issues/939)) ([fef6ccb](https://github.com/limrun-inc/typescript-sdk/commit/fef6ccb921c051b2e93665876a86f5e322534d4e))
+* **cli:** read secrets with a macOS instance's role inside the instance ([#868](https://github.com/limrun-inc/typescript-sdk/issues/868)) ([ce0b523](https://github.com/limrun-inc/typescript-sdk/commit/ce0b523090b81dffd11060b033207df7bd26a9e4))
+* **windows:** an element's actions include the text actions ([3904cd4](https://github.com/limrun-inc/typescript-sdk/commit/3904cd4f82d176c10b83833b0101aaa290e1c04b))
+
+
+### Bug Fixes
+
+* **cli:** lim windows create accepts --permission ([#937](https://github.com/limrun-inc/typescript-sdk/issues/937)) ([6854b3e](https://github.com/limrun-inc/typescript-sdk/commit/6854b3e9dcf00fda541c88bddaa178c3bd6a8692))
+* **sync:** warn when --ignore drops a file tracked in git ([#944](https://github.com/limrun-inc/typescript-sdk/issues/944)) ([99549d9](https://github.com/limrun-inc/typescript-sdk/commit/99549d902b267f6974e76159ec8eddb803840556))
+* **ui:** keep the browser pointer visible over Windows streams, release 0.25.2 ([#935](https://github.com/limrun-inc/typescript-sdk/issues/935)) ([221559e](https://github.com/limrun-inc/typescript-sdk/commit/221559e9302170afacdecfe3836e67f404cc05ca))
+
+
+### Chores
+
+* **cli:** release 0.78.1 with SDK 0.95.0 ([#932](https://github.com/limrun-inc/typescript-sdk/issues/932)) ([e7ff865](https://github.com/limrun-inc/typescript-sdk/commit/e7ff86552ff386bbe5f5d84ccddedbf6f8f9b3ac))
+
+## [0.95.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.94.0...v0.95.0) (2026-12-12)
+
+
+### Features
+
+* **cli:** list a macOS instance's iOS simulators and drive one with lim ios ([#925](https://github.com/limrun-inc/typescript-sdk/issues/925)) ([893d681](https://github.com/limrun-inc/typescript-sdk/commit/893d681e5f06c52627b61b9036b9efaf8e17cf3b))
+* **ui:** paste the viewer's clipboard into macOS instances ([#924](https://github.com/limrun-inc/typescript-sdk/issues/924)) ([181e85f](https://github.com/limrun-inc/typescript-sdk/commit/181e85f50a525ca15d949f82aa5f5c60c1f3922d))
+
+
+### Bug Fixes
+
+* **cli:** build lim 0.78.0 on @limrun/api 0.94.0 ([2f5a04e](https://github.com/limrun-inc/typescript-sdk/commit/2f5a04e095afd77132f57c47da06bdc7e143e02d))
+* setenv for variables every later sandbox command gets ([#931](https://github.com/limrun-inc/typescript-sdk/issues/931)) ([786e073](https://github.com/limrun-inc/typescript-sdk/commit/786e073f95a5fd660c6ac09afecf263771fcf156))
+
+
+### Documentation
+
+* **ui:** a booting guest simulator streams ([#930](https://github.com/limrun-inc/typescript-sdk/issues/930)) ([916f316](https://github.com/limrun-inc/typescript-sdk/commit/916f31601d930945cdc91fd1df86a9f2f55d33b0))
+
+## [0.94.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.93.0...v0.94.0) (2026-12-11)
+
+
+### Features
+
+* **cli:** route lim macos commands through the session daemon ([#922](https://github.com/limrun-inc/typescript-sdk/issues/922)) ([e538a6f](https://github.com/limrun-inc/typescript-sdk/commit/e538a6f215c2ae723ba3ce2da6357e61401165ce))
+* list and stream the iOS simulators booted inside a macOS instance ([#914](https://github.com/limrun-inc/typescript-sdk/issues/914)) ([0cda507](https://github.com/limrun-inc/typescript-sdk/commit/0cda5072bb8027180eebc2dfbc57c354769a8a94))
+* **windows:** native UI Automation keys for Windows elements ([49f3b0d](https://github.com/limrun-inc/typescript-sdk/commit/49f3b0dcb567a8ee58a916566cbfe9f16348df5c))
+
+
+### Bug Fixes
+
+* **cli:** add lim windows ax ([97693ec](https://github.com/limrun-inc/typescript-sdk/commit/97693ecd7b62dad61670735d68f51f3f312e22f6))
+* **cli:** native UI Automation keys for lim windows ax ([f4578de](https://github.com/limrun-inc/typescript-sdk/commit/f4578deccb143514e548394944fc87ac2886578a))
+* **cli:** quote a key path with spaces in the printed ssh command and expand ~\ in --public-key ([ff14949](https://github.com/limrun-inc/typescript-sdk/commit/ff14949a443fd8ef6a07684c85a045b03aae3734))
+* **cli:** quote Windows paths in examples and give each platform its own ax examples ([e9bcd2e](https://github.com/limrun-inc/typescript-sdk/commit/e9bcd2eab6974e87693b17243de68f4cc1532f48))
+* **cli:** ssh, forward, sync and file commands for Windows; lim windows run streams ([2e183dd](https://github.com/limrun-inc/typescript-sdk/commit/2e183dd643c3fb20330ac950d671b14de1c5352c))
+
+
+### Chores
+
+* **cli:** release 0.77.0 with SDK 0.93.0 ([606e3c6](https://github.com/limrun-inc/typescript-sdk/commit/606e3c606134fce3de003a270b8e9a1f11ec706c))
+* **cli:** release 0.78.0 ([#923](https://github.com/limrun-inc/typescript-sdk/issues/923)) ([87554c7](https://github.com/limrun-inc/typescript-sdk/commit/87554c73bb226b1e6fb7e288237ee8c93c319c79))
+
+
+### Documentation
+
+* **cli:** document the lim windows guest and ax commands ([197efea](https://github.com/limrun-inc/typescript-sdk/commit/197efeae0de5dcd1e7a8863e492950e2825b145b))
+
+## [0.93.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.92.0...v0.93.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** stream Android foldables on one track with their own frame ([#911](https://github.com/limrun-inc/typescript-sdk/issues/911)) ([f482050](https://github.com/limrun-inc/typescript-sdk/commit/f482050438f0035d1ef311c32c351ec8580aa564))
+* **windows:** read and act on elements through UI Automation ([45dd03d](https://github.com/limrun-inc/typescript-sdk/commit/45dd03d87d9ef0357624cd43da9f76737e85875f))
+* **windows:** run, files, folder sync, port forwarding and SSH in the Windows client ([4aced94](https://github.com/limrun-inc/typescript-sdk/commit/4aced94d6623cf9d17e9e06d496d1fab89216ba8))
+
+
+### Bug Fixes
+
+* **ai-sdk:** accept @limrun/api 0.92 ([#909](https://github.com/limrun-inc/typescript-sdk/issues/909)) ([0ba4c03](https://github.com/limrun-inc/typescript-sdk/commit/0ba4c032ec1f7fc91ac50b8317a8940160250f60))
+* **cli:** add lim ios perf-stacks and perf-memory ([4a14c16](https://github.com/limrun-inc/typescript-sdk/commit/4a14c16fe81aef1b879c3f7e5156187c79aefe6d))
+* **cli:** tell a deleted instance from an older runtime in perf-stacks and perf-memory ([78fb3e4](https://github.com/limrun-inc/typescript-sdk/commit/78fb3e42074aa17454968b1c924e00abd47c86fb))
+* **ui:** keep the page's pointer over a macOS guest's screen, release 0.24.1 ([#915](https://github.com/limrun-inc/typescript-sdk/issues/915)) ([5672e4b](https://github.com/limrun-inc/typescript-sdk/commit/5672e4be2b45f9344af570639f34c99919726b89))
+
+
+### Chores
+
+* **cli:** release 0.76.0 with SDK 0.92.0 ([#908](https://github.com/limrun-inc/typescript-sdk/issues/908)) ([0be767e](https://github.com/limrun-inc/typescript-sdk/commit/0be767e6a94ee7723ffea6d8f8569d109dad9473))
+* release @limrun/ui 0.24.0 ([#912](https://github.com/limrun-inc/typescript-sdk/issues/912)) ([9bcb4ee](https://github.com/limrun-inc/typescript-sdk/commit/9bcb4eee7aa1bdc71a85d4c013f06548b54a16c3))
+
+
+### Documentation
+
+* **windows:** an element's role description can be absent; values match as text ([bab0cbb](https://github.com/limrun-inc/typescript-sdk/commit/bab0cbb2a815c413e49987b0bbc4a7cece0a09f9))
+* **windows:** say the guest refuses drive-relative and rooted paths ([5c5c022](https://github.com/limrun-inc/typescript-sdk/commit/5c5c0223d80e6c38813e4c985fd0a55984917a55))
+
+## [0.92.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.91.0...v0.92.0) (2026-12-10)
+
+
+### Features
+
+* **ai-sdk:** let limrunTools give the model tools for chosen platforms only ([#854](https://github.com/limrun-inc/typescript-sdk/issues/854)) ([9d31032](https://github.com/limrun-inc/typescript-sdk/commit/9d31032cfc7fe1756c17a425989566faab11be56))
+* **cli:** create Android 16 and 17 instances, and foldables on 14 to 17 ([#906](https://github.com/limrun-inc/typescript-sdk/issues/906)) ([3cce24d](https://github.com/limrun-inc/typescript-sdk/commit/3cce24df39be0441622fd0cd2f53ec24335ecdda))
+* foldable Android model ([#895](https://github.com/limrun-inc/typescript-sdk/issues/895)) ([f0c0f8e](https://github.com/limrun-inc/typescript-sdk/commit/f0c0f8ebdb93057b98e10272aa3b50c9f2bc0efb))
+* **ios:** sample an app's call stacks and report its memory ([7395487](https://github.com/limrun-inc/typescript-sdk/commit/73954877e8d57974936bf9c422c84bde2f2ecab3))
+
+
+### Bug Fixes
+
+* **ai-sdk:** accept only @limrun/api versions before 0.92.0 ([#859](https://github.com/limrun-inc/typescript-sdk/issues/859)) ([b51ebb9](https://github.com/limrun-inc/typescript-sdk/commit/b51ebb99d5113007de2d33a066a65bcd2d7ec5a0))
+* **ai-sdk:** build against @limrun/api 0.91 and require 0.88.1 ([#903](https://github.com/limrun-inc/typescript-sdk/issues/903)) ([c8837fc](https://github.com/limrun-inc/typescript-sdk/commit/c8837fc13dc25b6cfa9eee6a7d87864318ce0ed2))
+* **cli:** accept --os-version 17 for iPhone ([9500b0d](https://github.com/limrun-inc/typescript-sdk/commit/9500b0d36e9b39e82cbb653d8e4a6dc2a0f5d4fa))
+* **cli:** describe iOS 17 as open to every organization ([2741b57](https://github.com/limrun-inc/typescript-sdk/commit/2741b57c700ab7eec7abc29713231f3ad165f54a))
+* leave a Windows guest's size to the API, as for a Mac ([2ee4f69](https://github.com/limrun-inc/typescript-sdk/commit/2ee4f69b373dc671676c3d2405de46d5e5b8bb6d))
+
+
+### Chores
+
+* **cli:** release 0.75.0 with SDK 0.91.0 ([#901](https://github.com/limrun-inc/typescript-sdk/issues/901)) ([eb7bf8f](https://github.com/limrun-inc/typescript-sdk/commit/eb7bf8f17b850143135e38dad610c3e43b9df605))
+* **cli:** release 0.75.1 ([1681752](https://github.com/limrun-inc/typescript-sdk/commit/16817525e01328310b2fe739af1aa6f6f0614cc5))
+
+
+### Refactors
+
+* **ai-sdk:** share the iOS and macOS app tools ([#851](https://github.com/limrun-inc/typescript-sdk/issues/851)) ([3ce0218](https://github.com/limrun-inc/typescript-sdk/commit/3ce02182b26336da0029d37a1b88340fdd32aa3e))
+
+## [0.91.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.1...v0.91.0) (2026-12-09)
+
+
+### Features
+
+* Android battery estimate in `lim android perf --battery` and saved battery captures ([#882](https://github.com/limrun-inc/typescript-sdk/issues/882)) ([6e3e56f](https://github.com/limrun-inc/typescript-sdk/commit/6e3e56f78ff4404b35085c0cc135bd10e7f672ba))
+
+
+### Bug Fixes
+
+* **cli:** lim windows create, list, get, delete and guest commands; release 0.75.0 ([6fed1fd](https://github.com/limrun-inc/typescript-sdk/commit/6fed1fd7075717ef57bd6f257e783a0bcc228e6c))
+* **cli:** offer lim windows create in one size, 4c15g ([d0ef972](https://github.com/limrun-inc/typescript-sdk/commit/d0ef972e9d6d54bdd219f626d2f14cf151c2629c))
+* **cli:** offer lim windows create in the us and eu jurisdictions only ([e2175f5](https://github.com/limrun-inc/typescript-sdk/commit/e2175f566aa388107632f07d222841dfc65478c2))
+* **cli:** quote lim windows run arguments and tighten scroll, install and terminate-app ([4afecdb](https://github.com/limrun-inc/typescript-sdk/commit/4afecdb6c69d8279988c8e3a70a5213c8302d09a))
+* **cli:** refuse a split lim windows run command instead of quoting it ([df46c56](https://github.com/limrun-inc/typescript-sdk/commit/df46c56e01a03f24d14d80fdf17e20623c1e11ae))
+* **cli:** refuse an empty word in a split lim windows run command ([20429a3](https://github.com/limrun-inc/typescript-sdk/commit/20429a368804acf266def87b6e760116591d4ce0))
+* **windows:** offer Windows instances in one size, 4c15g ([01ac42e](https://github.com/limrun-inc/typescript-sdk/commit/01ac42e112f357784e90ed71630b07deb6b94a4e))
+
+
+### Chores
+
+* **cli:** release 0.74.1 with SDK 0.90.1 ([#897](https://github.com/limrun-inc/typescript-sdk/issues/897)) ([c2a0d4b](https://github.com/limrun-inc/typescript-sdk/commit/c2a0d4bc078560c03af491777e0a376983eca9ab))
+
+## [0.90.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.90.0...v0.90.1) (2026-12-09)
+
+
+### Features
+
+* **cli:** add lim ios simctl --compat and lim ios xctest ([#838](https://github.com/limrun-inc/typescript-sdk/issues/838)) ([b806ef8](https://github.com/limrun-inc/typescript-sdk/commit/b806ef86060fe45ceacc88366b4773a67f99ea42))
+* **cli:** give a new Xcode sandbox an iOS folder by default ([#878](https://github.com/limrun-inc/typescript-sdk/issues/878)) ([5c6e308](https://github.com/limrun-inc/typescript-sdk/commit/5c6e3081b1c6489b9619ac3bd0437dbe61883ba9))
+
+
+### Chores
+
+* release @limrun/ui 0.23.0 ([e5f2f4c](https://github.com/limrun-inc/typescript-sdk/commit/e5f2f4c3dd847b4233d245489ddc08a29a5393a8))
+* release 0.90.1 ([#896](https://github.com/limrun-inc/typescript-sdk/issues/896)) ([3ca112b](https://github.com/limrun-inc/typescript-sdk/commit/3ca112bbb6dd8a29419225f3038aea887eabaf74))
+
+## [0.90.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.89.0...v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **windows:** Windows instances in the SDK and RemoteControl ([19d8ea3](https://github.com/limrun-inc/typescript-sdk/commit/19d8ea38a9318cecb8603b973e37e0757ad2e2e9))
+
+
+### Chores
+
+* **cli:** release 0.74.0 with SDK 0.89.0 ([#889](https://github.com/limrun-inc/typescript-sdk/issues/889)) ([01f3b3f](https://github.com/limrun-inc/typescript-sdk/commit/01f3b3fb79b9f78f2fe08d2b0d7fa5f955761ffe))
+
+
+### Documentation
+
+* add a cover image to the README ([#858](https://github.com/limrun-inc/typescript-sdk/issues/858)) ([cf2729f](https://github.com/limrun-inc/typescript-sdk/commit/cf2729fce86af9812a0097216ecd84bd63016464))
+
+## [0.89.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.1...v0.89.0) (2026-12-07)
+
+
+### Features
+
+* performActions with raw touches on Android ([#885](https://github.com/limrun-inc/typescript-sdk/issues/885)) ([678fc03](https://github.com/limrun-inc/typescript-sdk/commit/678fc03c3b7f2a7106b0a380da774106c7fd1a4d))
+
+
+### Chores
+
+* **cli:** release 0.73.1 with SDK 0.88.1 ([#887](https://github.com/limrun-inc/typescript-sdk/issues/887)) ([5164b7a](https://github.com/limrun-inc/typescript-sdk/commit/5164b7abeda8a390aea3f3b30c1229e2239c5667))
+
+## [0.88.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.88.0...v0.88.1) (2026-12-07)
+
+
+### Features
+
+* **cli:** lim run ios|macos [--id], with a macOS flow ([#801](https://github.com/limrun-inc/typescript-sdk/issues/801)) ([f7aaeae](https://github.com/limrun-inc/typescript-sdk/commit/f7aaeaed47fad26b005e1c7c2acfc82bd55e887b))
+* **macos:** read and act on a Mac's element tree ([#879](https://github.com/limrun-inc/typescript-sdk/issues/879)) ([2339db1](https://github.com/limrun-inc/typescript-sdk/commit/2339db1890a3c04870bf656f254c7ec9f7dcb3e3))
+
+
+### Chores
+
+* **cli:** release 0.73.0 with SDK 0.88.0 ([431f5d9](https://github.com/limrun-inc/typescript-sdk/commit/431f5d9a845d3d4dade637e3d617c6ac2115b280))
+* release 0.88.1 ([#886](https://github.com/limrun-inc/typescript-sdk/issues/886)) ([84b8e0d](https://github.com/limrun-inc/typescript-sdk/commit/84b8e0d859377d6ce39c124ed83ba35889e95deb))
+
+## [0.88.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.87.0...v0.88.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823))
+
+### Features
+
+* macOS egress headers on the running instance, and header secrets ([#823](https://github.com/limrun-inc/typescript-sdk/issues/823)) ([4058862](https://github.com/limrun-inc/typescript-sdk/commit/4058862a66b7e9fbfe7b4170e4794a9e7dc8b9d8))
+* name a private tunnel on Xcode instances ([7be9e98](https://github.com/limrun-inc/typescript-sdk/commit/7be9e98345916636b4de54d8c742f7b322fcbaf6))
+
+
+### Bug Fixes
+
+* **cli:** note a missing adb instead of warning when create starts the ADB tunnel ([#874](https://github.com/limrun-inc/typescript-sdk/issues/874)) ([c8326ec](https://github.com/limrun-inc/typescript-sdk/commit/c8326ec82776e7fecdfbc0fbaeb23136c4d43518))
+* **cli:** trim --tunnel on create and share the creation check ([2525231](https://github.com/limrun-inc/typescript-sdk/commit/2525231afa28e868ece6e306e0716841ec44e452))
+
+
+### Chores
+
+* **cli:** note the shared creation-flag check as a follow-up ([1d563b9](https://github.com/limrun-inc/typescript-sdk/commit/1d563b9512f21ef5ad738c9b036db44dd483b40c))
+* **cli:** release 0.72.1 with SDK 0.87.0 ([#876](https://github.com/limrun-inc/typescript-sdk/issues/876)) ([d1f6e2e](https://github.com/limrun-inc/typescript-sdk/commit/d1f6e2eea40808a5aaff0e03fc570403d521239f))
+* **deps:** keep Jest 29's glob 7 at the root ([fe034d1](https://github.com/limrun-inc/typescript-sdk/commit/fe034d1237fc08956786698cf209c566bdfd1996))
+* **deps:** patch open security advisories in the lockfiles ([c18c332](https://github.com/limrun-inc/typescript-sdk/commit/c18c332fc00106b9db04c624b958bba0b1d7e391))
+
+## [0.87.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.86.0...v0.87.0) (2026-12-05)
+
+
+### Features
+
+* **cli:** revoke App Store Connect API keys with revoke-api-key ([#873](https://github.com/limrun-inc/typescript-sdk/issues/873)) ([cfd73fd](https://github.com/limrun-inc/typescript-sdk/commit/cfd73fdf74d376f2e61612b6f1883714e0fa638e))
+* **macos:** grant and revoke guest privacy permissions with setPermissions ([#869](https://github.com/limrun-inc/typescript-sdk/issues/869)) ([2d9a483](https://github.com/limrun-inc/typescript-sdk/commit/2d9a4836a32b21ffa173b592ec3a2e99ec8a9cda))
+
+
+### Bug Fixes
+
+* **cli:** reach the Apple session from agent shells; sign-in no longer creates keys ([#865](https://github.com/limrun-inc/typescript-sdk/issues/865)) ([61b20a4](https://github.com/limrun-inc/typescript-sdk/commit/61b20a43e7833a66491b7600da69bc6a34994139))
+
+
+### Chores
+
+* **cli:** release 0.72.0 with SDK 0.86.0 ([2584121](https://github.com/limrun-inc/typescript-sdk/commit/258412111298c6cf034dbe7ba27fffca106fb679))
+
+## [0.86.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.85.0...v0.86.0) (2026-12-05)
+
+
+### Features
+
+* name a private tunnel on Gradle instances ([0f38252](https://github.com/limrun-inc/typescript-sdk/commit/0f3825255234db5b7b7fad5faa4b30c9bdd53f19))
+
+
+### Bug Fixes
+
+* **cli:** reuse the last Gradle sandbox when it names the same tunnel ([977b7c0](https://github.com/limrun-inc/typescript-sdk/commit/977b7c0270bae96116ae5f51a236fb3739a7f178))
+
+
+### Chores
+
+* **cli:** release 0.71.2 with SDK 0.85.0 ([#866](https://github.com/limrun-inc/typescript-sdk/issues/866)) ([d4b75e9](https://github.com/limrun-inc/typescript-sdk/commit/d4b75e9117bf1f7581857af67817ef56aa0bd365))
+
+## [0.85.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.84.0...v0.85.0) (2026-12-04)
+
+
+### Features
+
+* **cli:** keep the Apple sign-in open for 15 minutes ([#861](https://github.com/limrun-inc/typescript-sdk/issues/861)) ([23bb918](https://github.com/limrun-inc/typescript-sdk/commit/23bb918899067eb596574e662bba3ed7947b9627))
+* **macos:** answer the guest's password prompt with acceptAuthDialog ([#864](https://github.com/limrun-inc/typescript-sdk/issues/864)) ([81e2323](https://github.com/limrun-inc/typescript-sdk/commit/81e23234430cef6afdfddc9647fc9729ff70c3d5))
+
+## [0.84.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.83.0...v0.84.0) (2026-12-04)
+
+
+### Features
+
+* **ai-sdk:** let the model create and drive devices with limrunTools ([#835](https://github.com/limrun-inc/typescript-sdk/issues/835)) ([33d0617](https://github.com/limrun-inc/typescript-sdk/commit/33d0617faabe004d58ad30b2323d016d6181d0a0))
+* **macos:** exclude paths from a disk snapshot save ([#842](https://github.com/limrun-inc/typescript-sdk/issues/842)) ([1b7fd5d](https://github.com/limrun-inc/typescript-sdk/commit/1b7fd5dd6a000bf081edf760af0c480421d806b0))
+
+
+### Chores
+
+* **cli:** release 0.71.0 with SDK 0.83.0 ([#845](https://github.com/limrun-inc/typescript-sdk/issues/845)) ([131bf66](https://github.com/limrun-inc/typescript-sdk/commit/131bf66e95c8f63f17b8f82fe6d918701965b523))
+
 ## [0.83.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.82.0...v0.83.0) (2026-12-04)
 
 

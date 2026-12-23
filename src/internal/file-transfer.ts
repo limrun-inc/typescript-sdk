@@ -81,12 +81,24 @@ export type PullResult = {
 };
 
 /**
+ * trimTrailingSeparators drops the separators that end a guest path, which `guestPath`, the guest's
+ * path flavor, decides: `/` for a POSIX guest, `/` and `\` for a Windows one.
+ */
+export function trimTrailingSeparators(guest: string, guestPath: path.PlatformPath): string {
+  return guest.replace(guestPath === path.win32 ? /[\\/]+$/ : /\/+$/, '');
+}
+
+/**
  * pullTarget is where a pull of `remote` into `local` writes: `local`, or `remote`'s base name
  * inside it when `local` is an existing folder. Without `local`, the base name in the current
- * directory.
+ * directory. `guestPath` is the guest's path flavor, which reads that base name.
  */
-export async function pullTarget(remote: string, local?: string): Promise<string> {
-  const name = path.posix.basename(remote.replace(/\/+$/, ''));
+export async function pullTarget(
+  remote: string,
+  local?: string,
+  guestPath: path.PlatformPath = path.posix,
+): Promise<string> {
+  const name = guestPath.basename(trimTrailingSeparators(remote, guestPath));
   const nameless = name === '' || name === '.' || name === '..' || name === '~';
   if (local === undefined || local === '') {
     if (nameless)
@@ -147,17 +159,33 @@ export async function pullToLocalPath(
   return { path: target, isDirectory: false };
 }
 
-async function writeFileAtomically(source: AsyncIterable<Buffer>, target: string): Promise<void> {
+/**
+ * Streams a response's body to a file that only the user may read. An earlier file stays as it was
+ * when the transfer fails.
+ */
+export async function savePrivateFile(response: Response, localPath: string): Promise<void> {
+  if (!response.body) {
+    throw new Error('Download failed: response body is missing');
+  }
+  await writeFileAtomically(Readable.fromWeb(response.body as any), localPath, 0o600);
+}
+
+async function writeFileAtomically(
+  source: AsyncIterable<Buffer>,
+  target: string,
+  mode = 0o644,
+): Promise<void> {
   const dir = path.dirname(target);
   await fs.promises.mkdir(dir, { recursive: true });
   const temporary = path.join(
     dir,
     `.lim-pull-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
-  const handle = await fs.promises.open(temporary, 'wx', 0o644);
+  const handle = await fs.promises.open(temporary, 'wx', mode);
   try {
     try {
-      for await (const chunk of source) await handle.write(chunk);
+      // Unlike write, writeFile goes on until the whole chunk is written.
+      for await (const chunk of source) await handle.writeFile(chunk);
     } finally {
       await handle.close();
     }

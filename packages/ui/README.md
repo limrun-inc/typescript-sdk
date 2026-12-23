@@ -16,6 +16,17 @@ logo is omitted. Pass your own images through the `assets` prop if you want fram
 `onConnectionStateChange` reports `connecting`, `connected`, `reconnecting`, `failed`, and
 `terminated` so a host can show status text without tracking the retry logic.
 
+## iPad and Apple Watch
+
+An iPad streams inside an 11-inch or 13-inch iPad Pro or an iPad mini, in portrait and landscape, and an
+Apple Watch inside a Watch. `RemoteControl` recognizes them, and the iPhone SE, from the video's shape.
+Pass `deviceModel` when you know the model, so the iPhone frame never shows while the stream connects.
+It also selects the frames a shape alone can't tell apart: `ipad-home-button`, `watch-se` and `watch-ultra`.
+
+Your own art for these models goes in `assets.ios.modelFrames`, one entry per model; without it they stream
+frameless, whatever `assets.ios.frame` holds. A 13-inch iPad uses `ipad-pro-13` and an iPad mini `ipad-mini`,
+not `ipad`. Draw each screen opening to the size in `iosModelConfig`, in `src/components/remote-control.tsx`.
+
 ## MacBook frame
 
 A macOS guest streams inside a MacBook Pro. The default entry draws its lid alone with an image
@@ -44,6 +55,30 @@ The MacBook Pro image and model come from
 [macbook pro M3 16 inch 2024](https://sketchfab.com/3d-models/8e34fc2b303144f78490007d91ff57c4) by
 jackbaeten, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its wallpaper
 and lettering are removed, its lid is posed on its hinge, and its textures and meshes are compressed.
+
+A Windows instance gets the same treatment in a laptop: the default entry frames its stream in a
+2D image of a dark grey laptop, with the same 2D and 3D switch and a 3D model of about 1 MB, or 0.36 MB gzipped, that
+loads only when a viewer picks 3D. The lite entry streams Windows without a frame.
+`scripts/prepare-laptop-model.mjs` and `scripts/render-laptop-frame.ts` make the model and the image.
+
+The laptop image and model come from
+[Laptop](https://sketchfab.com/3d-models/laptop-f40e8dab87e34b1194d0a183f337961c) by keskin, licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its textures are removed, its body is
+recoloured, its lid is posed on its hinge, and its meshes are compressed.
+
+## Chrome
+
+A Chrome instance is a browser window with no device around it, so both entries stream it
+without a frame, whatever `showFrame` says. It takes the same desktop input as macOS and Windows
+guests: a pointer with hover and every button, wheel scrolling, and every key as pressed.
+
+A Chrome instance reports the text it copies or cuts, and `RemoteControl` puts that text on
+the viewer's clipboard, so a viewer copies in the stream and pastes on their own computer. A browser
+takes the write only from a page its user is working in: Chrome wants the page focused, and Firefox
+and Safari want a click or key press in the last few seconds, which copying in the stream is. A copy
+nobody at the viewer made, as a script in the instance makes, may be refused; the stream carries on
+either way. A page that embeds the stream in an iframe gives the frame `allow="clipboard-write"`.
+`createDeviceStream` passes the text to `onClipboardChange` and leaves the clipboard to its host.
 
 ## Reconnecting
 

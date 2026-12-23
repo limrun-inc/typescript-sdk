@@ -34,6 +34,10 @@ jest.mock('ws', () => {
             payload: { packageName: message.packageName },
           });
         });
+      } else if (message.type === 'monitorApp') {
+        process.nextTick(() => {
+          this.emitServerMessage({ type: 'monitorAppResult', id: message.id, payload: {} });
+        });
       } else if (message.type === 'unwatchApp') {
         process.nextTick(() => {
           this.emitServerMessage({
@@ -250,6 +254,54 @@ describe('Android launchApp / terminateApp', () => {
       type: 'terminateApp',
       packageName: 'com.example.app',
     });
+    client.disconnect();
+  });
+
+  const HANG = { pid: 7, hangId: 1, ended: false, durationMs: 1001, mainThreadState: 'waiting' };
+
+  it('asks for hangs only when onHang is given, and delivers them until the app exits', async () => {
+    const client = await createClient();
+    const hangs: unknown[] = [];
+    await client.launchApp('com.example.app', { onHang: (hang) => void hangs.push(hang) });
+    await client.launchApp('com.example.app', { onExit: () => {} });
+    const [withHangs, without] = sentMessages.filter((message) => message['type'] === 'launchApp');
+    expect(withHangs).toMatchObject({ hangs: true, execId: expect.any(String) });
+    expect(without).not.toHaveProperty('hangs');
+
+    const event = { execId: withHangs!['execId'], packageName: 'com.example.app' };
+    activeSocket!.emitServerMessage({ ...event, type: 'appHang', hang: HANG });
+    activeSocket!.emitServerMessage({ ...event, type: 'appExit', reason: 'exit' });
+    activeSocket!.emitServerMessage({ ...event, type: 'appHang', hang: HANG });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(hangs).toEqual([{ ...HANG, packageName: 'com.example.app' }]);
+    client.disconnect();
+  });
+
+  it('reports every exit and hang of a monitored app until stopped', async () => {
+    const client = await createClient();
+    const seen: string[] = [];
+    const monitor = await client.monitorApp('com.example.app', {
+      onExit: (_logs, info) => void seen.push(info.reason),
+      onHang: (hang) => void seen.push(`hang ${hang.hangId}`),
+    });
+    expect(sentMessages.find((message) => message['type'] === 'monitorApp')).toMatchObject({
+      packageName: 'com.example.app',
+      execId: monitor.execId,
+    });
+
+    const event = { execId: monitor.execId, packageName: 'com.example.app' };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    activeSocket!.emitServerMessage({ ...event, type: 'monitorExit', reason: 'crash' });
+    activeSocket!.emitServerMessage({ ...event, type: 'appHang', hang: HANG });
+    activeSocket!.emitServerMessage({ ...event, type: 'monitorExit', reason: 'exit' });
+    await settle();
+    expect(seen).toEqual(['crash', 'hang 1', 'exit']);
+
+    await monitor.stop();
+    activeSocket!.emitServerMessage({ ...event, type: 'monitorExit', reason: 'exit' });
+    await settle();
+    expect(seen).toHaveLength(3);
+    expect(sentMessages.at(-1)).toMatchObject({ type: 'unwatchApp', execId: monitor.execId });
     client.disconnect();
   });
 });

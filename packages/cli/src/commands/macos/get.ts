@@ -1,5 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { instanceProxyLine } from '../../lib/proxy';
 import { loadLastMacosInstance } from '../../lib/config';
 import { envInstanceTarget } from '../../lib/set-instance';
 
@@ -17,20 +18,21 @@ export default class MacosGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(MacosGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !envInstanceTarget('macos') && !loadLastMacosInstance()) {
+    if (!requestedId && !envInstanceTarget('macos') && !loadLastMacosInstance()) {
       this.info('No recent macOS instance found. Listing macOS instances instead.');
       await this.runListFallback('macos:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const instance = await this.client.macosInstances.get(this.resolveMacosTarget(args.id).id);
+      const instance = await this.client.macosInstances.get(this.resolveMacosTarget(requestedId).id);
       if (flags.json) {
         this.outputJson(instance);
         return;
@@ -47,6 +49,14 @@ export default class MacosGet extends BaseCommand {
           ],
         ],
       );
+      if (instance.status.terminationReason === 'ProxyFailed') {
+        this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+      }
+      if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
+      if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
+        const country = (instance.spec as { proxyCountry?: string }).proxyCountry;
+        this.output(`Proxy: managed, run by Limrun (all traffic)${country ? `, exits in ${country}` : ''}`);
+      }
     });
   }
 }

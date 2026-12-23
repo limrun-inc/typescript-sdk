@@ -1,18 +1,23 @@
 import { Flags } from '@oclif/core';
-import { type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
+import { type MacosInstance, type MacosInstanceCreateParams } from '@limrun/api/resources/macos-instances';
+import { MacosEgressHeadersError, type MacosEgressHeaders } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
 import { parseLabels } from '../../lib/formatting';
-import { parseSnapshotConfig, splitList } from '../../lib/cache';
-import { macosSnapshotPermissions, restoreMacosSnapshot } from '../../lib/macos-snapshot';
-import { macosSnapshotFlags } from '../../lib/cache-flags';
+import {
+  desktopSnapshotFromFlags,
+  desktopSnapshotPermissions,
+  restoreDesktopSnapshot,
+} from '../../lib/desktop-snapshot';
+import { desktopSnapshotFlags } from '../../lib/cache-flags';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { parseDurationSeconds } from '../../lib/duration';
-import { parseTunnelHeaders } from '../../lib/tunnel-headers';
-import { macAppDownload, uploadMacApp } from '../../lib/mac-app-upload';
+import { proxyMismatch, requestedProxy, residentialProxyNote, savedProxyNames } from '../../lib/proxy';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
+import { appDownload, uploadApp } from '../../lib/app-upload';
 
 export default class MacosCreate extends BaseCommand {
   static summary = 'Create a new macOS instance';
@@ -27,8 +32,12 @@ export default class MacosCreate extends BaseCommand {
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-restore-keys "my-mac,base-mac"',
     '<%= config.bin %> macos create --snapshot-key my-mac --snapshot-exclude-paths "~/**/node_modules,~/MyApp/build"',
     '<%= config.bin %> macos create --tunnel staging',
+    '<%= config.bin %> macos create --proxy managed',
+    '<%= config.bin %> macos create --proxy managed --proxy-country DE',
     "<%= config.bin %> macos create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> macos create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> macos create --egress-domain api.example.com --egress-domain '*.example.net' --egress-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> macos create --egress-domain api.example.com --egress-header-from-secret 'Authorization=name/api-key'",
     '<%= config.bin %> macos create --record --events --perf --persist-ttl 24h',
     '<%= config.bin %> macos create --install-asset preview/my-app/pr-12-macos --launch-mode ForegroundIfRunning',
     '<%= config.bin %> macos create --install ./build/Hello.app --launch-mode RelaunchIfRunning',
@@ -37,14 +46,14 @@ export default class MacosCreate extends BaseCommand {
   static flags = {
     ...BaseCommand.baseFlags,
     ...BaseCommand.permissionFlags,
-    ...macosSnapshotFlags,
+    ...desktopSnapshotFlags('macos'),
     'display-name': Flags.string({
       description: 'Human-friendly display name shown in listings and the console',
     }),
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the instance must be created in. Creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'hard-timeout': Flags.string({
       description: "Hard timeout (e.g. 1m, 10m, 3h). Default: the organization's macOS default",
@@ -80,6 +89,34 @@ export default class MacosCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy', 'residential-proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The Mac sends ' +
+        "a saved proxy's domains through it, and everything through one saved with --all-traffic. " +
+        'With managed, sites see a residential address instead of a datacenter one. ' +
+        residentialProxyNote +
+        ' Limrun enables managed per organization; elsewhere the create is refused. A saved proxy that ' +
+        'is itself named managed keeps that name. An instance takes a private tunnel or a proxy, not ' +
+        'both. --reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['tunnel', 'residential-proxy'],
+    }),
+    'proxy-country': Flags.string({
+      description:
+        'With --proxy managed, the country the proxy exits in, as a two-letter code such as DE. ' +
+        'Without it Limrun picks the country closest to the hardware the instance runs on, and get ' +
+        'shows which. A country that is not offered there is refused, never replaced by another. ' +
+        'It does not apply to a proxy of your own.',
+      exclusive: ['tunnel'],
+    }),
+    'residential-proxy': Flags.boolean({
+      description:
+        'The residential proxy that Limrun runs, as --proxy managed. Use it when you have saved a ' +
+        'proxy of your own under the name managed.',
+      default: false,
+      exclusive: ['tunnel', 'proxy'],
     }),
     'tunnel-header': Flags.string({
       description:
@@ -87,17 +124,34 @@ export default class MacosCreate extends BaseCommand {
         'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
       multiple: true,
     }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
+      multiple: true,
+    }),
     'egress-domain': Flags.string({
       description:
-        'Domain whose requests from the instance get the --egress-header headers, with no tunnel: an exact name, or a ' +
-        "'*.' wildcard that covers its subdomains but not the name itself. Apps that pin certificates cannot reach " +
-        "it, and a tunnel's domain takes precedence. Repeat to add more.",
+        'Domain whose requests from the instance carry Limrun-Instance-Id and the --egress-header and ' +
+        "--egress-header-from-secret headers, with no tunnel: an exact name, or a '*.' wildcard that covers its " +
+        "subdomains but not the name itself. Apps that pin certificates cannot reach it, and a tunnel's domain " +
+        'takes precedence. The domains and headers are sent to the instance once it is ready; if it refuses them, ' +
+        'it is deleted, unless --reuse-if-exists returned it. The instance is labeled egress-headers=<digest>, so ' +
+        '--reuse-if-exists returns only one with the same domains and header names. Repeat to add more.',
       multiple: true,
     }),
     'egress-header': Flags.string({
       description:
-        "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains, " +
-        'next to Limrun-Instance-Id. Repeat to add more.',
+        "HTTP header, as 'Name: value', that the instance adds to its own requests to the --egress-domain domains. " +
+        'Kept only in its memory, never stored. Repeat to add more.',
+      multiple: true,
+    }),
+    'egress-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret and " +
+        'adds to its own requests to the --egress-domain domains. The instance role is granted read on the ' +
+        'secret. Repeat to add more.',
       multiple: true,
     }),
     label: Flags.string({
@@ -145,12 +199,7 @@ export default class MacosCreate extends BaseCommand {
     this.setParsedFlags(flags);
     // A macOS snapshot is an asset: the instance's role grants it, and the CLI restores it once the
     // instance is ready and names the key the instance saves under at termination.
-    const parsed = parseSnapshotConfig({
-      'snapshot-key': flags['snapshot-key'],
-      'snapshot-restore-keys': flags['snapshot-restore-keys'],
-    });
-    const excludePaths = splitList(flags['snapshot-exclude-paths']);
-    const snapshot = parsed && { ...parsed, ...(excludePaths && { excludePaths }) };
+    const snapshot = desktopSnapshotFromFlags(flags);
     if (snapshot && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the permissions it was created with.');
     }
@@ -158,18 +207,46 @@ export default class MacosCreate extends BaseCommand {
     // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
-    let egressHeaders: { domains: string[]; headers: Record<string, string> } | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let egressHeaders: MacosEgressHeaders | undefined;
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
       const egressDomains = flags['egress-domain'] ?? [];
-      const egressHeaderMap = parseTunnelHeaders(flags['egress-header'], '--egress-header');
-      if (egressDomains.length > 0 && !egressHeaderMap) {
-        throw new Error('--egress-domain needs at least one --egress-header.');
+      const egressHeaderValues = parseTunnelHeaders(flags['egress-header'], '--egress-header');
+      const egressHeadersFromSecret = parseHeaderSecrets(
+        flags['egress-header-from-secret'],
+        '--egress-header-from-secret',
+      );
+      if ((egressHeaderValues || egressHeadersFromSecret) && egressDomains.length === 0) {
+        throw new Error(
+          `${
+            egressHeaderValues ? '--egress-header' : '--egress-header-from-secret'
+          } needs at least one --egress-domain.`,
+        );
       }
-      if (egressHeaderMap && egressDomains.length === 0) {
-        throw new Error('--egress-header needs at least one --egress-domain.');
+      assertDistinctHeaderNames(
+        egressHeaderValues,
+        '--egress-header',
+        egressHeadersFromSecret,
+        '--egress-header-from-secret',
+      );
+      if (egressDomains.length > 0) {
+        egressHeaders = {
+          domains: egressDomains,
+          ...(egressHeaderValues && { values: egressHeaderValues }),
+          ...(egressHeadersFromSecret && { fromSecret: egressHeadersFromSecret }),
+        };
       }
-      if (egressHeaderMap) egressHeaders = { domains: egressDomains, headers: egressHeaderMap };
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
@@ -187,15 +264,17 @@ export default class MacosCreate extends BaseCommand {
       // The instance needs no read grant either way.
       const apps: Array<{ name: string } | { url: string }> = [];
       for (const name of flags['install-asset'] ?? []) {
-        await macAppDownload(this.client, name);
+        await appDownload(this.client, name);
         apps.push({ name });
       }
       for (const url of flags['install-url'] ?? []) apps.push({ url });
       for (const file of flags.install ?? []) {
-        const asset = await uploadMacApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
+        const asset = await uploadApp(this.client, file, flags['asset-ttl'], (line) => this.info(line));
         apps.push({ name: asset.name });
       }
       const launchMode = flags['launch-mode'] as 'ForegroundIfRunning' | 'RelaunchIfRunning' | undefined;
+      const requested = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (requested.note) this.info(requested.note);
       const params: MacosInstanceCreateParams = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -203,19 +282,37 @@ export default class MacosCreate extends BaseCommand {
           role: {
             permissions: [
               ...(delegatedPermissions ?? []),
-              ...(snapshot ? macosSnapshotPermissions(snapshot) : []),
+              ...(snapshot ? desktopSnapshotPermissions(snapshot) : []),
             ],
           },
-          ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' | 'as' }),
+          ...(flags.jurisdiction && { jurisdiction: flags.jurisdiction as 'us' | 'eu' }),
           ...(flags['hard-timeout'] && { hardTimeout: flags['hard-timeout'] }),
           ...(flags['inactivity-timeout'] && { inactivityTimeout: flags['inactivity-timeout'] }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
+          ...(requested.proxy && { proxy: requested.proxy }),
           ...(tunnelHeaders && { tunnelHeaders }),
-          ...(egressHeaders && { egressHeaders }),
+          ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
+          // The SDK sends these to the ready instance, before create returns, and labels the
+          // instance so --reuse-if-exists returns only one with the same egress settings.
+          ...(egressHeaders && { egress: { headers: egressHeaders } }),
         },
         ...(Object.keys(metadata).length > 0 && { metadata }),
       };
-      const instance = await this.client.macosInstances.create(params);
+      let instance: MacosInstance;
+      try {
+        instance = await this.client.macosInstances.create(params);
+      } catch (err) {
+        if (!(err instanceof MacosEgressHeadersError) || err.deleted) throw err;
+        // The instance runs and bills; say which one, so the caller can use or delete it.
+        const id = err.instance.metadata.id;
+        this.error(
+          `${err.cause instanceof Error ? err.cause.message : String(err.cause)}\n` +
+            `macOS instance ${id} is running: ${this.consoleStreamUrl(id)}\n` +
+            `Delete it with: lim macos delete ${id}`,
+        );
+      }
+      const mismatch = proxyMismatch('macos', instance, requested.proxy, requested.country);
+      if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
@@ -224,13 +321,30 @@ export default class MacosCreate extends BaseCommand {
         try {
           // The guest restores at most once: a reused instance that already restored keeps its disk,
           // and the request reports that earlier restore instead of running another.
-          if (snapshot) await restoreMacosSnapshot(guest, snapshot, (line) => this.info(line));
+          if (snapshot) {
+            try {
+              await restoreDesktopSnapshot(
+                'macos',
+                guest,
+                snapshot,
+                (line) => this.info(line),
+                (line) => this.warn(line),
+              );
+            } catch (err) {
+              // A restore that may still run must not race the apps, so the setup stops here.
+              this.error(
+                `Disk snapshot restore failed: ${err instanceof Error ? err.message : String(err)}\n` +
+                  `macOS instance ${instance.metadata.id} is running: ${consoleUrl}\n` +
+                  `Delete it with: lim macos delete ${instance.metadata.id}`,
+              );
+            }
+          }
           // After the restore, so a restored home folder never replaces the apps.
           for (const app of apps) {
             const label = 'name' in app ? app.name : app.url;
             try {
               const download: { url: string; md5?: string } =
-                'name' in app ? await macAppDownload(this.client, app.name) : app;
+                'name' in app ? await appDownload(this.client, app.name) : app;
               const installed = await guest.installApp(download.url, {
                 ...(download.md5 && { md5: download.md5 }),
                 ...(launchMode && { launchMode }),

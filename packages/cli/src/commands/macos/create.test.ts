@@ -1,5 +1,7 @@
+import { Parser } from '@oclif/core';
 import MacosCreate from './create';
 import { openInBrowser } from '../../lib/browser';
+import { MacosEgressHeadersError } from '@limrun/api';
 
 jest.mock('../../lib/browser', () => ({ openInBrowser: jest.fn().mockResolvedValue(true) }));
 
@@ -15,6 +17,7 @@ function setup(flags: Record<string, unknown>) {
     status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
   };
   const create = jest.fn().mockResolvedValue(instance);
+  const del = jest.fn().mockResolvedValue(undefined);
   const guest = {
     disconnect: jest.fn(),
     restoreSnapshot: jest.fn().mockResolvedValue({ phase: 'restored', key: 'my-mac' }),
@@ -46,9 +49,9 @@ function setup(flags: Record<string, unknown>) {
     { name: nameFilter, signedDownloadUrl: 'https://storage.example/pr-12-macos.tar.gz', md5: 'abc' },
   ]);
   Object.defineProperty(command, 'client', {
-    value: { macosInstances: { create, createClient }, assets: { getOrUpload, list } },
+    value: { macosInstances: { create, createClient, delete: del }, assets: { getOrUpload, list } },
   });
-  return { command, create, createClient, guest, info, getOrUpload, list };
+  return { command, create, createClient, del, guest, info, getOrUpload, list };
 }
 
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
@@ -150,40 +153,91 @@ test('a malformed --tunnel-header fails before the instance is created', async (
   expect(create).not.toHaveBeenCalled();
 });
 
-test('--egress-domain and --egress-header add egressHeaders to the instance spec', async () => {
-  const { command, create } = setup({
-    'egress-domain': ['api.example.com', '*.example.net'],
-    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+// Lets delegatedPermissionsFromFlags see the flags, as BaseCommand.setParsedFlags does.
+function keepParsedFlags(command: object) {
+  Object.assign(command, {
+    setParsedFlags(this: { _parsedFlags?: unknown }, flags: Record<string, unknown>) {
+      this._parsedFlags = flags;
+    },
   });
+}
+
+test('--tunnel-header-from-secret adds secret references and grants the instance read on them', async () => {
+  const { command, create } = setup({
+    tunnel: 'staging',
+    'tunnel-header-from-secret': ['Authorization=proxy-key'],
+  });
+  keepParsedFlags(command);
   await command.run();
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       spec: {
-        role: { permissions: [] },
-        egressHeaders: {
-          domains: ['api.example.com', '*.example.net'],
-          headers: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
-        },
+        role: { permissions: ['secret:name/proxy-key:read'] },
+        tunnel: 'staging',
+        tunnelHeadersFromSecret: { Authorization: 'name/proxy-key' },
       },
     }),
   );
 });
 
-test('omits egressHeaders without --egress-domain and --egress-header', async () => {
-  const { command, create } = setup({});
+test('passes the egress set to the SDK in the create spec, which applies it before create returns', async () => {
+  const { command, create, createClient } = setup({
+    'egress-domain': ['api.example.com', '*.example.net'],
+    'egress-header': ['X-Run-Id: run-4812', 'X-Team: mobile'],
+    'egress-header-from-secret': ['Authorization=api-key'],
+  });
+  keepParsedFlags(command);
   await command.run();
-  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egressHeaders');
+  expect(create.mock.calls[0][0].spec).toEqual({
+    role: { permissions: ['secret:name/api-key:read'] },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812', 'X-Team': 'mobile' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
+    },
+  });
+  // The SDK labels the instance for reuse; the CLI passes --label as given.
+  expect(create.mock.calls[0][0]).not.toHaveProperty('metadata');
+  expect(createClient).not.toHaveBeenCalled();
 });
 
-test('--egress-domain without --egress-header fails before the instance is created', async () => {
+test('--egress-domain alone passes only the domains', async () => {
   const { command, create } = setup({ 'egress-domain': ['api.example.com'] });
-  await expect(command.run()).rejects.toThrow('--egress-domain needs at least one --egress-header.');
-  expect(create).not.toHaveBeenCalled();
+  await command.run();
+  expect(create.mock.calls[0][0].spec.egress).toEqual({ headers: { domains: ['api.example.com'] } });
+});
+
+test('omits egress without --egress-domain', async () => {
+  const { command, create } = setup({});
+  await command.run();
+  expect(create.mock.calls[0][0].spec).not.toHaveProperty('egress');
 });
 
 test('--egress-header without --egress-domain fails before the instance is created', async () => {
   const { command, create } = setup({ 'egress-header': ['X-Run-Id: run-4812'] });
   await expect(command.run()).rejects.toThrow('--egress-header needs at least one --egress-domain.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('--egress-header-from-secret without --egress-domain fails before the instance is created', async () => {
+  const { command, create } = setup({ 'egress-header-from-secret': ['Authorization=api-key'] });
+  await expect(command.run()).rejects.toThrow(
+    '--egress-header-from-secret needs at least one --egress-domain.',
+  );
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('a header in both --egress-header and --egress-header-from-secret fails before the instance is created', async () => {
+  const { command, create } = setup({
+    'egress-domain': ['api.example.com'],
+    'egress-header': ['authorization: Bearer x'],
+    'egress-header-from-secret': ['Authorization=api-key'],
+  });
+  await expect(command.run()).rejects.toThrow(
+    'Header "Authorization" is in both --egress-header and --egress-header-from-secret.',
+  );
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -194,6 +248,36 @@ test('a malformed --egress-header fails before the instance is created', async (
   });
   await expect(command.run()).rejects.toThrow("--egress-header #1 must look like 'Name: value'.");
   expect(create).not.toHaveBeenCalled();
+});
+
+describe('when the SDK fails to set the egress headers', () => {
+  const instance = { metadata: { id: 'macos_test' } } as never;
+  const refused = Object.assign(new Error('Setting the egress headers failed: 400 refused'), { status: 400 });
+
+  function failing(deleted: boolean) {
+    const result = setup({ 'egress-domain': ['api.example.com'], 'egress-header': ['X-Run-Id: run-4812'] });
+    result.create.mockRejectedValue(new MacosEgressHeadersError(instance, deleted, refused));
+    Object.assign(result.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return result;
+  }
+
+  it('passes on the error of an instance the SDK deleted', async () => {
+    const { command } = failing(true);
+    await expect(command.run()).rejects.toThrow(
+      'Setting the egress headers failed: 400 refused\nDeleted macOS instance macos_test.',
+    );
+  });
+
+  it('names an instance that is still running, and how to delete it', async () => {
+    const { command } = failing(false);
+    await expect(command.run()).rejects.toThrow(
+      /^Setting the egress headers failed: 400 refused\nmacOS instance macos_test is running: .*\nDelete it with: lim macos delete macos_test$/,
+    );
+  });
 });
 
 test('--reuse-if-exists asks the guest to restore, which keeps a disk that already restored', async () => {
@@ -279,5 +363,146 @@ describe('macos create --open', () => {
     const { command } = setup({ open: false });
     await command.run();
     expect(openInBrowser).not.toHaveBeenCalled();
+  });
+});
+
+describe('--proxy', () => {
+  const recorded = (proxy?: string) => ({
+    metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+    spec: { region: 'us-west2', ...(proxy && { proxy: { id: 'proxy_1', name: proxy, domains: ['*'] } }) },
+    status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
+  });
+  const failing = (flags: Record<string, unknown>) => {
+    const made = setup(flags);
+    Object.assign(made.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return made;
+  };
+
+  test('names the proxy in the instance spec, apart from any tunnel', async () => {
+    const { command, create } = setup({ proxy: 'residential' });
+    create.mockResolvedValue(recorded('residential'));
+    await command.run();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'residential' } }),
+    );
+  });
+
+  test('a reused instance without the proxy is an error, not a success', async () => {
+    const { command, create } = failing({ proxy: 'residential', 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded());
+    await expect(command.run()).rejects.toThrow('macos_test uses no proxy, not residential');
+  });
+
+  test('a reused instance on a proxy nobody asked for is an error', async () => {
+    const { command, create } = failing({ 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded('other'));
+    await expect(command.run()).rejects.toThrow('macos_test uses proxy other, and none was asked for');
+  });
+
+  test('a reused instance on another proxy is an error that says how to replace it', async () => {
+    const { command, create } = failing({ proxy: 'residential', 'reuse-if-exists': true });
+    create.mockResolvedValue(recorded('other'));
+    await expect(command.run()).rejects.toThrow(
+      /uses proxy other, not residential[\s\S]*lim macos delete macos_test/,
+    );
+  });
+});
+
+test('--proxy and --tunnel cannot be combined', async () => {
+  const parse = Parser.parse(['--proxy', 'residential', '--tunnel', 'staging'], { flags: MacosCreate.flags });
+  await expect(parse).rejects.toThrow(/cannot also be provided/);
+});
+
+// The saved proxies are read through the organization the key belongs to.
+jest.mock('../../lib/backend', () => ({
+  ...jest.requireActual('../../lib/backend'),
+  whoAmI: jest.fn().mockResolvedValue('org_test'),
+}));
+
+describe('--proxy managed', () => {
+  const withSaved = (flags: Record<string, unknown>, names: string[]) => {
+    const test = setup(flags);
+    const list = jest.fn().mockResolvedValue({ proxies: names.map((name) => ({ name })) });
+    Object.assign(test.command.client, { proxies: { list } });
+    return { ...test, list };
+  };
+
+  test('asks for the proxy Limrun runs', async () => {
+    const { command, create, list } = withSaved({ proxy: 'managed' }, ['other']);
+    create.mockResolvedValue({
+      metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+      spec: { region: 'eu-north1', residentialProxy: true },
+      status: { state: 'ready', apiUrl: 'https://example/v1/macos_test', token: 't' },
+    });
+    await command.run();
+    expect(list).toHaveBeenCalledWith({ organizationId: 'org_test' });
+    expect(create.mock.calls[0][0].spec.proxy).toBe('limrun/residential');
+  });
+
+  test('stays a saved proxy that is itself named managed', async () => {
+    const { command, create } = withSaved({ proxy: 'managed' }, ['managed']);
+    create.mockResolvedValue({
+      metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+      spec: { region: 'eu-north1', proxy: { id: 'proxy_1', name: 'managed', domains: ['example.com'] } },
+      status: { state: 'ready', apiUrl: 'https://example/v1/macos_test', token: 't' },
+    });
+    await command.run();
+    expect(create.mock.calls[0][0].spec.proxy).toBe('managed');
+    expect(command.info).toHaveBeenCalledWith(expect.stringContaining('saved proxy named managed'));
+  });
+});
+
+describe('--residential-proxy', () => {
+  const made = (spec: Record<string, unknown>) => ({
+    metadata: { id: 'macos_test', createdAt: '2026-11-26T10:00:00Z' },
+    spec: { region: 'us-west2', ...spec },
+    status: { state: 'ready', apiUrl: 'https://macos.example/v1/macos_test', token: 't' },
+  });
+  const failing = (flags: Record<string, unknown>) => {
+    const test = setup(flags);
+    Object.assign(test.command, {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    });
+    return test;
+  };
+
+  // An API that predates the residential proxy ignores an unknown field, and refuses this value.
+  test('asks for it as the proxy value an older API refuses', async () => {
+    const { command, create } = setup({ 'residential-proxy': true });
+    create.mockResolvedValue(made({ residentialProxy: true }));
+    await command.run();
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ spec: { role: { permissions: [] }, proxy: 'limrun/residential' } }),
+    );
+  });
+
+  test('a returned Mac that is not on it is an error, not a success', async () => {
+    const direct = failing({ 'residential-proxy': true, 'reuse-if-exists': true });
+    direct.create.mockResolvedValue(made({}));
+    await expect(direct.command.run()).rejects.toThrow('macos_test uses no proxy, not the managed proxy');
+
+    const own = failing({ 'residential-proxy': true });
+    own.create.mockResolvedValue(made({ proxy: { id: 'proxy_1', name: 'mine', domains: ['*'] } }));
+    await expect(own.command.run()).rejects.toThrow('uses proxy mine, not the managed proxy');
+  });
+
+  test('a returned Mac on it that nobody asked for is an error', async () => {
+    const { command, create } = failing({ 'reuse-if-exists': true });
+    create.mockResolvedValue(made({ residentialProxy: true }));
+    await expect(command.run()).rejects.toThrow('uses the managed proxy, and none was asked for');
+  });
+
+  test.each([
+    ['--proxy', 'mine'],
+    ['--tunnel', 'staging'],
+  ])('cannot be combined with %s', async (flag, value) => {
+    const parse = Parser.parse(['--residential-proxy', flag, value], { flags: MacosCreate.flags });
+    await expect(parse).rejects.toThrow(/cannot also be provided/);
   });
 });

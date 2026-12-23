@@ -55,4 +55,16 @@ describe('session artifact resources', () => {
     expect(requested.url?.searchParams.get('kind')).toBe('performance');
     expect(captures[0]).toMatchObject({ id: 'perf-1', kind: 'performance' });
   });
+
+  test('lists Android battery captures as their own kind', async () => {
+    const { client, requested } = clientReturning([
+      { id: 'batt-1', kind: 'battery', downloadUrl: 'https://download.example.test/batt-1.jsonl' },
+    ]);
+
+    const captures = await client.androidInstances.listBatteryCaptures('android_123');
+
+    expect(requested.url?.pathname).toBe('/v1/android_instances/android_123/session_artifacts');
+    expect(requested.url?.searchParams.get('kind')).toBe('battery');
+    expect(captures[0]).toMatchObject({ id: 'batt-1', kind: 'battery' });
+  });
 });

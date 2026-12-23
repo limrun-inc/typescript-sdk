@@ -193,6 +193,133 @@ it('streams a framed iOS model frameless when the assets lack its frame', async 
   }
 });
 
+it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape alone', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const ipad = defaultRemoteControlAssets.ios!.modelFrames!.ipad!;
+  const ipadPro13 = defaultRemoteControlAssets.ios!.modelFrames!['ipad-pro-13']!;
+  const watch = defaultRemoteControlAssets.ios!.modelFrames!.watch!;
+  const frameSize = (image: HTMLImageElement) =>
+    image.getAttribute('src') === ipadPro13.frameLandscape ? [1472, 1128]
+    : image.getAttribute('src') === watch.frame ? [552, 592]
+    : [930, 1306];
+  vi.spyOn(HTMLImageElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
+    return frameSize(this)[0]!;
+  });
+  vi.spyOn(HTMLImageElement.prototype, 'clientHeight', 'get').mockImplementation(function () {
+    return frameSize(this)[1]!;
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const render = (id: string) =>
+    act(async () =>
+      root.render(
+        <RemoteControl
+          url={`wss://example.com/${id}/ws`}
+          token="fixture"
+          assets={defaultRemoteControlAssets}
+        />,
+      ),
+    );
+  const setVideoSize = async (width: number, height: number) => {
+    const video = host.querySelector('video')!;
+    Object.defineProperties(video, {
+      videoWidth: { configurable: true, value: width },
+      videoHeight: { configurable: true, value: height },
+    });
+    await act(async () => video.dispatchEvent(new Event('resize')));
+    await act(async () => host.querySelector('img')?.dispatchEvent(new Event('load')));
+    return video;
+  };
+  try {
+    await render('ios_euna_test');
+    // An 11-inch iPad, downscaled.
+    let video = await setVideoSize(834, 1210);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(ipad.frame);
+    expect(parseFloat(video.style.width)).toBeCloseTo(834);
+    expect(parseFloat(video.style.height)).toBeCloseTo(1210);
+
+    // A 13-inch iPad, turned to landscape.
+    video = await setVideoSize(2752, 2064);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(ipadPro13.frameLandscape);
+    expect(parseFloat(video.style.width)).toBeCloseTo(1376);
+    expect(parseFloat(video.style.height)).toBeCloseTo(1032);
+
+    // An iPad mini.
+    await setVideoSize(1488, 2266);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(
+      defaultRemoteControlAssets.ios!.modelFrames!['ipad-mini']!.frame,
+    );
+
+    // A 46 mm Watch.
+    video = await setVideoSize(416, 496);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(watch.frame);
+    expect(parseFloat(video.style.width)).toBeCloseTo(416);
+    expect(parseFloat(video.style.height)).toBeCloseTo(496);
+
+    await setVideoSize(750, 1334);
+    expect(host.querySelector('img')!.src).toContain('iphonese');
+
+    await setVideoSize(1206, 2622);
+    expect(host.querySelector('img')!.src).toContain('iphone16pro');
+
+    // A new instance starts over, whatever the last one was.
+    await setVideoSize(416, 496);
+    await setVideoSize(0, 0);
+    await render('ios_euna_other');
+    expect(host.querySelector('img')!.src).toContain('iphone16pro');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('brings back a portrait-only frame when the device turns back to portrait', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RemoteControl
+          url="wss://example.com/ios_euna_test/ws"
+          token="fixture"
+          deviceModel="ipad"
+          assets={{ ios: { modelFrames: { ipad: { frame: 'portrait.png' } } } }}
+        />,
+      ),
+    );
+    const video = host.querySelector('video')!;
+    const setVideoSize = async (width: number, height: number) => {
+      Object.defineProperties(video, {
+        videoWidth: { configurable: true, value: width },
+        videoHeight: { configurable: true, value: height },
+      });
+      await act(async () => video.dispatchEvent(new Event('resize')));
+    };
+    vi.spyOn(HTMLImageElement.prototype, 'clientWidth', 'get').mockReturnValue(930);
+    vi.spyOn(HTMLImageElement.prototype, 'clientHeight', 'get').mockReturnValue(1306);
+    await setVideoSize(1210, 834);
+    expect(host.querySelector('img')).toBeNull();
+    await setVideoSize(834, 1210);
+    expect(host.querySelector('img')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('keeps the live stream when only the frame model changes', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(

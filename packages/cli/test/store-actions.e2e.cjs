@@ -278,6 +278,6 @@ test('Apple upload without a saved login fails after reading only secret metadat
   const { run } = await setup(t);
   for (const flags of [[], ['--team-id', 'MISSING']]) {
     const result = await run(['xcode', 'build', '--upload-to-appstore', ...flags], false);
-    assert.match(JSON.stringify(result), /Run lim ios apple auth first/);
+    assert.match(JSON.stringify(result), /Save an App Store Connect key first/);
   }
 });

@@ -136,6 +136,9 @@ export namespace GradleInstance {
     hardTimeout?: string;
 
     snapshot?: GradleSnapshotConfig;
+
+    /** The private tunnel the instance named at create. */
+    tunnel?: string;
   }
 
   export interface Status {
@@ -260,13 +263,22 @@ export namespace GradleInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * Disk snapshot to restore after assignment and save at termination. Omitted means an
      * ordinary instance that restores and saves nothing.
      */
     snapshot?: GradleSnapshotConfig;
+
+    /**
+     * Names a private tunnel, created in the console (Network) or the API, that
+     * serves this instance. Creation fails while no connector (`lim tunnel run`)
+     * holds it, and the instance becomes ready only after the tunnel attaches.
+     * Builds and commands reach the tunnel's hosts through an HTTP proxy that
+     * their environment and Gradle's JVM proxy properties name.
+     */
+    tunnel?: string;
 
     /**
      * Where the instance will be created. If not given, the region is decided based on

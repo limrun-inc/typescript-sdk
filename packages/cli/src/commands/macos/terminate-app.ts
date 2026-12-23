@@ -21,8 +21,9 @@ export default class MacosTerminateApp extends BaseCommand {
     const { args, flags } = await this.parse(MacosTerminateApp);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { client } = await this.resolveMacosClient(flags.id);
-      await client.terminateApp(args.bundleId);
+      await this.runMacosCommand(flags.id, 'terminate-app', [args.bundleId], (client) =>
+        client.terminateApp(args.bundleId),
+      );
       this.outputResult({ ok: true, bundleId: args.bundleId }, `Terminated ${args.bundleId}`);
     });
   }

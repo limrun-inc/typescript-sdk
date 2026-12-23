@@ -1,21 +1,19 @@
 import { LogStream } from '../log-stream';
 import { assetSourceFields, type AssetSource } from '../internal/asset-source';
-import {
-  openSignalingTransport,
-  type ConnectionState,
-  type ConnectionStateCallback,
-  type SignalingMessage,
-} from '../internal/signaling-transport';
+import { type ConnectionState, type ConnectionStateCallback } from '../internal/signaling-transport';
 import { instanceToken } from '../instance-token';
-import { startTcpTunnel, type TcpTunnelOptions, type Tunnel } from '../tunnel';
+import { type TcpTunnelOptions, type Tunnel } from '../tunnel';
 import { type ExecChildProcess } from '../exec-client';
+import { type BuildRunOptions, type EnvApi, type LogLevel } from './daemon-client-shared';
 import {
-  createBuildRun,
-  createDaemonLogger,
-  type BuildRunOptions,
-  type LogLevel,
-} from './daemon-client-shared';
-import { MacosInstances, type MacosInstance } from './macos-instances';
+  connectDesktopClient,
+  type DesktopLaunchAppOptions,
+  type DesktopLaunchAppResult,
+  type DesktopLaunchMode,
+  type DesktopPoint,
+} from './desktop-client-shared';
+import { MacosInstances, type MacosInstance, type MacosInstanceCreateParams } from './macos-instances';
+import { type AccessibilityPoint, type AccessibilitySelector, type ElementTreeFrame } from '../ios-client';
 import {
   destinationTunnelDialOptions,
   startDestinationTcpTunnel,
@@ -26,6 +24,12 @@ import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { downloadFileToLocalPath } from '../internal/download-file';
+import {
+  desktopRecording,
+  validateRecordingId,
+  type DesktopRecordingDestination,
+  type DesktopRecordingOptions,
+} from './desktop-recording';
 import { persistFields, ttlFields, type PersistOption } from '../internal/persist-option';
 import { streamSessionEntries } from '../internal/session-stream';
 import { postTrustedCaCertificate, type TrustedCaCertificate } from '../internal/trusted-ca';
@@ -42,21 +46,47 @@ import {
   type DestinationTunnelStatus,
 } from '../internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
-import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-sync';
-import { createIgnoreFn } from '../folder-sync-ignore';
-import { deriveBasisCache, type SyncResult } from './daemon-client-shared';
+import { type PullResult } from '../internal/file-transfer';
 import {
-  pullQuery,
-  pullTarget,
-  pullToLocalPath,
-  pushFile as pushLocalFile,
-  type PullResult,
-} from '../internal/file-transfer';
+  desktopGuestApi,
+  type DesktopFileEntry,
+  type DesktopSshAccess,
+  type DesktopSyncOptions,
+  type DesktopSyncResult,
+} from './desktop-guest-api';
+import {
+  desktopAccessibility,
+  type DesktopAxFindTextOptions,
+  type DesktopAxFrame,
+  type DesktopAxListMenuItemsOptions,
+  type DesktopAxMenuItem,
+  type DesktopAxMenuOptions,
+  type DesktopAxMenuSelection,
+  type DesktopAxResult,
+  type DesktopAxTextRange,
+  type DesktopAxWaitOptions,
+  type DesktopElementResult,
+  type DesktopElementTreeOptions,
+  type DesktopElementTreeRead,
+  type DesktopFocusedElement,
+  type DesktopTapElementActivation,
+  type DesktopTapElementOptions,
+  type DesktopTapElementResult,
+} from './desktop-accessibility';
 import { LimrunError } from '../core/error';
-import { followDaemonSnapshot } from '../internal/daemon-snapshot';
+import { withResidentialProxy } from '../internal/residential-proxy';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { restoreDesktopSnapshot, type DesktopSnapshotProgress } from './desktop-snapshot';
+import {
+  EGRESS_HEADERS_LABEL,
+  egressHeadersLabelValue,
+  putEgressHeaders,
+  putEgressHeadersWithRetry,
+} from '../internal/egress-headers';
+import type { Limrun } from '../client';
+import type { Fetch } from '../internal/builtin-types';
+import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
-import { createHash } from 'crypto';
 
 export type { PullResult } from '../internal/file-transfer';
 
@@ -72,40 +102,19 @@ export type MacosCreateClientParams = { logLevel?: LogLevel } & (
 export type MacosTunnelOptions = DestinationTunnelStartOptions;
 
 /** Options of {@link MacosClient.startRecording}. */
-export interface MacosRecordingOptions {
-  /** The recording's ID, `[a-z0-9][a-z0-9_-]{0,63}`. Generated when omitted; never reused. */
-  recordingId?: string;
-  /** Encoder quality from 5 to 10; the server default is 5. */
-  quality?: number;
-  /** Upload the recording to Limrun's bucket when it stops; list it with `listRecordings`. */
-  persist?: PersistOption;
-  /** Record the guest's speaker beside the screen. Defaults to true. */
-  audio?: boolean;
-}
+export type MacosRecordingOptions = DesktopRecordingOptions;
 
 /** Where a stopped recording goes, besides the instance's own download URL. */
-export interface MacosRecordingDestination {
-  /** An HTTPS presigned PUT URL the instance uploads the MP4 to before the stop resolves. */
-  presignedUrl?: string;
-  /** A local path this client downloads the MP4 to. */
-  localPath?: string;
-}
+export type MacosRecordingDestination = DesktopRecordingDestination;
 
 /** Handlers of a live stream. `onError` fires at most once, and the stream is then closed. */
 /**
  * How {@link MacosClient.launchApp} treats an app that already runs: `ForegroundIfRunning` brings
  * it to the front, `RelaunchIfRunning` stops it and starts it anew.
  */
-export type MacosLaunchMode = 'ForegroundIfRunning' | 'RelaunchIfRunning';
+export type MacosLaunchMode = DesktopLaunchMode;
 
-export interface MacosLaunchAppOptions {
-  /** Defaults to `ForegroundIfRunning`. */
-  mode?: MacosLaunchMode;
-  /** Command-line arguments for the app. */
-  arguments?: string[];
-  /** Environment variables for the app. */
-  env?: Record<string, string>;
-}
+export type MacosLaunchAppOptions = DesktopLaunchAppOptions;
 
 export interface MacosInstallAppOptions {
   /** The archive's MD5. The instance checks the download against it. */
@@ -143,12 +152,188 @@ export interface MacosInstalledApp {
   installedAt?: number;
 }
 
-export interface MacosLaunchAppResult {
-  bundleId: string;
-  pid: number;
-  /** False when the app already ran and was brought to the front. */
-  launched: boolean;
+export type MacosLaunchAppResult = DesktopLaunchAppResult;
+
+/** The prompt {@link MacosClient.acceptAuthDialog} answered. */
+export interface MacosAuthDialogResult {
+  /** The process that showed the prompt: `SecurityAgent`, `coreautha`, or the app whose sheet asked. */
+  app: string;
+  /** The prompt's text, such as "Allow administrator access for a script started by bash?". */
+  message: string;
 }
+
+/** A privacy permission {@link MacosClient.setPermissions} grants or revokes, as System Settings names it. */
+export type MacosPermission =
+  | 'accessibility'
+  | 'screenRecording'
+  | 'inputMonitoring'
+  | 'postEvents'
+  | 'fullDiskAccess'
+  | 'developerTools'
+  | 'remoteDesktop';
+
+/** One change for {@link MacosClient.setPermissions}. */
+export interface MacosPermissionChange {
+  permission: MacosPermission;
+  /** The app: its bundle ID, its name, the path of its `.app` bundle, or an executable's absolute path. */
+  app: string;
+  /** False revokes the permission, leaving it denied. Default: true. */
+  allowed?: boolean;
+}
+
+/** One change {@link MacosClient.setPermissions} applied, in the order of the request. */
+export interface MacosPermissionResult {
+  permission: MacosPermission;
+  /** The app as the request named it. */
+  app: string;
+  /** The bundle ID or executable path macOS records the permission for. */
+  client: string;
+  allowed: boolean;
+}
+
+/**
+ * One element of the macOS accessibility tree. Keys match the iOS element tree's where the two
+ * platforms share a concept; macOS has `actions` instead of iOS's traits and custom actions.
+ */
+export interface MacosElementTreeNode {
+  /** The role without its AX prefix, such as `Button`; what a selector's `type` matches. */
+  type: string;
+  /** The Accessibility role, such as `AXButton`. */
+  role: string;
+  subrole?: string | null;
+  role_description: string;
+  /** The description, else the title, else a static text's value, else a field's placeholder. */
+  AXLabel?: string;
+  title?: string;
+  /** Absent when the element has no value. */
+  AXValue?: string | number | boolean;
+  /** The element's accessibilityIdentifier. */
+  AXUniqueId?: string;
+  help?: string;
+  enabled: boolean;
+  /** Present only when true. */
+  focused?: boolean;
+  /** Present only when true. */
+  selected?: boolean;
+  pid: number;
+  /**
+   * What the element can do. Apple's standard actions use the names of {@link MacosAxStandardAction},
+   * such as `press` or `showMenu`, which {@link MacosClient.axAction} takes; an app's custom actions
+   * keep the app's name, such as `Archive`, which {@link MacosClient.axCustom} takes; any other
+   * Accessibility action keeps its raw name.
+   */
+  actions: Array<MacosAxStandardAction | (string & {})>;
+  /** A menu item's keyboard shortcut, such as `⌘⇧E`. */
+  shortcut?: string;
+  /** The URL of a link, web area or document. */
+  url?: string;
+  /** Present only when true: the document has unsaved changes. */
+  edited?: boolean;
+  /** Present only when true: a form field that must be filled in. */
+  required?: boolean;
+  /** Why the element's value is invalid, such as `true` or `spelling`; absent when it is valid. */
+  invalid?: string;
+  /** A web page element's DOM id, in Safari and other WebKit views. */
+  domId?: string;
+  /** Present only when true: a window in the Dock. */
+  minimized?: boolean;
+  /** Present only when true: a window in full screen. */
+  fullScreen?: boolean;
+  /** Whether a disclosure triangle, outline row or combo box is expanded; absent when it cannot expand. */
+  expanded?: boolean;
+  /** In pixels of `screenshot()`, from the top-left corner, so its center is a valid `tap` point. */
+  frame: ElementTreeFrame;
+  AXFrame: string;
+  children?: MacosElementTreeNode[];
+  /** True when `visibleOnly` left out children of this element that lie outside the display. */
+  has_offscreen_children?: boolean;
+  /** True when the instance cut this element's children at its 4000-element limit. */
+  truncated?: boolean;
+}
+
+/**
+ * The frontmost app's application element, after any system prompt in front of it, such as a
+ * password prompt. A point read holds the one element at the point instead.
+ */
+export type MacosElementTree = MacosElementTreeNode[];
+
+/** Options of {@link MacosClient.elementTree} and its variants. */
+export type MacosElementTreeOptions = DesktopElementTreeOptions;
+
+/** An element tree together with what the instance reports about the screen around it. */
+export type MacosElementTreeRead = DesktopElementTreeRead<MacosElementTreeNode>;
+
+/** Where typed text would go. */
+export type MacosFocusedElement = DesktopFocusedElement<MacosElementTreeNode>;
+
+/**
+ * How {@link MacosClient.tapElement} activates the matched element. `click` (the default) scrolls
+ * the element into view when it can and clicks its center with the mouse; `ax` performs an
+ * Accessibility press without moving the mouse.
+ */
+export type MacosTapElementActivation = DesktopTapElementActivation;
+
+export type MacosTapElementOptions = DesktopTapElementOptions;
+
+export type MacosTapElementResult = DesktopTapElementResult;
+
+/** The element an increment, decrement or value change went to. */
+export type MacosElementResult = DesktopElementResult;
+
+/**
+ * Apple's standard Accessibility actions, by the names an element tree node's `actions` lists.
+ * - `press`: click a button, menu item, checkbox or link.
+ * - `increment`, `decrement`: step a slider, stepper or other adjustable element.
+ * - `confirm`: accept, as Return does in a field or dialog.
+ * - `cancel`: dismiss, as Escape does.
+ * - `raise`: bring a window to the front.
+ * - `showMenu`: open the element's context or pop-up menu.
+ * - `pick`: choose a menu item or pop-up option.
+ * - `scrollToVisible`: scroll the element's container until the element is on screen.
+ * - `showAlternateUI`, `showDefaultUI`: show the controls an app reveals on hover, and hide them again.
+ */
+export type MacosAxStandardAction =
+  | 'press'
+  | 'increment'
+  | 'decrement'
+  | 'confirm'
+  | 'cancel'
+  | 'raise'
+  | 'showMenu'
+  | 'pick'
+  | 'scrollToVisible'
+  | 'showAlternateUI'
+  | 'showDefaultUI';
+
+/** What an Accessibility action or attribute change went to. */
+export type MacosAxResult = DesktopAxResult<MacosElementTreeNode>;
+
+/** A run of text in an element's value, in UTF-16 code units as JavaScript strings count them. */
+export type MacosAxTextRange = DesktopAxTextRange;
+
+export type MacosAxFindTextOptions = DesktopAxFindTextOptions;
+
+/** A window's position and size, in pixels of `screenshot()`, from the top-left corner. */
+export type MacosAxFrame = DesktopAxFrame;
+
+/** `minimized` sends the window to the Dock; `normal` restores it from the Dock or full screen. */
+export type MacosAxWindowState = 'minimized' | 'fullScreen' | 'normal';
+
+/** {@link MacosClient.axSelectMenuItem}'s app: a running app's bundle ID, by default the frontmost app. */
+export type MacosAxMenuOptions = DesktopAxMenuOptions;
+
+export type MacosAxListMenuItemsOptions = DesktopAxListMenuItemsOptions;
+
+/** The menu item {@link MacosClient.axSelectMenuItem} pressed, with its shortcut such as `⌘⇧E`. */
+export type MacosAxMenuSelection = DesktopAxMenuSelection;
+
+/**
+ * One item of a menu bar, such as View > Show Path Bar, which shows a checkmark while the path bar
+ * shows. Separators are left out.
+ */
+export type MacosAxMenuItem = DesktopAxMenuItem;
+
+export type MacosAxWaitOptions = DesktopAxWaitOptions;
 
 export interface MacosStreamHandlers<T> {
   onEntry: (entry: T) => void;
@@ -158,62 +343,79 @@ export interface MacosStreamHandlers<T> {
 }
 
 /** A point on the screen, in pixels of `screenshot()`, from the top-left corner. */
-export interface MacosPoint {
-  x: number;
-  y: number;
-}
+export type MacosPoint = DesktopPoint;
 
 /** Modifier keys held while a key is pressed. */
 export type MacosModifier = 'shift' | 'control' | 'option' | 'command';
 
 /** Options of {@link MacosClient.sync}. */
-export interface MacosSyncOptions {
-  /**
-   * The guest folder the local folder syncs into: absolute, or relative to the guest user's
-   * home. Defaults to the local folder's name in the home, `~/<local folder name>`.
-   */
-  destination?: string;
-  /** Keep watching the local folder and sync each change. Defaults to false. */
-  watch?: boolean;
-  /**
-   * Directory for the client-side sync cache, which keeps a folder per destination inside it.
-   * Defaults to one under the OS temp directory.
-   */
-  basisCacheDir?: string;
-  /**
-   * Predicate for paths to leave out, on top of the folder's .gitignore files. Called with the
-   * path relative to the folder, forward slashes, and a trailing '/' for folders.
-   */
-  ignore?: (relativePath: string) => boolean;
-  /** Predicate for paths to sync that .gitignore would leave out, with `ignore`'s convention. */
-  include?: (relativePath: string) => boolean;
-  /** Called after every successful sync, including watch-triggered ones. */
-  onSyncComplete?: FolderSyncOptions['onSyncComplete'];
-}
+export type MacosSyncOptions = DesktopSyncOptions;
 
 /** What {@link MacosClient.sync} did. */
-export interface MacosSyncResult extends SyncResult {
-  /** The guest folder the files went to, as it was sent. */
-  destination: string;
-}
+export type MacosSyncResult = DesktopSyncResult;
 
 /** One entry of {@link MacosClient.listFiles}. */
-export interface MacosFileEntry {
+export type MacosFileEntry = DesktopFileEntry;
+
+/**
+ * An iOS simulator booted inside the instance, with `xcrun simctl`, Xcode or Simulator.app. Reach it
+ * as an iOS instance through {@link MacosClient.simulatorConnection}.
+ */
+export interface MacosSimulator {
+  udid: string;
+  /** The device's name, as `xcrun simctl list` shows it. */
   name: string;
-  /** The listed path joined with `name`, in the form it was asked; usable with pull and deleteFile. */
-  path: string;
-  isDirectory: boolean;
-  /** Size in bytes of a regular file. */
-  size?: number;
+  /** e.g. `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`. */
+  deviceType: string;
+  /** e.g. `com.apple.CoreSimulator.SimRuntime.iOS-27-2`. */
+  runtime: string;
+  /**
+   * `booted` once iOS has finished booting and the simulator takes every request. A booting one
+   * streams once its screen is up.
+   */
+  state: 'booting' | 'booted';
+}
+
+/** What {@link MacosClient.simulatorConnection} gives: the fields of an iOS instance's status. */
+export interface MacosSimulatorConnection {
+  apiUrl: string;
+  endpointWebSocketUrl: string;
+  /** The macOS instance's token, which needs full control. */
+  token: string;
+}
+
+/** A macOS instance's own outbound traffic settings, given in `spec.egress` at create. */
+export interface MacosEgress {
+  /** Headers the instance adds to its own requests to the named domains, with no tunnel. */
+  headers?: MacosEgressHeaders;
+}
+
+/**
+ * Domains whose requests from a macOS instance carry headers, next to `Limrun-Instance-Id`,
+ * with no tunnel, and those headers. Given in `spec.egress.headers` at create, or to
+ * {@link MacosClient.setEgressHeaders} on a running instance.
+ */
+export interface MacosEgressHeaders {
+  /** Exact names such as `api.example.com`, or `*.` wildcards that cover subdomains only. */
+  domains: string[];
+  /** Header values, by name. They stay in the instance's memory, never stored with it. */
+  values?: { [name: string]: string };
+  /**
+   * Header names mapped to secret TIDs or `name/<exact-name>`, which the instance reads with
+   * its role, so grant it `secret:<target>:read`.
+   */
+  fromSecret?: { [name: string]: string };
+}
+
+/** The egress headers the instance applied; never a secret's value. */
+export interface MacosEgressHeadersResult {
+  domains: string[];
+  values: { [name: string]: string };
+  fromSecret: { [name: string]: string };
 }
 
 /** Where the guest's SSH server can be reached once {@link MacosClient.enableSsh} returns. */
-export interface MacosSshAccess {
-  /** The guest account the key logs in as. */
-  user: string;
-  /** The guest port sshd listens on; forward a local port to it with `startPortForward`. */
-  port: number;
-}
+export type MacosSshAccess = DesktopSshAccess;
 
 /**
  * MacosClient works inside a running macOS instance: it runs shell commands
@@ -223,7 +425,7 @@ export interface MacosSshAccess {
  * Commands go over the instance's signaling WebSocket, as on iOS, which the client opens when it
  * is created and keeps open, reconnecting when it drops. Call {@link disconnect} when done.
  */
-export interface MacosClient {
+export interface MacosClient extends EnvApi {
   /** Close the signaling WebSocket. Pending commands fail. */
   disconnect(): void;
 
@@ -250,6 +452,21 @@ export interface MacosClient {
    * `startPortForward(localPort, access.port)`.
    */
   enableSsh(publicKey: string): Promise<MacosSshAccess>;
+
+  /**
+   * Set the domains whose requests from the instance carry headers, next to
+   * `Limrun-Instance-Id`, with no tunnel, and those headers: values, and secret references
+   * the instance reads with its role. Each call replaces the whole set. Values stay in the
+   * instance's memory, never stored with it, and a name may not be both a value and a
+   * secret. The guest's network answers those domains itself and decrypts their HTTPS with
+   * a certificate authority the guest trusts, so an app that pins certificates cannot reach
+   * them; a tunnel's domain takes precedence. Needs a full-control token. The first call
+   * can take over a minute while the guest trusts the inspection CA.
+   *
+   * A refused set fails with status 400, a secret that can never be read with 503, and a
+   * secret read that may pass on retry with 502.
+   */
+  setEgressHeaders(set: MacosEgressHeaders): Promise<MacosEgressHeadersResult>;
 
   /**
    * Accept TCP connections on `localPort` (on 127.0.0.1 unless `hostname` is
@@ -313,6 +530,207 @@ export interface MacosClient {
   /** Press at `from`, move to `to` over `durationMs`, and release. */
   drag(from: MacosPoint, to: MacosPoint, options?: { durationMs?: number }): Promise<void>;
 
+  /** The iOS simulators booted or booting inside the instance. Needs a full-control token. */
+  listSimulators(): Promise<MacosSimulator[]>;
+
+  /**
+   * Register a callback for the simulators booted inside the instance. It fires with the current
+   * list once the instance reports it and again whenever a simulator boots or shuts down. Returns
+   * a function that unregisters it. Needs a full-control token.
+   */
+  onSimulatorsChange(callback: (simulators: MacosSimulator[]) => void): () => void;
+
+  /**
+   * A booted simulator's URLs and token, in the shape an iOS instance gives them. Pass it to
+   * `Ios.createInstanceClient` to drive the simulator as an iOS instance, or stream
+   * `endpointWebSocketUrl` into `RemoteControl` from `@limrun/ui`.
+   */
+  simulatorConnection(udid: string): MacosSimulatorConnection;
+
+  // The element methods mirror the iOS client's. A failure rejects with an `Ios.CommandError`
+  // whose `code` is `element_not_found`, `ambiguous_selector`, `no_focused_element`,
+  // `no_usable_frame`, `invalid_request`, `unavailable`, `action_failed` (the element cannot do
+  // that, or does not list the action) or `timeout` (axWaitForElement). A selector must match
+  // exactly one element.
+
+  /**
+   * Get the element tree (accessibility hierarchy) of the frontmost app, after any system prompt in
+   * front of it.
+   * @param point Optional point, in screenshot pixels, to get the element at that location with its children
+   * @returns A promise that resolves to the parsed accessibility tree
+   */
+  elementTree(point?: AccessibilityPoint, options?: MacosElementTreeOptions): Promise<MacosElementTree>;
+
+  /**
+   * Get the raw element tree string returned by the instance.
+   * @param point Optional point to get the element at that specific location
+   * @returns A promise that resolves to the raw accessibility tree payload
+   */
+  elementTreeRaw(point?: AccessibilityPoint, options?: MacosElementTreeOptions): Promise<string>;
+
+  /**
+   * Get the element tree with whether the screen settled.
+   * @param point Optional point to get the element at that specific location
+   */
+  readElementTree(
+    point?: AccessibilityPoint,
+    options?: MacosElementTreeOptions,
+  ): Promise<MacosElementTreeRead>;
+
+  /** Get the element with keyboard focus, where typed text would go. */
+  focusedElement(): Promise<MacosFocusedElement>;
+
+  /**
+   * Click an accessibility element by selector
+   * @param selector The selector criteria to find the element; exactly one element must match
+   * @param options Optional activation control; the default scrolls the element into view and
+   *   clicks its center, `{ activate: 'ax' }` performs an Accessibility press instead
+   * @returns Information about the clicked element, including which method ran
+   */
+  tapElement(
+    selector: AccessibilitySelector,
+    options?: MacosTapElementOptions,
+  ): Promise<MacosTapElementResult>;
+
+  /**
+   * Increment an accessibility element (useful for sliders, steppers, etc.)
+   * @param selector The selector criteria to find the element
+   * @returns Information about the incremented element
+   */
+  incrementElement(selector: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Decrement an accessibility element (useful for sliders, steppers, etc.)
+   * @param selector The selector criteria to find the element
+   * @returns Information about the decremented element
+   */
+  decrementElement(selector: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Set an element's value directly, without key events. Much faster than
+   * typing, but the app sees no key presses; use typeText for real typing.
+   * @param text The text value to set
+   * @param selector The selector to find the element. Omit it to target the
+   *   focused element; the instance resolves focus.
+   * @returns Information about the modified element
+   */
+  setElementValue(text: string, selector?: AccessibilitySelector): Promise<MacosElementResult>;
+
+  /**
+   * Perform one of Apple's standard Accessibility actions on an element, without moving the mouse.
+   * The element's `actions` in the element tree lists the ones it supports; one it does not list
+   * fails with `action_failed`. `axPress` and its siblings each perform one of these.
+   * @param selector The selector to find the element
+   * @param action Such as `press`, `showMenu` or `raise`
+   * @returns The element acted on
+   */
+  axAction(selector: AccessibilitySelector, action: MacosAxStandardAction): Promise<MacosAxResult>;
+
+  /** Press a button, menu item, checkbox or link without moving the mouse. */
+  axPress(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Step a slider, stepper or other adjustable element up. Same as `incrementElement`, reporting the element. */
+  axIncrement(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Step a slider, stepper or other adjustable element down. Same as `decrementElement`, reporting the element. */
+  axDecrement(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Confirm an element, as Return does in a field or dialog. */
+  axConfirm(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Cancel an element, as Escape does. */
+  axCancel(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Bring a window to the front. */
+  axRaise(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Open an element's context or pop-up menu. */
+  axShowMenu(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Pick a menu item or pop-up option. */
+  axPick(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Scroll an element's container until the element is on screen. */
+  axScrollToVisible(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Show the controls an app reveals when the pointer hovers over an element. */
+  axShowAlternateUI(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Hide the controls `axShowAlternateUI` revealed. */
+  axShowDefaultUI(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Perform an app-defined Accessibility action on an element, such as a mail row's `Archive`.
+   * @param selector The selector to find the element
+   * @param name The action's name as the element's `actions` lists it
+   * @returns The element acted on
+   */
+  axCustom(selector: AccessibilitySelector, name: string): Promise<MacosAxResult>;
+
+  /** Give an element keyboard focus, so typed text goes to it. */
+  axFocus(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Select an element, such as a table or outline row or a tab.
+   * @param selected False deselects it. Defaults to true.
+   */
+  axSelect(selector: AccessibilitySelector, selected?: boolean): Promise<MacosAxResult>;
+
+  /** Expand a disclosure triangle, an outline row or a combo box. */
+  axExpand(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Collapse a disclosure triangle, an outline row or a combo box. */
+  axCollapse(selector: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Select a range of an element's text, such as before {@link MacosClient.axReplaceText}.
+   * @param range The range, in UTF-16 code units; a zero length places the insertion point
+   * @param selector The text element. Omit it to target the focused element.
+   */
+  axSelectText(range: MacosAxTextRange, selector?: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /**
+   * Replace an element's selected text, or insert at its insertion point, without key events.
+   * @param text The replacement
+   * @param selector The text element. Omit it to target the focused element.
+   */
+  axReplaceText(text: string, selector?: AccessibilitySelector): Promise<MacosAxResult>;
+
+  /** Move and resize a window, in pixels of `screenshot()`. */
+  axSetFrame(selector: AccessibilitySelector, frame: MacosAxFrame): Promise<MacosAxResult>;
+
+  /** Minimize a window, make it full screen, or restore it to `normal`. */
+  axSetWindowState(selector: AccessibilitySelector, state: MacosAxWindowState): Promise<MacosAxResult>;
+
+  /**
+   * Find every occurrence, up to 100, of `text` in an element's text value.
+   * @returns The ranges, with where each is drawn when the app reports it; empty when none matched
+   */
+  axFindText(text: string, options?: MacosAxFindTextOptions): Promise<MacosAxTextRange[]>;
+
+  /**
+   * Press a menu bar item of the frontmost app, or of the running app `bundleId` names, without
+   * opening its menus. Titles match exactly, then regardless of case with `...` equal to `…`. A
+   * missing title fails with `element_not_found` and lists the titles at that level; a disabled
+   * item fails with `action_failed`.
+   * @param path The titles from the menu bar down, such as `['File', 'Export as PDF…']`
+   */
+  axSelectMenuItem(path: string[], options?: MacosAxMenuOptions): Promise<MacosAxMenuSelection>;
+
+  /** List the menu bar of the frontmost app, or of `bundleId`, or the menu at `path` in it. */
+  axListMenuItems(options?: MacosAxListMenuItemsOptions): Promise<MacosAxMenuItem[]>;
+
+  /**
+   * Wait until an element matches the selector, or with `gone` until none does. The instance
+   * checks every 250 ms and fails with code `timeout` when `timeoutMs` passes first. Unlike the
+   * other element methods, more than one element may match.
+   * @returns The first element that matched, without its children, or null with `gone`
+   */
+  axWaitForElement(
+    selector: AccessibilitySelector,
+    options?: MacosAxWaitOptions,
+  ): Promise<MacosElementTreeNode | null>;
+
   /**
    * Restore a disk snapshot into the guest and set the key the instance saves under when it
    * terminates. A snapshot is an asset of kind `MacOSSnapshot`, so the instance's role needs read
@@ -348,6 +766,23 @@ export interface MacosClient {
    * few seconds. Adding a certificate the guest already trusts changes nothing.
    */
   addCaCertificate(pem: string): Promise<TrustedCaCertificate>;
+
+  /**
+   * Answer the password prompt in front of the guest: macOS asking for an administrator's or the
+   * keychain's password, in its own window or as a sheet such as System Settings shows. The
+   * instance types the guest user's name and password, `limrun`, presses Return, and resolves once
+   * the prompt closes. Drive the guest up to the prompt first. It rejects when no prompt is on the
+   * screen, or when the prompt stays open because it refused the password.
+   */
+  acceptAuthDialog(): Promise<MacosAuthDialogResult>;
+
+  /**
+   * Grant or revoke privacy permissions in the guest, as System Settings would, all in one pass.
+   * Pass 1 to 64 changes; it resolves with what each change applied, in the same order. Camera,
+   * microphone and other permissions macOS keeps per user are not covered: answer their prompts
+   * on the screen instead.
+   */
+  setPermissions(permissions: MacosPermissionChange[]): Promise<MacosPermissionResult[]>;
 
   /**
    * Start recording the screen and return the recording's ID. Up to eight recordings may be
@@ -484,25 +919,31 @@ export interface MacosSnapshotRestoreOptions {
 }
 
 /** A restore's progress, as the instance reports it. */
-export interface MacosSnapshotProgress {
-  /**
-   * The restore's phase. A request with neither `key` nor `restoreKeys` restores nothing and
-   * reports the save the instance runs when it terminates instead: the phase is then the save's,
-   * such as `idle`.
-   */
-  phase: 'resolving' | 'downloading' | 'extracting' | 'restored' | 'skipped' | 'failed' | string;
-  /** The asset name the restore matched. */
-  key?: string;
-  matchKind?: 'exact_hit' | 'prefix_hit' | string;
-  /** Whether the bytes came through the regional accelerator or straight from storage. */
-  source?: 'tag' | 'direct' | string;
-  totalBytes?: number;
-  doneBytes?: number;
-  reason?: string;
-  message?: string;
-}
+export type MacosSnapshotProgress = DesktopSnapshotProgress;
 
 declare module './macos-instances' {
+  namespace MacosInstanceCreateParams {
+    interface Spec {
+      /**
+       * The instance's own outbound traffic settings. `egress.headers` are the domains whose
+       * requests from the instance carry headers, next to `Limrun-Instance-Id`, with no tunnel,
+       * and those headers. The API takes no such field: the SDK leaves it out of the create
+       * request, waits for the instance to be ready even when `wait` is false, and sends the
+       * headers with {@link MacosClient.setEgressHeaders}'s `PUT /egress-headers`,
+       * retrying a 502, another 5xx or a network error with backoff. `create` resolves only
+       * once the instance applied the set. If it refuses the set (400), cannot read a secret
+       * (503) or the retries run out, the instance is deleted, unless `reuseIfExists` was set,
+       * and `create` rejects with a {@link MacosEgressHeadersError}.
+       *
+       * The instance is labeled `egress-headers=<digest>` of the domains, header names and
+       * secret references, so `reuseIfExists` returns only an instance with the same egress
+       * settings, which is sent the set again. A secret is read with the instance's role, so
+       * grant it `secret:<target>:read`. `asResponse()` skips the set.
+       */
+      egress?: MacosEgress;
+    }
+  }
+
   interface MacosInstances {
     /** Create a client that works inside a running macOS instance. */
     createClient(params: MacosCreateClientParams): Promise<MacosClient>;
@@ -523,24 +964,61 @@ declare module './macos-instances' {
   }
 }
 
+/**
+ * Setting the egress headers given in `spec.egress.headers` failed after the instance was
+ * created. `deleted` tells whether the SDK deleted it; with `reuseIfExists` it never does.
+ */
+export class MacosEgressHeadersError extends LimrunError {
+  /** The HTTP status the instance answered with, absent for a network error. */
+  readonly status: number | undefined;
+
+  constructor(
+    readonly instance: MacosInstance,
+    readonly deleted: boolean,
+    readonly cause: unknown,
+  ) {
+    super(
+      `${cause instanceof Error ? cause.message : String(cause)}\n` +
+        (deleted ?
+          `Deleted macOS instance ${instance.metadata.id}.`
+        : `macOS instance ${instance.metadata.id} is still running.`),
+    );
+    const status = (cause as { status?: unknown } | null)?.status;
+    this.status = typeof status === 'number' ? status : undefined;
+  }
+}
+
 // The method body lives in a subclass and is grafted onto the generated class,
 // as for the other instance types, so generated files need no patch.
 class MacosInstancesHelpers extends MacosInstances {
   override async createClient(params: MacosCreateClientParams): Promise<MacosClient> {
-    let apiUrl: string;
-    let token: string;
-    if ('instance' in params) {
-      if (!params.instance.status.apiUrl) {
-        throw new Error('Instance not ready: apiUrl is not available');
+    // Restores in progress by request ID; the instance sends progress before the result.
+    const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
+    const simulatorListeners = new Set<(simulators: MacosSimulator[]) => void>();
+    let simulators: MacosSimulator[] | undefined;
+    // One listener that throws must not keep the others, or the signaling socket, from the list.
+    const notifySimulators = (listener: (simulators: MacosSimulator[]) => void, list: MacosSimulator[]) => {
+      try {
+        listener([...list]);
+      } catch (err) {
+        console.error('[MacosInstance] onSimulatorsChange callback threw:', err);
       }
-      apiUrl = params.instance.status.apiUrl;
-      token = instanceToken(params.instance);
-    } else {
-      apiUrl = params.apiUrl;
-      token = params.token;
-    }
-    apiUrl = apiUrl.replace(/\/+$/, '');
-    const log = createDaemonLogger('[MacosInstance]', params.logLevel ?? 'info');
+    };
+    const { apiUrl, token, log, transport, send, commands } = await connectDesktopClient(
+      params,
+      '[MacosInstance]',
+      (message) => {
+        if (message.type === 'simulatorsChanged') {
+          if (!Array.isArray(message['simulators'])) return true;
+          simulators = message['simulators'] as MacosSimulator[];
+          for (const listener of simulatorListeners) notifySimulators(listener, simulators);
+          return true;
+        }
+        if (message.type !== 'restoreSnapshotProgress') return false;
+        if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
+        return true;
+      },
+    );
 
     function tail<T extends { ts: number }>(
       kind: 'applogs' | 'events' | 'performance',
@@ -555,23 +1033,6 @@ class MacosInstancesHelpers extends MacosInstances {
       });
     }
 
-    // Restores in progress by request ID; the instance sends progress before the result.
-    const restoreProgress = new Map<string, (progress: MacosSnapshotProgress) => void>();
-    const transport = await openSignalingTransport({
-      apiUrl,
-      token,
-      logger: {
-        debug: (...args) => log('debug', args.map(String).join(' ')),
-        info: (...args) => log('info', args.map(String).join(' ')),
-        warn: (...args) => log('warn', args.map(String).join(' ')),
-        error: (...args) => log('error', args.map(String).join(' ')),
-      },
-      handleMessage: (message: SignalingMessage) => {
-        if (message.type !== 'restoreSnapshotProgress') return false;
-        if (message['progress']) restoreProgress.get(message.id)?.(message['progress']);
-        return true;
-      },
-    });
     // limacvm's restoreSnapshot over signaling, which every limacvm takes. Progress arrives as
     // restoreSnapshotProgress before the result.
     const restoreOverSignaling = async (
@@ -608,14 +1069,6 @@ class MacosInstancesHelpers extends MacosInstances {
         restoreProgress.delete(id);
       }
     };
-    const send = <T = void>(
-      type: string,
-      params: Record<string, unknown> = {},
-      transform?: (message: SignalingMessage) => T,
-      timeoutMs?: number,
-    ): Promise<T> =>
-      transport.request<T>(type, params, transform ?? ((() => undefined) as () => T), timeoutMs);
-
     // limulator's appInstallation, which the instance takes for a Mac app.
     const installApp = (
       source: AssetSource,
@@ -636,114 +1089,46 @@ class MacosInstancesHelpers extends MacosInstances {
         options?.timeoutMs ?? installAppTimeoutMs,
       );
 
-    const filesUrl = (path: string, extra = '') =>
-      `${apiUrl}/files?${new URLSearchParams({ path }).toString()}${extra ? `&${extra}` : ''}`;
-    const checked = async (response: Response, what: string) => {
-      if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
-      return response;
-    };
+    const { methods: accessibility, sendAxAction } = desktopAccessibility<
+      MacosElementTreeNode,
+      AccessibilitySelector,
+      MacosAxStandardAction,
+      MacosAxWindowState
+    >(send);
 
     return {
-      run: createBuildRun({ apiUrl, token, log }),
+      ...commands,
+      ...desktopGuestApi({ apiUrl, token, log, send, guestPath: nodePath.posix }),
+      ...desktopRecording({ apiUrl, token, send }),
+      ...accessibility,
 
-      async sync(localFolder, options = {}) {
-        const destination = (options.destination ?? nodePath.basename(nodePath.resolve(localFolder))).replace(
-          /\/+$/,
-          '',
-        );
-        const rootName = nodePath.posix.basename(destination);
-        if (!destination || rootName === '~' || rootName === '.' || rootName === '..') {
-          throw new Error(
-            `destination "${options.destination}" must name a folder of its own, such as ~/app`,
-          );
-        }
-        // One cache per local folder and destination, so two destinations never share a basis.
-        const { cacheKey, basisCacheDir } = deriveBasisCache(localFolder, options.basisCacheDir);
-        // A folder of its own under the cache for each destination, given or default: a basis
-        // describes what one guest folder holds, so two destinations never share one.
-        const scoped = nodePath.join(
-          basisCacheDir,
-          createHash('sha1').update(destination).digest('hex').slice(0, 8),
-        );
-        const result = await syncFolderImpl(localFolder, {
-          apiUrl,
-          token,
-          udid: cacheKey,
-          install: false,
-          launchMode: 'None',
-          url: `${apiUrl}/folder-sync?${new URLSearchParams({ path: destination }).toString()}`,
-          rootName,
-          ignoreFn: await createIgnoreFn(localFolder, {
-            // The whole cache, every destination's folder in it, stays out of the walk.
-            basisCacheDir,
-            log,
-            xcodeDefaults: false,
-            nestedGitignore: true,
-            ...(options.ignore ? { additional: options.ignore } : {}),
-            ...(options.include ? { include: options.include } : {}),
-          }),
-          basisCacheDir: scoped,
-          watch: options.watch ?? false,
-          log,
-          syncSymlinks: true,
-          ...(options.onSyncComplete ? { onSyncComplete: options.onSyncComplete } : {}),
+      async listSimulators() {
+        const response = await nodeProxyTransport.fetch(`${apiUrl}/simulators`, {
+          headers: { Authorization: `Bearer ${token}` },
         });
-        return {
-          destination,
-          ...(result.bytesSent !== undefined ? { bytesSent: result.bytesSent } : {}),
-          ...(result.stopWatching ? { stopWatching: result.stopWatching } : {}),
+        if (!response.ok) {
+          throw new Error(`Listing of simulators failed: ${response.status} ${await response.text()}`);
+        }
+        return (await response.json()) as MacosSimulator[];
+      },
+
+      onSimulatorsChange(callback) {
+        simulatorListeners.add(callback);
+        if (simulators) notifySimulators(callback, simulators);
+        return () => {
+          simulatorListeners.delete(callback);
         };
       },
 
-      pushFile(localPath, remotePath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        return pushLocalFile(filesUrl(remotePath), token, localPath, true);
+      simulatorConnection(udid) {
+        const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(udid)}`;
+        const endpoint = new URL(`${simulatorApiUrl}/signaling`);
+        endpoint.protocol = endpoint.protocol === 'http:' ? 'ws:' : 'wss:';
+        return { apiUrl: simulatorApiUrl, endpointWebSocketUrl: endpoint.toString(), token };
       },
 
-      async pull(remotePath, localPath) {
-        if (!remotePath) throw new Error('remotePath must not be empty');
-        const target = await pullTarget(remotePath, localPath);
-        return pullToLocalPath(filesUrl(remotePath, pullQuery()), token, remotePath, target);
-      },
-
-      async listFiles(path) {
-        const query = path ? `?${new URLSearchParams({ path }).toString()}` : '';
-        const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Listing of '${path ?? '~'}'`);
-        return ((await response.json()) as { entries: MacosFileEntry[] }).entries;
-      },
-
-      async deleteFile(path) {
-        if (!path) throw new Error('path must not be empty');
-        const response = await nodeProxyTransport.fetch(filesUrl(path), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await checked(response as unknown as Response, `Deletion of '${path}'`);
-      },
-
-      disconnect: () => transport.disconnect(),
-      keepAlive: () => transport.keepAlive(),
-      getConnectionState: () => transport.getConnectionState(),
-      onConnectionStateChange: (callback) => transport.onConnectionStateChange(callback),
-
-      enableSsh(publicKey: string): Promise<MacosSshAccess> {
-        return send('enableSsh', { publicKey }, (msg) => ({ user: msg['user'], port: msg['port'] }));
-      },
-
-      startPortForward(localPort, remotePort, options) {
-        const url = new URL(apiUrl);
-        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        url.pathname = `${url.pathname.replace(/\/$/, '')}/port-forward`;
-        url.search = '';
-        url.searchParams.set('port', String(remotePort));
-        const { hostname, ...tunnelOptions } = options ?? {};
-        return startTcpTunnel(url.toString(), token, hostname ?? '127.0.0.1', localPort, {
-          mode: 'multiplexed',
-          ...tunnelOptions,
-        });
+      setEgressHeaders(set) {
+        return putEgressHeaders(apiUrl, token, set);
       },
 
       startTunnel(tunnelOptions) {
@@ -758,36 +1143,31 @@ class MacosInstancesHelpers extends MacosInstances {
         return postTrustedCaCertificate<TrustedCaCertificate>(`${apiUrl}/trusted-cas`, token, pem);
       },
 
-      async startRecording(options) {
-        if (options?.recordingId !== undefined) validateRecordingId(options.recordingId);
+      acceptAuthDialog() {
         return send(
-          'startVideoRecordingSession',
-          {
-            ...(options?.recordingId !== undefined && { recordingId: options.recordingId }),
-            ...(options?.quality !== undefined && { quality: options.quality }),
-            ...(options?.audio !== undefined && { audio: options.audio }),
-            ...persistFields(options?.persist),
-          },
-          (msg) => msg['recordingId'] as string,
+          'acceptAuthDialog',
+          {},
+          (msg): MacosAuthDialogResult => ({
+            app: (msg['app'] as string | undefined) ?? '',
+            message: (msg['message'] as string | undefined) ?? '',
+          }),
+          acceptAuthDialogTimeoutMs,
         );
       },
 
-      async stopRecording(recordingId, saveTo = {}) {
-        if (recordingId !== undefined) validateRecordingId(recordingId);
-        const stoppedId = await send(
-          'stopVideoRecordingSession',
-          {
-            ...(recordingId !== undefined && { recordingId }),
-            ...(saveTo.presignedUrl && { upload: { presignedUrl: saveTo.presignedUrl } }),
-          },
-          (msg) => msg['recordingId'] as string | undefined,
-          recordingStopTimeoutMs,
+      setPermissions(permissions) {
+        return send(
+          'setPermissions',
+          { permissions },
+          (msg): MacosPermissionResult[] =>
+            ((msg['permissions'] as MacosPermissionResult[] | undefined) ?? []).map((p) => ({
+              permission: p.permission,
+              app: p.app,
+              client: p.client,
+              allowed: p.allowed,
+            })),
+          setPermissionsTimeoutMs,
         );
-        const stopped = stoppedId || recordingId;
-        if (!stopped) throw new Error('the instance did not say which recording stopped');
-        const downloadUrl = `${apiUrl}/files?name=${encodeURIComponent(`recording_${stopped}.mp4`)}`;
-        if (saveTo.localPath) await downloadFileToLocalPath(downloadUrl, token, saveTo.localPath);
-        return downloadUrl;
       },
 
       async startSpeakerRecording(options) {
@@ -813,40 +1193,10 @@ class MacosInstancesHelpers extends MacosInstances {
         return downloadUrl;
       },
 
-      listApps() {
-        // The instance sends the list as JSON text, as limulator does.
-        return send('listApps', {}, (msg): MacosInstalledApp[] => {
-          const apps = typeof msg['apps'] === 'string' ? JSON.parse(msg['apps']) : msg['apps'];
-          return Array.isArray(apps) ? apps : [];
-        });
-      },
-
-      launchApp(app, options) {
-        return send(
-          'launchApp',
-          {
-            bundleId: app,
-            ...(options?.mode !== undefined && { mode: options.mode }),
-            ...(options?.arguments !== undefined && { args: options.arguments }),
-            ...(options?.env !== undefined && { env: options.env }),
-          },
-          (msg): MacosLaunchAppResult => ({
-            bundleId: msg['bundleId'] ?? app,
-            pid: msg['pid'],
-            launched: msg['launched'] ?? false,
-          }),
-          launchAppTimeoutMs,
-        );
-      },
-
       installApp,
 
       installAppByName(assetName, options) {
         return installApp({ assetName }, options);
-      },
-
-      async terminateApp(bundleId) {
-        await send('terminateApp', { bundleId });
       },
 
       appLogTail(bundleId, lines) {
@@ -917,89 +1267,40 @@ class MacosInstancesHelpers extends MacosInstances {
         await stopDestinationTunnel(apiUrl, token, tunnelId);
       },
 
-      screenshot(): Promise<Buffer> {
-        return send('screenshot', {}, (msg) =>
-          Buffer.from((msg['base64'] as string | undefined) ?? '', 'base64'),
-        );
-      },
-
-      async tap(point, options) {
-        await send('tap', { x: point.x, y: point.y, ...(options?.button && { button: options.button }) });
-      },
-
-      async typeText(text) {
-        await send('typeText', { text });
-      },
-
-      async pressKey(key, modifiers) {
-        await send('pressKey', { key, ...(modifiers?.length && { modifiers }) });
-      },
-
-      async scroll({ dx, dy, at }) {
-        await send('scroll', { dx: dx ?? 0, dy: dy ?? 0, ...(at && { coordinate: [at.x, at.y] }) });
-      },
-
-      async restoreSnapshot({
-        onProgress,
-        key,
-        restoreKeys,
-        encryptionKey,
-        excludePaths,
-        timeoutMs = MACOS_RESTORE_TIMEOUT_MS,
-      }: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
-        const request = {
-          ...(key !== undefined && { key }),
-          ...(restoreKeys !== undefined && { restoreKeys }),
-          ...(encryptionKey !== undefined && { encryptionKey }),
-          ...(excludePaths !== undefined && { excludePaths }),
-        };
-        // A request for no restore reports the save, as signaling does.
-        const restores = (restoreKeys ?? (key !== undefined ? [key] : [])).length > 0;
-        let last: MacosSnapshotProgress | undefined;
-        let reported = '';
+      async restoreSnapshot(options: MacosSnapshotRestoreOptions): Promise<MacosSnapshotProgress> {
         try {
-          await followDaemonSnapshot<MacosSnapshotReport>({
-            apiUrl,
-            token,
-            request,
-            timeoutMs,
-            onStatus: (report) => {
-              last = macosSnapshotProgress(report, restores);
-              const seen = `${last.phase}/${last.reason ?? ''}/${last.doneBytes ?? ''}`;
-              if (seen !== reported) {
-                reported = seen;
-                onProgress?.(last);
-              }
-              return !restores || MACOS_RESTORE_TERMINAL.has(report.restore.phase);
-            },
+          return await restoreDesktopSnapshot(apiUrl, token, options, {
+            // Past limacvm's own fifteen-minute bound on a restore.
+            defaultTimeoutMs: 20 * 60 * 1000,
             unavailableError: () => new MacosSnapshotRequestUnavailableError(),
-            timeoutError: () =>
-              new Error(
-                `Timed out after ${Math.round(
-                  timeoutMs / 1000,
-                )}s waiting for the disk snapshot restore to finish` +
-                  (last ? ` (last phase: ${last.phase})` : ''),
-              ),
           });
-          return last!;
         } catch (error) {
           // An instance from before POST /snapshot takes the request over signaling only.
           if (!(error instanceof MacosSnapshotRequestUnavailableError)) throw error;
         }
+        const { key, restoreKeys, encryptionKey, excludePaths, onProgress } = options;
         // Every instance that encrypts snapshots takes POST /snapshot. An older one would ignore
         // the key and save the guest unencrypted, so it gets no request at all.
         if (encryptionKey !== undefined) throw new MacosSnapshotEncryptionUnsupportedError();
-        return restoreOverSignaling(request, onProgress);
+        return restoreOverSignaling(
+          {
+            ...(key !== undefined && { key }),
+            ...(restoreKeys !== undefined && { restoreKeys }),
+            ...(excludePaths !== undefined && { excludePaths }),
+          },
+          onProgress,
+        );
       },
 
-      async drag(from, to, options) {
-        await send('drag', {
-          fromX: from.x,
-          fromY: from.y,
-          toX: to.x,
-          toY: to.y,
-          ...(options?.durationMs !== undefined && { durationMs: options.durationMs }),
-        });
+      // Apple's actions with no counterpart on Windows.
+      axConfirm: (selector) => sendAxAction('confirm', { selector }),
+      axCancel: (selector) => sendAxAction('cancel', { selector }),
+      axPick: (selector) => sendAxAction('pick', { selector }),
+      axShowAlternateUI: (selector) => sendAxAction('showAlternateUI', { selector }),
+      axShowDefaultUI: (selector) => sendAxAction('showDefaultUI', { selector }),
+
+      axCustom(selector, name) {
+        return sendAxAction('custom', { selector, name });
       },
     };
   }
@@ -1007,12 +1308,74 @@ class MacosInstancesHelpers extends MacosInstances {
 
 // A stop answers once its persisted capture or recording is uploaded, which grows with its length.
 const captureStopTimeoutMs = 300_000;
-const recordingStopTimeoutMs = 180_000;
-// A first launch or a relaunch can take longer than the default, as on iOS.
-const launchAppTimeoutMs = 90_000;
 const installAppTimeoutMs = 10 * 60_000;
-
+// The instance waits up to 10 seconds for the prompt to close, after it has typed into it.
+const acceptAuthDialogTimeoutMs = 60_000;
+const setPermissionsTimeoutMs = 60_000;
 MacosInstances.prototype.createClient = MacosInstancesHelpers.prototype.createClient;
+
+// The API takes no egress headers, so create sends them to the ready instance itself.
+const createInstance = MacosInstances.prototype.create;
+MacosInstances.prototype.create = function (
+  this: MacosInstances,
+  given: MacosInstanceCreateParams,
+  options?: RequestOptions,
+): APIPromise<MacosInstance> {
+  const params = withResidentialProxy(given);
+  if (!params.spec?.egress) return createInstance.call(this, params, options);
+  const { egress, ...spec } = params.spec;
+  const egressHeaders = egress.headers;
+  if (!egressHeaders) return createInstance.call(this, { ...params, spec }, options);
+  const request: MacosInstanceCreateParams = {
+    ...params,
+    wait: true,
+    spec,
+    metadata: {
+      ...params.metadata,
+      labels: { ...params.metadata?.labels, [EGRESS_HEADERS_LABEL]: egressHeadersLabelValue(egressHeaders) },
+    },
+  };
+  const client = this._client;
+  const fetchImpl = clientFetch(client, options);
+  return createInstance.call(this, request, options)._thenUnwrap(async (instance: MacosInstance) => {
+    try {
+      if (!instance.status.apiUrl) throw new Error('Instance not ready: apiUrl is not available');
+      await putEgressHeadersWithRetry(
+        instance.status.apiUrl,
+        instanceToken(instance),
+        egressHeaders,
+        (line) => loggerFor(client).warn(line),
+        fetchImpl,
+      );
+      return instance;
+    } catch (err) {
+      // reuseIfExists may have returned an instance that was already running; it is left as it is.
+      const deleted =
+        !params.reuseIfExists &&
+        (await this.delete(instance.metadata.id).then(
+          () => true,
+          () => false,
+        ));
+      throw new MacosEgressHeadersError(instance, deleted, err);
+    }
+  }) as unknown as APIPromise<MacosInstance>;
+};
+
+/**
+ * The fetch the client resolved for its own requests, with the caller's fetchOptions, so the
+ * requests create sends to the instance itself go through the same transport as create did:
+ * the caller's fetch, or the proxy-aware default.
+ */
+function clientFetch(client: Limrun, options?: RequestOptions): Fetch {
+  const fetch = (client as unknown as { fetch: Fetch }).fetch;
+  return (url, init) =>
+    // An undefined this, as the client calls it: some fetch implementations reject another one.
+    fetch.call(undefined, url, {
+      ...(client.fetchOptions as RequestInit),
+      ...(options?.fetchOptions as RequestInit),
+      ...init,
+    });
+}
 
 MacosInstances.prototype.listSessionArtifacts = function (
   this: MacosInstances,
@@ -1038,18 +1401,6 @@ MacosInstances.prototype.listPerformanceCaptures = function (this: MacosInstance
   return this.listSessionArtifacts(id, 'performance', options);
 };
 
-/** validateRecordingId refuses an ID the instance would refuse, before anything is sent. */
-function validateRecordingId(recordingId: string): void {
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(recordingId)) {
-    throw new Error('recordingId must match ^[a-z0-9][a-z0-9_-]{0,63}$');
-  }
-}
-
-/** Waits past the instance's own fifteen-minute bound on a restore before giving up on it. */
-const MACOS_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
-
-const MACOS_RESTORE_TERMINAL = new Set(['disabled', 'restored', 'skipped', 'failed']);
-
 /** POST /snapshot answered 404, so the instance predates it or keeps no snapshots. */
 class MacosSnapshotRequestUnavailableError extends Error {}
 
@@ -1064,45 +1415,4 @@ export class MacosSnapshotEncryptionUnsupportedError extends LimrunError {
     );
     this.name = 'MacosSnapshotEncryptionUnsupportedError';
   }
-}
-
-/** The status limacvm answers POST and GET /snapshot with. */
-type MacosSnapshotReport = {
-  restore: {
-    phase: string;
-    key?: string;
-    matchKind?: string;
-    source?: string;
-    bytes?: number;
-    doneBytes?: number;
-    reason?: string;
-    message?: string;
-  };
-  save: { phase: string; key?: string; reason?: string; message?: string };
-};
-
-/** The report in the shape signaling's progress events have, which `restoreSnapshot` returns. */
-function macosSnapshotProgress(
-  { restore, save }: MacosSnapshotReport,
-  restores: boolean,
-): MacosSnapshotProgress {
-  if (!restores) {
-    return {
-      phase: save.phase,
-      ...(save.key && { key: save.key }),
-      ...(save.reason && { reason: save.reason }),
-      ...(save.message && { message: save.message }),
-    };
-  }
-  return {
-    phase: restore.phase,
-    ...(restore.key && { key: restore.key }),
-    ...(restore.matchKind && { matchKind: restore.matchKind }),
-    ...(restore.source && { source: restore.source }),
-    ...(restore.bytes && { totalBytes: restore.bytes, doneBytes: restore.doneBytes ?? 0 }),
-    // A download that has not learned its total yet still reports its progress.
-    ...(!restore.bytes && restore.doneBytes && { doneBytes: restore.doneBytes }),
-    ...(restore.reason && { reason: restore.reason }),
-    ...(restore.message && { message: restore.message }),
-  };
 }

@@ -4,6 +4,12 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followSnapshotSave,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 /** A macOS virtual machine, streamed to the browser like a simulator. */
 export class MacosInstances extends APIResource {
@@ -50,6 +56,19 @@ export class MacosInstances extends APIResource {
    */
   get(id: string, options?: RequestOptions): APIPromise<MacosInstance> {
     return this._client.get(path`/v1/macos_instances/${id}`, options);
+  }
+
+  /** How far the save of the disk snapshot got. Empty until the instance is deleted. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<InstanceSnapshotSave> {
+    return this._client.get(path`/v1/macos_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Follow the save of the disk snapshot until it ends. Start before `delete`, and delete once `onOpen`
+   * is called: the instance stops reporting its save as soon as the save ends.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'macos_instances', id, options);
   }
 }
 
@@ -104,6 +123,41 @@ export namespace MacosInstance {
 
     /** The private tunnel the instance named at create. */
     tunnel?: string;
+
+    /**
+     * The proxy the instance named at create, as recorded then. The instance sends
+     * these domains through this proxy for its whole life.
+     */
+    proxy?: MacosInstance.Spec.Proxy;
+
+    /**
+     * The instance sends its traffic through the residential proxy Limrun runs. It
+     * then reports no `proxy`: that proxy is not one of the organization's.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in for this instance: the one its
+     * create named, or the one chosen for the site it runs on. Absent on any other
+     * instance, before the instance is placed, and where no choice is offered.
+     */
+    proxyCountry?: string;
+  }
+
+  export namespace Spec {
+    export interface Proxy {
+      /**
+       * The proxy's ID. A proxy made again under the same name is another proxy.
+       */
+      id: string;
+
+      name: string;
+
+      /**
+       * The proxy's domains when the instance was created, or `*` for all traffic.
+       */
+      domains: Array<string>;
+    }
   }
 
   export interface Status {
@@ -140,6 +194,7 @@ export namespace MacosInstance {
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
      * - "CapacityTimeout": no instance was free when it was created, and none freed
      *   up before its wait for capacity ended.
+     * - "ProxyFailed": the proxy failed to start. See errorMessage.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
@@ -150,21 +205,7 @@ export namespace MacosInstance {
      * The disk snapshot save the instance runs when it terminates, under the key a client gave
      * `restoreSnapshot`. Absent until the instance is deleted.
      */
-    snapshot?: {
-      save?: {
-        phase:
-          | 'requested'
-          | 'archiving'
-          | 'uploading'
-          | 'published'
-          | 'skipped'
-          | 'failed'
-          | 'timed_out'
-          | string;
-        reason?: string;
-        message?: string;
-      };
-    };
+    snapshot?: InstanceSnapshotSave;
   }
 }
 
@@ -227,16 +268,6 @@ export namespace MacosInstanceCreateParams {
     clues?: Array<Spec.Clue>;
 
     /**
-     * HTTP headers the instance adds to its own requests to the named domains, next to
-     * `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
-     * itself and decrypts their HTTPS with a certificate authority the guest trusts, so
-     * an app that pins certificates or ships its own trust store cannot reach them. A
-     * tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
-     * The headers apply before the instance becomes ready.
-     */
-    egressHeaders?: Spec.EgressHeaders;
-
-    /**
      * Maximum runtime regardless of activity. Omit to use the organization's macOS
      * default. Set to "0" to disable the hard timeout.
      */
@@ -254,7 +285,7 @@ export namespace MacosInstanceCreateParams {
      * is a hard constraint: the request never overflows to a region outside the
      * jurisdiction and fails when no region in the jurisdiction has capacity.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * @deprecated A region is only a preference, not a hard pin; use jurisdiction to
@@ -276,27 +307,58 @@ export namespace MacosInstanceCreateParams {
     tunnel?: string;
 
     /**
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The instance sends the
+     * proxy's domains through it for its whole life and everything else as usual; a
+     * connection to one of those domains fails if the proxy cannot carry it, and
+     * never falls back to a direct one. Domains added to the proxy later apply to
+     * new instances only. A proxy whose domains are `*` carries every TCP connection
+     * the Mac opens to a public address; see `ProxyCreateParams.domains`. An instance
+     * takes a proxy or a tunnel, not both.
+     */
+    proxy?: string;
+
+    /**
+     * Send the Mac's traffic through a residential proxy that Limrun runs, so sites
+     * see a residential address instead of a datacenter one. Every TCP connection
+     * the Mac opens to a public IPv4 address goes through it for the instance's
+     * whole life. DNS lookups still leave from Limrun, other UDP is dropped and the
+     * Mac has no IPv6. If the proxy cannot carry a connection it fails, and never
+     * falls back to a direct one. Limrun enables this per organization; elsewhere
+     * the create is refused. It cannot be combined with `proxy` or `tunnel`.
+     *
+     * The request carries it as `proxy: 'limrun/residential'`, which an API that
+     * predates the residential proxy refuses instead of ignoring.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in, as an uppercase ISO 3166-1
+     * alpha-2 code such as `DE`. Only with `residentialProxy`. Leave it out for the
+     * country closest to the hardware the instance is placed on. A country that is
+     * not offered where the instance runs is refused, never replaced by another;
+     * the instance reports the effective one as `spec.proxyCountry`.
+     */
+    proxyCountry?: string;
+
+    /**
      * HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every inspected
      * request it sends through a tunnel, so a service behind one shared tunnel can tell
      * instances apart. The network capture shows them, so do not put secrets here.
      */
     tunnelHeaders?: { [name: string]: string };
+
+    /**
+     * Headers every inspected tunnel request carries, read from the organization's
+     * secrets instead of given as values: header names mapped to secret TIDs or
+     * `name/<exact-name>`. The instance reads each secret with its own role's
+     * permissions when it starts and keeps the value in memory; Limrun APIs never
+     * receive it. Together with `tunnelHeaders`, at most 16.
+     */
+    tunnelHeadersFromSecret?: { [name: string]: string };
   }
 
   export namespace Spec {
-    export interface EgressHeaders {
-      /**
-       * One to 64 exact names such as `api.example.com`, or wildcards such as
-       * `*.example.com` that cover every subdomain but not the name itself.
-       */
-      domains: Array<string>;
-
-      /**
-       * One to 16 HTTP headers, by name, to add to those requests.
-       */
-      headers: { [name: string]: string };
-    }
-
     export interface Clue {
       kind: 'ClientIP' | 'ClientLocation';
 

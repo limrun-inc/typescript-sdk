@@ -5,7 +5,8 @@ import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 import { writeConfig, CONFIG_KEYS } from './config';
 import {
   captureTelemetry,
-  getTelemetryInstallationId,
+  loginAnonymousId,
+  setTelemetryUser,
   telemetryErrorCategory,
   type TelemetryCapture,
 } from './telemetry';
@@ -24,6 +25,7 @@ interface LoginOptions {
   timeoutMs?: number;
   anonymousId?: string;
   telemetry?: TelemetryCapture;
+  telemetryUserWriter?: (userTid: string | undefined) => void;
 }
 
 interface CreateSessionResponse {
@@ -38,12 +40,14 @@ interface CreateSessionResponse {
 interface CollectTokenResponse {
   apiKey?: string;
   organizationId?: string;
+  userTid?: string;
   message?: string;
 }
 
 interface CollectedToken {
   apiKey: string;
   organizationId?: string;
+  userTid?: string;
 }
 
 type LoginRuntimeOptions = Omit<LoginOptions, 'apiEndpoint' | 'consoleEndpoint' | 'version'>;
@@ -58,8 +62,9 @@ export function isLoginRequiredError(err: unknown): boolean {
   if (!(err instanceof PermissionDeniedError)) {
     return false;
   }
-  const error = err.error as { message?: unknown };
-  return typeof error.message === 'string' && error.message.startsWith('unauthenticated:');
+  // A 403 may come without a body.
+  const error = err.error as { message?: unknown } | undefined;
+  return typeof error?.message === 'string' && error.message.startsWith('unauthenticated:');
 }
 
 async function openLoginUrl(url: string): Promise<void> {
@@ -85,12 +90,13 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     consoleEndpoint,
     version,
     configWriter = writeConfig,
+    telemetryUserWriter = setTelemetryUser,
     fetcher = fetch,
     hostname = computerName(),
     log = console.log,
   } = options;
   const telemetry = options.telemetry ?? captureTelemetry;
-  const anonymousId = options.anonymousId ?? getTelemetryInstallationId();
+  const anonymousId = options.anonymousId ?? loginAnonymousId();
 
   try {
     await emitTelemetry(telemetry, 'cli_auth_started', { auth_method: 'browser' });
@@ -131,6 +137,9 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
         continue;
       }
       if (token) {
+        // The backend linked the installation ID on approval, so it is recorded even if the key
+        // cannot be saved.
+        telemetryUserWriter(token.userTid);
         configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
         return;
       }
@@ -236,6 +245,7 @@ async function pollForToken(
   return {
     apiKey: body.apiKey,
     ...(body.organizationId ? { organizationId: body.organizationId } : {}),
+    ...(body.userTid ? { userTid: body.userTid } : {}),
   };
 }
 

@@ -39,8 +39,8 @@ describeDist('@limrun/ui/lite bundle', () => {
 
   test('the default entry loads its 3D models only through dynamic imports', () => {
     expect(chunksOf('index.js').some((code) => code.includes('data:model/gltf-binary'))).toBe(false);
-    // The iPhone Duo's and the MacBook's.
-    expect(reachable('index.js').filter((code) => code.includes('data:model/gltf-binary'))).toHaveLength(2);
+    // The iPhone Duo's, the MacBook's and the Windows laptop's.
+    expect(reachable('index.js').filter((code) => code.includes('data:model/gltf-binary'))).toHaveLength(3);
   });
 
   test('lite entry reaches no bundled models', () => {

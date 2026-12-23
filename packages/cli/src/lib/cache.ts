@@ -93,6 +93,15 @@ export function gradleSnapshotConfig(
   };
 }
 
+/** Refuses a --snapshot-encryption-key the instance would refuse, before anything is created. */
+export function checkSnapshotEncryptionKey(encryptionKey: string): void {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encryptionKey) || Buffer.from(encryptionKey, 'base64').length !== 32) {
+    throw new Error(
+      '--snapshot-encryption-key must be 32 bytes in standard base64. Generate one with: openssl rand -base64 32',
+    );
+  }
+}
+
 /**
  * The request that sends a Gradle snapshot's names and encryption key to the instance itself, so
  * neither lands on its spec. It refuses a malformed key before anything is created.
@@ -101,11 +110,7 @@ export function gradleSnapshotRequest(
   config: BuildSnapshotConfig | undefined,
   encryptionKey: string,
 ): GradleSnapshotRequest {
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encryptionKey) || Buffer.from(encryptionKey, 'base64').length !== 32) {
-    throw new Error(
-      '--snapshot-encryption-key must be 32 bytes in standard base64. Generate one with: openssl rand -base64 32',
-    );
-  }
+  checkSnapshotEncryptionKey(encryptionKey);
   if (!config?.key && !config?.restoreKeys) {
     throw new Error(
       '--snapshot-encryption-key needs --snapshot-key, or a Git origin to derive the key from.',
@@ -129,6 +134,11 @@ export function gradleSnapshotPermissions({ key, restoreKeys }: GradleSnapshotRe
     ...reads.map((name) => `asset:name/shared/${name}*:read`),
     ...(key ? ['create', 'upload', 'update'].map((verb) => `asset:name/shared/${key}:${verb}`) : []),
   ];
+}
+
+/** The asset permissions a simulator's role needs to restore and save the snapshot `key` names. */
+export function iosSnapshotPermissions(key: string): string[] {
+  return ['read', 'create', 'upload', 'update'].map((verb) => `asset:name/shared/${key}:${verb}`);
 }
 
 /** @deprecated Use parseSnapshotConfig. */

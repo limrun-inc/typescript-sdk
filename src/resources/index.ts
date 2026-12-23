@@ -52,6 +52,22 @@ export {
   type MacosInstancesItems,
 } from './macos-instances';
 export {
+  ChromeInstances,
+  type ChromeInstance,
+  type ChromeInstanceUpdateParams,
+  type ChromeInstanceCreateParams,
+  type ChromeInstanceListParams,
+  type ChromeInstancesItems,
+} from './chrome-instances';
+export {
+  WindowsInstances,
+  type WindowsInstance,
+  type WindowsInstanceUpdateParams,
+  type WindowsInstanceCreateParams,
+  type WindowsInstanceListParams,
+  type WindowsInstancesItems,
+} from './windows-instances';
+export {
   type IosInstance,
   type IosInstanceUpdateParams,
   type IosInstanceCreateParams,
@@ -132,14 +148,60 @@ export {
   type MacosPoint,
   type MacosModifier,
   type MacosSshAccess,
+  type MacosEgress,
+  type MacosEgressHeaders,
+  type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
   type MacosSnapshotRestoreOptions,
   type MacosSnapshotProgress,
   type MacosSyncOptions,
   type MacosSyncResult,
   type MacosFileEntry,
+  type MacosSimulator,
+  type MacosSimulatorConnection,
   type PullResult,
   MacosSnapshotEncryptionUnsupportedError,
 } from './macos-instances-helpers';
+// Side-effect import, as for macOS: grafts createClient onto WindowsInstances.
+import './windows-instances-helpers';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
+} from './windows-instances-helpers';
+// Side-effect import, as for Windows: grafts createClient onto ChromeInstances.
+import './chrome-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
+  type ChromeFileEntry,
+  type ChromeTunnelOptions,
+  chromeFilesFolder,
+  openChromeUrl,
+} from './chrome-instances-helpers';
 
 export {
   AccessTokens,
@@ -149,3 +211,4 @@ export {
 } from './access-tokens';
 
 export * from './secrets';
+export * from './proxies';

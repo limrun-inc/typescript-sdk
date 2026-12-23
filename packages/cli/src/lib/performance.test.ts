@@ -1,5 +1,5 @@
 import type { PerformanceSample } from '@limrun/api';
-import { formatThreads, latestPerApp, samplesInWindow, summarize } from './performance';
+import { formatFrames, formatThreads, latestPerApp, samplesInWindow, summarize } from './performance';
 
 const MB = 1024 * 1024;
 
@@ -67,4 +67,16 @@ describe('performance samples', () => {
     ).toBe('main 52.1%, unnamed 20.4%, a 3.0%');
     expect(formatThreads(undefined)).toBe('-');
   });
+});
+
+test('a summary adds up the frames and leaves them out when no sample counted any', () => {
+  const [counted] = summarize([
+    sample(1, { framesRendered: 30, jankyFrames: 3, slowestFrameMs: 101 }),
+    sample(2),
+    sample(3, { framesRendered: 0, jankyFrames: 0 }),
+    sample(4, { framesRendered: 46, jankyFrames: 7, slowestFrameMs: 1350 }),
+  ]);
+  expect(counted!.frames).toEqual({ rendered: 76, janky: 10, slowestMs: 1350 });
+  expect(formatFrames(counted!.frames)).toBe('10/76 (max 1350ms)');
+  expect(summarize([sample(1)])[0]).not.toHaveProperty('frames');
 });

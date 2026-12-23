@@ -1,0 +1,77 @@
+import { Flags } from '@oclif/core';
+import { Ios } from '@limrun/api';
+import { BaseCommand } from '../../base-command';
+import { parseDurationSeconds } from '../../lib/duration';
+import { sampleIosStacks, resolveIosConnection } from '../../lib/instance-client-factory';
+
+// The instance samples for at most this long in one call.
+const MAX_SECONDS = 30;
+
+export default class IosPerfStacks extends BaseCommand {
+  static summary = "Sample a running app's call stacks on an iOS instance";
+  static description =
+    'Sample every thread of a running app for a few seconds and print the call tree, heaviest first: ' +
+    'which of your code is busy when `lim ios perf` shows high CPU. The app keeps running. Only apps you ' +
+    'installed can be sampled, and one sample or memory report runs at a time.\n\n' +
+    'The simulator runs on a Mac, so the report shows where time goes, not how long the same work takes ' +
+    'on a device. Use `lim ios perf-memory` for leaks and the heap.';
+  static examples = [
+    '<%= config.bin %> ios perf-stacks',
+    '<%= config.bin %> ios perf-stacks --app com.example.myapp --duration 10s',
+    '<%= config.bin %> ios perf-stacks --json',
+  ];
+
+  static flags = {
+    ...BaseCommand.baseFlags,
+    id: Flags.string({
+      description: 'iOS instance ID to target. Defaults to the last created iOS instance.',
+    }),
+    app: Flags.string({
+      description: 'Bundle ID of the running app. Defaults to the app launched last.',
+    }),
+    duration: Flags.string({
+      description: `How long to sample, as a duration like 5s (at most ${MAX_SECONDS}s).`,
+      default: '5s',
+    }),
+  };
+
+  async run(): Promise<void> {
+    const { flags } = await this.parse(IosPerfStacks);
+    this.setParsedFlags(flags);
+    let durationSeconds = 0;
+    try {
+      durationSeconds = parseDurationSeconds(flags.duration);
+    } catch {
+      // The parser's own examples (72h, 90m) are far past what one sample allows.
+    }
+    if (durationSeconds < 1 || durationSeconds > MAX_SECONDS) {
+      this.error(`--duration must be a duration like 5s or 10s, at most ${MAX_SECONDS}s.`);
+    }
+
+    // A replacement has no apps to sample, so a deleted instance is reported, not replaced.
+    await this.withAuth(
+      async () => {
+        const resolvedInstance = this.resolveIosInstance(flags.id);
+        const connection = await resolveIosConnection(this.client, resolvedInstance);
+        try {
+          const sample = await sampleIosStacks(connection, { bundleId: flags.app, durationSeconds });
+          if (flags.json) {
+            this.outputJson(sample);
+            return;
+          }
+          this.info(`Sampled ${sample.bundleId} (pid ${sample.pid}) for ${sample.durationSeconds}s\n`);
+          process.stdout.write(sample.report);
+        } catch (err) {
+          if (err instanceof Ios.AppProfilingUnavailableError) {
+            await this.explainRuntime404(
+              resolvedInstance,
+              'This instance runs a runtime from before stack samples. Create a new instance to profile its apps.',
+            );
+          }
+          throw err;
+        }
+      },
+      { createReplacement: false },
+    );
+  }
+}

@@ -1,7 +1,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { APIError } from '@limrun/api';
+import Limrun, { APIError } from '@limrun/api';
+import { Config } from '@oclif/core';
 import IosInstall from './ios/install';
 import AndroidInstall from './android/install';
 import {
@@ -50,7 +51,7 @@ function setup(
   });
   const get = jest.fn(() => ({ withResponse: live }));
   const assets = {
-    getOrUpload: jest.fn(async ({ name }: { name: string }) => ({
+    getOrUpload: jest.fn(async ({ name }: Limrun.AssetGetOrUploadParams) => ({
       name,
       id: 'asset_test',
       signedDownloadUrl: 'https://storage.example/app',
@@ -60,7 +61,6 @@ function setup(
   };
   const command = Object.assign(Object.create((platform === 'ios' ? IosInstall : AndroidInstall).prototype), {
     parse: async () => ({ args: { path_or_url: source }, flags }),
-    setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
     resolveIosInstance: () => target,
     resolveAndroidInstance: () => target,
@@ -78,7 +78,26 @@ function setup(
   return { command, device, disconnect, update, get, live, assets, events, target };
 }
 
+function captureStderr() {
+  let output = '';
+  jest.spyOn(console, 'error').mockImplementation((line) => {
+    output += line + '\n';
+  });
+  jest.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    output += chunk;
+    return true;
+  });
+  return () => output;
+}
+
+let config: Config;
+beforeAll(async () => {
+  config = await Config.load({ root: path.resolve(__dirname, '../..') });
+});
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
   test.each([true, false])('grants read before installing with daemon=%s', async (daemon) => {
@@ -125,7 +144,7 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
       const { command, assets, device, update } = setup(
         platform,
         file,
-        { 'asset-ttl': '24h' },
+        { 'asset-ttl': '24h', quiet: true },
         hasGrant ? ['asset:asset_test:read'] : [],
       );
       await command.run();
@@ -136,6 +155,70 @@ describe.each(['ios', 'android'] as const)('%s named installs', (platform) => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test.each([
+    { stdout: true, stderr: true, ci: '', flags: {}, visible: true },
+    { stdout: false, stderr: true, ci: '', flags: {}, visible: false },
+    { stdout: true, stderr: false, ci: '', flags: {}, visible: false },
+    { stdout: true, stderr: true, ci: 'true', flags: {}, visible: false },
+    { stdout: true, stderr: true, ci: '', flags: { json: true }, visible: false },
+    { stdout: true, stderr: true, ci: '', flags: { quiet: true }, visible: false },
+    { stdout: false, stderr: false, ci: 'true', flags: { progress: true }, visible: true },
+  ])('local install output with %j', async ({ stdout, stderr, ci, flags, visible }) => {
+    jest.replaceProperty(process, 'env', { ...process.env, CI: ci });
+    jest
+      .spyOn(process, 'stdout', 'get')
+      .mockReturnValue(Object.create(process.stdout, { isTTY: { value: stdout } }));
+    jest
+      .spyOn(process, 'stderr', 'get')
+      .mockReturnValue(Object.create(process.stderr, { isTTY: { value: stderr } }));
+    const { command, assets } = setup(platform, __filename, flags);
+    const output = captureStderr();
+    await command.run();
+    expect(output().includes('Installing')).toBe(visible);
+    const [[upload]] = assets.getOrUpload.mock.calls;
+    expect(Boolean(upload.onUploadProgress)).toBe(visible);
+  });
+
+  test('a rejected upload never reports completion or starts installation', async () => {
+    const { command, assets } = setup(platform, __filename, { progress: true });
+    assets.getOrUpload.mockImplementationOnce(async ({ onUploadProgress }) => {
+      onUploadProgress?.(256, 600);
+      onUploadProgress?.(600, 600);
+      throw new Error('upload rejected');
+    });
+    const stderr = captureStderr();
+    await expect(command.run()).rejects.toThrow('upload rejected');
+    expect(stderr()).toContain('42%');
+    expect(stderr()).toContain('Waiting for storage');
+    expect(stderr()).not.toMatch(/100%|Uploaded|Installing/);
+    expect(ensureDaemonSession).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])('keeps --json parseable with --progress and quiet=%s', async (quiet) => {
+    const args = [__filename, '--progress', '--json'];
+    if (quiet) args.push('--quiet');
+    const command = platform === 'ios' ? new IosInstall(args, config) : new AndroidInstall(args, config);
+    const { command: fixture, assets } = setup(platform);
+    Object.assign(command, {
+      withAuth: fixture.withAuth,
+      resolveIosInstance: fixture.resolveIosInstance,
+      resolveAndroidInstance: fixture.resolveAndroidInstance,
+    });
+    Object.defineProperty(command, 'client', { value: fixture.client });
+    jest.mocked(ensureDaemonSession).mockResolvedValue(false);
+    assets.getOrUpload.mockImplementationOnce(async ({ name, onUploadProgress }) => {
+      onUploadProgress?.(500, 500);
+      return { id: 'asset_test', name, signedDownloadUrl: 'https://storage.example/app' };
+    });
+    const stdout = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const stderr = captureStderr();
+    await command.run();
+    const result = JSON.parse(stdout.mock.calls.map(([line]) => line).join('\n'));
+    expect(result).toMatchObject(platform === 'ios' ? { bundleId: 'com.example.app' } : { ok: true });
+    if (quiet) expect(stderr()).toBe('');
+    else expect(stderr()).toMatch(/Preparing.*Waiting for storage.*100%.*Installing/s);
   });
 
   test.each([true, false])('URL installs preserve behavior with daemon=%s', async (daemon) => {

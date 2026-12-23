@@ -15,7 +15,7 @@ const bendWidth = 1.1;
 const glassZ = 0.14;
 
 // Nearby studio lights vary across a rail even with the parallel camera used for simulator input.
-function polishSilver(material: THREE.MeshStandardMaterial, environment?: THREE.Texture) {
+export function polishSilver(material: THREE.MeshStandardMaterial, environment?: THREE.Texture) {
   material.envMap = environment ?? null;
   material.envMapIntensity = 1;
   material.onBeforeCompile = (shader) => {

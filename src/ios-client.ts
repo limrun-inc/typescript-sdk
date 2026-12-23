@@ -14,8 +14,18 @@ import {
 } from './destination-tunnel-dialer';
 import { type SyncFolderResult, type FolderSyncOptions, syncFolder } from './folder-sync';
 import { createIgnoreFn } from './folder-sync-ignore';
+import { runXctestStream, type IosXctestEvent, type RunXctestRequest } from './internal/xctest-run';
+export type { IosXctestEvent, RunXctestRequest } from './internal/xctest-run';
 import { prepareAppBundlePath, watchAppArchive } from './app-archive';
 import { downloadFileToLocalPath } from './internal/download-file';
+import { followDaemonSnapshot } from './internal/daemon-snapshot';
+import {
+  isIosRequestRestoreTerminal,
+  IosSnapshotRequestUnavailableError,
+  IosSnapshotTimeoutError,
+  type IosSnapshotRequestStatus,
+  type IosSnapshotRestoreOptions,
+} from './ios-snapshot';
 import { sleep } from './internal/utils/sleep';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { pullQuery, pullTarget, pullToLocalPath, type PullResult } from './internal/file-transfer';
@@ -36,6 +46,7 @@ import {
 import { startXcrunShim as startClientXcrunShim } from './ios-shim';
 import { deriveTargetHttpPortUrlPrefix } from './target-http-port';
 import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
+import { profileApp, type InstanceAddress } from './internal/app-profiling';
 import { streamSessionEntries } from './internal/session-stream';
 import type { SessionLogLine, SessionEvent, PerformanceSample } from './resources/session-artifacts';
 import { LogStream } from './log-stream';
@@ -47,6 +58,7 @@ import {
   type SignalingTransport,
 } from './internal/signaling-transport';
 
+export { AppProfilingUnavailableError, type InstanceAddress } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
 export { LogStream, type LogStreamEvents } from './log-stream';
 
@@ -256,14 +268,16 @@ export type FocusedElement = {
 };
 
 /**
- * An iOS command the instance rejected. `message` is the server's error text; servers that predate
- * error codes leave `code` and `written` undefined.
+ * An iOS or macOS command the instance rejected. `message` is the server's error text; servers that
+ * predate error codes leave `code` and `written` undefined. macOS instances never set `written`.
  */
 export class CommandError extends Error {
   /**
    * The reason, stable to branch on: `no_focused_element`, `covered_by_keyboard`,
    * `element_not_found`, `ambiguous_selector`, `ambiguous_focus`, `no_usable_frame`, `busy`,
-   * `invalid_request`, `unavailable`, `input_failed` or `internal`. New codes may appear.
+   * `invalid_request`, `unavailable`, `input_failed`, `internal`, `action_failed` (the element
+   * lacks the action, such as an unknown custom action) or `timeout` (axWaitForElement).
+   * New codes may appear.
    */
   readonly code: string | undefined;
   /**
@@ -373,6 +387,31 @@ export type ElementResult = {
   elementLabel?: string;
 };
 
+/**
+ * The accessibility actions {@link InstanceClient.axAction} performs, with the names macOS uses.
+ * - `press`: activate the element without a touch.
+ * - `increment`, `decrement`: step a slider, stepper or other adjustable element.
+ * - `cancel`: the element's escape, which dismisses a sheet or modal or goes back.
+ * - `scrollToVisible`: scroll the element's scroll view until the element is on screen.
+ */
+export type AxStandardAction = 'press' | 'increment' | 'decrement' | 'cancel' | 'scrollToVisible';
+
+/** Which way {@link InstanceClient.axScrollPage} scrolls: `down` reveals what is below. */
+export type AxScrollDirection = 'up' | 'down' | 'left' | 'right';
+
+/** What an `ax*` action went to. */
+export type AxResult = {
+  /** The element acted on, without its children, as it was before the action. */
+  element?: ElementTreeNode;
+};
+
+export type AxWaitOptions = {
+  /** Wait until no element matches, instead of until one does. Defaults to false. */
+  gone?: boolean;
+  /** How long the simulator waits, in milliseconds, from 0 to 60000. Defaults to 10000. */
+  timeoutMs?: number;
+};
+
 export type InstalledApp = {
   bundleId: string;
   name: string;
@@ -381,13 +420,62 @@ export type InstalledApp = {
   pid?: number;
   /** App icon as a base64-encoded 64px PNG; absent when the runtime could not extract one. */
   icon?: string;
-  /** Install time as epoch milliseconds; absent when the runtime cannot tell (e.g. iOS system apps). */
+  /**
+   * When the current build was installed, as epoch milliseconds, from the simulator's own install record.
+   * Installing an update or restoring a snapshot resets it. Absent for system apps and when the simulator
+   * recorded no install.
+   */
   installedAt?: number;
 };
 
 export type LsofEntry = {
   kind: 'unix';
   path: string;
+};
+
+/** Which app {@link InstanceClient.sampleStacks} samples, and for how long. */
+export type SampleStacksOptions = {
+  /** Defaults to the app launched last, leaving out XCTest runners. */
+  bundleId?: string;
+  /** 1 to 30 seconds. Defaults to 5. */
+  durationSeconds?: number;
+};
+
+/** The call stacks of a running app over a few seconds. */
+export type StackSample = {
+  bundleId: string;
+  /** The process that was sampled. */
+  pid: number;
+  durationSeconds: number;
+  /** The report of the simulator's `sample` tool, as the tool printed it. */
+  report: string;
+};
+
+/** Which app {@link InstanceClient.memoryReport} inspects. */
+export type MemoryReportOptions = {
+  /** Defaults to the app launched last, leaving out XCTest runners. */
+  bundleId?: string;
+};
+
+/** The memory of a running app at one moment. */
+export type MemoryReport = {
+  bundleId: string;
+  /** The process that was inspected. */
+  pid: number;
+  /** The app's memory footprint when the report started. */
+  footprintBytes: number;
+  /** The highest footprint of this process since it started. */
+  peakFootprintBytes: number;
+  /** Leaked allocations found; absent when the tool's totals could not be read. */
+  leakCount?: number;
+  /** Bytes held by those allocations. */
+  leakedBytes?: number;
+  /** The report of the simulator's `leaks` tool, as the tool printed it. */
+  leaks: string;
+  /** The heap by class, from `heap -s`. */
+  heap: string;
+  /** The memory regions, from `vmmap --summary`. */
+  regions: string;
 };
 
 export type DuoDisplay = 'outer' | 'inner';
@@ -909,6 +997,9 @@ export type IosMicrophoneStatus = {
   filePath?: string;
 };
 
+/** A requested restore waits past the simulator's own bound on a download before giving up. */
+const SNAPSHOT_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
+
 /**
  * A client for interacting with a Limrun iOS instance
  */
@@ -996,6 +1087,60 @@ export type InstanceClient = {
    * @returns Information about the modified element
    */
   setElementValue: (text: string, selector?: AccessibilitySelector) => Promise<ElementResult>;
+
+  // The ax* methods match the macOS client's of the same names. A selector must match exactly one
+  // element; a failure rejects with a CommandError whose code is, among others, `element_not_found`,
+  // `ambiguous_selector`, `action_failed` or, for axWaitForElement, `timeout`.
+
+  /**
+   * Perform an accessibility action on an element, without a touch. `axPress` and its siblings
+   * each perform one of these.
+   * @param selector The selector to find the element
+   * @param action Such as `press` or `cancel`
+   * @returns The element acted on
+   */
+  axAction: (selector: AccessibilitySelector, action: AxStandardAction) => Promise<AxResult>;
+
+  /** Activate an element without a touch, like VoiceOver's double tap. */
+  axPress: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Step a slider, stepper or other adjustable element up, reporting the element. */
+  axIncrement: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Step a slider, stepper or other adjustable element down, reporting the element. */
+  axDecrement: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Perform an element's escape: dismiss the sheet or modal it is in, or go back. */
+  axCancel: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /** Scroll an element's scroll view until the element is on screen. */
+  axScrollToVisible: (selector: AccessibilitySelector) => Promise<AxResult>;
+
+  /**
+   * Perform one of an element's custom actions, such as a list row's swipe action `Delete` or
+   * `Archive`. An unknown name fails with `action_failed`.
+   * @param selector The selector to find the element
+   * @param name The action's name as the element's `custom_actions` lists it
+   */
+  axCustom: (selector: AccessibilitySelector, name: string) => Promise<AxResult>;
+
+  /**
+   * Scroll the scroll view an element is in by one page. iOS only.
+   * @param selector The selector to find the element, the scroll view or one inside it
+   * @param direction `down` reveals what is below
+   */
+  axScrollPage: (selector: AccessibilitySelector, direction: AxScrollDirection) => Promise<AxResult>;
+
+  /**
+   * Wait until an element matches the selector, or with `gone` until none does. The simulator fails
+   * with code `timeout` when `timeoutMs` passes first. Unlike the other element methods, more than
+   * one element may match.
+   * @returns The first element that matched, without its children, or null with `gone`
+   */
+  axWaitForElement: (
+    selector: AccessibilitySelector,
+    options?: AxWaitOptions,
+  ) => Promise<ElementTreeNode | null>;
 
   /**
    * Type text into the focused field as real key events, so the app's text
@@ -1341,6 +1486,29 @@ export type InstanceClient = {
   streamPerformance: (handlers: PerformanceStreamHandlers) => () => void;
 
   /**
+   * Sample the call stacks of a running app to see where it spends time. The
+   * app keeps running. Only apps you installed can be sampled. A simulator
+   * runs on a Mac, so the report shows which code is busy, not how long the
+   * same work takes on a device.
+   *
+   * @throws {AppProfilingUnavailableError} If the instance's runtime predates this.
+   * @throws An error carrying the HTTP `status` when the instance refuses: 422 if the app is
+   * not running, 409 while another sample or report is in progress.
+   */
+  sampleStacks: (options?: SampleStacksOptions) => Promise<StackSample>;
+
+  /**
+   * Report the memory of a running app: its footprint, leaked allocations, its
+   * heap by class and its memory regions. The app keeps running. Only apps
+   * you installed can be inspected.
+   *
+   * @throws {AppProfilingUnavailableError} If the instance's runtime predates this.
+   * @throws An error carrying the HTTP `status` when the instance refuses: 422 if the app is
+   * not running, 409 while another sample or report is in progress.
+   */
+  memoryReport: (options?: MemoryReportOptions) => Promise<MemoryReport>;
+
+  /**
    * Play an audio file as the simulator's microphone input. Stage the file on
    * the instance first with `pushFile` (no bundle ID); `path` is the same
    * name used there. Loops until stopped by default; pass `once: true` to
@@ -1378,6 +1546,36 @@ export type InstanceClient = {
       onSyncComplete?: FolderSyncOptions['onSyncComplete'];
     },
   ) => Promise<SyncFolderResult>;
+
+  /**
+   * Sync the output of `xcodebuild build-for-testing` (the products folder that holds the
+   * `.xctestrun`, the test bundles and their host apps) to the simulator without installing
+   * anything, so runXctest can run it. Later syncs of the same folder send only what changed.
+   * @param localProductsPath The local products folder, such as `Build/Products`
+   * @param opts.rootName Name of the folder on the simulator. Defaults to a name derived from the
+   * local path, so the same folder always syncs to the same place.
+   * @param opts.basisCacheDir Directory for the client-side folder-sync cache.
+   * @returns The root to pass to runXctest and the bytes sent.
+   */
+  syncTestProducts: (
+    localProductsPath: string,
+    opts?: { rootName?: string; basisCacheDir?: string },
+  ) => Promise<{ root: string; bytesSent: number }>;
+
+  /**
+   * Run the tests of a products tree that syncTestProducts synced, on this simulator. Yields each
+   * finished case, then the summary. When the iteration ends without a summary, the run died
+   * partway. Breaking out of the loop or aborting `opts.signal` cancels the run.
+   *
+   * @example
+   * ```typescript
+   * const { root } = await client.syncTestProducts('./Build/Products');
+   * for await (const event of client.runXctest({ root, onlyTesting: ['AppTests'] })) {
+   *   if (event.type === 'case') console.log(event.testClass, event.method, event.passed);
+   * }
+   * ```
+   */
+  runXctest: (request: RunXctestRequest, opts?: { signal?: AbortSignal }) => AsyncGenerator<IosXctestEvent>;
 
   /**
    * Register a StoreKit local-test configuration for an app on the
@@ -1740,6 +1938,16 @@ export type InstanceClient = {
   deviceInfo: DeviceInfo;
   /** Fetch current device info without reading the accessibility tree; refreshes deviceInfo. */
   getDeviceInfo: () => Promise<DeviceInfo>;
+
+  /**
+   * Give the simulator its snapshot key and encryption key, restore, and resolve with the
+   * restore's final state. Create the instance without `spec.snapshot` and call this before
+   * changing anything on the simulator. Asking again with the same key answers with the restore
+   * that already ran; another key is refused with HTTP 409. A restore that failed for its
+   * encryption key may be retried with another one. The status is read from the simulator itself,
+   * because these keys never reach the instance's spec.
+   */
+  restoreSnapshot: (options: IosSnapshotRestoreOptions) => Promise<IosSnapshotRequestStatus>;
 };
 
 /**
@@ -2200,6 +2408,41 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
     onReplayed: options.onReplayed,
     onError: options.onError,
   });
+}
+
+/**
+ * Samples a running app's call stacks with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.sampleStacks}.
+ */
+export async function sampleStacks(options: SampleStacksOptions & InstanceAddress): Promise<StackSample> {
+  const durationSeconds = options.durationSeconds ?? 5;
+  if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 30) {
+    throw new Error('durationSeconds must be an integer between 1 and 30');
+  }
+  return profileApp(
+    options,
+    'sampleStacks',
+    '/performance/stacks',
+    { bundleId: options.bundleId, durationSeconds },
+    durationSeconds + 30,
+    (response) => response.json() as Promise<StackSample>,
+  );
+}
+
+/**
+ * Reports a running app's memory with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.memoryReport}.
+ */
+export async function memoryReport(options: MemoryReportOptions & InstanceAddress): Promise<MemoryReport> {
+  // The instance runs three tools, each with a minute to finish.
+  return profileApp(
+    options,
+    'memoryReport',
+    '/performance/memory',
+    { bundleId: options.bundleId },
+    180,
+    (response) => response.json() as Promise<MemoryReport>,
+  );
 }
 
 /**
@@ -2680,6 +2923,34 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         selector: target,
         focused: target ? undefined : true,
       });
+    };
+
+    // Every ax* method goes over the one axPerform message.
+    const sendAxPerform = <T>(
+      action: string,
+      params: Record<string, unknown>,
+      transform: (message: ServerResponse) => T,
+      timeoutMs = 30_000,
+    ): Promise<T> => sendRequest<T>('axPerform', { action, ...params }, transform, timeoutMs);
+    const sendAxAction = (action: string, params: Record<string, unknown>): Promise<AxResult> =>
+      sendAxPerform(action, params, (msg): AxResult => {
+        const element = (msg as Record<string, unknown>)['element'] as ElementTreeNode | null | undefined;
+        return element ? { element } : {};
+      });
+    const axAction = (selector: AccessibilitySelector, action: AxStandardAction) =>
+      sendAxAction(action, { selector });
+    const axWaitForElement = (
+      selector: AccessibilitySelector,
+      options?: AxWaitOptions,
+    ): Promise<ElementTreeNode | null> => {
+      const timeoutMs = options?.timeoutMs ?? 10_000;
+      return sendAxPerform(
+        'waitForElement',
+        { selector, ...(options?.gone && { gone: true }), timeoutMs },
+        (msg) => ((msg as Record<string, unknown>)['element'] as ElementTreeNode | null | undefined) ?? null,
+        // The simulator waits before it answers, so the request waits for it too.
+        30_000 + timeoutMs,
+      );
     };
 
     const typeText = (text: string, pressEnter?: boolean, options?: TypeTextOptions): Promise<void> => {
@@ -3228,6 +3499,33 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
     };
 
+    const syncTestProducts: InstanceClient['syncTestProducts'] = async (localProductsPath, opts) => {
+      const resolvedPath = path.resolve(localProductsPath);
+      const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+      if (!stat?.isDirectory()) {
+        throw new Error(`Test products must be a folder: ${resolvedPath}`);
+      }
+      const hash = crypto.createHash('sha1').update(resolvedPath).digest('hex').slice(0, 12);
+      const root = opts?.rootName ?? `xctest-${hash}`;
+      const result = await syncFolder(resolvedPath, {
+        apiUrl: options.apiUrl,
+        token: options.token,
+        udid: `xctest-${hash}`,
+        rootName: root,
+        // Test bundles and their host apps, not one app: the run installs what the manifest names.
+        install: false,
+        launchMode: 'None',
+        watch: false,
+        ignoreFn: () => false,
+        basisCacheDir: opts?.basisCacheDir ?? path.join(os.tmpdir(), `limsync-cache-xctest-${hash}`),
+        log: (level, msg) => logger[level](msg),
+      });
+      return { root, bytesSent: result.bytesSent ?? 0 };
+    };
+
+    const runXctest: InstanceClient['runXctest'] = (request, opts) =>
+      runXctestStream(options.apiUrl, options.token, request, opts?.signal);
+
     const lsof = (): Promise<LsofEntry[]> => {
       return sendRequest<LsofEntry[]>('listOpenFiles', { kind: 'unix' });
     };
@@ -3253,6 +3551,34 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
     const fetchDeviceInfo = (): Promise<DeviceInfo> => {
       return sendRequest<DeviceInfo>('deviceInfo');
+    };
+
+    const restoreSnapshot = async ({
+      onUpdate,
+      timeoutMs = SNAPSHOT_RESTORE_TIMEOUT_MS,
+      key,
+      encryptionKey,
+    }: IosSnapshotRestoreOptions): Promise<IosSnapshotRequestStatus> => {
+      let reported = '';
+      return followDaemonSnapshot<IosSnapshotRequestStatus>({
+        apiUrl: options.apiUrl,
+        token: options.token,
+        request: {
+          ...(key !== undefined && { key }),
+          ...(encryptionKey !== undefined && { encryptionKey }),
+        },
+        timeoutMs,
+        onStatus: (status) => {
+          const seen = `${status.restore.phase}/${status.restore.reason ?? ''}`;
+          if (seen !== reported) {
+            reported = seen;
+            onUpdate?.(status);
+          }
+          return isIosRequestRestoreTerminal(status.restore.phase);
+        },
+        unavailableError: () => new IosSnapshotRequestUnavailableError(),
+        timeoutError: (last) => new IosSnapshotTimeoutError(timeoutMs, last),
+      });
     };
 
     const getDeviceInfo = async (): Promise<DeviceInfo> => {
@@ -3769,6 +4095,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       incrementElement,
       decrementElement,
       setElementValue,
+      axAction,
+      axPress: (selector) => axAction(selector, 'press'),
+      axIncrement: (selector) => axAction(selector, 'increment'),
+      axDecrement: (selector) => axAction(selector, 'decrement'),
+      axCancel: (selector) => axAction(selector, 'cancel'),
+      axScrollToVisible: (selector) => axAction(selector, 'scrollToVisible'),
+      axCustom: (selector, name) => sendAxAction('custom', { selector, name }),
+      axScrollPage: (selector, direction) => sendAxAction('scrollPage', { selector, direction }),
+      axWaitForElement,
       typeText,
       pressKey,
       toggleKeyboard,
@@ -3812,11 +4147,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       startPerformanceCapture,
       stopPerformanceCapture,
       streamPerformance: streamClientPerformance,
+      sampleStacks: (opts?: SampleStacksOptions) =>
+        sampleStacks({ ...opts, apiUrl: options.apiUrl, token: options.token }),
+      memoryReport: (opts?: MemoryReportOptions) =>
+        memoryReport({ ...opts, apiUrl: options.apiUrl, token: options.token }),
       playOnMicrophone,
       stopMicrophonePlayback,
       microphoneStatus,
       keepAlive,
       syncApp,
+      syncTestProducts,
+      runXctest,
       setStoreKitConfig,
       addCaCertificate,
       setBlockedDomains,
@@ -3849,6 +4190,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       lsof,
       deviceInfo: cachedDeviceInfo,
       getDeviceInfo,
+      restoreSnapshot,
     };
   }
 }
