@@ -41,6 +41,9 @@ export default class AndroidGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
+        if (instance.status.terminationReason === 'ProxyFailed') {
+          this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+        }
         if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
         if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
           this.output(managedProxyLine((instance.spec as { proxyCountry?: string }).proxyCountry));

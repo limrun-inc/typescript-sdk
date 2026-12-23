@@ -49,6 +49,9 @@ export default class MacosGet extends BaseCommand {
           ],
         ],
       );
+      if (instance.status.terminationReason === 'ProxyFailed') {
+        this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+      }
       if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
       if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
         const country = (instance.spec as { proxyCountry?: string }).proxyCountry;
