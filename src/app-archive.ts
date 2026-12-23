@@ -151,7 +151,9 @@ function isWithin(root: string, candidate: string): boolean {
 
 async function extractEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, target: string): Promise<void> {
   if (isDirectoryEntry(entry)) {
-    await fs.promises.mkdir(target, { recursive: true, mode: entryPerm(entry, 0o755) });
+    // The owner keeps access whatever the archive says: the entries below
+    // still have to be written, checked and synced.
+    await fs.promises.mkdir(target, { recursive: true, mode: entryPerm(entry, 0o755) | 0o700 });
     return;
   }
 

@@ -182,8 +182,16 @@ describe('app archive preparation', () => {
     fs.symlinkSync('A', path.join(framework, 'Versions', 'Current'));
     fs.symlinkSync('Versions/Current/Lib', path.join(framework, 'Lib'));
     fs.symlinkSync('missing', path.join(framework, 'Dangling'));
+    const locked = path.join(work, 'Payload', 'Linked.app', 'Locked');
+    fs.mkdirSync(locked);
+    fs.writeFileSync(path.join(locked, 'data'), 'locked');
+    fs.symlinkSync('Locked/data', path.join(work, 'Payload', 'Linked.app', 'IntoLocked'));
     const zipPath = path.join(work, 'linked.ipa');
     execFileSync('zip', ['-qry', zipPath, 'Payload'], { cwd: work });
+    // Store the directory entry again with a mode that keeps its owner out.
+    fs.chmodSync(locked, 0o600);
+    execFileSync('zip', ['-qy', zipPath, 'Payload/Linked.app/Locked/'], { cwd: work });
+    fs.chmodSync(locked, 0o700);
 
     const { appPath } = await extractAppArchiveToStablePath(zipPath);
 
@@ -191,6 +199,7 @@ describe('app archive preparation', () => {
     expect(fs.readlinkSync(path.join(extracted, 'Lib'))).toBe('Versions/Current/Lib');
     expect(fs.readFileSync(path.join(extracted, 'Lib'), 'utf8')).toBe('binary');
     expect(fs.readlinkSync(path.join(extracted, 'Dangling'))).toBe('missing');
+    expect(fs.readFileSync(path.join(appPath, 'IntoLocked'), 'utf8')).toBe('locked');
   });
 
   test('archive watcher can be closed', () => {
