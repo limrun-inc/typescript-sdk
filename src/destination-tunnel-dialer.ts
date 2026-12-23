@@ -493,13 +493,15 @@ export async function startDestinationTcpTunnel(
     ): Promise<TcpConnectResult> => {
       let firstError: unknown;
       for (const [index, host] of hosts.entries()) {
+        const untried = hosts.length - index;
         try {
           return await nodeProxyTransport.connectTcp({
             host,
             port: message.port,
             proxyLookupHost: message.host,
             proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
-            timeoutMs: (deadline - Date.now()) / (hosts.length - index),
+            // The open's own timer bounds the last address and reports its timeout.
+            timeoutMs: untried > 1 ? (deadline - Date.now()) / untried : connectTimeoutMs,
             signal,
           });
         } catch (error) {
