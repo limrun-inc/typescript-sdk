@@ -30,6 +30,9 @@ import type { Fetch } from './internal/builtin-types';
 export const sseStreamPolicy = {
   healthyConnectionMs: 15_000,
   giveUpAfterMs: 300_000,
+  // Spaces out ExecOptions.instanceEnded lookups, so an outage that fails
+  // many streams at once does not turn each reconnect into an API request.
+  instanceLookupEveryMs: 10_000,
 };
 
 /** The event stream kept failing past the give-up window; remote state unknown. */
@@ -616,6 +619,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     let cleanResponseThisCycle = false;
     let lastStreamError: Error | undefined;
     let askingInstance = false;
+    let askedInstanceAt = 0;
     let cleanConnectionOpen = false;
     const cleanup = () => {
       eventSource?.close();
@@ -641,7 +645,9 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     // again: such a stream may still deliver the real exit code.
     const askInstance = () => {
       if (!options.instanceEnded || askingInstance) return;
+      if (Date.now() - askedInstanceAt < sseStreamPolicy.instanceLookupEveryMs) return;
       askingInstance = true;
+      askedInstanceAt = Date.now();
       const deadSinceAtStart = streamDeadSince;
       options
         .instanceEnded()

@@ -6,7 +6,6 @@ import path from 'path';
 import crypto from 'crypto';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
 import { nodeProxyTransport } from '../internal/proxy-transport';
-import { NotFoundError } from '../core/error';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 
@@ -110,20 +109,16 @@ type InstanceStatus = { state: string; terminationReason?: string; errorMessage?
 /**
  * Builds the ExecOptions.instanceEnded answer for one instance from its API
  * record, so a build cut short says the instance ran out of memory or timed
- * out instead of only that its stream died.
+ * out instead of only that its stream died. Only a record that says the
+ * instance ended counts: the API also answers 404 for a running instance the
+ * caller's key cannot see.
  */
 export function instanceEndedProbe(
   id: string,
   get: (id: string) => Promise<{ status: InstanceStatus }>,
 ): NonNullable<ExecOptions['instanceEnded']> {
   return async () => {
-    let status: InstanceStatus;
-    try {
-      status = (await get(id)).status;
-    } catch (err) {
-      if (err instanceof NotFoundError) return `instance ${id} no longer exists`;
-      throw err;
-    }
+    const { status } = await get(id);
     if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
     const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
     return `instance ${id} was terminated while the command was running${why ? ` (${why})` : ''}`;
