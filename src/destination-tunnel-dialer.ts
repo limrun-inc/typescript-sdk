@@ -483,7 +483,7 @@ export async function startDestinationTcpTunnel(
     };
 
     // A service may listen on only some of its name's addresses, as a dev server on 127.0.0.1
-    // does for a name that also resolves to ::1. So each address gets a try, in the resolver's order.
+    // does for a name that also resolves to ::1. So an address that fails hands over to the next.
     const connectToFirst = async (
       hosts: readonly string[],
       message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
@@ -599,7 +599,9 @@ export async function startDestinationTcpTunnel(
         }
         if (connections.get(message.connId) !== connection || closed) return;
 
+        const connectStartedAt = Date.now();
         const tcp = await connectToFirst(hosts, message, abortController.signal);
+        const connectMs = Date.now() - connectStartedAt;
         if (connections.get(message.connId) !== connection || closed) {
           tcp.socket.destroy();
           return;
@@ -656,7 +658,7 @@ export async function startDestinationTcpTunnel(
             type: message.transport.type,
             ...(tcp.remoteAddress === undefined ? {} : { remoteAddress: tcp.remoteAddress }),
             ...(connection.dnsMs === undefined ? {} : { dnsMs: connection.dnsMs }),
-            connectMs: tcp.connectMs,
+            connectMs,
             ...(tlsMs === undefined ? {} : { tlsMs }),
             ...(socket instanceof tls.TLSSocket && socket.alpnProtocol ?
               { alpnProtocol: socket.alpnProtocol }

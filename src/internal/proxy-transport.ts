@@ -32,7 +32,6 @@ export interface TcpConnectOptions {
 
 export interface TcpConnectResult {
   socket: net.Socket;
-  connectMs: number;
   /** Address of the destination, never the address of an HTTP proxy. */
   remoteAddress?: string;
 }
@@ -131,7 +130,6 @@ class NodeProxyTransport {
 export const nodeProxyTransport = new NodeProxyTransport();
 
 function connectDirect(options: TcpConnectOptions): Promise<TcpConnectResult> {
-  const startedAt = Date.now();
   return new Promise((resolve, reject) => {
     let settled = false;
     const socket = net.createConnection({
@@ -165,7 +163,6 @@ function connectDirect(options: TcpConnectOptions): Promise<TcpConnectResult> {
       cleanup();
       resolve({
         socket,
-        connectMs: Date.now() - startedAt,
         ...(socket.remoteAddress === undefined ? {} : { remoteAddress: socket.remoteAddress }),
       });
     };
@@ -181,7 +178,6 @@ function connectDirect(options: TcpConnectOptions): Promise<TcpConnectResult> {
 }
 
 function connectThroughProxy(proxyUrlString: string, options: TcpConnectOptions): Promise<TcpConnectResult> {
-  const startedAt = Date.now();
   return new Promise((resolve, reject) => {
     let settled = false;
     let response = Buffer.alloc(0);
@@ -300,7 +296,6 @@ function connectThroughProxy(proxyUrlString: string, options: TcpConnectOptions)
       if (remainder.length > 0) socket.unshift(remainder);
       resolve({
         socket,
-        connectMs: Date.now() - startedAt,
         remoteAddress: options.host,
       });
     };
