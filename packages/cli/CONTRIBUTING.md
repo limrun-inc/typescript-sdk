@@ -55,6 +55,11 @@ Note: any `yarn install` inside `packages/cli` restores the published copy of `@
 Re-run `limx-from` to re-link the local build. `limx --where` always tells you the current
 state. (`limx --version` and `--help` still self-identify as `lim`; that's expected.)
 
+## Debug a session
+
+`lim session start` runs a background process per instance. Its socket and files are in
+`~/.lim/sessions/<hashed-instance-id>/`.
+
 ## Point the CLI at another environment
 
 Set `LIM_API_ENDPOINT` and `LIM_CONSOLE_ENDPOINT`, or the same settings in `~/.lim/config.yaml`:

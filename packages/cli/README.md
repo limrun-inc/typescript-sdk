@@ -127,7 +127,7 @@ chmod +x lim
 ./lim --version
 ```
 
-On Windows, run `dotslash lim --version`. If you don't use DotSlash, download the archive for your platform from the same release. For `lim bazel`, install from npm instead.
+On Windows, run `dotslash lim --version`. If you don't use DotSlash, download the archive for your platform from the same release and run `lim/bin/lim` (`lim\bin\lim.cmd` on Windows). For `lim bazel`, install from npm instead.
 
 ## Moving from `@limrun/cli`
 
@@ -140,7 +140,7 @@ npm install -g lim
 
 ## Telemetry
 
-The CLI reports which kinds of actions people use, such as logging in or starting a build. Before you log in, reports carry a random installation ID. Logging in links that ID to your account, and later reports carry your user ID. They never include command arguments, file or repository paths, hostnames, email addresses, keys or raw error messages. Set `LIM_DISABLE_TELEMETRY=1` to turn it off.
+The CLI reports which kinds of actions people use, such as logging in or starting a build. Before you log in, reports carry a random installation ID, stored in `~/.lim/telemetry.json`. Logging in links that ID to your account, and later reports carry your user ID. They never include command arguments, file or repository paths, hostnames, email addresses, keys or raw error messages. Set `LIM_DISABLE_TELEMETRY=1` to turn it off.
 
 ## Help
 
