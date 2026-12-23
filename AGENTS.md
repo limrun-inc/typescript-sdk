@@ -30,4 +30,3 @@ calls it uses do.
 
 `packages/cli/README.md` is the page people see on npm. It covers installing, a first run and where to read
 more. Document new commands and flags in their `--help` text and on docs.limrun.com, not in the README.
-Windows has no docs pages yet, so its commands are in `packages/cli/WINDOWS.md`.
