@@ -944,6 +944,7 @@ lim proxy create everything --url https://gate.example.com:7000 \
 # Start an instance that uses one.
 lim android create --proxy residential
 lim ios create --proxy residential
+lim windows create --proxy residential
 lim macos create --proxy everything
 
 lim proxy list
@@ -989,7 +990,7 @@ What `--all-traffic` covers:
 - On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
   the system proxy request.
 - In a Chrome instance it carries every connection the browser opens. The browser never uses
-  QUIC, and WebRTC sends no UDP that would bypass the proxy. The rest of this list is about a Mac and an Android device.
+  QUIC, and WebRTC sends no UDP that would bypass the proxy. The rest of this list is about a Mac, a Windows guest and an Android device.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
@@ -998,7 +999,7 @@ What `--all-traffic` covers:
 
 #### The managed proxy
 
-Without a provider of your own, a Mac, an iOS simulator, an Android device or a Chrome instance can use a residential
+Without a provider of your own, a Mac, an iOS simulator, an Android device, a Windows guest or a Chrome instance can use a residential
 proxy that Limrun runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
 organization; elsewhere the create is refused with the reason.
 
@@ -1006,11 +1007,13 @@ organization; elsewhere the create is refused with the reason.
 lim macos create --proxy managed
 lim ios create --proxy managed
 lim android create --proxy managed
+lim windows create --proxy managed
 lim chrome create --proxy managed
 lim ios create --proxy managed --proxy-country DE
 ```
 
-- On a Mac and an Android device, every TCP connection to a public IPv4 address goes through it. UDP other than DNS is dropped or refused, DNS lookups still leave from Limrun,
+- On a Mac, a Windows guest and an Android device, every TCP connection to a public IPv4 address
+  goes through it. UDP other than DNS is dropped or refused, DNS lookups still leave from Limrun,
   and there is no IPv6.
 - On an iOS simulator, the system HTTP and HTTPS proxy points at it before the instance turns
   ready, so Safari and apps that follow the system proxy leave through it. Traffic that ignores
