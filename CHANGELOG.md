@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.105.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.0...v0.105.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** reject a failed first connect with its error ([#1030](https://github.com/limrun-inc/typescript-sdk/issues/1030)) ([44f5c5f](https://github.com/limrun-inc/typescript-sdk/commit/44f5c5fc0f573610fa3ad701364baa2bdb439caa))
+* **cli:** report how a deleted instance's save ended ([#1029](https://github.com/limrun-inc/typescript-sdk/issues/1029)) ([b649624](https://github.com/limrun-inc/typescript-sdk/commit/b649624134a27647f517d26b860bf3f54dfae9e0))
+* **cli:** state Chrome's one recording and which instances take an all-traffic proxy ([#1028](https://github.com/limrun-inc/typescript-sdk/issues/1028)) ([a296452](https://github.com/limrun-inc/typescript-sdk/commit/a2964527a07a9916718d2f9203b7cad6c15655d1))
+* **tunnel:** let the open's timer report the last address's timeout ([d078261](https://github.com/limrun-inc/typescript-sdk/commit/d0782612493792ad59288d240a3cfe947788f63d))
+* **tunnel:** share the connect time between a name's addresses ([2d122f5](https://github.com/limrun-inc/typescript-sdk/commit/2d122f58886567ee95ea35f0c43e5fc80f636a0e))
+* **tunnel:** time the connect over every address tried ([52a35ed](https://github.com/limrun-inc/typescript-sdk/commit/52a35edea96979fd13a4c70e3e74b4ca65b0afa8))
+* **tunnel:** try every address a tunnel name resolves to ([48a01f8](https://github.com/limrun-inc/typescript-sdk/commit/48a01f82e3aa82f62430a1e94980200539a8d695))
+
+
+### Chores
+
+* **cli:** release 0.87.0 with SDK 0.105.0 ([#1026](https://github.com/limrun-inc/typescript-sdk/issues/1026)) ([b2a34f6](https://github.com/limrun-inc/typescript-sdk/commit/b2a34f6c65ba1848690bdad94e296e2c326b948b))
+
 ## [0.105.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.104.0...v0.105.0) (2026-12-22)
 
 
