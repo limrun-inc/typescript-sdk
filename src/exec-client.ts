@@ -616,6 +616,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     let cleanResponseThisCycle = false;
     let lastStreamError: Error | undefined;
     let askingInstance = false;
+    let cleanResponses = 0;
     const cleanup = () => {
       eventSource?.close();
       signal?.removeEventListener('abort', onAbort);
@@ -635,17 +636,19 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     const onAbort = () => fail(options.abortError());
     // A failing stream cannot tell a network outage from an instance that
     // ended, so the instance's own record decides. A failed lookup says
-    // nothing and leaves the give-up clock in charge. So does an answer that
-    // arrives after the stream recovered: a live stream may still deliver
-    // the real exit code.
+    // nothing and leaves the give-up clock in charge. So does an answer to
+    // a lookup that began before the stream last answered cleanly: a stream
+    // that came back may still deliver the real exit code.
     const askInstance = () => {
       if (!options.instanceEnded || askingInstance) return;
       askingInstance = true;
+      const cleanResponsesAtStart = cleanResponses;
       options
         .instanceEnded()
         .then(
           (why) => {
-            if (why !== undefined && streamDeadSince > 0) fail(new ExecInstanceEndedError(why));
+            if (why !== undefined && cleanResponses === cleanResponsesAtStart)
+              fail(new ExecInstanceEndedError(why));
           },
           () => {},
         )
@@ -674,6 +677,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         lastStreamError = new Error(`server answered HTTP ${response.status}`);
       }
       cleanResponseThisCycle = response.ok;
+      if (response.ok) cleanResponses++;
       return response;
     };
 
