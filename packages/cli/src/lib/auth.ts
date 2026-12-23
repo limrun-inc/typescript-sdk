@@ -56,7 +56,6 @@ interface CollectedToken {
 type LoginRuntimeOptions = Omit<LoginOptions, 'apiEndpoint' | 'consoleEndpoint' | 'version'>;
 
 class RetryableLoginError extends Error {}
-class LoginTimeoutError extends Error {}
 
 export function isLoginRequiredError(err: unknown): boolean {
   if (err instanceof AuthenticationError) {
@@ -110,7 +109,6 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       consoleEndpoint,
       hostname,
       version,
-      deadline,
       anonymousId,
     );
     log(`\nConfirm this phrase in your browser: ${session.phrase}`);
@@ -129,31 +127,30 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     );
 
     const pollIntervalMs = Math.max(1, session.pollIntervalSeconds ?? 2) * 1000;
-    for (;;) {
-      if (Date.now() >= deadline) {
-        throw loginTimeoutError();
-      }
-
-      let token: CollectedToken | null;
+    let lastError: RetryableLoginError | undefined;
+    while (Date.now() < deadline) {
       try {
-        token = await pollForToken(fetcher, apiEndpoint, session, deadline);
+        const token = await pollForToken(fetcher, apiEndpoint, session);
+        if (token) {
+          // The backend linked the installation ID on approval, so it is recorded even if the key
+          // cannot be saved.
+          telemetryUserWriter(token.userTid);
+          configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
+          return;
+        }
+        lastError = undefined;
       } catch (err) {
-        if (!(err instanceof RetryableLoginError) || Date.now() >= deadline) {
+        if (!(err instanceof RetryableLoginError)) {
           throw err;
         }
-        await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())));
-        continue;
+        lastError = err;
       }
-      if (token) {
-        // The backend linked the installation ID on approval, so it is recorded even if the key
-        // cannot be saved.
-        telemetryUserWriter(token.userTid);
-        configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
-        return;
-      }
-
-      await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())));
+      await sleep(pollIntervalMs);
     }
+    throw (
+      lastError ??
+      new Error('Login timed out waiting for browser authorization. Run `lim login` again to retry.')
+    );
   } catch (err) {
     await emitTelemetry(telemetry, 'cli_auth_failed', {
       auth_method: 'browser',
@@ -189,16 +186,25 @@ async function createSession(
   consoleEndpoint: string,
   hostname: string,
   version: string,
-  deadline: number,
   anonymousId?: string,
 ): Promise<CreateSessionResponse> {
-  const response = await fetchWithDeadline(fetcher, new URL('/authn/cli/sessions', apiEndpoint), deadline, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ hostname, cliVersion: version, ...(anonymousId ? { anonymousId } : {}) }),
-  });
+  let response: Response;
+  try {
+    response = await fetcher(new URL('/authn/cli/sessions', apiEndpoint), {
+      method: 'POST',
+      signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS),
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ hostname, cliVersion: version, ...(anonymousId ? { anonymousId } : {}) }),
+    });
+  } catch (err) {
+    throw new Error(
+      `Could not reach ${apiEndpoint} to start the login: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
   if (!response.ok) {
     throw new Error(`Failed to start CLI login session: ${await responseMessage(response)}`);
   }
@@ -218,17 +224,13 @@ async function pollForToken(
   fetcher: typeof fetch,
   apiEndpoint: string,
   session: CreateSessionResponse,
-  deadline: number,
 ): Promise<CollectedToken | null> {
   const url = new URL(`/authn/cli/sessions/${encodeURIComponent(session.sessionId)}/token`, apiEndpoint);
   url.searchParams.set('secret', session.secret);
   let response: Response;
   try {
-    response = await fetchWithDeadline(fetcher, url, deadline);
+    response = await fetcher(url, { signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS) });
   } catch (err) {
-    if (err instanceof LoginTimeoutError && Date.now() >= deadline) {
-      throw err;
-    }
     throw new RetryableLoginError(
       `Failed while waiting for CLI login approval: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -237,7 +239,7 @@ async function pollForToken(
     return null;
   }
   if (response.status === 410) {
-    throw new Error('CLI login session expired. Run `lim login` again to retry.');
+    throw new Error('This login link expired or was already used. Run `lim login` again to retry.');
   }
   if (!response.ok) {
     const message = `Failed while waiting for CLI login approval: ${await responseMessage(response)}`;
@@ -255,36 +257,6 @@ async function pollForToken(
     ...(body.organizationId ? { organizationId: body.organizationId } : {}),
     ...(body.userTid ? { userTid: body.userTid } : {}),
   };
-}
-
-async function fetchWithDeadline(
-  fetcher: typeof fetch,
-  input: URL,
-  deadline: number,
-  init: RequestInit = {},
-): Promise<Response> {
-  const remaining = Math.min(deadline - Date.now(), LOGIN_REQUEST_TIMEOUT_MS);
-  if (remaining <= 0) {
-    throw loginTimeoutError();
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), remaining);
-  try {
-    return await fetcher(input, { ...init, signal: controller.signal });
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw loginTimeoutError();
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function loginTimeoutError(): LoginTimeoutError {
-  return new LoginTimeoutError(
-    'Login timed out waiting for browser authorization. Run `lim login` again to retry.',
-  );
 }
 
 export async function responseMessage(response: Response): Promise<string> {

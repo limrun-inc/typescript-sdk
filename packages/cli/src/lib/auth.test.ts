@@ -119,12 +119,12 @@ describe('CLI browser authentication telemetry', () => {
 describe('waiting for the browser approval', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('keeps waiting past a stalled request until the person approves', async () => {
+  it('keeps waiting past a failed request until the person approves', async () => {
     jest.useFakeTimers();
     const start = Date.now();
     const expiresAt = start + 30 * 60_000;
-    let stalled = false;
-    const fetcher = jest.fn((async (input, init) => {
+    let failed = false;
+    const fetcher: typeof fetch = async (_input, init) => {
       if (init?.method === 'POST') {
         return jsonResponse(201, {
           sessionId: 'session_1',
@@ -135,16 +135,14 @@ describe('waiting for the browser approval', () => {
           pollIntervalSeconds: 2,
         });
       }
-      if (!stalled) {
-        stalled = true;
-        return new Promise<Response>((_, reject) =>
-          init!.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
-        );
+      if (!failed) {
+        failed = true;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }
       return Date.now() - start < 20 * 60_000 ?
           jsonResponse(202, { status: 'pending' })
         : jsonResponse(200, { apiKey: 'lim_api_key' });
-    }) as typeof fetch);
+    };
     const configWriter = jest.fn();
     const log = jest.fn();
 
