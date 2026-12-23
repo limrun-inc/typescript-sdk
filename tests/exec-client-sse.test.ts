@@ -254,3 +254,21 @@ test('a late answer does not end a stream that has recovered', async () => {
   expect(result.status).toBe('SUCCEEDED');
   expect(result.incomplete).toBeUndefined();
 });
+
+// A dead stream can keep answering 200 with nothing in it. Those empty
+// reconnects are not a recovery, so an answer slower than the reconnect
+// delay must still end the command.
+test('empty reconnects do not hide a slow answer that the instance ended', async () => {
+  mockTransport(() => sseResponse([]));
+
+  const result = await exec(
+    { command: 'run', commandLine: 'true', timeoutSeconds: 60 },
+    {
+      apiUrl: API_URL,
+      token: 'test-token',
+      instanceEnded: () => new Promise((resolve) => setTimeout(() => resolve('instance was terminated'), 80)),
+    },
+  );
+
+  expect(result.incomplete).toEqual({ reason: 'instance-ended', message: 'instance was terminated' });
+});
