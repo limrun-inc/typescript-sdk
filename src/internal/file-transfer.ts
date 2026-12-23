@@ -159,6 +159,14 @@ export async function pullToLocalPath(
   return { path: target, isDirectory: false };
 }
 
+/** Streams a response's body to a file. An earlier file stays as it was when the transfer fails. */
+export async function saveResponseBody(response: Response, localPath: string): Promise<void> {
+  if (!response.body) {
+    throw new Error('Download failed: response body is missing');
+  }
+  await writeFileAtomically(Readable.fromWeb(response.body as any), localPath);
+}
+
 async function writeFileAtomically(source: AsyncIterable<Buffer>, target: string): Promise<void> {
   const dir = path.dirname(target);
   await fs.promises.mkdir(dir, { recursive: true });

@@ -56,6 +56,23 @@ test('a refusal carries the message and status, and leaves an earlier dump alone
   expect(fs.readFileSync(localPath, 'utf8')).toBe('earlier');
 });
 
+test('a transfer that breaks leaves an earlier dump alone', async () => {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+    },
+    pull(controller) {
+      controller.error(new Error('connection reset'));
+    },
+  });
+  answer(200, body as any);
+  const localPath = path.join(folder, 'heap.hprof');
+  fs.writeFileSync(localPath, 'earlier');
+  await expect(heapDump(localPath, address)).rejects.toThrow('connection reset');
+  expect(fs.readdirSync(folder)).toEqual(['heap.hprof']);
+  expect(fs.readFileSync(localPath, 'utf8')).toBe('earlier');
+});
+
 test('a runtime that predates profiling is reported as such on both platforms', async () => {
   answer(404, 'Not found');
   await expect(memoryReport(address)).rejects.toBeInstanceOf(AppProfilingUnavailableError);

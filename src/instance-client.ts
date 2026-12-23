@@ -8,7 +8,8 @@ import os from 'os';
 import crypto from 'crypto';
 
 import { profileApp, type InstanceAddress } from './internal/app-profiling';
-import { downloadFileToLocalPath, saveResponseBody } from './internal/download-file';
+import { downloadFileToLocalPath } from './internal/download-file';
+import { saveResponseBody } from './internal/file-transfer';
 import { bootstrapAndroidBasisCache } from './internal/android-basis-cache';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { HANDSHAKE_TIMEOUT_MS, isTransientHandshakeError } from './internal/signaling-transport';
