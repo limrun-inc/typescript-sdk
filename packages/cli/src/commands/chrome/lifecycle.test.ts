@@ -1,11 +1,16 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { Parser } from '@oclif/core';
 import Limrun from '@limrun/api';
 import ChromeCreate from './create';
 import ChromeDelete from './delete';
 import ChromeGet from './get';
 import ChromeList from './list';
+import { openInBrowser } from '../../lib/browser';
 import { clearLastInstanceId, loadLastChromeInstance, registerCreatedInstance } from '../../lib/config';
 
+jest.mock('../../lib/browser', () => ({ openInBrowser: jest.fn().mockResolvedValue(true) }));
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
   registerCreatedInstance: jest.fn(),
@@ -15,6 +20,7 @@ jest.mock('../../lib/config', () => ({
 
 const ID = 'chrome_euc_01m02anjqredzr42pcn8s8jx90';
 const CDP_URL = `wss://node.example.test/v1/${ID}/cdp`;
+const CONSOLE_URL = `https://console.example.test/stream/${ID}`;
 const instance = {
   metadata: { id: ID, displayName: 'checkout-test', organizationId: 'org_test', createdAt: '2026-12-15' },
   spec: { region: 'eu-example1', inactivityTimeout: '10m' },
@@ -55,6 +61,8 @@ function setup(Command: Command, argv: string[], respond: () => Response = () =>
     parse: () => Parser.parse(argv, { flags: Command.flags, args: Command.args } as never),
     withAuth: async (run: () => Promise<void>) => run(),
     info: jest.fn(),
+    shouldSuppressInfo: () => argv.includes('--json'),
+    consoleStreamUrl: (id: string) => `https://console.example.test/stream/${id}`,
     output,
     outputJson: json,
     outputTable: table,
@@ -85,12 +93,48 @@ describe('chrome create', () => {
     ]);
     expect(printed(output)).toEqual([
       `Created Chrome instance: ${ID}`,
+      `Console URL: ${CONSOLE_URL}`,
       `CDP URL: ${CDP_URL}`,
       'Region: eu-example1',
       `Get its token with: lim chrome get ${ID} --json`,
       `Delete with: lim chrome delete ${ID}`,
     ]);
     expect(registerCreatedInstance).toHaveBeenCalledWith(instance);
+    expect(openInBrowser).toHaveBeenCalledWith(CONSOLE_URL);
+  });
+
+  test('sends the residential proxy as the API names it, and a saved proxy by name', async () => {
+    const onProxy = (proxy: object) => () =>
+      Response.json({ ...instance, spec: { ...instance.spec, ...proxy } });
+    const managed = setup(
+      ChromeCreate,
+      ['--residential-proxy', '--no-open'],
+      onProxy({ residentialProxy: true }),
+    );
+    await managed.command.run();
+    expect(managed.calls[0]?.body).toEqual({
+      spec: { role: { permissions: [] }, proxy: 'limrun/residential' },
+    });
+
+    const saved = setup(
+      ChromeCreate,
+      ['--proxy', 'office', '--no-open'],
+      onProxy({ proxy: { id: 'proxy_1', name: 'office', domains: ['*'] } }),
+    );
+    await saved.command.run();
+    expect(saved.calls[0]?.body).toEqual({ spec: { role: { permissions: [] }, proxy: 'office' } });
+  });
+
+  test('a returned browser that is not on the proxy asked for is an error, not a success', async () => {
+    const { command } = setup(ChromeCreate, ['--proxy', 'office', '--no-open']);
+    await expect(command.run()).rejects.toThrow(`Instance ${ID} uses no proxy, not office.`);
+    expect(registerCreatedInstance).not.toHaveBeenCalled();
+  });
+
+  test('--no-open leaves the browser closed', async () => {
+    const { command } = setup(ChromeCreate, ['--no-open']);
+    await command.run();
+    expect(openInBrowser).not.toHaveBeenCalled();
   });
 
   test('keeps both tokens out of the plain output', async () => {
@@ -142,10 +186,58 @@ describe('chrome create', () => {
     ]);
   });
 
-  test('--json returns the instance with its CDP URL', async () => {
+  test('a profile key restores and saves the profile, and the role lets the instance do both', async () => {
+    const { command, calls } = setup(ChromeCreate, [
+      '--snapshot-key',
+      'logged-in',
+      '--snapshot-restore-keys',
+      'logged-in,team-base',
+      '--permission',
+      'asset:name/fixtures/*:read',
+    ]);
+    await command.run();
+    expect(calls[0]?.body).toEqual({
+      spec: {
+        role: {
+          permissions: [
+            'asset:name/fixtures/*:read',
+            'asset:name/logged-in*:read',
+            'asset:name/team-base*:read',
+            'asset:name/logged-in:create',
+            'asset:name/logged-in:upload',
+            'asset:name/logged-in:update',
+          ],
+        },
+        snapshot: { key: 'logged-in', restoreKeys: ['logged-in', 'team-base'] },
+      },
+    });
+  });
+
+  test('refuses two extension zips of one name before uploading either', async () => {
+    const dirs = [
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-a-')),
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-b-')),
+    ];
+    const zips = dirs.map((dir, i) => {
+      const zip = path.join(dir, 'extension.zip');
+      fs.writeFileSync(zip, `zip ${i}`);
+      return zip;
+    });
+    const { command, calls } = setup(ChromeCreate, [
+      '--install-extension',
+      zips[0]!,
+      '--install-extension',
+      zips[1]!,
+    ]);
+    await expect(command.run()).rejects.toThrow('Two extensions are named extension.zip');
+    expect(calls).toEqual([]);
+  });
+
+  test('--json returns the instance with its Console and CDP URLs, without opening the console', async () => {
     const { command, json, output } = setup(ChromeCreate, ['--json']);
     await command.run();
-    expect(json).toHaveBeenCalledWith({ ...instance, cdpUrl: CDP_URL });
+    expect(json).toHaveBeenCalledWith({ ...instance, consoleUrl: CONSOLE_URL, cdpUrl: CDP_URL });
+    expect(openInBrowser).not.toHaveBeenCalled();
     expect(output).not.toHaveBeenCalled();
   });
 });
@@ -187,8 +279,8 @@ describe('chrome get', () => {
     await command.run();
     expect(calls).toEqual([{ method: 'GET', path: `/v1/chrome_instances/${ID}`, query: {} }]);
     expect(table).toHaveBeenCalledWith(
-      ['ID', 'Name', 'Region', 'State', 'CDP URL'],
-      [[ID, 'checkout-test', 'eu-example1', 'ready', CDP_URL]],
+      ['ID', 'Name', 'Region', 'State', 'Console URL', 'CDP URL'],
+      [[ID, 'checkout-test', 'eu-example1', 'ready', CONSOLE_URL, CDP_URL]],
     );
   });
 
@@ -198,6 +290,23 @@ describe('chrome get', () => {
     await command.run();
     expect(calls.map((call) => call.path)).toEqual([`/v1/chrome_instances/${ID}`]);
     expect(listFallback).not.toHaveBeenCalled();
+  });
+
+  test('targets the instance LIM_CHROME_INSTANCE_URL and LIM_CHROME_INSTANCE_TOKEN pin instead of listing', async () => {
+    const claims = Buffer.from(JSON.stringify({ iss: 'limrun', scopes: [`chrome:${ID}:all`] })).toString(
+      'base64url',
+    );
+    process.env['LIM_CHROME_INSTANCE_URL'] = `https://node.example.test/v1/${ID}`;
+    process.env['LIM_CHROME_INSTANCE_TOKEN'] = `lim_st_eyJhbGciOiJFZERTQSJ9.${claims}.c2ln`;
+    try {
+      const { command, calls, listFallback } = setup(ChromeGet, []);
+      await command.run();
+      expect(listFallback).not.toHaveBeenCalled();
+      expect(calls.map((call) => call.path)).toEqual([`/v1/chrome_instances/${ID}`]);
+    } finally {
+      delete process.env['LIM_CHROME_INSTANCE_URL'];
+      delete process.env['LIM_CHROME_INSTANCE_TOKEN'];
+    }
   });
 
   test('lists instances when no ID is given and none is remembered', async () => {

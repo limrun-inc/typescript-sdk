@@ -190,6 +190,17 @@ Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-name
 types remain supported. Snapshot methods expose the saved key as
 `save.snapshotKey`; legacy methods keep `save.cacheKey`.
 
+macOS, Windows and Chrome instances save under the key they were created with when they
+terminate. The instance stops reporting its save as soon as the save ends, so open the stream
+first and delete once it is open:
+
+```ts
+const { snapshot, gone } = await client.chromeInstances.followSnapshot(id, {
+  onOpen: () => client.chromeInstances.delete(id).catch(console.error),
+});
+// snapshot.save.phase is 'published' when the profile was saved. With gone set, the outcome is unknown.
+```
+
 A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
 it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the
 instance's role the snapshot's asset names (key `k` is the asset `shared/k`) and
@@ -402,6 +413,24 @@ await page.goto('https://example.com');
 
 People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
 given `status.endpointWebSocketUrl` and `status.streamToken`.
+
+To drive the screen as a person would, create a client for the instance. It takes the mouse and
+keyboard calls of the Windows client, records the screen, and opens URLs in the browser's tab:
+
+```ts
+const browser = await client.chromeInstances.createClient({ instance: chrome });
+await browser.openUrl('https://example.com');
+const recordingId = await browser.startRecording({ persist: true });
+await browser.tap({ x: 640, y: 360 });
+await browser.typeText('hello');
+await browser.pressKey('enter');
+const jpeg = await browser.screenshot();
+await browser.stopRecording(recordingId, { localPath: './run.mp4' });
+browser.disconnect();
+```
+
+Persisted recordings stay listed with `client.chromeInstances.listRecordings(chrome.metadata.id)`
+after the instance ends, until they expire.
 
 Delete the instance when you are done with `client.chromeInstances.delete(chrome.metadata.id)`.
 

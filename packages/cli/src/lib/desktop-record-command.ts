@@ -1,25 +1,33 @@
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../base-command';
-import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
+import { desktopIdFlag, desktopLabels, type ScreenPlatform } from './desktop-platform';
 import { recordPersist, recordPersistFlags, recordStarted } from './record-persist';
 
-/** What each desktop platform records besides the screen. */
-const sound: Record<DesktopPlatform, string> = {
-  macos: "Recordings include the guest's speaker as an audio track; use --no-audio to leave it out.",
-  windows: 'Recordings have no sound.',
+/** How many recordings each daemon runs at once. Chrome keeps one encoder inside its memory limit. */
+const concurrency: Record<ScreenPlatform, string> = {
+  macos: 'Up to eight recordings can run at once.',
+  windows: 'Up to eight recordings can run at once.',
+  chrome: 'One recording runs at a time; start the next after the last one stops.',
 };
 
-/** `lim <platform> record`: start or stop a screen recording on a macOS or Windows instance. */
-export function desktopRecordCommand(platform: DesktopPlatform): typeof BaseCommand {
+/** What each platform records besides the screen. */
+const sound: Record<ScreenPlatform, string> = {
+  macos: "Recordings include the guest's speaker as an audio track; use --no-audio to leave it out.",
+  windows: 'Recordings have no sound.',
+  chrome: 'Recordings have no sound.',
+};
+
+/** `lim <platform> record`: start or stop a screen recording on a macOS, Windows or Chrome instance. */
+export function desktopRecordCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   const hasAudio = platform === 'macos';
   return class DesktopRecord extends BaseCommand {
     static summary = `Start or stop a screen recording on a ${label} instance`;
     static description =
       `Record the screen of a running ${label} instance. Start returns a recording ID; stop takes one, or stops ` +
-      'the most recently started recording that is still active. Up to eight recordings can run at once. ' +
-      `${sound[platform]} Stop downloads the MP4 to a local file, and with \`--presigned-url\` the instance ` +
+      'the most recently started recording that is still active. ' +
+      `${concurrency[platform]} ${sound[platform]} Stop downloads the MP4 to a local file, and with \`--presigned-url\` the instance ` +
       'also uploads it there.';
     static examples = [
       `<%= config.bin %> ${platform} record start`,

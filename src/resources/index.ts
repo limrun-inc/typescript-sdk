@@ -186,6 +186,22 @@ export {
   type WindowsSnapshotProgress,
   WindowsSnapshotUnavailableError,
 } from './windows-instances-helpers';
+// Side-effect import, as for Windows: grafts createClient onto ChromeInstances.
+import './chrome-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
+  type ChromeFileEntry,
+  type ChromeTunnelOptions,
+  chromeFilesFolder,
+  openChromeUrl,
+} from './chrome-instances-helpers';
 
 export {
   AccessTokens,

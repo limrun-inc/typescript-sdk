@@ -12,6 +12,14 @@ Use `--json` for automation on commands whose help lists that flag. JSON output 
 - CLI, validation, and API errors emit `{"error":{"code":"CLI_ERROR","message":"..."}}` on stderr. A specific error code replaces `CLI_ERROR` when available; HTTP errors also include numeric `status`. iOS, macOS and Windows device commands use the instance's code, such as `no_focused_element`, `element_not_found`, `action_failed`, or `timeout` from `ax wait-for`, and iOS `type`, `ax set-value` and `press-key` add `written`: `none` when nothing reached the app, `unknown` when input had started. stderr may also contain diagnostics, so do not parse the whole stream as one JSON document. Explicit process exits after an execution result preserve the exit status without adding another result.
 - Pass the CLI's `--json` before `--`. Flags after `--` belong to the invoked tool. Interactive commands such as `login` reject `--json` when their help omits it.
 
+## Install an app
+
+For local files, `lim ios install` and `lim android install` show progress automatically when stdout and stderr are terminals and `CI` is unset or empty.
+
+Use `--json` for just the final result on stdout. Add `--progress` to follow updates on stderr, even in CI or when redirecting output. `--quiet` always suppresses progress.
+
+The upload reaches 100% when storage accepts the file. Wait for exit code 0 before launching the app.
+
 ## Run an app
 
 `lim run --json` writes one object after the app launches. For iOS, macOS and Android, the object contains `platform` and `streamUrl`. Treat the URL as sensitive because it can include a signed token. For Windows, the object contains `platform`, `instanceId` and `consoleUrl`.
@@ -78,7 +86,7 @@ Existing JSON-enabled device commands keep their existing response shapes. In pa
 | iOS/Android `type`                              | `{ok:true, instanceId, textLength}`; iOS adds `enter` and `requireFocus`, Android adds `target` when selected. `textLength` counts UTF-16 code units; input text is not echoed.                                          |
 | iOS/Android `press-key`                         | `{ok:true, instanceId, key, modifiers}`. `modifiers` is an array, empty when none were requested.                                                                                                                        |
 | iOS/Android `scroll`                            | `{ok:true, instanceId, direction, amount}`; iOS adds requested `momentum`, `coordinate: [x,y]`, and `display`. Android adds `target` when selected.                                                                      |
-| iOS/Android `open-url`                          | `{ok:true, instanceId, url}`.                                                                                                                                                                                            |
+| iOS/Android/Chrome `open-url`                   | `{ok:true, instanceId, url}`.                                                                                                                                                                                            |
 | iOS/Android `terminate-app`                     | `{ok:true, instanceId, bundleId}` on iOS; `packageName` on Android.                                                                                                                                                      |
 | Detached iOS/Android `launch-app`               | `{ok:true, instanceId, bundleId, mode}` on iOS; `packageName` on Android. `mode` is the effective launch mode, including defaults. iOS adds `runtime` when requested. Environment values are not echoed.                 |
 | iOS `swipe`                                     | `{ok:true, instanceId, from:[x,y], to:[x,y], durationMs}`; adds `display` when explicitly selected.                                                                                                                      |
@@ -95,8 +103,8 @@ Existing JSON-enabled device commands keep their existing response shapes. In pa
 | iOS/Android `blocklist add`, `remove`, `clear`  | `{ok:true, instanceId, domains}`. `domains` is the blocklist in force afterwards, in canonical form; empty after `clear`.                                                                                                |
 | iOS/Android `blocklist list`                    | `{instanceId, domains}`.                                                                                                                                                                                                 |
 | `android set-wifi-bandwidth`                    | `{ok:true, instanceId, downKbps:0, upKbps:1000}`. Only requested directions are included; zero clears that limit.                                                                                                        |
-| iOS/Android/macOS/Windows `record start`        | `{ok:true, instanceId, recording:true, quality, persist}`. Explicit retention adds `persistTtlSeconds`. iOS adds `touchIndicators`, `audio` and, when requested, `display`; macOS adds `audio`.                          |
-| iOS/Android/macOS/Windows `record stop`         | `{ok:true, instanceId, recording:false, localPath, uploaded}`. `uploaded` is true after a requested presigned upload completes.                                                                                          |
+| iOS/Android/macOS/Windows/Chrome `record start` | `{ok:true, instanceId, recording:true, quality, persist}`. Explicit retention adds `persistTtlSeconds`. iOS adds `touchIndicators`, `audio` and, when requested, `display`; macOS adds `audio`.                          |
+| iOS/Android/macOS/Windows/Chrome `record stop`  | `{ok:true, instanceId, recording:false, localPath, uploaded}`. `uploaded` is true after a requested presigned upload completes.                                                                                          |
 | iOS/macOS `speaker start`                       | `{ok:true, instanceId, speakerRecording:true, recordingId}`.                                                                                                                                                             |
 | iOS/macOS `speaker stop`                        | `{ok:true, instanceId, speakerRecording:false, localPath}`. `localPath` is the downloaded WAV file.                                                                                                                      |
 | `ios keychain save`                             | The asset record returned by the API after the archive uploads.                                                                                                                                                          |

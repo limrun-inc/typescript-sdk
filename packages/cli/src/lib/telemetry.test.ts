@@ -4,8 +4,11 @@ import path from 'node:path';
 
 import {
   captureTelemetry,
-  getOrCreateInstallationId,
+  loginAnonymousId,
+  resetTelemetryIdentity,
   sanitizeTelemetryProperties,
+  setTelemetryUser,
+  telemetryDistinctId,
   telemetryIntentForCommand,
 } from './telemetry';
 
@@ -34,13 +37,46 @@ describe('CLI telemetry', () => {
     const filePath = path.join(tempDir, 'telemetry.json');
     const uuid = jest.fn(() => UUID);
 
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
-    expect(getOrCreateInstallationId({ filePath, uuid })).toBe(UUID);
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(UUID);
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(UUID);
     expect(uuid).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
-      version: 1,
+      version: 2,
       installationId: UUID,
     });
+  });
+
+  it('counts events toward the logged-in user and sends an installation ID to one login only', () => {
+    const filePath = path.join(tempDir, 'telemetry.json');
+    const SECOND_UUID = 'a1d6e1c2-3f4b-4c5d-8e9f-0a1b2c3d4e5f';
+    const THIRD_UUID = 'c3f8a2b4-5d6e-4f70-9a1b-2c3d4e5f6a7b';
+    const uuid = jest
+      .fn<string, []>()
+      .mockReturnValueOnce(UUID)
+      .mockReturnValueOnce(SECOND_UUID)
+      .mockReturnValueOnce(THIRD_UUID);
+
+    // A login that does not complete leaves the ID free for the next one.
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(UUID);
+
+    setTelemetryUser('user_first', { filePath, uuid });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe('user_first');
+    expect(loginAnonymousId({ filePath, uuid })).toBeUndefined();
+
+    // A second account that logs in without a logout takes over the events.
+    setTelemetryUser('user_second', { filePath, uuid });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe('user_second');
+
+    resetTelemetryIdentity({ filePath });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(SECOND_UUID);
+    expect(loginAnonymousId({ filePath, uuid })).toBe(SECOND_UUID);
+
+    // A login whose reply names no user has still used up the ID.
+    setTelemetryUser('user_first', { filePath, uuid });
+    setTelemetryUser(undefined, { filePath, uuid });
+    expect(telemetryDistinctId({ filePath, uuid })).toBe(THIRD_UUID);
   });
 
   it('is a no-op when configuration is unavailable or telemetry is disabled', async () => {

@@ -1,9 +1,14 @@
 import type Limrun from '@limrun/api';
-import { MacosSnapshotEncryptionUnsupportedError, WindowsSnapshotUnavailableError } from '@limrun/api';
+import {
+  MacosSnapshotEncryptionUnsupportedError,
+  SnapshotSaveGoneError,
+  SnapshotSaveTimeoutError,
+  WindowsSnapshotUnavailableError,
+} from '@limrun/api';
 import type { DesktopSnapshotProgress, DesktopSnapshotRequest } from '@limrun/api/resources/desktop-snapshot';
 import { formatBytes } from './bytes';
 import { checkSnapshotEncryptionKey, parseSnapshotConfig, splitList } from './cache';
-import { type DesktopPlatform } from './desktop-platform';
+import { type DesktopPlatform, type ScreenPlatform } from './desktop-platform';
 
 /** What a desktop snapshot needs from the create flags: where it saves, and what it restores. */
 export interface DesktopSnapshotFlags {
@@ -30,6 +35,11 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
   // Without a snapshot the key goes nowhere. It may come from LIM_SNAPSHOT_ENCRYPTION_KEY, which
   // Gradle builds read too, so it is not an error.
   if (!parsed) return undefined;
+  // The role names each key as an asset pattern, where * and ? would match other assets' names.
+  // Limrun refuses both in snapshot keys too; this stops the create before anything is uploaded.
+  for (const name of [...(parsed.key ? [parsed.key] : []), ...(parsed.restoreKeys ?? [])]) {
+    if (/[*?]/.test(name)) throw new Error(`Snapshot key "${name}" must not contain * or ?.`);
+  }
   const encryptionKey = flags['snapshot-encryption-key'];
   if (encryptionKey) checkSnapshotEncryptionKey(encryptionKey);
   const excludePaths = splitList(flags['snapshot-exclude-paths']);
@@ -41,17 +51,26 @@ export function desktopSnapshotFromFlags(flags: DesktopSnapshotFlagValues): Desk
   };
 }
 
-/** The asset kind each desktop saves its snapshots as. */
-export const snapshotKinds = { macos: 'MacOSSnapshot', windows: 'WindowsSnapshot' } as const satisfies Record<
-  DesktopPlatform,
-  string
->;
+/** The asset kind each platform saves its snapshots as. */
+export const snapshotKinds = {
+  macos: 'MacOSSnapshot',
+  windows: 'WindowsSnapshot',
+  chrome: 'ChromeSnapshot',
+} as const satisfies Record<ScreenPlatform, string>;
 
-/** What a snapshot's compat key names on each desktop, for messages. */
+/** What a snapshot's compat key names on each platform, for messages. */
 export const snapshotCompat = {
   macos: 'macOS build',
   windows: 'Windows build or image lineage',
-} as const satisfies Record<DesktopPlatform, string>;
+  chrome: 'Chromium major version',
+} as const satisfies Record<ScreenPlatform, string>;
+
+/** What each platform's snapshot holds, for messages: a VM's disk, or Chrome's browser profile. */
+export const snapshotNouns = {
+  macos: 'disk snapshot',
+  windows: 'disk snapshot',
+  chrome: 'browser profile',
+} as const satisfies Record<ScreenPlatform, string>;
 
 /**
  * The role permissions a desktop snapshot needs. A snapshot is an asset, so the instance reads the
@@ -183,50 +202,81 @@ function refusedBeforeRestore(err: unknown): boolean {
   );
 }
 
-const SAVE_TERMINAL = new Set(['published', 'skipped', 'failed', 'timed_out']);
+/** How long a delete waits for the save's stream to open before going ahead. */
+const SAVE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
 
 /**
- * waitDesktopSnapshotSave follows the save a deleted instance runs, by reading the instance until
- * the save ends or the instance is gone. Returns whether nothing was lost: published, skipped, or
- * gone.
+ * Deletes an instance through `remove`, which returns false when the instance did not exist, and
+ * reports the save the instance runs first. Throws when the save was lost or its outcome is unknown.
  *
- * The save's phase is readable only while the instance is held for it. A terminated instance reads
- * from its record, which has no save, a few seconds after the save ends, so it is read every second
- * to see the last phase first.
+ * The follow starts before the delete, because a save can end within seconds and the instance stops
+ * reporting it then.
  */
-export async function waitDesktopSnapshotSave(
-  platform: DesktopPlatform,
+export async function deleteFollowingSave(
+  platform: ScreenPlatform,
   client: Limrun,
   id: string,
+  remove: () => Promise<boolean>,
   info: (line: string) => void,
-  timeoutMs = 12 * 60 * 1000,
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  let last = '';
-  const gone = () => {
-    if (!SAVE_TERMINAL.has(last))
-      info('The instance is gone; its save ended before its outcome could be read.');
-    return last !== 'failed' && last !== 'timed_out';
-  };
-  while (Date.now() < deadline) {
-    let save: { phase: string; reason?: string; message?: string } | undefined;
-    try {
-      const instance = await (platform === 'macos' ?
-        client.macosInstances.get(id)
-      : client.windowsInstances.get(id));
-      save = instance.status.snapshot?.save;
-      if (!save && instance.status.state === 'terminated') return gone();
-    } catch (err) {
-      if ((err as { status?: number }).status === 404) return gone();
-      throw err;
-    }
-    if (save && save.phase !== last) {
-      last = save.phase;
-      info(`Disk snapshot: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
-    }
-    if (save && SAVE_TERMINAL.has(save.phase)) return save.phase === 'published' || save.phase === 'skipped';
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+): Promise<void> {
+  const noun = snapshotNouns[platform];
+  const title = noun.charAt(0).toUpperCase() + noun.slice(1);
+  const instances =
+    platform === 'macos' ? client.macosInstances
+    : platform === 'windows' ? client.windowsInstances
+    : client.chromeInstances;
+  const stop = new AbortController();
+  let opened = () => {};
+  const open = new Promise<void>((resolve) => (opened = resolve));
+  const following = instances
+    .followSnapshot(id, {
+      signal: stop.signal,
+      onOpen: () => opened(),
+      onUpdate: ({ save }) => {
+        if (save) info(`${title}: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
+      },
+    })
+    .then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
+  let openTimer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    open,
+    following,
+    new Promise((resolve) => (openTimer = setTimeout(resolve, SAVE_FOLLOW_OPEN_TIMEOUT_MS))),
+  ]);
+  clearTimeout(openTimer);
+
+  let existed: boolean;
+  try {
+    existed = await remove();
+  } catch (err) {
+    stop.abort();
+    throw err;
   }
-  info('Timed out waiting for the disk snapshot save; it may still finish.');
-  return false;
+  const followed = await following;
+  const unknown = `The instance is gone, and the outcome of its ${noun} save could not be read.`;
+  if ('error' in followed) {
+    const { error } = followed;
+    if (error instanceof SnapshotSaveGoneError) {
+      if (existed) throw new Error(unknown);
+      info(`The instance was already gone, so it had no ${noun} save to report.`);
+      return;
+    }
+    if (error instanceof SnapshotSaveTimeoutError) {
+      throw new Error(`Timed out waiting for the ${noun} save; it may still finish.`);
+    }
+    throw new Error(
+      `Could not follow the ${noun} save: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const { snapshot, gone } = followed.result;
+  if (!snapshot.save) {
+    info(`The instance reported no ${noun} save.`);
+  } else if (gone) {
+    throw new Error(unknown);
+  } else if (snapshot.save.phase !== 'published' && snapshot.save.phase !== 'skipped') {
+    throw new Error(`The ${noun} was not published.`);
+  }
 }

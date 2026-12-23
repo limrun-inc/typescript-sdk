@@ -344,7 +344,7 @@ This avoids relying on locally cached "last created" state and keeps the target 
 - [Xcode](#xcode) — Create and manage Xcode sandbox instances
 - [macOS](#macos) — Create and manage macOS virtual machines
 - [Windows](#windows): Create, manage and drive Windows virtual machines
-- [Chrome](#chrome): Create and manage Chrome browsers that scripts drive over the Chrome DevTools Protocol
+- [Chrome](#chrome): Create, drive and record Chrome browsers, which scripts can also drive over the Chrome DevTools Protocol
 - [Assets](#assets) — Upload and download files (APKs, IPAs, etc.)
 - [Sessions](#sessions) — Persistent connections for fast, interactive device control
 - [Xcode Build Pipeline](#xcode-build-pipeline) — Sync code and run xcodebuild remotely
@@ -978,14 +978,19 @@ lim proxy delete residential
   the proxy's domains through it. Traffic that ignores the system proxy, such as raw sockets, UDP
   and an app that sets its own proxy configuration, leaves as on any instance. `lim ios proxy set`
   and `lim ios proxy clear` are refused on such an instance. Not on watch simulators.
+- In a Chrome instance the browser sends every request through the instance, which carries the
+  proxy's domains through the proxy, so pages and service workers follow it alike. The browser
+  restarts once before the instance turns ready, and a CDP client cannot give a browser context a
+  proxy of its own.
 - This is not the device proxy of `lim android proxy set`, which points a running device's
   system proxy at a host and port and takes no credentials.
 
 What `--all-traffic` covers:
 
 - On an iOS simulator it carries all proxy-aware HTTP(S): everything Safari and apps that follow
-  the system proxy request. The rest of this list is about a Mac, a Windows guest and an Android
-  device.
+  the system proxy request.
+- In a Chrome instance it carries every connection the browser opens. The browser never uses
+  QUIC, and WebRTC sends no UDP that would bypass the proxy. The rest of this list is about a Mac, a Windows guest and an Android device.
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
 - DNS lookups still leave from Limrun, not through the proxy.
@@ -994,8 +999,8 @@ What `--all-traffic` covers:
 
 #### The managed proxy
 
-Without a provider of your own, an instance on any platform can use a residential proxy that Limrun
-runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
+Without a provider of your own, a Mac, an iOS simulator, an Android device, a Windows guest or a Chrome instance can use a residential
+proxy that Limrun runs, so sites see a residential address instead of a datacenter one. Limrun enables it per
 organization; elsewhere the create is refused with the reason.
 
 ```bash
@@ -1003,6 +1008,7 @@ lim macos create --proxy managed
 lim ios create --proxy managed
 lim android create --proxy managed
 lim windows create --proxy managed
+lim chrome create --proxy managed
 lim ios create --proxy managed --proxy-country DE
 ```
 
@@ -1014,6 +1020,7 @@ lim ios create --proxy managed --proxy-country DE
   the system proxy is not carried: raw sockets, UDP and an app that sets its own proxy
   configuration leave as on any instance. Check such an app before relying on its address.
   `lim ios proxy set` and `lim ios proxy clear` are refused while it is on. Not on watch simulators.
+- In a Chrome instance it carries every connection the browser opens, as `--all-traffic` does.
 - If the proxy cannot carry a connection, it fails. Nothing falls back to a direct connection.
 - It cannot be combined with `--tunnel`.
 - `get` shows it as `Proxy: managed, run by Limrun`, and `--reuse-if-exists` returns only an
@@ -1399,7 +1406,7 @@ returns after it already restored keeps its disk as it is.
 
 ```bash
 lim macos create --snapshot-key my-mac
-lim macos delete --wait-snapshot         # Wait until the save is published
+lim macos delete --wait-snapshot         # Wait until the save is published; fails if it is not
 lim macos snapshot list                  # List saved snapshots; snapshot get and delete take a name
 ```
 
@@ -1525,7 +1532,7 @@ lineage, and an instance restores at most once.
 
 ```bash
 lim windows create --snapshot-key my-pc --snapshot-exclude-paths '~\**\node_modules'
-lim windows delete --wait-snapshot         # Wait until the save is published
+lim windows delete --wait-snapshot         # Wait until the save is published; fails if it is not
 lim windows snapshot list                  # List saved snapshots; snapshot get and delete take a name
 ```
 
@@ -1558,7 +1565,61 @@ lim chrome get [ID]      # Show an instance and its CDP URL
 lim chrome delete [ID]   # Delete an instance and discard its browser
 ```
 
-`get` and `delete` default to the last Chrome instance created in the current workspace.
+`get`, `delete` and the commands below default to the last Chrome instance created in the current workspace.
+To hand one browser to an agent without an API key, pin it with
+`lim chrome set-instance --api-url <status.apiUrl> --token <status.token>`, or export
+`LIM_CHROME_INSTANCE_URL` and `LIM_CHROME_INSTANCE_TOKEN`.
+
+Open a page and drive the screen. Coordinates are pixels of `lim chrome screenshot`, from the top-left corner:
+
+```bash
+lim chrome open-url https://example.com   # Loads it in the browser's tab
+lim chrome screenshot screen.jpg
+lim chrome tap 640 360                    # Click (--right for a context menu)
+lim chrome type "hello" --enter
+lim chrome press-key l --modifier control
+lim chrome scroll down --amount 600 --coordinate 640,400
+lim chrome drag --from 200,300 --to 600,300   # Also lim chrome swipe
+```
+
+The browser reaches services on your machine, such as a dev server, through a destination tunnel. The tunnel
+relays traffic untouched, and an instance created with `--proxy` takes none:
+
+```bash
+lim chrome tunnel --selector localhost:3000            # The browser's localhost:3000 is this machine's
+lim chrome tunnel --selector "*.corp.example" --detach  # Requested names are dialed from here
+lim chrome tunnel status
+lim chrome tunnel stop
+```
+
+Send the browser's traffic through a proxy you saved with `lim proxy create`, or through the residential proxy
+Limrun runs (see [Proxies](#proxies)):
+
+```bash
+lim chrome create --proxy my-proxy
+lim chrome create --proxy managed
+```
+
+Record the screen while you drive it. Recordings have no sound; stop downloads the MP4, and `--presigned-url`
+also has the instance upload it:
+
+```bash
+lim chrome record start                 # Prints the recording ID
+lim chrome record stop -o run.mp4       # Stops the latest recording
+lim chrome record start --persist       # Uploaded when it stops or the instance ends
+lim chrome recordings                   # Lists persisted recordings with download URLs
+```
+
+Read the browser's console and network. Pages can notice either capture, so each runs only while its command
+does. The browser reports its own traffic, so HTTPS needs no certificate:
+
+```bash
+lim chrome console-log                  # The last lines the open pages logged
+lim chrome console-log --follow         # Keeps printing new lines until Ctrl-C
+lim chrome har --har ./capture.har      # One line per request until Ctrl-C, then the HAR file
+lim chrome har --persist                # Also keeps the HAR as a session artifact
+lim chrome console-logs                 # Lists persisted console captures
+```
 
 `create` and `get` print the CDP URL, a WebSocket that takes the instance's token as a Bearer `Authorization`
 header. The token is never printed as plain text; read both from the JSON output:
@@ -1591,6 +1652,8 @@ await page.goto('https://example.com');
 | `--name <value>`               | Immutable name that works like a folder path, for example `team/preview`                  |
 | `--display-name <value>`       | Name shown in listings                                                                    |
 | `--label <key=value>`          | Metadata label, repeatable                                                                |
+| `--proxy <value>`              | Send the browser's traffic through this saved proxy, or `managed` for Limrun's            |
+| `--residential-proxy`          | Use the residential proxy Limrun runs                                                     |
 | `--reuse-if-exists`            | Return a running instance with the same `--name` or `--label` labels instead of a new one |
 
 ---

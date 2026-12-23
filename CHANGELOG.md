@@ -1,5 +1,89 @@
 # Changelog
 
+## [0.105.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.0...v0.105.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** reject a failed first connect with its error ([#1030](https://github.com/limrun-inc/typescript-sdk/issues/1030)) ([44f5c5f](https://github.com/limrun-inc/typescript-sdk/commit/44f5c5fc0f573610fa3ad701364baa2bdb439caa))
+* **cli:** report how a deleted instance's save ended ([#1029](https://github.com/limrun-inc/typescript-sdk/issues/1029)) ([b649624](https://github.com/limrun-inc/typescript-sdk/commit/b649624134a27647f517d26b860bf3f54dfae9e0))
+* **cli:** state Chrome's one recording and which instances take an all-traffic proxy ([#1028](https://github.com/limrun-inc/typescript-sdk/issues/1028)) ([a296452](https://github.com/limrun-inc/typescript-sdk/commit/a2964527a07a9916718d2f9203b7cad6c15655d1))
+* **tunnel:** let the open's timer report the last address's timeout ([d078261](https://github.com/limrun-inc/typescript-sdk/commit/d0782612493792ad59288d240a3cfe947788f63d))
+* **tunnel:** share the connect time between a name's addresses ([2d122f5](https://github.com/limrun-inc/typescript-sdk/commit/2d122f58886567ee95ea35f0c43e5fc80f636a0e))
+* **tunnel:** time the connect over every address tried ([52a35ed](https://github.com/limrun-inc/typescript-sdk/commit/52a35edea96979fd13a4c70e3e74b4ca65b0afa8))
+* **tunnel:** try every address a tunnel name resolves to ([48a01f8](https://github.com/limrun-inc/typescript-sdk/commit/48a01f82e3aa82f62430a1e94980200539a8d695))
+
+
+### Chores
+
+* **cli:** release 0.87.0 with SDK 0.105.0 ([#1026](https://github.com/limrun-inc/typescript-sdk/issues/1026)) ([b2a34f6](https://github.com/limrun-inc/typescript-sdk/commit/b2a34f6c65ba1848690bdad94e296e2c326b948b))
+
+## [0.105.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.104.0...v0.105.0) (2026-12-22)
+
+
+### Features
+
+* **chrome:** capture the browser's console and network ([#1013](https://github.com/limrun-inc/typescript-sdk/issues/1013)) ([2fca18e](https://github.com/limrun-inc/typescript-sdk/commit/2fca18e5564cfe08d4f33b03a13ee42c69ac3c7f))
+* **chrome:** keep a browser profile between instances ([#1017](https://github.com/limrun-inc/typescript-sdk/issues/1017)) ([997e16c](https://github.com/limrun-inc/typescript-sdk/commit/997e16c93f32fdac187dd9fd27c26bc26a461b4d))
+* **chrome:** move files in and out of the browser's folder ([#1011](https://github.com/limrun-inc/typescript-sdk/issues/1011)) ([#1024](https://github.com/limrun-inc/typescript-sdk/issues/1024)) ([219f815](https://github.com/limrun-inc/typescript-sdk/commit/219f8158ad4c42f4135c6131da3f45dbee326b46))
+* **chrome:** proxies and a tunnel to localhost ([#1014](https://github.com/limrun-inc/typescript-sdk/issues/1014)) ([b11a63e](https://github.com/limrun-inc/typescript-sdk/commit/b11a63ebee4a7708d76b19a7d6749439928e3a3c))
+* **chrome:** screen size, locale, timezone and extensions at create ([#1012](https://github.com/limrun-inc/typescript-sdk/issues/1012)) ([21b3868](https://github.com/limrun-inc/typescript-sdk/commit/21b38682458e871ca4f7663338340a9e3b93a9f7))
+
+
+### Chores
+
+* **cli:** release 0.86.0 with SDK 0.104.0 ([#1021](https://github.com/limrun-inc/typescript-sdk/issues/1021)) ([19e1fe2](https://github.com/limrun-inc/typescript-sdk/commit/19e1fe25491b19b72961cdf233e004e9bf8d1e73))
+
+## [0.104.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.103.0...v0.104.0) (2026-12-21)
+
+
+### Features
+
+* **cli:** drive, record and open URLs in Chrome instances ([#1000](https://github.com/limrun-inc/typescript-sdk/issues/1000)) ([5cec85a](https://github.com/limrun-inc/typescript-sdk/commit/5cec85ae72bada9071251dc37def4ce1ac7865a3))
+* **cli:** show upload progress during iOS and Android installs ([#1018](https://github.com/limrun-inc/typescript-sdk/issues/1018)) ([e98db71](https://github.com/limrun-inc/typescript-sdk/commit/e98db7141d2edbf4dacb57feec085ab468930550))
+* **ui:** frame every iPhone, iPad and Apple Watch simulator ([#998](https://github.com/limrun-inc/typescript-sdk/issues/998)) ([4503364](https://github.com/limrun-inc/typescript-sdk/commit/4503364dc13368987fd5b0f03fca1bb0d60005a8))
+
+
+### Bug Fixes
+
+* **tunnel:** send resetsInactivityTimeout whenever the caller sets it ([#1020](https://github.com/limrun-inc/typescript-sdk/issues/1020)) ([ca95d8f](https://github.com/limrun-inc/typescript-sdk/commit/ca95d8fecd12791eec7058c6c6c2421e93de9d8b))
+
+
+### Chores
+
+* **cli:** release 0.85.0 with SDK 0.103.0 ([#1015](https://github.com/limrun-inc/typescript-sdk/issues/1015)) ([22e2816](https://github.com/limrun-inc/typescript-sdk/commit/22e2816963105199468c402c273025af39ab26da))
+
+## [0.103.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.102.0...v0.103.0) (2026-12-18)
+
+
+### Features
+
+* choose the managed proxy's exit country ([#994](https://github.com/limrun-inc/typescript-sdk/issues/994)) ([e22d3ee](https://github.com/limrun-inc/typescript-sdk/commit/e22d3ee7b7e8bc0c600b20ad37aedc09f1fe3796))
+* **cli:** --proxy managed, and a proxy of your own on iOS ([#992](https://github.com/limrun-inc/typescript-sdk/issues/992)) ([27059b9](https://github.com/limrun-inc/typescript-sdk/commit/27059b9336d338cf54e43018273d3123f34d549f))
+* **cli:** print the Console URL for Chrome instances ([#999](https://github.com/limrun-inc/typescript-sdk/issues/999)) ([c625fe7](https://github.com/limrun-inc/typescript-sdk/commit/c625fe76274bb31a0421e1f320924751091b3d8c))
+* send an iOS simulator's proxied traffic through a residential proxy that Limrun runs ([#988](https://github.com/limrun-inc/typescript-sdk/issues/988)) ([b7de1f2](https://github.com/limrun-inc/typescript-sdk/commit/b7de1f2e83ca257004d41162b81066c2eab99fcb))
+* the managed proxy and a proxy for all traffic on Android ([#996](https://github.com/limrun-inc/typescript-sdk/issues/996)) ([84ba8bf](https://github.com/limrun-inc/typescript-sdk/commit/84ba8bf28bda72960de875afacede9de2c04a11f))
+* **ui:** frame iPads and Apple Watches, release 0.32.0 ([#993](https://github.com/limrun-inc/typescript-sdk/issues/993)) ([6d2f2f1](https://github.com/limrun-inc/typescript-sdk/commit/6d2f2f17b703ae0107e8cb652af2aa2beed638fc))
+
+
+### Bug Fixes
+
+* **cli:** build every record command's persist flags from one helper ([4cde98f](https://github.com/limrun-inc/typescript-sdk/commit/4cde98fd53311d6974d7bcd15a6421cbadbd755f))
+* **cli:** refuse every misused record flag before reaching the instance ([0dd2ee4](https://github.com/limrun-inc/typescript-sdk/commit/0dd2ee4670d684ecba5ddbf2157ec3dd0ddbd8ee))
+* **cli:** send telemetry under the user who logged in ([#953](https://github.com/limrun-inc/typescript-sdk/issues/953)) ([5df6790](https://github.com/limrun-inc/typescript-sdk/commit/5df67907cf68fc816bc85579d4e3bfde0c7e32eb))
+
+
+### Chores
+
+* **cli:** build macOS and Windows recordings from one desktop command ([ba05817](https://github.com/limrun-inc/typescript-sdk/commit/ba05817c310b98de9fa0e4a173cce0b2013a0b83))
+* **cli:** release 0.84.0 with lim windows recordings and SDK 0.102.0 ([4910e59](https://github.com/limrun-inc/typescript-sdk/commit/4910e599acae55c6492f6fdb6b74dcfe552d89a8))
+* **cli:** say which .exe installers run as is and which install as portable apps ([55480bc](https://github.com/limrun-inc/typescript-sdk/commit/55480bcb95947c7bb3c33d5df86ee7e8cef83d0c))
+
+
+### Documentation
+
+* say that an iOS instance takes the residential proxy, not a proxy of your own ([#989](https://github.com/limrun-inc/typescript-sdk/issues/989)) ([7155994](https://github.com/limrun-inc/typescript-sdk/commit/7155994e2ad115821b2801dacbdaa1311f5719e2))
+
 ## [0.102.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.101.0...v0.102.0) (2026-12-16)
 
 

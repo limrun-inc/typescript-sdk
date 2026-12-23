@@ -274,6 +274,20 @@ export {
   type WindowsSnapshotProgress,
   WindowsSnapshotUnavailableError,
 } from './resources/windows-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
+  type ChromeFileEntry,
+  type ChromeTunnelOptions,
+  chromeFilesFolder,
+  openChromeUrl,
+} from './resources/chrome-instances-helpers';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
@@ -385,6 +399,14 @@ export {
   type GradleSnapshotFollowResult,
   type GradleSnapshotFollowTarget,
 } from './gradle-snapshot';
+export {
+  isSnapshotSaveTerminal,
+  SnapshotSaveGoneError,
+  SnapshotSaveTimeoutError,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from './snapshot-save';
 export {
   LimrunError,
   APIError,
