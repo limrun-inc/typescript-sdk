@@ -11,7 +11,10 @@ import {
   type TelemetryCapture,
 } from './telemetry';
 
-const LOGIN_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
+// The backend decides when a login link expires and answers 410 from then on. This longer limit
+// only ends the wait when the backend cannot be reached.
+const LOGIN_CALLBACK_TIMEOUT_MS = 60 * 60 * 1000;
+const LOGIN_REQUEST_TIMEOUT_MS = 30 * 1000;
 
 interface LoginOptions {
   apiEndpoint: string;
@@ -118,7 +121,12 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     } catch {
       // The URL is already printed above, so a failed opener does not block login.
     }
-    log('Waiting for you to confirm in browser...');
+    const validMinutes = Math.round((Date.parse(session.expiresAt) - Date.now()) / 60_000);
+    log(
+      validMinutes > 0 ?
+        `Waiting for you to confirm in browser. The link works for ${validMinutes} minutes...`
+      : 'Waiting for you to confirm in browser...',
+    );
 
     const pollIntervalMs = Math.max(1, session.pollIntervalSeconds ?? 2) * 1000;
     for (;;) {
@@ -218,7 +226,7 @@ async function pollForToken(
   try {
     response = await fetchWithDeadline(fetcher, url, deadline);
   } catch (err) {
-    if (err instanceof LoginTimeoutError) {
+    if (err instanceof LoginTimeoutError && Date.now() >= deadline) {
       throw err;
     }
     throw new RetryableLoginError(
@@ -255,7 +263,7 @@ async function fetchWithDeadline(
   deadline: number,
   init: RequestInit = {},
 ): Promise<Response> {
-  const remaining = deadline - Date.now();
+  const remaining = Math.min(deadline - Date.now(), LOGIN_REQUEST_TIMEOUT_MS);
   if (remaining <= 0) {
     throw loginTimeoutError();
   }

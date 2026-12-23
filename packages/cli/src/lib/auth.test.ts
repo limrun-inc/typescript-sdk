@@ -115,3 +115,56 @@ describe('CLI browser authentication telemetry', () => {
     });
   });
 });
+
+describe('waiting for the browser approval', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('keeps waiting past a stalled request until the person approves', async () => {
+    jest.useFakeTimers();
+    const start = Date.now();
+    const expiresAt = start + 30 * 60_000;
+    let stalled = false;
+    const fetcher = jest.fn((async (input, init) => {
+      if (init?.method === 'POST') {
+        return jsonResponse(201, {
+          sessionId: 'session_1',
+          secret: 'session-secret',
+          phrase: 'amber river',
+          verificationUrl: 'https://console.example.test/authn/cli?session=session_1',
+          expiresAt: new Date(expiresAt).toISOString(),
+          pollIntervalSeconds: 2,
+        });
+      }
+      if (!stalled) {
+        stalled = true;
+        return new Promise<Response>((_, reject) =>
+          init!.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      }
+      return Date.now() - start < 20 * 60_000 ?
+          jsonResponse(202, { status: 'pending' })
+        : jsonResponse(200, { apiKey: 'lim_api_key' });
+    }) as typeof fetch);
+    const configWriter = jest.fn();
+    const log = jest.fn();
+
+    const login = loginWithOptions({
+      apiEndpoint: 'https://api.example.test',
+      consoleEndpoint: 'https://console.example.test',
+      version: '1.2.3',
+      hostname: 'cloud-agent',
+      anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
+      fetcher,
+      telemetry: jest.fn().mockResolvedValue(true),
+      configWriter,
+      telemetryUserWriter: jest.fn(),
+      opener: jest.fn(),
+      log,
+    });
+    await jest.advanceTimersByTimeAsync(21 * 60_000);
+    await login;
+
+    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_api_key' });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('works for 30 minutes'));
+  });
+});
