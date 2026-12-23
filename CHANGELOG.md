@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.106.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.1...v0.106.0) (2026-12-23)
+
+
+### Features
+
+* Android hang reports, memory reports, heap dumps and janky frames ([#1037](https://github.com/limrun-inc/typescript-sdk/issues/1037)) ([d6e8e90](https://github.com/limrun-inc/typescript-sdk/commit/d6e8e9099ac0ce524a59ef6dbbf637538d9ffc3e))
+* **cli:** show iOS app install times in list-apps ([#1035](https://github.com/limrun-inc/typescript-sdk/issues/1035)) ([d7e8c06](https://github.com/limrun-inc/typescript-sdk/commit/d7e8c06ec5cdfe7cdd92bec4e69465e64c38e991))
+* report proxy startup failures in the SDK and CLI ([#1034](https://github.com/limrun-inc/typescript-sdk/issues/1034)) ([dc776cf](https://github.com/limrun-inc/typescript-sdk/commit/dc776cff504f99cae1be251d5bc42f7502daf4a9))
+* saved proxies and the managed proxy on Windows ([#997](https://github.com/limrun-inc/typescript-sdk/issues/997)) ([8bfc0b8](https://github.com/limrun-inc/typescript-sdk/commit/8bfc0b8811601064053ac965144c7d80014f5022))
+
+
+### Bug Fixes
+
+* keep app archive extraction inside the app bundle ([6322593](https://github.com/limrun-inc/typescript-sdk/commit/632259378ae69e3989cee3f01fed793f081b5ae3))
+* keep app archive extraction inside the app bundle ([d84b266](https://github.com/limrun-inc/typescript-sdk/commit/d84b26667c40c8f01829129caafd2416412c1576))
+* keep owner access to directories extracted from an app archive ([db82cbc](https://github.com/limrun-inc/typescript-sdk/commit/db82cbc6fc2e9c03dc2c081580aa96bed18664ea))
+* refuse a dangling symlink that leaves the app bundle ([7a6668a](https://github.com/limrun-inc/typescript-sdk/commit/7a6668a8f8e104cd73e989ebbbfdba2d4b8d8626))
+
+
+### Chores
+
+* **cli:** release 0.87.1 with SDK 0.105.1 ([f512790](https://github.com/limrun-inc/typescript-sdk/commit/f512790a08b31580a04d48d58f8c3014b2763d45))
+
 ## [0.105.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.0...v0.105.1) (2026-12-23)
 
 
