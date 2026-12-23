@@ -689,6 +689,23 @@ lim ios perf-memory --app com.example.myapp
 A simulator runs on a Mac, so the reports show where time and memory go, not
 how the same work performs on a device.
 
+On Android, `lim android perf` also counts janky frames: frames drawn by Views and
+Compose that missed their deadline. Flutter and games draw their own frames, which are
+not counted. `lim android launch-app` reports main-thread hangs of 1 second or more while
+the app runs. To find where memory went:
+
+```bash
+# Footprint, Java and native heaps, and how many activities and views the app holds
+lim android perf-memory --app com.example.myapp
+
+# The Java heap as an hprof file, for Android Studio or LeakCanary's shark-cli
+lim android perf-heap --app com.example.myapp -o leak.hprof
+```
+
+An app that holds more activities than Android has open may be leaking them; the heap
+dump shows what holds them. Android allows heap dumps of debuggable apps only, and the
+file holds everything the app had in memory, such as tokens and user data.
+
 #### Video Recording
 
 On iOS, recordings include touch ripples and drag trails by default. Use

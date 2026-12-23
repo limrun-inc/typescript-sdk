@@ -1,11 +1,16 @@
 import Limrun, {
   createInstanceClient,
+  heapDump,
   Ios,
+  memoryReport,
   streamBatteryEstimate,
   streamPerformance,
   type AdbShellResult,
   type BatteryStreamHandlers,
+  type HeapDumpOptions,
   type InstanceClient,
+  type MemoryReport,
+  type MemoryReportOptions,
   type PerformanceStreamHandlers,
 } from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
@@ -271,6 +276,23 @@ export function streamAndroidPerformance(
   handlers: PerformanceStreamHandlers,
 ): () => void {
   return streamPerformance({ ...connection, ...handlers });
+}
+
+/** Reports an Android app's memory over HTTP alone; profiling needs no control WebSocket. */
+export function reportAndroidMemory(
+  connection: AndroidConnection,
+  options: MemoryReportOptions,
+): Promise<MemoryReport> {
+  return memoryReport({ ...options, ...connection });
+}
+
+/** Saves an Android app's Java heap over HTTP alone; profiling needs no control WebSocket. */
+export function dumpAndroidHeap(
+  connection: AndroidConnection,
+  localPath: string,
+  options: HeapDumpOptions,
+): Promise<void> {
+  return heapDump(localPath, { ...options, ...connection });
 }
 
 /** Tails an Android instance's battery estimate over SSE alone. */
