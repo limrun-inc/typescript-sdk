@@ -123,7 +123,7 @@ export const androidToolDefinitions = {
     inputSchema: z.object({ url: z.string() }),
   },
   installApp: {
-    description: 'Install an APK on the Android emulator. Find its package name with listApps afterwards.',
+    description: 'Install an APK on the Android emulator. Returns its package name.',
     inputSchema: z.object({ app: appInput }),
   },
   listApps: {
@@ -213,9 +213,9 @@ export function createAndroidTools(client: InstanceClient, resolveApp: ResolveAp
     installApp: tool({
       ...d.installApp,
       execute: async ({ app }) => {
-        // sendAsset takes no checksum, so md5 is unused here.
-        await client.sendAsset((await resolveApp(app)).source);
-        return { installed: app };
+        const { source, md5 } = await resolveApp(app);
+        const { packageName } = await client.installApp(source, { ...(md5 && { md5 }) });
+        return { installed: packageName };
       },
     }),
 
