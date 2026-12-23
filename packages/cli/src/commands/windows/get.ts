@@ -49,6 +49,9 @@ export default class WindowsGet extends BaseCommand {
           ],
         ],
       );
+      if (instance.status.terminationReason === 'ProxyFailed') {
+        this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+      }
       // The published SDK's Windows type predates proxies; the API reports them all the same.
       const spec = instance.spec as {
         proxy?: { name: string; domains: string[] };

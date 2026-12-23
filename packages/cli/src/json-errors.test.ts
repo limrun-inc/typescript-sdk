@@ -129,3 +129,21 @@ test('an error marked by a JSON-by-default command is JSON without --json in arg
     error: { code: 'CLI_ERROR', message: 'Failed to look up your identity: forbidden', status: 403 },
   });
 });
+
+test('a proxy failure keeps the API reason in JSON output', () => {
+  const handlerPath = path.resolve(__dirname, '../bin/json-errors.cjs');
+  const script = String.raw`
+    const error = Object.assign(new Error('The proxy rejected authentication.'), {
+      status:422,error:{reason:'ProxyFailed',extra:'private'}
+    });
+    require(${JSON.stringify(handlerPath)}).handleJsonError(error, ['--json']);
+  `;
+  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 5000 });
+  expect(run.status).toBe(1);
+  expect(JSON.parse(run.stderr).error).toEqual({
+    code: 'CLI_ERROR',
+    status: 422,
+    reason: 'ProxyFailed',
+    message: 'The proxy rejected authentication.',
+  });
+});

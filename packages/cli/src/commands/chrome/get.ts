@@ -58,6 +58,9 @@ export default class ChromeGet extends BaseCommand {
           ],
         ],
       );
+      if (instance.status.terminationReason === 'ProxyFailed') {
+        this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+      }
     });
   }
 }

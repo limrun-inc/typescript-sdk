@@ -409,6 +409,7 @@ export {
 } from './snapshot-save';
 export {
   LimrunError,
+  proxyFailureMessage,
   APIError,
   APIConnectionError,
   APIConnectionTimeoutError,
