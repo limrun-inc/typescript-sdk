@@ -5,7 +5,7 @@ import { buildHeaders } from '../internal/headers';
 /** A running instance that named a proxy at create. */
 export interface ProxyInstance {
   id: string;
-  /** The instance's product: `ios`, `android` or `macos`. */
+  /** The instance's product: `ios`, `android`, `macos`, `windows` or `chrome`. */
   platform: string;
   state: string;
 }
@@ -75,10 +75,9 @@ export interface ProxyCreateParams {
   /**
    * Exact names or `*.` wildcards, from 1 to 64. Addresses and `host:port` routes are refused.
    *
-   * The single entry `*` sends all traffic through the proxy, and only a macOS instance can name
-   * such a proxy: every TCP connection its guest opens to a public address goes through the
-   * proxy. UDP other than DNS is dropped, DNS lookups still leave from Limrun, and a connection
-   * the proxy cannot carry fails instead of leaving directly.
+   * Use `*` alone for all supported traffic. On Android, macOS and Windows this covers TCP
+   * to public IPv4 addresses. DNS still leaves from Limrun. On iOS this covers HTTP and HTTPS
+   * from apps that use the system proxy. On Chrome it covers browser requests.
    */
   domains: string[];
 }
