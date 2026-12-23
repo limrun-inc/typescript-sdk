@@ -2,7 +2,7 @@ import dns from 'dns';
 import net from 'net';
 import tls from 'tls';
 import { WebSocket, type RawData } from 'ws';
-import { nodeProxyTransport } from './internal/proxy-transport';
+import { nodeProxyTransport, type TcpConnectResult } from './internal/proxy-transport';
 import { toBuffer } from './internal/destination-tunnel-wire-reader';
 import {
   startDestinationTunnelInspectionStream,
@@ -462,25 +462,50 @@ export async function startDestinationTcpTunnel(
       }
     };
 
-    const dialTarget = async (
+    const resolveTarget = async (
       message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
-    ): Promise<{ host: string; dnsMs: number }> => {
+    ): Promise<{ hosts: string[]; dnsMs: number }> => {
       // Domain selectors resolve through the user's OS resolver and may only
       // reach ordinary unicast targets. Loopback and similar special targets
       // require an explicit exact route grant.
       const startedAt = Date.now();
       const results = await dns.promises.lookup(message.host, { all: true, verbatim: true });
       const dnsMs = Date.now() - startedAt;
-      for (const result of results) {
-        if (isDialableResolvedAddress(result.address, message.port, routes)) {
-          return { host: result.address, dnsMs };
-        }
-      }
+      const hosts = results
+        .map((result) => result.address)
+        .filter((address) => isDialableResolvedAddress(address, message.port, routes));
+      if (hosts.length > 0) return { hosts, dnsMs };
       const blockedError: NodeJS.ErrnoException = new Error(
         `all resolved addresses for ${message.host} are blocked`,
       );
       blockedError.code = 'EBLOCKED';
       throw blockedError;
+    };
+
+    // A service may listen on only some of its name's addresses, as a dev server on 127.0.0.1
+    // does for a name that also resolves to ::1. So each address gets a try, in the resolver's order.
+    const connectToFirst = async (
+      hosts: readonly string[],
+      message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
+      signal: AbortSignal,
+    ): Promise<TcpConnectResult> => {
+      let firstError: unknown;
+      for (const host of hosts) {
+        try {
+          return await nodeProxyTransport.connectTcp({
+            host,
+            port: message.port,
+            proxyLookupHost: message.host,
+            proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
+            timeoutMs: connectTimeoutMs,
+            signal,
+          });
+        } catch (error) {
+          firstError ??= error;
+          if (signal.aborted) break;
+        }
+      }
+      throw firstError;
     };
 
     const wrapTls = (
@@ -566,22 +591,15 @@ export async function startDestinationTcpTunnel(
       connections.set(message.connId, connection);
 
       void (async () => {
-        let host = message.host;
+        let hosts = [message.host];
         if (kind === 'domain') {
-          const resolved = await dialTarget(message);
-          host = resolved.host;
+          const resolved = await resolveTarget(message);
+          hosts = resolved.hosts;
           connection.dnsMs = resolved.dnsMs;
         }
         if (connections.get(message.connId) !== connection || closed) return;
 
-        const tcp = await nodeProxyTransport.connectTcp({
-          host,
-          port: message.port,
-          proxyLookupHost: message.host,
-          proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
-          timeoutMs: connectTimeoutMs,
-          signal: abortController.signal,
-        });
+        const tcp = await connectToFirst(hosts, message, abortController.signal);
         if (connections.get(message.connId) !== connection || closed) {
           tcp.socket.destroy();
           return;
