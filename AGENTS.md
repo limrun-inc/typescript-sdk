@@ -25,3 +25,9 @@ Some files are shared verbatim. Edit both copies and keep them byte-identical:
 
 The CLI in `packages/cli` exists only here. A CLI-only change needs no Go counterpart, but the SDK
 calls it uses do.
+
+## Keep the CLI README short
+
+`packages/cli/README.md` is the page people see on npm. It covers installing, a first run and where to read
+more. Document new commands and flags in their `--help` text and on docs.limrun.com, not in the README.
+Windows has no docs pages yet, so its commands are in `packages/cli/WINDOWS.md`.
