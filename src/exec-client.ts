@@ -635,7 +635,9 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     const onAbort = () => fail(options.abortError());
     // A failing stream cannot tell a network outage from an instance that
     // ended, so the instance's own record decides. A failed lookup says
-    // nothing and leaves the give-up clock in charge.
+    // nothing and leaves the give-up clock in charge. So does an answer that
+    // arrives after the stream recovered: a live stream may still deliver
+    // the real exit code.
     const askInstance = () => {
       if (!options.instanceEnded || askingInstance) return;
       askingInstance = true;
@@ -643,7 +645,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         .instanceEnded()
         .then(
           (why) => {
-            if (why !== undefined) fail(new ExecInstanceEndedError(why));
+            if (why !== undefined && streamDeadSince > 0) fail(new ExecInstanceEndedError(why));
           },
           () => {},
         )

@@ -231,3 +231,26 @@ test('a running or unreachable instance leaves the give-up clock in charge', asy
   expect(asked).toBeGreaterThan(1);
   expect(attempts()).toBeGreaterThan(2);
 });
+
+// A deleted instance can still finish its command: the stream drops once,
+// comes back and delivers the exit code. A lookup that started during the
+// drop and answers afterwards must not throw that result away.
+test('a late answer does not end a stream that has recovered', async () => {
+  mockTransport((attempt) =>
+    attempt === 1 ? sseResponse([])
+    : attempt === 2 ? heldSseResponse(['event: stdout\ndata: still building\n\n'], 150)
+    : sseResponse(['event: exitCode\ndata: 0\n\n']),
+  );
+
+  const result = await exec(
+    { command: 'run', commandLine: 'true', timeoutSeconds: 60 },
+    {
+      apiUrl: API_URL,
+      token: 'test-token',
+      instanceEnded: () => new Promise((resolve) => setTimeout(() => resolve('instance was terminated'), 80)),
+    },
+  );
+
+  expect(result.status).toBe('SUCCEEDED');
+  expect(result.incomplete).toBeUndefined();
+});
