@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.106.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.106.0...v0.106.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** wait for a login until its link expires ([#1039](https://github.com/limrun-inc/typescript-sdk/issues/1039)) ([70909e7](https://github.com/limrun-inc/typescript-sdk/commit/70909e7f40dc86dc601b9e61a06814b6bf191c23))
+* report why an instance ended when a build's event stream dies ([#1023](https://github.com/limrun-inc/typescript-sdk/issues/1023)) ([2f2f5b3](https://github.com/limrun-inc/typescript-sdk/commit/2f2f5b3fb0787bf238a62c27cdb91ec8a9785f2e))
+
+
+### Chores
+
+* **cli:** release 0.88.0 with SDK 0.106.0 ([#1040](https://github.com/limrun-inc/typescript-sdk/issues/1040)) ([e0deb9b](https://github.com/limrun-inc/typescript-sdk/commit/e0deb9bb7d8939ee7b54c57cecfc007f3d44d305))
+
+
+### Documentation
+
+* **cli:** shorten the README and add a cover ([#1038](https://github.com/limrun-inc/typescript-sdk/issues/1038)) ([68cbe26](https://github.com/limrun-inc/typescript-sdk/commit/68cbe26251d023ba7eefff0e4296c323e45fe7af))
+
 ## [0.106.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.105.1...v0.106.0) (2026-12-23)
 
 
