@@ -591,6 +591,7 @@ export abstract class BaseCommand extends Command {
         return await this.client.xcodeInstances.createClient({
           apiUrl: target.apiUrl,
           token: target.token,
+          instanceId: target.id,
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
       } catch (err) {
@@ -2213,6 +2214,7 @@ export abstract class BaseCommand extends Command {
       return this.client.gradleInstances.createClient({
         apiUrl: target.apiUrl,
         token: target.token,
+        instanceId: target.id,
         logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
       });
     }
