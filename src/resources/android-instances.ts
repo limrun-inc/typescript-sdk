@@ -196,6 +196,7 @@ export namespace AndroidInstance {
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
      * - "CapacityTimeout": no instance was free when it was created, and none freed
      *   up before its wait for capacity ended.
+     * - "ProxyFailed": the proxy failed to start. See errorMessage.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.

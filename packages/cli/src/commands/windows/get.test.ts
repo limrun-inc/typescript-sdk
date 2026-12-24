@@ -1,6 +1,6 @@
 import WindowsGet from './get';
 
-function setup(spec: Record<string, unknown>) {
+function setup(spec: Record<string, unknown>, status: Record<string, unknown> = { state: 'ready' }) {
   const output = jest.fn();
   const command = Object.assign(Object.create(WindowsGet.prototype), {
     parse: async () => ({ args: { id: 'windows_test' }, flags: {} }),
@@ -15,7 +15,7 @@ function setup(spec: Record<string, unknown>) {
   const get = jest.fn().mockResolvedValue({
     metadata: { id: 'windows_test' },
     spec: { region: 'eu-central1', ...spec },
-    status: { state: 'ready' },
+    status,
   });
   Object.defineProperty(command, 'client', { value: { windowsInstances: { get } } });
   return { command, output };
@@ -38,4 +38,17 @@ test('shows no proxy line for an instance that connects directly', async () => {
   const { command, output } = setup({});
   await command.run();
   expect(output).not.toHaveBeenCalled();
+});
+
+test('keeps the diagnosis after an asynchronous create fails', async () => {
+  const { command, output } = setup(
+    { residentialProxy: true },
+    {
+      state: 'terminated',
+      terminationReason: 'ProxyFailed',
+      errorMessage: 'The proxy rejected authentication.',
+    },
+  );
+  await command.run();
+  expect(output).toHaveBeenCalledWith('The proxy rejected authentication.');
 });

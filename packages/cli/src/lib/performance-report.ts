@@ -2,7 +2,15 @@ import type { BatterySample, PerformanceSample } from '@limrun/api';
 import { formatMilliamps, formatParts, summarizeBattery } from './battery';
 import { formatBinaryBytes } from './bytes';
 import { formatDurationMs } from './duration';
-import { formatPercent, formatThreads, latestPerApp, samplesInWindow, summarize } from './performance';
+import {
+  formatFrames,
+  formatPercent,
+  formatThreads,
+  latestPerApp,
+  samplesInWindow,
+  sumFrames,
+  summarize,
+} from './performance';
 
 // What `lim ios perf`, `lim android perf` and `lim macos perf` share: each instance samples every
 // app once a second, keeps ten minutes of history and replays it when a stream opens.
@@ -126,14 +134,27 @@ function printLatest(out: PerformanceOutput, latest: PerformanceSample[], json: 
     return;
   }
   const now = Date.now();
+  // Only Android counts frames, so the column appears only when a sample has them.
+  const frames = latest.some((sample) => sample.framesRendered !== undefined);
   out.outputTable(
-    ['App', 'CPU', 'Memory', 'Peak', 'Threads', 'Disk read', 'Disk write', 'Busiest threads'],
+    [
+      'App',
+      'CPU',
+      'Memory',
+      'Peak',
+      'Threads',
+      ...(frames ? ['Janky frames'] : []),
+      'Disk read',
+      'Disk write',
+      'Busiest threads',
+    ],
     latest.map((sample) => [
       appLabel(sample, now - sample.ts),
       formatPercent(sample.cpuPercent),
       formatBinaryBytes(sample.footprintBytes),
       formatBinaryBytes(sample.peakFootprintBytes),
       String(sample.threadCount),
+      ...(frames ? [formatFrames(sumFrames([sample]))] : []),
       formatRate(sample.diskReadBytesPerSecond),
       formatRate(sample.diskWriteBytesPerSecond),
       formatThreads(sample.topThreads),
@@ -147,8 +168,18 @@ function printSummary(out: PerformanceOutput, window: PerformanceSample[], json:
     out.outputJson(summaries);
     return;
   }
+  const frames = summaries.some((summary) => summary.frames);
   out.outputTable(
-    ['App', 'Samples', 'Avg CPU', 'Max CPU', 'Memory', 'Max memory', 'Threads'],
+    [
+      'App',
+      'Samples',
+      'Avg CPU',
+      'Max CPU',
+      'Memory',
+      'Max memory',
+      'Threads',
+      ...(frames ? ['Janky frames'] : []),
+    ],
     summaries.map((summary) => [
       appLabel(summary),
       String(summary.series.length),
@@ -157,6 +188,7 @@ function printSummary(out: PerformanceOutput, window: PerformanceSample[], json:
       formatBinaryBytes(summary.footprintBytes),
       formatBinaryBytes(summary.maxFootprintBytes),
       String(summary.threadCount),
+      ...(frames ? [formatFrames(summary.frames)] : []),
     ]),
   );
 }
@@ -223,13 +255,17 @@ function printSample(out: PerformanceOutput, sample: PerformanceSample, json: bo
     out.outputEvent(sample);
     return;
   }
+  const frames = sumFrames([sample]);
   const time = new Date(sample.ts).toTimeString().slice(0, 8);
   process.stdout.write(
     `${time} ${sample.bundleId} cpu ${formatPercent(sample.cpuPercent)} ` +
       `mem ${formatBinaryBytes(sample.footprintBytes)} peak ${formatBinaryBytes(
         sample.peakFootprintBytes,
       )} ` +
-      `threads ${sample.threadCount} busiest ${formatThreads(sample.topThreads, 2)}\n`,
+      `threads ${sample.threadCount} ${frames ? `janky ${formatFrames(frames)} ` : ''}busiest ${formatThreads(
+        sample.topThreads,
+        2,
+      )}\n`,
   );
 }
 

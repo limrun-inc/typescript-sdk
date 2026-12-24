@@ -2,11 +2,16 @@ import { openInBrowser } from './lib/browser';
 import { registerCreatedInstance } from './lib/config';
 import { EventEmitter } from 'events';
 import { spawn } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { startDetached } from './lib/detached';
 import {
+  dumpAndroidHeap,
   ensureDaemonSession,
   getAndroidInstanceClient,
   getIosInstanceClient,
+  reportAndroidMemory,
   reportIosMemory,
   sampleIosStacks,
   sendSessionCommand,
@@ -14,7 +19,7 @@ import {
   streamAndroidPerformance,
   streamIosPerformance,
 } from './lib/instance-client-factory';
-import { SessionStreamRejectedError, Ios } from '@limrun/api';
+import { AppProfilingUnavailableError, SessionStreamRejectedError, Ios } from '@limrun/api';
 import * as daemon from './lib/daemon';
 import { loadXcodeVersionPreference } from './lib/config';
 import { streamBuildCommand } from './lib/build-command-helpers';
@@ -43,6 +48,8 @@ jest.mock('./lib/instance-client-factory', () => ({
   streamIosPerformance: jest.fn(),
   sampleIosStacks: jest.fn(),
   reportIosMemory: jest.fn(),
+  reportAndroidMemory: jest.fn(),
+  dumpAndroidHeap: jest.fn(),
   streamAndroidPerformance: jest.fn(),
   streamAndroidBatteryEstimate: jest.fn(),
 }));
@@ -1378,6 +1385,50 @@ test.each(['android', 'ios'])('%s create respects --no-open, --quiet, and --json
     await command(`${platform}/create`, {}, flags).run();
   }
   expect(openInBrowser).not.toHaveBeenCalled();
+});
+
+describe('android perf-memory and perf-heap', () => {
+  const connection = { apiUrl: target.apiUrl, token: target.token };
+  const memory = {
+    bundleId: 'com.example.app',
+    pid: 7,
+    footprintBytes: 10,
+    peakFootprintBytes: 12,
+    openActivities: 1,
+    report: '** MEMINFO in pid 7 **\n',
+  };
+
+  test('perf-memory prints the SDK result', async () => {
+    jest.mocked(reportAndroidMemory).mockResolvedValue(memory);
+    await command('android/perf-memory', {}, {}).run();
+    expect(JSON.parse(stdout)).toEqual(memory);
+    expect(reportAndroidMemory).toHaveBeenCalledWith(connection, { bundleId: undefined });
+    expect(getAndroidInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test('perf-heap prints where it saved the dump and its size', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-heap-'));
+    const localPath = path.join(folder, 'leak.hprof');
+    jest.mocked(dumpAndroidHeap).mockImplementation(async (_connection, file) => {
+      fs.writeFileSync(file, 'JAVA');
+    });
+    try {
+      await command('android/perf-heap', {}, { app: 'com.example.app', output: localPath }).run();
+    } finally {
+      fs.rmSync(folder, { recursive: true });
+    }
+    expect(JSON.parse(stdout)).toEqual({ localPath, bytes: 4 });
+    expect(dumpAndroidHeap).toHaveBeenCalledWith(connection, localPath, { bundleId: 'com.example.app' });
+  });
+
+  test.each([
+    ['android/perf-memory', reportAndroidMemory, {}, 'runtime from before memory reports'],
+    ['android/perf-heap', dumpAndroidHeap, { output: 'heap.hprof' }, 'runtime from before heap dumps'],
+  ] as const)('%s explains a 404 from an older runtime', async (name, call, flags, message) => {
+    jest.mocked(call).mockRejectedValue(new AppProfilingUnavailableError());
+    await expect(command(name, {}, flags).run()).rejects.toThrow(message);
+    expect(stdout).toBe('');
+  });
 });
 
 describe('ios perf-stacks and perf-memory', () => {

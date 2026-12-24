@@ -145,38 +145,110 @@ function discoverPayloadApp(entries: yauzl.Entry[], archivePath: string): string
   return appName;
 }
 
-async function extractEntry(
-  zip: yauzl.ZipFile,
-  entry: yauzl.Entry,
-  target: string,
-  appRoot: string,
-): Promise<void> {
+function isWithin(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
+async function extractEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, target: string): Promise<void> {
   if (isDirectoryEntry(entry)) {
-    await fs.promises.mkdir(target, { recursive: true, mode: entryPerm(entry, 0o755) });
+    // The owner keeps access whatever the archive says: the entries below
+    // still have to be written, checked and synced.
+    await fs.promises.mkdir(target, { recursive: true, mode: entryPerm(entry, 0o755) | 0o700 });
     return;
   }
 
   await fs.promises.mkdir(path.dirname(target), { recursive: true });
-  if (isSymlinkEntry(entry)) {
-    const stream = await zip.openReadStreamPromise(entry);
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-    const linkTarget = Buffer.concat(chunks).toString('utf8');
-    const resolved = path.resolve(path.dirname(target), linkTarget);
-    const appRootResolved = path.resolve(appRoot);
-    if (resolved !== appRootResolved && !resolved.startsWith(appRootResolved + path.sep)) {
-      throw new Error(`ZIP/IPA symlink escapes app bundle: ${entry.fileName} -> ${linkTarget}`);
-    }
-    await fs.promises.rm(target, { force: true });
-    await fs.promises.symlink(linkTarget, target);
-    return;
-  }
-
   const stream = await zip.openReadStreamPromise(entry);
   await pipeline(stream, fs.createWriteStream(target, { mode: entryPerm(entry, 0o644) }));
   await fs.promises.chmod(target, entryPerm(entry, 0o644));
+}
+
+async function readLinkTarget(zip: yauzl.ZipFile, entry: yauzl.Entry): Promise<string> {
+  const stream = await zip.openReadStreamPromise(entry);
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Extracts one app bundle's entries into appPath, an empty directory. The
+ * archive may come from someone else, so nothing in it may be written outside
+ * appPath. Symlinks are created last and never replace an entry: every
+ * directory, file and link is then created under directories this function
+ * made, never through a link from the archive.
+ */
+async function extractAppEntries(
+  zip: yauzl.ZipFile,
+  entries: { entry: yauzl.Entry; target: string }[],
+  appPath: string,
+): Promise<void> {
+  const links = entries.filter(({ entry }) => isSymlinkEntry(entry));
+  for (const { entry, target } of entries) {
+    if (isSymlinkEntry(entry)) {
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    } else {
+      await extractEntry(zip, entry, target);
+    }
+  }
+
+  for (const { entry, target } of links) {
+    const linkTarget = await readLinkTarget(zip, entry);
+    if (
+      path.isAbsolute(linkTarget) ||
+      !isWithin(path.resolve(appPath), path.resolve(path.dirname(target), linkTarget))
+    ) {
+      throw new Error(`ZIP/IPA symlink escapes app bundle: ${entry.fileName} -> ${linkTarget}`);
+    }
+    await fs.promises.symlink(linkTarget, target);
+  }
+
+  // Each target above is checked as written, which misses a link that leaves
+  // the bundle only through another link.
+  const realRoot = await fs.promises.realpath(appPath);
+  for (const { entry, target } of links) {
+    if (!(await linkStaysWithin(realRoot, path.join(realRoot, path.relative(appPath, target))))) {
+      throw new Error(`ZIP/IPA symlink escapes app bundle: ${entry.fileName}`);
+    }
+  }
+}
+
+/**
+ * Follows the symlink at linkPath the way the kernel would and reports whether
+ * every step stays inside realRoot. A path that stops at a missing entry stays
+ * inside, because nothing can be reached through it. realpath cannot answer
+ * this: it fails on a dangling link without saying where the link led.
+ */
+async function linkStaysWithin(realRoot: string, linkPath: string): Promise<boolean> {
+  let current = path.dirname(linkPath);
+  const pending = [path.basename(linkPath)];
+  let followed = 0;
+  while (pending.length > 0) {
+    const part = pending.shift()!;
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      current = path.dirname(current);
+      if (!isWithin(realRoot, current)) return false;
+      continue;
+    }
+    const next = path.join(current, part);
+    const stat = await fs.promises.lstat(next).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
+      throw err;
+    });
+    if (stat === null) return true;
+    if (!stat.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    // The kernel gives up after 40 links.
+    if (++followed > 40) return false;
+    const linkTarget = await fs.promises.readlink(next);
+    if (path.isAbsolute(linkTarget)) return false;
+    pending.unshift(...linkTarget.split(path.sep).join('/').split('/'));
+  }
+  return true;
 }
 
 /**
@@ -197,7 +269,7 @@ export async function extractZipToDirectory(archivePath: string, dir: string): P
       if (isSymlinkEntry(entry)) {
         throw new Error(`ZIP entry is a symlink: ${entry.fileName}`);
       }
-      await extractEntry(zip, entry, path.join(dir, ...name.split('/')), dir);
+      await extractEntry(zip, entry, path.join(dir, ...name.split('/')));
     }
   } finally {
     zip.close();
@@ -218,29 +290,31 @@ export async function extractAppArchiveToStablePath(archivePath: string): Promis
     await fs.promises.rm(appPath, { recursive: true, force: true });
     await ensureDirectoryNotSymlink(appPath);
 
+    const bundleEntries: { entry: yauzl.Entry; target: string }[] = [];
     for (const entry of entries) {
       const name = toZipPath(entry.fileName);
-      if (name !== `Payload/${appName}` && !name.startsWith(payloadPrefix)) {
+      if (!name.startsWith(payloadPrefix)) {
         continue;
       }
-      const rel = name === `Payload/${appName}` ? '' : name.slice(payloadPrefix.length);
+      const rel = name.slice(payloadPrefix.length);
       if (rel === '') {
-        await fs.promises.mkdir(appPath, { recursive: true });
         continue;
       }
       if (isUnsafeZipPath(rel)) {
         throw new Error(`ZIP entry has an unsafe app-relative path: ${entry.fileName}`);
       }
       const target = path.join(appPath, rel.split('/').join(path.sep));
-      const stagingAppResolved = path.resolve(appPath);
-      const targetResolved = path.resolve(target);
-      if (
-        targetResolved !== stagingAppResolved &&
-        !targetResolved.startsWith(stagingAppResolved + path.sep)
-      ) {
+      if (!isWithin(path.resolve(appPath), path.resolve(target))) {
         throw new Error(`ZIP entry escapes app bundle: ${entry.fileName}`);
       }
-      await extractEntry(zip, entry, target, appPath);
+      bundleEntries.push({ entry, target });
+    }
+    try {
+      await extractAppEntries(zip, bundleEntries, appPath);
+    } catch (err) {
+      // A refused archive may already have written links that leave the bundle.
+      await fs.promises.rm(appPath, { recursive: true, force: true });
+      throw err;
     }
 
     return {

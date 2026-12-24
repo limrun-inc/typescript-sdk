@@ -41,6 +41,9 @@ export default class IosGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
+        if (instance.status.terminationReason === 'ProxyFailed') {
+          this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+        }
         // A simulator's system proxy carries the proxy, so "all traffic" would claim too much.
         if (instance.spec.proxy) {
           this.output(
