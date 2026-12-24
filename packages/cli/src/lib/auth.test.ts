@@ -115,3 +115,86 @@ describe('CLI browser authentication telemetry', () => {
     });
   });
 });
+
+describe('waiting for the browser approval', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('retries when the response stalls after its headers arrive', async () => {
+    let polls = 0;
+    const configWriter = jest.fn();
+    const stalled = () =>
+      new Response(
+        new ReadableStream({ start: (controller) => controller.error(new Error('The operation timed out')) }),
+      );
+    await loginWithOptions({
+      apiEndpoint: 'https://api.example.com',
+      consoleEndpoint: 'https://console.example.com',
+      version: 'test',
+      log: () => {},
+      opener: () => {},
+      telemetry: () => true,
+      telemetryUserWriter: () => {},
+      configWriter,
+      fetcher: async (input) => {
+        if (String(input).endsWith('/authn/cli/sessions')) {
+          return Response.json({
+            sessionId: 'clisess_test',
+            secret: 'secret',
+            phrase: 'cosmic-otter-band',
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          });
+        }
+        polls += 1;
+        return polls === 1 ? stalled() : Response.json({ apiKey: 'lim_test' });
+      },
+    });
+    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_test' });
+  });
+
+  it('keeps waiting past a failed request until the person approves', async () => {
+    jest.useFakeTimers();
+    const start = Date.now();
+    const expiresAt = start + 30 * 60_000;
+    let failed = false;
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (init?.method === 'POST') {
+        return jsonResponse(201, {
+          sessionId: 'session_1',
+          secret: 'session-secret',
+          phrase: 'amber river',
+          verificationUrl: 'https://console.example.test/authn/cli?session=session_1',
+          expiresAt: new Date(expiresAt).toISOString(),
+          pollIntervalSeconds: 2,
+        });
+      }
+      if (!failed) {
+        failed = true;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      return Date.now() - start < 20 * 60_000 ?
+          jsonResponse(202, { status: 'pending' })
+        : jsonResponse(200, { apiKey: 'lim_api_key' });
+    };
+    const configWriter = jest.fn();
+    const log = jest.fn();
+
+    const login = loginWithOptions({
+      apiEndpoint: 'https://api.example.test',
+      consoleEndpoint: 'https://console.example.test',
+      version: '1.2.3',
+      hostname: 'cloud-agent',
+      anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
+      fetcher,
+      telemetry: jest.fn().mockResolvedValue(true),
+      configWriter,
+      telemetryUserWriter: jest.fn(),
+      opener: jest.fn(),
+      log,
+    });
+    await jest.advanceTimersByTimeAsync(21 * 60_000);
+    await login;
+
+    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_api_key' });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('works for 30 minutes'));
+  });
+});
