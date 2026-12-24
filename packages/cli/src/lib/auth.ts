@@ -16,11 +16,19 @@ import {
 const LOGIN_CALLBACK_TIMEOUT_MS = 60 * 60 * 1000;
 const LOGIN_REQUEST_TIMEOUT_MS = 30 * 1000;
 
+export interface LoginLink {
+  url: string;
+  phrase: string;
+  expiresAt: string;
+}
+
 interface LoginOptions {
   apiEndpoint: string;
   consoleEndpoint: string;
   version: string;
   log?: (message: string) => void;
+  /** Receives the link to approve instead of having it logged as text. */
+  onLink?: (link: LoginLink) => void;
   configWriter?: typeof writeConfig;
   opener?: (url: string) => Promise<unknown> | unknown;
   fetcher?: typeof fetch;
@@ -111,8 +119,16 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       version,
       anonymousId,
     );
-    log(`\nConfirm this phrase in your browser: ${session.phrase}`);
-    log(`Opening this URL to log in: ${session.verificationUrl}\n\n`);
+    if (options.onLink) {
+      options.onLink({
+        url: session.verificationUrl,
+        phrase: session.phrase,
+        expiresAt: session.expiresAt,
+      });
+    } else {
+      log(`\nConfirm this phrase in your browser: ${session.phrase}`);
+      log(`Opening this URL to log in: ${session.verificationUrl}\n\n`);
+    }
 
     try {
       await (options.opener ?? openLoginUrl)(session.verificationUrl);
@@ -180,6 +196,14 @@ function computerName(): string {
   return os.hostname();
 }
 
+// Reads the whole body before returning, so the time limit covers it and no poll leaves its
+// connection open.
+async function sendLoginRequest(fetcher: typeof fetch, url: URL, init: RequestInit = {}): Promise<Response> {
+  const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS) });
+  const body = await response.text();
+  return new Response(body || null, { status: response.status, statusText: response.statusText });
+}
+
 async function createSession(
   fetcher: typeof fetch,
   apiEndpoint: string,
@@ -190,9 +214,8 @@ async function createSession(
 ): Promise<CreateSessionResponse> {
   let response: Response;
   try {
-    response = await fetcher(new URL('/authn/cli/sessions', apiEndpoint), {
+    response = await sendLoginRequest(fetcher, new URL('/authn/cli/sessions', apiEndpoint), {
       method: 'POST',
-      signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
       },
@@ -229,7 +252,7 @@ async function pollForToken(
   url.searchParams.set('secret', session.secret);
   let response: Response;
   try {
-    response = await fetcher(url, { signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS) });
+    response = await sendLoginRequest(fetcher, url);
   } catch (err) {
     throw new RetryableLoginError(
       `Failed while waiting for CLI login approval: ${err instanceof Error ? err.message : String(err)}`,

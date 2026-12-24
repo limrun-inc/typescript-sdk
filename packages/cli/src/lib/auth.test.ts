@@ -119,6 +119,38 @@ describe('CLI browser authentication telemetry', () => {
 describe('waiting for the browser approval', () => {
   afterEach(() => jest.useRealTimers());
 
+  it('retries when the response stalls after its headers arrive', async () => {
+    let polls = 0;
+    const configWriter = jest.fn();
+    const stalled = () =>
+      new Response(
+        new ReadableStream({ start: (controller) => controller.error(new Error('The operation timed out')) }),
+      );
+    await loginWithOptions({
+      apiEndpoint: 'https://api.example.com',
+      consoleEndpoint: 'https://console.example.com',
+      version: 'test',
+      log: () => {},
+      opener: () => {},
+      telemetry: () => true,
+      telemetryUserWriter: () => {},
+      configWriter,
+      fetcher: async (input) => {
+        if (String(input).endsWith('/authn/cli/sessions')) {
+          return Response.json({
+            sessionId: 'clisess_test',
+            secret: 'secret',
+            phrase: 'cosmic-otter-band',
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          });
+        }
+        polls += 1;
+        return polls === 1 ? stalled() : Response.json({ apiKey: 'lim_test' });
+      },
+    });
+    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_test' });
+  });
+
   it('keeps waiting past a failed request until the person approves', async () => {
     jest.useFakeTimers();
     const start = Date.now();
