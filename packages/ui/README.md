@@ -84,7 +84,9 @@ either way. A page that embeds the stream in an iframe gives the frame `allow="c
 
 `RemoteControl` and `createDeviceStream` automatically retry a dropped session by
 default. Recovery gets up to three connection attempts and stops if the instance
-has terminated. If retries fail, `RemoteControl` shows a Retry button.
+has terminated. Attempts that fail while the browser is offline do not count, and the
+next one runs as soon as it is online again. If retries fail, `RemoteControl` shows a
+Retry button.
 
 Set `autoReconnect` to `false` to require a manual reconnect after an established
 session drops. Initial connection attempts still retry with this option disabled.
