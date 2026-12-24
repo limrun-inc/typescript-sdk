@@ -74,6 +74,8 @@ import {
   type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -766,7 +768,13 @@ export type XcodeClient = EnvApi & {
 
 export type XcodeCreateClientParams =
   | { instance: XcodeInstance; logLevel?: LogLevel }
-  | { apiUrl: string; token: string; logLevel?: LogLevel };
+  | {
+      apiUrl: string;
+      token: string;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+      logLevel?: LogLevel;
+    };
 
 /** Create an Xcode instance with a persistent disk snapshot. */
 export type XcodeInstanceCreateParamsWithSnapshot = Omit<XcodeInstanceCreateParams, 'spec'> & {
@@ -1047,6 +1055,9 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
     const log = createDaemonLogger('[XcodeInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const instanceEnded =
+      instanceId && instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions));
 
     // Shared local closures. The methods below live in an object literal over
     // these closures (not `this`), so anything reused across methods is defined
@@ -1236,6 +1247,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           apiUrl,
           token,
           log,
+          ...(instanceEnded && { instanceEnded }),
           ...(options?.onXctestEvent && { onXctestEvent: options.onXctestEvent }),
         };
 
@@ -1244,7 +1256,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         return exec(request, execOptions);
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun({ apiUrl, token, log, ...(instanceEnded && { instanceEnded }) }),
       ...createEnvApi({ apiUrl, token }),
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });

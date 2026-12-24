@@ -37,6 +37,8 @@ import {
   type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -45,7 +47,12 @@ import {
 
 export type GradleCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: GradleInstance }
-  | { apiUrl: string; token: string }
+  | {
+      apiUrl: string;
+      token: string;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+    }
 );
 
 export type GradleSyncOptions = {
@@ -217,6 +224,15 @@ class GradleInstancesHelpers extends GradleInstances {
 
     const log = createDaemonLogger('[GradleInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const execOptions = {
+      apiUrl,
+      token,
+      log,
+      ...(instanceId && {
+        instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)),
+      }),
+    };
 
     async function emulatorRequest(
       body?: { apiUrl: string; token: string },
@@ -289,7 +305,7 @@ class GradleInstancesHelpers extends GradleInstances {
         return out;
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun(execOptions),
       ...createEnvApi({ apiUrl, token }),
 
       gradlebuild(options?: GradleBuildOptions): ExecChildProcess {
@@ -308,7 +324,7 @@ class GradleInstancesHelpers extends GradleInstances {
 
         if (options?.upload) Object.assign(request, normalizeAssetUpload(options.upload));
 
-        return exec(request, { apiUrl, token, log });
+        return exec(request, execOptions);
       },
 
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
