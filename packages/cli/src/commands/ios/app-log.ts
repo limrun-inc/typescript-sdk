@@ -73,13 +73,11 @@ export default class IosAppLog extends BaseCommand {
           if (flags.json) this.outputEvent({ line });
           else process.stdout.write(line + '\n');
         });
-        let reason = 'The app log stream ended.';
-        logStream.on('error', (err: Error) => {
-          reason = `App log stream error: ${err.message}`;
-          this.warn(reason);
-        });
 
-        await untilInterrupted((end) => logStream.on('close', () => end(reason)));
+        await untilInterrupted((end) => {
+          logStream.on('error', (err: Error) => end(`App log stream error: ${err.message}`));
+          logStream.on('close', () => end('The app log stream ended.'));
+        });
         logStream.stop();
       } finally {
         disconnect();

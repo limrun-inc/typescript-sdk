@@ -86,13 +86,15 @@ export default class AndroidLaunchApp extends BaseCommand {
           );
 
         await untilInterrupted((end) => {
-          onConnectionLost(client, () => end('Lost the connection to the instance while watching the app.'));
           // An app can exit before launchApp resolves. Emit its JSON exit only
           // after the launch acknowledgement so consumers see lifecycle order.
           void appExited.then(({ logs, info }) => {
             if (flags.json) this.outputEvent({ type: 'exit', ...info, logs });
             end();
           });
+          return onConnectionLost(client, () =>
+            end('Lost the connection to the instance while watching the app.'),
+          );
         });
       } finally {
         disconnect();

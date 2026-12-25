@@ -50,7 +50,9 @@ export default class IosSyslog extends BaseCommand {
           this.warn(reason);
         });
 
-        await untilInterrupted((end) => stream.on('close', () => end(reason)));
+        await untilInterrupted((end) => {
+          stream.on('close', () => end(reason));
+        });
         stream.stop();
       } finally {
         disconnect();

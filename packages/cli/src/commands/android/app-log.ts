@@ -114,11 +114,9 @@ export default class AndroidAppLog extends BaseCommand {
           (stopRequest ??=
             startedCapture ? client.stopAppLogCapture().then(() => true) : Promise.resolve(false));
         const interrupt = interruption(() => stopBeforeQuitting('app log capture', stop));
-        let closeStream = () => {};
         try {
           await new Promise<void>((resolve, reject) => {
-            void interrupt.signalled.then(resolve);
-            closeStream = client.streamAppLogCapture({
+            const close = client.streamAppLogCapture({
               onLine: (line) => {
                 if (flags.json) this.outputEvent(line);
                 else process.stdout.write(line.line + '\n');
@@ -126,9 +124,12 @@ export default class AndroidAppLog extends BaseCommand {
               // Called once, when the stream has closed for good.
               onError: reject,
             });
+            void interrupt.signalled.then(() => {
+              close();
+              resolve();
+            });
           });
         } finally {
-          closeStream();
           await stop().catch(() => {
             // The instance may already be gone; nothing to clean up then.
           });
