@@ -75,7 +75,7 @@ import {
   type CacheFlags,
 } from './lib/cache';
 import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
-import { XcodeSnapshotRequestUnavailableError } from '@limrun/api';
+import { SessionStreamLostError, XcodeSnapshotRequestUnavailableError } from '@limrun/api';
 import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
@@ -93,11 +93,14 @@ const INSTANCE_ID_PATTERN =
 /** SDK errors that an ended instance causes and that are not a NotFoundError. */
 const ENDED_INSTANCE_ERRORS = [
   /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
-  // These match anywhere, because some calls and commands put their own words in front.
+  // These match anywhere, because some calls and commands put their own words in front. The first is
+  // the answer for an instance that is not there. A missing file on a running one has another text.
+  /\bfailed: 404 404 page not found\b/,
   /\bUnexpected server response: 404\b/,
   // The instance ended during the command.
   /\bconnection closed\b/i,
-  // The background session keeps answering this after the instance behind it ended.
+  /\btunnel WebSocket closed\b/,
+  // The background session answers this while it tries to reconnect.
   /\bWebSocket is not connected or connection is not open\b/,
 ];
 type XcodeTarget = LastXcodeInstance;
@@ -521,6 +524,7 @@ export abstract class BaseCommand extends Command {
         err instanceof Error &&
         !(err instanceof NotFoundError) &&
         (err instanceof InstanceConnectionLostError ||
+          err instanceof SessionStreamLostError ||
           ENDED_INSTANCE_ERRORS.some((e) => e.test(err.message)));
       if (err instanceof NotFoundError || mayHaveEnded) {
         const explicitId = mayHaveEnded ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
@@ -586,7 +590,7 @@ export abstract class BaseCommand extends Command {
             }
           }
           this.error(
-            `Instance ${instanceId} ${outcome}. Local session and cached state were cleaned up. Either create a new instance or provide --id to target a different one.`,
+            `Instance ${instanceId} ${outcome}. Local session and cached state were cleaned up. Create a new instance or target a different one.`,
           );
         }
       }
@@ -1897,8 +1901,9 @@ export abstract class BaseCommand extends Command {
           ios: this.client.iosInstances,
           android: this.client.androidInstances,
         } as const;
-        await resources[detectInstanceType(instanceId)].delete(instanceId);
+        // First, because a delete can also work when its answer is lost.
         this._instancesDeletedThisRun.add(instanceId);
+        await resources[detectInstanceType(instanceId)].delete(instanceId);
       },
       (err) => this.debug(`best-effort delete of created instance ${id} failed:`, err),
     );
