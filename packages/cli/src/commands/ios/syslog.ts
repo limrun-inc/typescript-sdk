@@ -44,14 +44,13 @@ export default class IosSyslog extends BaseCommand {
             process.stdout.write(line + '\n');
           }
         });
-        let reason = 'The syslog stream ended.';
+        // The stream can report an error and go on, so only its close ends the command.
         stream.on('error', (err: Error) => {
-          reason = `Syslog stream error: ${err.message}`;
-          this.warn(reason);
+          this.warn(`Syslog stream error: ${err.message}`);
         });
 
         await untilInterrupted((end) => {
-          stream.on('close', () => end(reason));
+          stream.on('close', () => end('The syslog stream ended.'));
         });
         stream.stop();
       } finally {

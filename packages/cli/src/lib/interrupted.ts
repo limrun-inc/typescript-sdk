@@ -51,21 +51,18 @@ export function interruption(onQuit?: () => Promise<void>): Interruption {
  * `end(reason)` throws, because the connection is gone for good. `watch` can return a function that
  * stops the watching, so that the command's own cleanup does not look like a loss.
  */
-export async function untilInterrupted(
+export function untilInterrupted(
   watch: (end: (reason?: string) => void) => (() => void) | void,
 ): Promise<void> {
-  let end!: (reason?: string) => void;
-  const ended = new Promise<void>((resolve, reject) => {
-    end = (reason) => (reason ? reject(new InstanceConnectionLostError(reason)) : resolve());
-  });
-  const unwatch = watch(end);
   const { signalled, release } = interruption();
-  try {
-    await Promise.race([signalled, ended]);
-  } finally {
+  let unwatch: (() => void) | void;
+  return new Promise<void>((resolve, reject) => {
+    void signalled.then(resolve);
+    unwatch = watch((reason) => (reason ? reject(new InstanceConnectionLostError(reason)) : resolve()));
+  }).finally(() => {
     unwatch?.();
     release();
-  }
+  });
 }
 
 /**

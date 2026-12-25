@@ -1,4 +1,5 @@
 import { Flags } from '@oclif/core';
+import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import { BaseCommand } from '../../base-command';
 import type { LastAndroidInstance } from '../../lib/config';
 import { inheritedFlags, startDetached } from '../../lib/detached';
@@ -87,7 +88,7 @@ export default class AndroidConnect extends BaseCommand {
    * without network, and the tunnel can still serve adb after that.
    */
   private async untilEnded(target: LastAndroidInstance): Promise<void> {
-    while (!(await this.goneError(target).catch(() => undefined))) {
+    while (!(await this.goneError(target, instanceLookupOptions).catch(() => undefined))) {
       await new Promise((resolve) => setTimeout(resolve, 60_000).unref());
     }
   }

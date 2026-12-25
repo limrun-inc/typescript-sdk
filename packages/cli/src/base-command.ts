@@ -420,11 +420,11 @@ export abstract class BaseCommand extends Command {
    * still serves a deleted instance's record, so its state decides. Instances this run created are
    * taken at their word, since the API may not list them yet.
    */
-  protected async goneError(target: {
-    id: string;
-    type: ManualInstanceType;
-  }): Promise<InstanceGoneError | undefined> {
-    return this.wasCreatedThisRun(target.id) ? undefined : this.recordedEnd(target);
+  protected async goneError(
+    target: { id: string; type: ManualInstanceType },
+    lookup?: typeof instanceLookupOptions,
+  ): Promise<InstanceGoneError | undefined> {
+    return this.wasCreatedThisRun(target.id) ? undefined : this.recordedEnd(target, lookup);
   }
 
   /**
