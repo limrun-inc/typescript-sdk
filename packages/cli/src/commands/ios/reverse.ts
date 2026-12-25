@@ -2,6 +2,7 @@ import { Args, Flags } from '@oclif/core';
 import type { Ios } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { inheritedFlags, startDetached } from '../../lib/detached';
+import { InstanceConnectionLostError } from '../../lib/instance-connection-lost';
 import { getIosInstanceClient } from '../../lib/instance-client-factory';
 import { parseReversePortMapping } from '../../lib/reverse-port-mapping';
 
@@ -127,7 +128,7 @@ export default class IosReverse extends BaseCommand {
           const unsubscribe = activeTunnel.onConnectionStateChange((state) => {
             if (state === 'disconnected' && !stopping) {
               cleanup();
-              reject(new Error('Reverse tunnel disconnected unexpectedly'));
+              reject(new InstanceConnectionLostError('Reverse tunnel disconnected unexpectedly'));
             }
           });
           process.once('SIGINT', shutdown);

@@ -42,6 +42,7 @@ import { usesWorkloadIdentity } from './lib/load-env';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
 import { envInstanceTarget, instanceTypeFromId, type ManualInstanceType } from './lib/set-instance';
+import { InstanceConnectionLostError } from './lib/instance-connection-lost';
 import { renderTable } from './lib/formatting';
 import { stopDaemon } from './lib/daemon';
 import {
@@ -89,13 +90,13 @@ const VERSION = require('../package.json').version;
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
 const INSTANCE_ID_PATTERN =
   /\b(?:ios|android|xcode|sandbox|gradle|macos|windows|chrome)_[a-z0-9]+_[a-z0-9]{20,}\b/;
-/** Errors that an ended instance causes and the SDK does not report as a NotFoundError. */
+/** SDK errors that an ended instance causes and that are not a NotFoundError. */
 const ENDED_INSTANCE_ERRORS = [
   /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
   // Port forwards and the DevTools connection put their own words in front.
   /\bUnexpected server response: 404\b/,
-  // The instance ended during a command, a port forward or a tunnel.
-  /\bconnection closed\b|\b(?:forward|tunnel) disconnected\b/i,
+  // The instance ended during the command.
+  /^(?:Connection|DevTools connection) closed\b/,
   // The background session keeps answering this after the instance behind it ended.
   /^WebSocket is not connected or connection is not open\b/,
 ];
@@ -412,18 +413,24 @@ export abstract class BaseCommand extends Command {
    * The error for an instance the API says is gone, else undefined. A runtime's 404 can mean a
    * deleted instance or an operation the runtime predates, and only the API tells them apart. Get
    * still serves a deleted instance's record, so its state decides. Instances this run created are
-   * taken at their word, since the API may not list them yet. Environment pins and `set-instance`
-   * records with a synthetic `_local_` id have no record to ask about.
+   * taken at their word, since the API may not list them yet.
    */
-  protected async goneError(
+  protected async goneError(target: {
+    id: string;
+    type: ManualInstanceType;
+  }): Promise<InstanceGoneError | undefined> {
+    return this.wasCreatedThisRun(target.id) ? undefined : this.recordedEnd(target);
+  }
+
+  /**
+   * What the instance's record says about its end. Environment pins and `set-instance` records
+   * with a synthetic `_local_` id have no record to ask about.
+   */
+  private async recordedEnd(
     target: { id: string; type: ManualInstanceType },
     lookup?: typeof instanceLookupOptions,
   ): Promise<InstanceGoneError | undefined> {
-    if (
-      this.wasCreatedThisRun(target.id) ||
-      envInstanceTarget(target.type)?.id === target.id ||
-      target.id.startsWith(`${target.type}_local_`)
-    )
+    if (envInstanceTarget(target.type)?.id === target.id || target.id.startsWith(`${target.type}_local_`))
       return undefined;
     try {
       const { status } = await this.client[`${target.type}Instances`].get(target.id, lookup);
@@ -444,7 +451,7 @@ export abstract class BaseCommand extends Command {
     const type = instanceTypeFromId(id);
     if (!type) return undefined;
     try {
-      return (await this.goneError({ id, type }, instanceLookupOptions))?.ended;
+      return (await this.recordedEnd({ id, type }, instanceLookupOptions))?.ended;
     } catch {
       return undefined;
     }
@@ -508,7 +515,11 @@ export abstract class BaseCommand extends Command {
         this._client = undefined;
         return this.withAuth(fn, options);
       }
-      const mayHaveEnded = err instanceof Error && ENDED_INSTANCE_ERRORS.some((e) => e.test(err.message));
+      const mayHaveEnded =
+        err instanceof Error &&
+        !(err instanceof NotFoundError) &&
+        (err instanceof InstanceConnectionLostError ||
+          ENDED_INSTANCE_ERRORS.some((e) => e.test(err.message)));
       if (err instanceof NotFoundError || mayHaveEnded) {
         const explicitId = mayHaveEnded ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
         const instanceId = explicitId ?? this._lastResolvedInstanceId ?? null;
@@ -536,8 +547,8 @@ export abstract class BaseCommand extends Command {
             await this.deleteCreatedInstance(explicitId);
           }
           // macOS, Windows and Chrome commands never create an instance on their own, so a
-          // missing one is not replaced. Neither is one behind ENDED_INSTANCE_ERRORS: those calls
-          // need what ended with it, such as its files, tools or apps.
+          // missing one is not replaced. Neither is one behind a lost connection or another of
+          // these errors: the calls need what ended with it, such as its files, tools or apps.
           if (
             options.createReplacement !== false &&
             !mayHaveEnded &&

@@ -6,6 +6,7 @@ import path from 'path';
 import { BaseCommand } from '../base-command';
 import { inheritedFlags, startDetached } from './detached';
 import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
+import { InstanceConnectionLostError } from './instance-connection-lost';
 
 const sshHelp = {
   macos:
@@ -82,7 +83,8 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
         const command = sshCommand(args.port, identity, access.user);
         try {
           // A forward that is already down never reports a change, so it would wait on a dead port.
-          if (tunnel.getConnectionState() === 'disconnected') throw new Error(disconnected);
+          if (tunnel.getConnectionState() === 'disconnected')
+            throw new InstanceConnectionLostError(disconnected);
           if (this.isJsonEnabled()) {
             this.outputJson({ id, user: access.user, port: args.port, command });
           } else {
@@ -103,7 +105,7 @@ export function desktopSshCommand(platform: DesktopPlatform): typeof BaseCommand
               if (state === 'reconnecting') this.info('SSH tunnel reconnecting...');
               if (state === 'disconnected') {
                 cleanup();
-                reject(new Error(disconnected));
+                reject(new InstanceConnectionLostError(disconnected));
               }
             });
             process.once('SIGINT', stop);
