@@ -41,9 +41,10 @@ export default class XcodeAttachSimulator extends BaseCommand {
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
+      // Resolved before the Xcode target, so a 404 from the sandbox is not blamed on the simulator.
+      const resolved = this.resolveIosInstance(args.simulatorId);
       const xcodeTarget = await this.resolveXcodeTarget(flags.id);
       const xcodeInstanceId = xcodeTarget.id;
-      const resolved = this.resolveIosInstance(args.simulatorId);
       const xcodeClient = await this.resolveXcodeClient(xcodeTarget);
 
       // The attach itself is a call to the Xcode instance carrying the
