@@ -74,8 +74,8 @@ import {
   type CacheFlags,
 } from './lib/cache';
 import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
-import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import { XcodeSnapshotRequestUnavailableError } from '@limrun/api';
+import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
