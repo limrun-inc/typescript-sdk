@@ -41,11 +41,10 @@ import {
 import { usesWorkloadIdentity } from './lib/load-env';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
-import { envInstanceTarget } from './lib/set-instance';
+import { envInstanceTarget, instanceTypeFromId, type ManualInstanceType } from './lib/set-instance';
 import { renderTable } from './lib/formatting';
 import { stopDaemon } from './lib/daemon';
 import {
-  type InstanceType,
   detectInstanceType,
   ensureDaemonSession,
   sendSessionCommand,
@@ -90,9 +89,16 @@ const VERSION = require('../package.json').version;
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
 const INSTANCE_ID_PATTERN =
   /\b(?:ios|android|xcode|sandbox|gradle|macos|windows|chrome)_[a-z0-9]+_[a-z0-9]{20,}\b/;
-/** Calls to an instance whose 404 the SDK reports as a plain error, not as a NotFoundError. */
-const PLAIN_INSTANCE_404 =
-  /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/;
+/** Errors that an ended instance causes and the SDK does not report as a NotFoundError. */
+const ENDED_INSTANCE_ERRORS = [
+  /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
+  // Port forwards and the DevTools connection put their own words in front.
+  /\bUnexpected server response: 404\b/,
+  // The instance ended during the command.
+  /^Connection closed\b/,
+  // The background session keeps answering this after the instance behind it ended.
+  /^WebSocket is not connected or connection is not open\b/,
+];
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 /** The products whose disk snapshots these helpers follow. */
@@ -410,7 +416,7 @@ export abstract class BaseCommand extends Command {
    * records with a synthetic `_local_` id have no record to ask about.
    */
   protected async goneError(
-    target: { id: string; type: InstanceType },
+    target: { id: string; type: ManualInstanceType },
     lookup?: typeof instanceLookupOptions,
   ): Promise<InstanceGoneError | undefined> {
     if (
@@ -420,13 +426,7 @@ export abstract class BaseCommand extends Command {
     )
       return undefined;
     try {
-      const instances = {
-        ios: this.client.iosInstances,
-        android: this.client.androidInstances,
-        xcode: this.client.xcodeInstances,
-        gradle: this.client.gradleInstances,
-      };
-      const { status } = await instances[target.type].get(target.id, lookup);
+      const { status } = await this.client[`${target.type}Instances`].get(target.id, lookup);
       if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
       const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
       return new InstanceGoneError(target.id, `has ended${why && ` (${why})`}`);
@@ -441,9 +441,10 @@ export abstract class BaseCommand extends Command {
    * cannot tell, so that the command's own error still shows.
    */
   private async endedAfterFailure(id: string): Promise<string | undefined> {
+    const type = instanceTypeFromId(id);
+    if (!type) return undefined;
     try {
-      const gone = await this.goneError({ id, type: detectInstanceType(id) }, instanceLookupOptions);
-      return gone?.ended;
+      return (await this.goneError({ id, type }, instanceLookupOptions))?.ended;
     } catch {
       return undefined;
     }
@@ -507,17 +508,17 @@ export abstract class BaseCommand extends Command {
         this._client = undefined;
         return this.withAuth(fn, options);
       }
-      const plain404 = err instanceof Error && PLAIN_INSTANCE_404.test(err.message);
-      if (err instanceof NotFoundError || plain404) {
-        const explicitId = plain404 ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
+      const mayHaveEnded = err instanceof Error && ENDED_INSTANCE_ERRORS.some((e) => e.test(err.message));
+      if (err instanceof NotFoundError || mayHaveEnded) {
+        const explicitId = mayHaveEnded ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
         const instanceId = explicitId ?? this._lastResolvedInstanceId ?? null;
         const ended =
           err instanceof InstanceGoneError ? err.ended
           : instanceId ? await this.endedAfterFailure(instanceId)
           : undefined;
-        // A live instance also answers 404, for example for a file it does not have, and the API
+        // A live instance fails like this too, for example for a file it does not have, and the API
         // answers 404 for one this key cannot see. Only a record of its end settles it.
-        if (plain404 && !ended) throw err;
+        if (mayHaveEnded && !ended) throw err;
         if (instanceId) {
           const outcome = ended ?? 'was not found';
           stopDaemon(instanceId);
@@ -535,11 +536,11 @@ export abstract class BaseCommand extends Command {
             await this.deleteCreatedInstance(explicitId);
           }
           // macOS, Windows and Chrome commands never create an instance on their own, so a
-          // missing one is not replaced. Neither is one behind a plain 404: those calls need the
-          // files, tools or variables that ended with it.
+          // missing one is not replaced. Neither is one behind ENDED_INSTANCE_ERRORS: those calls
+          // need what ended with it, such as its files, tools or apps.
           if (
             options.createReplacement !== false &&
-            !plain404 &&
+            !mayHaveEnded &&
             !/^(?:macos|windows|chrome)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
