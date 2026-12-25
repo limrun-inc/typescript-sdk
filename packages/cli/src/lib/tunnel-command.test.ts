@@ -4,10 +4,22 @@ import path from 'path';
 import type { DestinationTunnelInspectionEvent } from '@limrun/api';
 import {
   runTunnelForeground,
+  serveTunnelDetached,
   tunnelClientFacade,
   type TunnelClientFacade,
   type TunnelCommandIO,
 } from './tunnel-command';
+import { InstanceConnectionLostError } from './instance-connection-lost';
+import { loadTunnelProcess, updateTunnelProcess, type TunnelProcessState } from './tunnel-process';
+
+jest.mock('./tunnel-process', () => ({
+  ...jest.requireActual('./tunnel-process'),
+  loadTunnelProcess: jest.fn(),
+  updateTunnelProcess: jest.fn(),
+  clearTunnelProcess: jest.fn(),
+  isTunnelProcessCancelled: () => false,
+  capTunnelLog: jest.fn(),
+}));
 
 describe('tunnel client facade inspection wiring', () => {
   const io: TunnelCommandIO = {
@@ -127,5 +139,38 @@ describe('tunnel client facade inspection wiring', () => {
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true });
     }
+  });
+
+  test('a detached tunnel that lost its instance fails, so that its log says why', async () => {
+    jest.mocked(loadTunnelProcess).mockReturnValue({
+      pid: process.pid,
+      logPath: '/dev/null',
+    } as TunnelProcessState);
+    const serving = serveTunnelDetached(
+      {
+        product: 'ios',
+        instanceId: 'instance-1',
+        selectors: ['localhost:8081'],
+        reconnect: false,
+        inspect: false,
+        harBodyLimit: 0,
+        resetsInactivityTimeout: false,
+        connect: async () => ({
+          startTunnel: async () => ({
+            tunnelId: 'tunnel-1',
+            close: () => {},
+            getConnectionState: () => 'disconnected' as const,
+            onConnectionStateChange: () => () => {},
+          }),
+          getTunnelStatus: async () => ({}),
+          stopTunnel: async () => {},
+          disconnect: () => {},
+        }),
+        io,
+      },
+      'owner-1',
+    );
+    await expect(serving).rejects.toBeInstanceOf(InstanceConnectionLostError);
+    expect(updateTunnelProcess).toHaveBeenCalled();
   });
 });

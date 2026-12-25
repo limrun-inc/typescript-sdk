@@ -297,7 +297,7 @@ export async function serveTunnelDetached(context: TunnelCommandContext, owner: 
   try {
     inspection = createInspectionSession(context);
     capLogs = setInterval(() => capTunnelLog(starting.logPath), 30_000);
-    await runTunnelLoop(context, client, inspection, {
+    const end = await runTunnelLoop(context, client, inspection, {
       // A stop may have cancelled this owner while it was starting or in
       // backoff; never (re)create the tunnel for a cancelled owner.
       beforeStart: () =>
@@ -310,6 +310,8 @@ export async function serveTunnelDetached(context: TunnelCommandContext, owner: 
       },
     });
     await inspection.finalize();
+    // The error goes to the process's log, the only place where its user can read why it ended.
+    if (end === 'disconnected') throw new InstanceConnectionLostError('Destination tunnel disconnected');
   } finally {
     if (capLogs) clearInterval(capLogs);
     capTunnelLog(starting.logPath);
