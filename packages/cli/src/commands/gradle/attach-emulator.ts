@@ -1,4 +1,5 @@
 import { Args, Flags } from '@oclif/core';
+import type { GradleClient } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { registerCreatedInstance } from '../../lib/config';
 
@@ -21,11 +22,9 @@ export default class GradleAttachEmulator extends BaseCommand {
     const { args, flags } = await this.parse(GradleAttachEmulator);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      // Resolved before the Gradle target, so a 404 from the sandbox is not blamed on the emulator.
+      // The emulator is settled before the sandbox is resolved, so a 404 is blamed on the right one.
       const emulator = this.resolveAndroidInstance(args.emulatorId);
-      const target = this.resolveGradleTarget(flags.id);
-      const client = await this.resolveGradleClient(target);
-      let attachment: Parameters<typeof client.attachEmulator>[0];
+      let attachment: Parameters<GradleClient['attachEmulator']>[0];
       if (emulator.apiUrl && emulator.token) {
         attachment = { apiUrl: emulator.apiUrl, token: emulator.token };
       } else {
@@ -33,6 +32,8 @@ export default class GradleAttachEmulator extends BaseCommand {
         registerCreatedInstance(instance);
         attachment = instance;
       }
+      const target = this.resolveGradleTarget(flags.id);
+      const client = await this.resolveGradleClient(target);
       const result = await client.attachEmulator(attachment);
       if (flags.json) this.outputJson(result);
       else {

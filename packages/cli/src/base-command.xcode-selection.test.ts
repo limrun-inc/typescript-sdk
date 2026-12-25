@@ -68,7 +68,7 @@ describe('readXcodeSelectionOrForget', () => {
     const cmd = new TestCommand([], {} as never);
     cmd.probe.mockRejectedValue(notFound());
     await expect(cmd.read(target, 'memory', () => Promise.reject(unsupported()))).resolves.toBeUndefined();
-    expect(cmd.probe).toHaveBeenCalledWith(target.id);
+    expect(cmd.probe).toHaveBeenCalledWith(target.id, undefined);
     expect(stopDaemonMock).toHaveBeenCalledWith(target.id);
     expect(clearLastInstanceIdMock).toHaveBeenCalledWith(target.id);
     expect(cmd.infoLines.join('\n')).toContain('no longer exists');

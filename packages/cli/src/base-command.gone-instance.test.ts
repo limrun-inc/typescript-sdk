@@ -25,6 +25,9 @@ const outOfMemory = {
   errorMessage: "the instance's workload ended",
 };
 
+const notFound = (message: string) => () =>
+  Promise.reject(new NotFoundError(404, { message }, undefined, new Headers()));
+
 class TestCommand extends BaseCommand {
   record = jest.fn();
   replace = jest.fn();
@@ -98,6 +101,7 @@ test.each(calls)('a %s on an ended %s instance says why it ended', async (_name,
 test.each([
   ['the instance is running', () => Promise.resolve({ status: { state: 'ready' } })],
   ['the API cannot answer', () => Promise.reject(new Error('management connection failed'))],
+  ['the key cannot see the instance', notFound('not found')],
 ])('a 404 stays as it is when %s', async (_name, record) => {
   const cmd = new TestCommand('gradle');
   cmd.record.mockImplementation(record);
@@ -108,17 +112,13 @@ test.each([
 });
 
 describe('a command that can run on a new instance', () => {
-  const sync = () =>
-    Promise.reject(
-      new NotFoundError(404, { message: 'folder-sync http failed: 404' }, undefined, new Headers()),
-    );
+  const sync = notFound('folder-sync http failed: 404');
 
   test('says why the remembered instance ended when it replaces it', async () => {
     const cmd = new TestCommand('gradle');
     const replacement = 'gradle_euna_01h455vb4pex5vsknk084sn02r';
     cmd.record.mockImplementation(async (id: string) => ({
       metadata: { id },
-      spec: {},
       status: id === replacement ? { state: 'ready', ...emulator } : outOfMemory,
     }));
     cmd.replace.mockResolvedValue({ id: replacement, type: 'gradle' });
@@ -134,7 +134,6 @@ describe('a command that can run on a new instance', () => {
     const cmd = new TestCommand('gradle');
     cmd.record.mockResolvedValue({
       metadata: { id: ids.gradle },
-      spec: {},
       status: { ...outOfMemory, ...emulator },
     });
     await expect(cmd.work(sync, ids.gradle)).rejects.toThrow(
