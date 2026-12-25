@@ -1,6 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
-import Limrun, { NotFoundError } from '@limrun/api';
+import Limrun, { NotFoundError, SessionStreamLostError } from '@limrun/api';
 import { startTcpTunnel } from '@limrun/api/tunnel';
 import { BaseCommand } from './base-command';
 import GradleAttachEmulator from './commands/gradle/attach-emulator';
@@ -112,8 +112,11 @@ describe.each([
   new Error('Connection closed'),
   new Error('Could not start an app log capture: Connection closed'),
   new Error('DevTools connection closed'),
+  new Error('Reverse tunnel WebSocket closed before ready: 1006'),
+  new Error('Pull of /tmp/a failed: 404 404 page not found'),
   new Error('WebSocket is not connected or connection is not open.'),
   new InstanceConnectionLostError('Port forward disconnected.'),
+  new SessionStreamLostError('performance stream kept failing'),
 ])('a command that fails with "%s"', (lost) => {
   const fail = () => Promise.reject(lost);
 
@@ -143,7 +146,8 @@ test('a tunnel to an instance that its own command created says why it ended', a
 test('a command that deletes the instance it created keeps the error that made it do so', async () => {
   const cmd = new TestCommand('ios');
   cmd['_instancesCreatedThisRun'].add(idOf('ios'));
-  cmd['client'].iosInstances.delete = jest.fn();
+  // The delete works even when its answer never arrives.
+  cmd['client'].iosInstances.delete = jest.fn().mockRejectedValue(new Error('timeout'));
   cmd.record.mockResolvedValue(ended);
   const cause = new Error('Remote-execution stack failed to start: connection closed');
   const start = cmd.work(async () => {
