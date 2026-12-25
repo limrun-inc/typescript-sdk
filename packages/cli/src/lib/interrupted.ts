@@ -48,36 +48,41 @@ export function interruption(onQuit?: () => Promise<void>): Interruption {
 
 /**
  * Waits for Ctrl-C or a stop request, or for what `watch` follows to end: `end()` returns, and
- * `end(reason)` throws, because the connection is gone for good.
+ * `end(reason)` throws, because the connection is gone for good. `watch` can return a function that
+ * stops the watching, so that the command's own cleanup does not look like a loss.
  */
-export async function untilInterrupted(watch: (end: (reason?: string) => void) => void): Promise<void> {
+export async function untilInterrupted(
+  watch: (end: (reason?: string) => void) => (() => void) | void,
+): Promise<void> {
+  let end!: (reason?: string) => void;
+  const ended = new Promise<void>((resolve, reject) => {
+    end = (reason) => (reason ? reject(new InstanceConnectionLostError(reason)) : resolve());
+  });
+  const unwatch = watch(end);
   const { signalled, release } = interruption();
   try {
-    await Promise.race([
-      signalled,
-      new Promise<void>((resolve, reject) =>
-        watch((reason) => (reason ? reject(new InstanceConnectionLostError(reason)) : resolve())),
-      ),
-    ]);
+    await Promise.race([signalled, ended]);
   } finally {
+    unwatch?.();
     release();
   }
 }
 
 /**
- * Calls `lost` once the client has given up reconnecting. A client also reports `disconnected` right
- * before it schedules its next try, so this looks again after that.
+ * Calls `lost` once the client has given up reconnecting, until the returned function is called. A
+ * client also reports `disconnected` right before it schedules its next try, so this looks again
+ * after that.
  */
 export function onConnectionLost(
   client: Pick<InstanceClient, 'getConnectionState' | 'onConnectionStateChange'>,
   lost: () => void,
-): void {
+): () => void {
   const look = () =>
     setImmediate(() => {
       if (client.getConnectionState() === 'disconnected') lost();
     });
-  client.onConnectionStateChange(look);
   look();
+  return client.onConnectionStateChange(look);
 }
 
 /** Resolves when promise settles or after ms, whichever comes first. */

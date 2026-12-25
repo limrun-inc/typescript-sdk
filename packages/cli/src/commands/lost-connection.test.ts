@@ -21,8 +21,11 @@ const client = {
     client.watchers.forEach((watch) => watch(state));
   },
   getConnectionState: () => client.state,
-  onConnectionStateChange: (watch: (state: string) => void) => client.watchers.push(watch),
-  disconnect: () => {},
+  onConnectionStateChange: (watch: (state: string) => void) => {
+    client.watchers.push(watch);
+    return () => (client.watchers = client.watchers.filter((w) => w !== watch));
+  },
+  disconnect: () => client.set('disconnected'),
   streamSyslog: () => client.stream,
   streamAppLog: () => client.stream,
   startAppLogCapture: async () => {},
@@ -64,6 +67,7 @@ const settle = async () => {
 afterEach(() => jest.useRealTimers());
 
 beforeEach(() => {
+  goneError.mockReset();
   client.state = 'connected';
   client.watchers = [];
   client.stream = Object.assign(new EventEmitter(), { stop: () => {} });
@@ -111,8 +115,11 @@ test('android connect ends once its instance has ended, not when only the networ
   await expect(run).rejects.toBeInstanceOf(InstanceConnectionLostError);
 });
 
-test('Ctrl-C ends android connect', async () => {
+test('Ctrl-C ends android connect without asking the API about the instance', async () => {
   const { run } = await start(AndroidConnect);
   process.emit('SIGINT');
   await run;
+  await settle();
+  expect(client.state).toBe('disconnected');
+  expect(goneError).not.toHaveBeenCalled();
 });
