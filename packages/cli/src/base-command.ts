@@ -891,8 +891,10 @@ export abstract class BaseCommand extends Command {
     const id = this._overrideInstanceId ?? providedId;
     if (id) {
       const target = this.xcodeTargetFromId(id);
-      if (!(await this.xcodeTargetHasAttachedSimulator(target))) {
-        throw new Error(`--ios requires an Xcode instance with an attached simulator, got ${id}`);
+      if (!(await this.hasRunningSimulator(await this.resolveXcodeClient(target)))) {
+        throw new Error(
+          `--ios requires an Xcode instance with a running simulator attached, but ${id} has none. Attach one with: lim ios create --attach ${id}`,
+        );
       }
       this._lastResolvedInstanceId = target.id;
       return target;
@@ -913,9 +915,9 @@ export abstract class BaseCommand extends Command {
           '--model and --os-version choose a newly created simulator and cannot be combined with an instance pinned by LIM_XCODE_INSTANCE_URL.',
         );
       }
-      if (!(await this.xcodeTargetHasAttachedSimulator(envTarget))) {
+      if (!(await this.hasRunningSimulator(await this.resolveXcodeClient(envTarget)))) {
         throw new Error(
-          `--ios requires an Xcode instance with an attached simulator, but the one pinned by LIM_XCODE_INSTANCE_URL (${envTarget.id}) has none. Attach one with: lim xcode attach-simulator`,
+          `--ios requires an Xcode instance with a running simulator attached, but the one pinned by LIM_XCODE_INSTANCE_URL (${envTarget.id}) has none. Attach one with: lim xcode attach-simulator`,
         );
       }
       this._lastResolvedInstanceId = envTarget.id;
@@ -929,7 +931,7 @@ export abstract class BaseCommand extends Command {
         this.autoCreateSimulator ||
         (tunnel && target?.spec?.tunnel !== tunnel),
     );
-    // The recorded Xcode target wins even when it has no simulator yet:
+    // The recorded Xcode target wins even when it has no running simulator:
     // attach one instead of abandoning it for a fresh sandbox, so a prior
     // `lim xcode sync` or `lim xcode create` keeps all commands pointed at
     // the same instance. Only a dead target falls through to creation.
@@ -937,12 +939,11 @@ export abstract class BaseCommand extends Command {
       this._replaceableInstanceIds.add(target.id);
       try {
         const xcodeClient = await this.resolveXcodeClient(target);
-        const status = await xcodeClient.getSimulator();
-        if (!status.attached) {
+        if (!(await this.hasRunningSimulator(xcodeClient))) {
           // Attaching creates a new iOS instance, so --no-create must stop here.
           if (!this.shouldAutoCreateOnNotFound()) {
             throw new Error(
-              `The recorded Xcode target ${target.id} has no attached simulator.\n` +
+              `The recorded Xcode target ${target.id} has no running simulator attached.\n` +
                 'Attach one with: lim xcode attach-simulator, or rerun without --no-create.',
             );
           }
@@ -982,10 +983,21 @@ export abstract class BaseCommand extends Command {
     return replacement;
   }
 
-  private async xcodeTargetHasAttachedSimulator(target: XcodeTarget): Promise<boolean> {
-    const xcodeClient = await this.resolveXcodeClient(target);
-    const status = await xcodeClient.getSimulator();
-    return status.attached;
+  /**
+   * Whether the sandbox can install on its attached simulator. A sandbox still reports a simulator
+   * that has ended as attached, so the API says whether it runs. A sandbox set by URL and token
+   * works without a login, so when the API cannot answer, the sandbox's report stands.
+   */
+  private async hasRunningSimulator(xcodeClient: XcodeClient): Promise<boolean> {
+    const { attached, simulator } = await xcodeClient.getSimulator();
+    const id = simulator?.iosInstanceId;
+    // A simulator inside a macOS instance carries that instance's ID and has no iOS record.
+    if (!attached || !id?.startsWith('ios_')) return attached;
+    try {
+      return !(await this.instanceGone({ id, type: 'ios' }));
+    } catch {
+      return true;
+    }
   }
 
   private isCachedXcodeClientNotFound(err: unknown): err is Error {
