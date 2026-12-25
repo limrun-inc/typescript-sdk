@@ -1,6 +1,7 @@
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { getIosInstanceClient } from '../../lib/instance-client-factory';
+import { untilInterrupted } from '../../lib/interrupted';
 
 export default class IosSyslog extends BaseCommand {
   static summary = 'Stream syslog from a running iOS instance';
@@ -43,20 +44,14 @@ export default class IosSyslog extends BaseCommand {
             process.stdout.write(line + '\n');
           }
         });
+        let reason = 'The syslog stream ended.';
         stream.on('error', (err: Error) => {
-          this.warn(`Syslog stream error: ${err.message}`);
+          reason = `Syslog stream error: ${err.message}`;
+          this.warn(reason);
         });
 
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            stream.stop();
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await untilInterrupted((end) => stream.on('close', () => end(reason)));
+        stream.stop();
       } finally {
         disconnect();
       }

@@ -75,15 +75,22 @@ export default class ChromeConsoleLog extends BaseCommand {
           else for (const line of recent) process.stdout.write(formatConsoleLine(line) + '\n');
           return;
         }
-        const close = client.streamAppLogCapture({
-          onLine: (line) => {
-            if (flags.json) this.outputEvent(line);
-            else process.stdout.write(formatConsoleLine(line) + '\n');
-          },
-          onError: (err) => this.warn(`Console stream error: ${err.message}`),
-        });
-        await interrupt.signalled;
-        close();
+        let close = () => {};
+        try {
+          await new Promise<void>((resolve, reject) => {
+            void interrupt.signalled.then(resolve);
+            close = client.streamAppLogCapture({
+              onLine: (line) => {
+                if (flags.json) this.outputEvent(line);
+                else process.stdout.write(formatConsoleLine(line) + '\n');
+              },
+              // Called once, when the stream has closed for good.
+              onError: reject,
+            });
+          });
+        } finally {
+          close();
+        }
       } finally {
         await stop().catch(() => {
           // The instance may already be gone; nothing to clean up then.

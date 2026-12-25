@@ -1,7 +1,9 @@
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import type { LastAndroidInstance } from '../../lib/config';
 import { inheritedFlags, startDetached } from '../../lib/detached';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
+import { onConnectionLost, untilInterrupted } from '../../lib/interrupted';
 
 export default class AndroidConnect extends BaseCommand {
   static summary = 'Connect to an existing Android instance via ADB tunnel';
@@ -64,19 +66,29 @@ export default class AndroidConnect extends BaseCommand {
         `Tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
       );
 
-      await new Promise<void>((resolve) => {
-        const keepAlive = setInterval(() => {}, 1 << 30);
-        const shutdown = () => {
-          clearInterval(keepAlive);
-          this.info('Stopping tunnel...');
-          resolve();
-        };
-        process.on('SIGINT', shutdown);
-        process.on('SIGTERM', shutdown);
-      });
-
-      tunnel.close();
-      client.disconnect();
+      try {
+        // The tunnel reports a disconnect whenever adb lets go of it, so the client says when to ask.
+        await untilInterrupted((end) =>
+          onConnectionLost(client, async () => {
+            await this.untilEnded(resolvedInstance);
+            end('The ADB tunnel lost its instance.');
+          }),
+        );
+        this.info('Stopping tunnel...');
+      } finally {
+        tunnel.close();
+        client.disconnect();
+      }
     });
+  }
+
+  /**
+   * Waits until the API says that the instance has ended. The client also gives up after a minute
+   * without network, and the tunnel can still serve adb after that.
+   */
+  private async untilEnded(target: LastAndroidInstance): Promise<void> {
+    while (!(await this.goneError(target).catch(() => undefined))) {
+      await new Promise((resolve) => setTimeout(resolve, 60_000).unref());
+    }
   }
 }
