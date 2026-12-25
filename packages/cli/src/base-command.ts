@@ -93,12 +93,12 @@ const INSTANCE_ID_PATTERN =
 /** SDK errors that an ended instance causes and that are not a NotFoundError. */
 const ENDED_INSTANCE_ERRORS = [
   /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
-  // Port forwards and the DevTools connection put their own words in front.
+  // These match anywhere, because some calls and commands put their own words in front.
   /\bUnexpected server response: 404\b/,
   // The instance ended during the command.
-  /^(?:Connection|DevTools connection) closed\b/,
+  /\bconnection closed\b/i,
   // The background session keeps answering this after the instance behind it ended.
-  /^WebSocket is not connected or connection is not open\b/,
+  /\bWebSocket is not connected or connection is not open\b/,
 ];
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
