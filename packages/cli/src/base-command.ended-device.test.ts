@@ -107,26 +107,28 @@ test('a port forward to an ended instance says why it ended', async () => {
   await expect(forward).rejects.toThrow('has ended (InactivityTimeout).');
 });
 
-describe.each(['Connection closed', 'WebSocket is not connected or connection is not open.'])(
-  'a background session that answers "%s"',
-  (lost) => {
-    const answer = () => Promise.reject(new Error(lost));
+describe.each([
+  'Connection closed',
+  'DevTools connection closed',
+  'Port forward disconnected. Run lim ios forward again to reconnect.',
+  'WebSocket is not connected or connection is not open.',
+])('a command that fails with "%s"', (lost) => {
+  const fail = () => Promise.reject(new Error(lost));
 
-    test('is stopped once its instance has ended', async () => {
-      const cmd = new TestCommand('ios');
-      cmd.record.mockResolvedValue(ended);
-      await expect(cmd.work(answer)).rejects.toThrow('has ended (InactivityTimeout).');
-      expect(stopDaemon).toHaveBeenCalledWith(idOf('ios'));
-    });
+  test('says why its instance ended, and stops the session', async () => {
+    const cmd = new TestCommand('ios');
+    cmd.record.mockResolvedValue(ended);
+    await expect(cmd.work(fail)).rejects.toThrow('has ended (InactivityTimeout).');
+    expect(stopDaemon).toHaveBeenCalledWith(idOf('ios'));
+  });
 
-    test('is kept while its instance runs', async () => {
-      const cmd = new TestCommand('ios');
-      cmd.record.mockResolvedValue({ status: { state: 'ready' } });
-      await expect(cmd.work(answer)).rejects.toThrow(lost);
-      expect(stopDaemon).not.toHaveBeenCalled();
-    });
-  },
-);
+  test('keeps its error and the session while its instance runs', async () => {
+    const cmd = new TestCommand('ios');
+    cmd.record.mockResolvedValue({ status: { state: 'ready' } });
+    await expect(cmd.work(fail)).rejects.toThrow(lost);
+    expect(stopDaemon).not.toHaveBeenCalled();
+  });
+});
 
 test('gradle attach-emulator creates nothing when the remembered emulator is gone', async () => {
   const emulator = idOf('android');

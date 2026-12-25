@@ -94,8 +94,8 @@ const ENDED_INSTANCE_ERRORS = [
   /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
   // Port forwards and the DevTools connection put their own words in front.
   /\bUnexpected server response: 404\b/,
-  // The instance ended during the command.
-  /^Connection closed\b/,
+  // The instance ended during a command, a port forward or a tunnel.
+  /\bconnection closed\b|\b(?:forward|tunnel) disconnected\b/i,
   // The background session keeps answering this after the instance behind it ended.
   /^WebSocket is not connected or connection is not open\b/,
 ];
