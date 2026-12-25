@@ -277,6 +277,16 @@ export namespace ChromeInstanceCreateParams {
 
   export interface Spec {
     /**
+     * Names the browser cannot reach, for pages and everything they load. Each entry
+     * is an exact name, or a `*.` wildcard that covers every subdomain but not the
+     * name itself: blocking a whole site takes both `example.com` and
+     * `*.example.com`. The list is in force before the instance becomes ready; change
+     * it later with the instance client's `setBlockedDomains`. A DevTools script cannot
+     * give a browser context a proxy of its own while names are blocked.
+     */
+    blockedDomains?: Array<string>;
+
+    /**
      * ClientLocation takes precedence over ClientIP regardless of clue order. Without
      * either clue, routing uses the location the request came from, then its IP address.
      */

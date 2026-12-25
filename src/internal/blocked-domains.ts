@@ -9,7 +9,7 @@ export function androidBlockedDomainsUrl(adbUrl: string): string {
 
 /**
  * Reads an instance's blocked domains, or replaces them when `domains` is set.
- * Both platforms serve the same document, `{ "domains": [...] }`, and answer
+ * Every platform serves the same document, `{ "domains": [...] }`, and answers
  * with the list in force in canonical form.
  */
 export async function requestBlockedDomains(

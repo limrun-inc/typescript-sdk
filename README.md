@@ -429,6 +429,13 @@ await browser.stopRecording(recordingId, { localPath: './run.mp4' });
 browser.disconnect();
 ```
 
+Keep the browser away from sites with `blockedDomains` in the create `spec`, or change the list while
+the instance runs. Each entry is an exact name or a `*.` wildcard for its subdomains:
+
+```ts
+await browser.setBlockedDomains(['facebook.com', '*.facebook.com']);
+```
+
 Persisted recordings stay listed with `client.chromeInstances.listRecordings(chrome.metadata.id)`
 after the instance ends, until they expire.
 

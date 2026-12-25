@@ -28,6 +28,7 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --jurisdiction eu',
     '<%= config.bin %> chrome create --label env=dev --display-name checkout-test --inactivity-timeout 10m',
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
+    "<%= config.bin %> chrome create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> chrome create --screen 1920x1080 --locale de-DE --timezone Europe/Berlin',
     '<%= config.bin %> chrome create --install-extension ./my-extension.zip',
     '<%= config.bin %> chrome create --proxy managed',
@@ -95,6 +96,12 @@ export default class ChromeCreate extends BaseCommand {
         "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
         'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
         'the secret. Repeat to add more.',
+      multiple: true,
+    }),
+    'blocked-domain': Flags.string({
+      description:
+        'Domain the browser cannot reach, set before the instance becomes ready: an exact name, or a quoted ' +
+        '"*." wildcard that covers subdomains but not the name itself. Repeat to block more.',
       multiple: true,
     }),
     label: Flags.string({
@@ -244,6 +251,7 @@ export default class ChromeCreate extends BaseCommand {
           ...(initialAssets.length > 0 && { initialAssets }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
           ...(proxy.proxy && { proxy: proxy.proxy }),
+          ...(flags['blocked-domain'] && { blockedDomains: flags['blocked-domain'] }),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           ...(snapshot && {
