@@ -87,6 +87,9 @@ const VERSION = require('../package.json').version;
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
 const INSTANCE_ID_PATTERN =
   /\b(?:ios|android|xcode|sandbox|gradle|macos|windows|chrome)_[a-z0-9]+_[a-z0-9]{20,}\b/;
+/** Calls to an instance whose 404 the SDK reports as a plain error, not as a NotFoundError. */
+const PLAIN_INSTANCE_404 =
+  /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/;
 type XcodeTarget = LastXcodeInstance;
 type XcodeReplacementIntent = 'standalone' | 'simulator-backed';
 /** The products whose disk snapshots these helpers follow. */
@@ -118,6 +121,17 @@ function stsBaseURL(): string {
 
 function isSnapshotGoneError(err: unknown): boolean {
   return err instanceof XcodeCacheGoneError || err instanceof GradleSnapshotGoneError;
+}
+
+/** The not-found error for an instance the API says is gone. */
+class InstanceGoneError extends NotFoundError {
+  constructor(
+    id: string,
+    /** Such as "has ended (OutOfMemory)"; unset when the API has no record of the instance. */
+    readonly ended?: string,
+  ) {
+    super(404, { message: `Instance ${id} ${ended ?? 'was not found'}` }, undefined, new Headers());
+  }
 }
 
 export abstract class BaseCommand extends Command {
@@ -386,19 +400,22 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
-   * Whether the API says an instance is gone. A runtime's 404 can mean a deleted instance or an
-   * operation the runtime predates, and only the API tells them apart. Get still serves a deleted
-   * instance's record, so its state decides. Instances this run created are taken at their word,
-   * since the API may not list them yet. Environment pins and `set-instance` records with a
-   * synthetic `_local_` id have no record to ask about.
+   * The error for an instance the API says is gone, else undefined. A runtime's 404 can mean a
+   * deleted instance or an operation the runtime predates, and only the API tells them apart. Get
+   * still serves a deleted instance's record, so its state decides. Instances this run created are
+   * taken at their word, since the API may not list them yet. Environment pins and `set-instance`
+   * records with a synthetic `_local_` id have no record to ask about.
    */
-  protected async instanceGone(target: { id: string; type: 'ios' | 'android' | 'xcode' | 'gradle' }) {
+  protected async goneError(target: {
+    id: string;
+    type: 'ios' | 'android' | 'xcode' | 'gradle';
+  }): Promise<InstanceGoneError | undefined> {
     if (
       this.wasCreatedThisRun(target.id) ||
       envInstanceTarget(target.type)?.id === target.id ||
       target.id.startsWith(`${target.type}_local_`)
     )
-      return false;
+      return undefined;
     try {
       const instances = {
         ios: this.client.iosInstances,
@@ -407,10 +424,21 @@ export abstract class BaseCommand extends Command {
         gradle: this.client.gradleInstances,
       };
       const { status } = await instances[target.type].get(target.id);
-      return status.state === 'terminating' || status.state === 'terminated';
+      if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
+      const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
+      return new InstanceGoneError(target.id, `has ended${why && ` (${why})`}`);
     } catch (err) {
-      if (err instanceof NotFoundError) return true;
+      if (err instanceof NotFoundError) return new InstanceGoneError(target.id);
       throw err;
+    }
+  }
+
+  /** goneError for a command that already failed, which an API that cannot answer must not hide. */
+  private async goneErrorAfterFailure(id: string): Promise<InstanceGoneError | undefined> {
+    try {
+      return await this.goneError({ id, type: detectInstanceType(id) });
+    } catch {
+      return undefined;
     }
   }
 
@@ -419,7 +447,8 @@ export abstract class BaseCommand extends Command {
     target: LastIosInstance | LastAndroidInstance,
     olderRuntime: string,
   ): Promise<never> {
-    if (await this.instanceGone(target)) throw this.notFound(target.id);
+    const gone = await this.goneError(target);
+    if (gone) throw gone;
     this.error(olderRuntime);
   }
 
@@ -431,8 +460,7 @@ export abstract class BaseCommand extends Command {
       return await detach();
     } catch (err) {
       if (!(err instanceof DeviceDetachUnavailableError)) throw err;
-      if (await this.instanceGone(target)) throw this.notFound(target.id);
-      throw err;
+      throw (await this.goneError(target)) ?? err;
     }
   }
 
@@ -472,10 +500,18 @@ export abstract class BaseCommand extends Command {
         this._client = undefined;
         return this.withAuth(fn, options);
       }
-      if (err instanceof NotFoundError) {
-        const explicitId = err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
+      const plain404 = err instanceof Error && PLAIN_INSTANCE_404.test(err.message);
+      if (err instanceof NotFoundError || plain404) {
+        const explicitId = plain404 ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
         const instanceId = explicitId ?? this._lastResolvedInstanceId ?? null;
+        const gone =
+          err instanceof InstanceGoneError ? err
+          : instanceId ? await this.goneErrorAfterFailure(instanceId)
+          : undefined;
+        // A live instance also answers 404, for example for a file it does not have.
+        if (plain404 && !gone) throw err;
         if (instanceId) {
+          const outcome = gone?.ended ?? 'was not found';
           stopDaemon(instanceId);
           clearLastInstanceId(instanceId);
           // Decide before the cleanup below, which drops a created instance from the created set.
@@ -491,9 +527,11 @@ export abstract class BaseCommand extends Command {
             await this.deleteCreatedInstance(explicitId);
           }
           // macOS, Windows and Chrome commands never create an instance on their own, so a
-          // missing one is not replaced.
+          // missing one is not replaced. Neither is one behind a plain 404: those calls need the
+          // files, tools or variables that ended with it.
           if (
             options.createReplacement !== false &&
+            !plain404 &&
             !/^(?:macos|windows|chrome)_/.test(instanceId) &&
             this.shouldAutoCreateOnNotFound()
           ) {
@@ -506,15 +544,15 @@ export abstract class BaseCommand extends Command {
             }
             if (!replaceable) {
               this.error(
-                `Instance ${instanceId} was not found; it may have ended. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
+                `Instance ${instanceId} ${
+                  gone?.ended ?? 'was not found; it may have ended'
+                }. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
               );
             }
             const replacement = await this.createReplacementInstance(instanceId);
             if (replacement) {
               await this.deleteCreatedInstance(instanceId);
-              this.info(
-                `Instance ${instanceId} was not found. Created replacement instance ${replacement.id}.`,
-              );
+              this.info(`Instance ${instanceId} ${outcome}. Created replacement instance ${replacement.id}.`);
               this._overrideInstanceId = replacement.id;
               this._createRetryCount += 1;
               try {
@@ -526,7 +564,7 @@ export abstract class BaseCommand extends Command {
             }
           }
           this.error(
-            `Instance ${instanceId} was not found. Local session and cached state were cleaned up. Either create a new instance or provide --id to target a different one.`,
+            `Instance ${instanceId} ${outcome}. Local session and cached state were cleaned up. Either create a new instance or provide --id to target a different one.`,
           );
         }
       }
@@ -1520,7 +1558,7 @@ export abstract class BaseCommand extends Command {
       if (err instanceof XcodeSelectionUnsupportedError) {
         // A vanished sandbox must stay a NotFoundError (withAuth clears the cache and recreates),
         // not a claim that the daemon predates selection.
-        const gone = await this.vanishedXcodeSandboxError(target);
+        const gone = await this.goneError(target);
         if (gone) throw gone;
         // The workspace preference is a standing wish, not this command's request: on a daemon
         // that cannot honour it, say so and build with what the sandbox has.
@@ -1575,16 +1613,6 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
-   * The error a /xcode 404 deserves when the target no longer exists, else
-   * undefined. A cached target is trusted without a round-trip, so the SDK's "daemon predates
-   * selection" reading of a 404 is also what a deleted sandbox produces; the API tells the two
-   * apart.
-   */
-  private async vanishedXcodeSandboxError(target: XcodeTarget): Promise<Error | undefined> {
-    return (await this.instanceGone(target)) ? this.notFound(target.id) : undefined;
-  }
-
-  /**
    * Runs a /xcode call on a target. A remembered standalone sandbox that no longer exists is
    * forgotten (cache and daemon) and reported as undefined so the command takes its "no sandbox"
    * path.
@@ -1597,7 +1625,7 @@ export abstract class BaseCommand extends Command {
       return await call();
     } catch (err) {
       if (!(err instanceof XcodeSelectionUnsupportedError)) throw err;
-      const gone = await this.vanishedXcodeSandboxError(target);
+      const gone = await this.goneError(target);
       if (!gone) throw err;
       if (this._lastResolvedXcodeSource !== 'memory') throw gone;
       stopDaemon(target.id);

@@ -21,8 +21,9 @@ export default class GradleAttachEmulator extends BaseCommand {
     const { args, flags } = await this.parse(GradleAttachEmulator);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const target = this.resolveGradleTarget(flags.id);
+      // Resolved before the Gradle target, so a 404 from the sandbox is not blamed on the emulator.
       const emulator = this.resolveAndroidInstance(args.emulatorId);
+      const target = this.resolveGradleTarget(flags.id);
       const client = await this.resolveGradleClient(target);
       let attachment: Parameters<typeof client.attachEmulator>[0];
       if (emulator.apiUrl && emulator.token) {

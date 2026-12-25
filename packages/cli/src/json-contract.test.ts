@@ -1078,7 +1078,7 @@ describe('android perf', () => {
     expect(stdout).toBe('');
   });
 
-  test('reports a 404 from a terminated instance as not found', async () => {
+  test('reports a 404 from a terminated instance as ended', async () => {
     const c = command('android/perf');
     // Get serves a deleted instance's record with its final state rather than a 404.
     c.client.androidInstances.get.mockResolvedValue({
@@ -1088,7 +1088,7 @@ describe('android perf', () => {
     const run = c.run();
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
-    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+    await expect(run).rejects.toThrow(`Instance ${target.id} has ended`);
   });
 
   describe('--battery', () => {
@@ -1225,7 +1225,7 @@ describe('ios perf', () => {
     await expect(run).rejects.toBe(gone);
   });
 
-  test('reports a 404 from a terminated instance as not found', async () => {
+  test('reports a 404 from a terminated instance as ended', async () => {
     const c = command('ios/perf');
     c.client.iosInstances.get.mockResolvedValue({
       ...instance,
@@ -1234,7 +1234,7 @@ describe('ios perf', () => {
     const run = c.run();
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
-    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+    await expect(run).rejects.toThrow(`Instance ${target.id} has ended`);
   });
 
   // Runtimes without the replayed event keep streaming once a second, so the pause that ends the
@@ -1498,7 +1498,7 @@ describe('ios perf-stacks and perf-memory', () => {
       const cmd = command('ios/perf-stacks', {}, { duration: '5s' });
       // Get serves a deleted instance's record with its final state rather than a 404.
       cmd.client.iosInstances.get.mockResolvedValue({ ...instance, status: { ...instance.status, state } });
-      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} was not found`);
+      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} has ended`);
     },
   );
 
