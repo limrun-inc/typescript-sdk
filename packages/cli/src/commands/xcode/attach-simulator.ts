@@ -1,4 +1,5 @@
 import { Args, Flags } from '@oclif/core';
+import type { XcodeClient } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
@@ -41,16 +42,13 @@ export default class XcodeAttachSimulator extends BaseCommand {
     this.setParsedFlags(flags);
 
     await this.withAuth(async () => {
-      // Resolved before the Xcode target, so a 404 from the sandbox is not blamed on the simulator.
+      // The simulator is settled before the sandbox is resolved, so a 404 is blamed on the right one.
       const resolved = this.resolveIosInstance(args.simulatorId);
-      const xcodeTarget = await this.resolveXcodeTarget(flags.id);
-      const xcodeInstanceId = xcodeTarget.id;
-      const xcodeClient = await this.resolveXcodeClient(xcodeTarget);
 
       // The attach itself is a call to the Xcode instance carrying the
       // simulator's apiUrl and token. Only fetch from the management API
       // when those credentials are not already known locally.
-      let attachInput: Parameters<typeof xcodeClient.attachSimulator>[0];
+      let attachInput: Parameters<XcodeClient['attachSimulator']>[0];
       if (resolved.apiUrl && resolved.token) {
         attachInput = { apiUrl: resolved.apiUrl, token: resolved.token };
       } else {
@@ -59,6 +57,9 @@ export default class XcodeAttachSimulator extends BaseCommand {
         attachInput = simulator;
       }
 
+      const xcodeTarget = await this.resolveXcodeTarget(flags.id);
+      const xcodeInstanceId = xcodeTarget.id;
+      const xcodeClient = await this.resolveXcodeClient(xcodeTarget);
       this.info(`Attaching simulator ${resolved.id} to Xcode target ${xcodeInstanceId}...`);
       const result = await xcodeClient.attachSimulator(attachInput);
 

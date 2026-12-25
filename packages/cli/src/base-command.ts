@@ -44,6 +44,7 @@ import { envInstanceTarget } from './lib/set-instance';
 import { renderTable } from './lib/formatting';
 import { stopDaemon } from './lib/daemon';
 import {
+  type InstanceType,
   detectInstanceType,
   ensureDaemonSession,
   sendSessionCommand,
@@ -74,6 +75,7 @@ import {
 } from './lib/cache';
 import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
 import { XcodeSnapshotRequestUnavailableError } from '@limrun/api';
+import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
@@ -406,10 +408,10 @@ export abstract class BaseCommand extends Command {
    * taken at their word, since the API may not list them yet. Environment pins and `set-instance`
    * records with a synthetic `_local_` id have no record to ask about.
    */
-  protected async goneError(target: {
-    id: string;
-    type: 'ios' | 'android' | 'xcode' | 'gradle';
-  }): Promise<InstanceGoneError | undefined> {
+  protected async goneError(
+    target: { id: string; type: InstanceType },
+    lookup?: typeof instanceLookupOptions,
+  ): Promise<InstanceGoneError | undefined> {
     if (
       this.wasCreatedThisRun(target.id) ||
       envInstanceTarget(target.type)?.id === target.id ||
@@ -423,7 +425,7 @@ export abstract class BaseCommand extends Command {
         xcode: this.client.xcodeInstances,
         gradle: this.client.gradleInstances,
       };
-      const { status } = await instances[target.type].get(target.id);
+      const { status } = await instances[target.type].get(target.id, lookup);
       if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
       const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
       return new InstanceGoneError(target.id, `has ended${why && ` (${why})`}`);
@@ -433,16 +435,20 @@ export abstract class BaseCommand extends Command {
     }
   }
 
-  /** goneError for a command that already failed, which an API that cannot answer must not hide. */
-  private async goneErrorAfterFailure(id: string): Promise<InstanceGoneError | undefined> {
+  /**
+   * How an instance ended, for the error of a command that already failed. Undefined when the API
+   * cannot tell, so that the command's own error still shows.
+   */
+  private async endedAfterFailure(id: string): Promise<string | undefined> {
     try {
-      return await this.goneError({ id, type: detectInstanceType(id) });
+      const gone = await this.goneError({ id, type: detectInstanceType(id) }, instanceLookupOptions);
+      return gone?.ended;
     } catch {
       return undefined;
     }
   }
 
-  /** Explains a 404 from an instance's runtime: not found when the instance is gone, else `olderRuntime`. */
+  /** Explains a 404 from an instance's runtime: goneError when the instance is gone, else `olderRuntime`. */
   protected async explainRuntime404(
     target: LastIosInstance | LastAndroidInstance,
     olderRuntime: string,
@@ -504,14 +510,15 @@ export abstract class BaseCommand extends Command {
       if (err instanceof NotFoundError || plain404) {
         const explicitId = plain404 ? null : err.message.match(INSTANCE_ID_PATTERN)?.[0] ?? null;
         const instanceId = explicitId ?? this._lastResolvedInstanceId ?? null;
-        const gone =
-          err instanceof InstanceGoneError ? err
-          : instanceId ? await this.goneErrorAfterFailure(instanceId)
+        const ended =
+          err instanceof InstanceGoneError ? err.ended
+          : instanceId ? await this.endedAfterFailure(instanceId)
           : undefined;
-        // A live instance also answers 404, for example for a file it does not have.
-        if (plain404 && !gone) throw err;
+        // A live instance also answers 404, for example for a file it does not have, and the API
+        // answers 404 for one this key cannot see. Only a record of its end settles it.
+        if (plain404 && !ended) throw err;
         if (instanceId) {
-          const outcome = gone?.ended ?? 'was not found';
+          const outcome = ended ?? 'was not found';
           stopDaemon(instanceId);
           clearLastInstanceId(instanceId);
           // Decide before the cleanup below, which drops a created instance from the created set.
@@ -545,7 +552,7 @@ export abstract class BaseCommand extends Command {
             if (!replaceable) {
               this.error(
                 `Instance ${instanceId} ${
-                  gone?.ended ?? 'was not found; it may have ended'
+                  ended ?? 'was not found; it may have ended'
                 }. An instance named with --id or an env pin is never replaced. Create a new one, or rerun without the ID to let the command create one.`,
               );
             }
