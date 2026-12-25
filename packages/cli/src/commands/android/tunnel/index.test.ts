@@ -39,10 +39,11 @@ describe('Android tunnel inspection flags', () => {
     }
   });
 
-  test('counts tunnel traffic as activity unless --no-reset-inactivity-timeout', async () => {
+  test('passes --[no-]reset-inactivity-timeout through and leaves it unset otherwise', async () => {
     const parse = (args: string[]) =>
       Parser.parse(['--selector', 'localhost:8081', ...args], { flags: AndroidTunnel.flags });
-    expect((await parse([])).flags['reset-inactivity-timeout']).toBe(true);
+    expect((await parse([])).flags['reset-inactivity-timeout']).toBeUndefined();
+    expect((await parse(['--reset-inactivity-timeout'])).flags['reset-inactivity-timeout']).toBe(true);
     expect((await parse(['--no-reset-inactivity-timeout'])).flags['reset-inactivity-timeout']).toBe(false);
   });
 });

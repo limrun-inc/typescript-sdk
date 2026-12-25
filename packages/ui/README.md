@@ -10,11 +10,75 @@ See [examples](../../examples/) to see how it can be used.
 
 `@limrun/ui` bundles Limrun's device frames and boot logos as inline images, about
 600 KB. Embeds that render the bare screen can import `@limrun/ui/lite` instead: the same
-`RemoteControl` API without any artwork, so `showFrame` has nothing to draw and the boot
+`RemoteControl` API without any artwork, so `showFrame` has no phone frame to draw and the boot
 logo is omitted. Pass your own images through the `assets` prop if you want frames back.
 
 `onConnectionStateChange` reports `connecting`, `connected`, `reconnecting`, `failed`, and
 `terminated` so a host can show status text without tracking the retry logic.
+
+## iPad and Apple Watch
+
+An iPad streams inside an 11-inch or 13-inch iPad Pro or an iPad mini, in portrait and landscape, and an
+Apple Watch inside a Watch. `RemoteControl` recognizes them, and the iPhone SE, from the video's shape.
+Pass `deviceModel` when you know the model, so the iPhone frame never shows while the stream connects.
+It also selects the frames a shape alone can't tell apart: `ipad-home-button`, `watch-se` and `watch-ultra`.
+
+Your own art for these models goes in `assets.ios.modelFrames`, one entry per model; without it they stream
+frameless, whatever `assets.ios.frame` holds. A 13-inch iPad uses `ipad-pro-13` and an iPad mini `ipad-mini`,
+not `ipad`. Draw each screen opening to the size in `iosModelConfig`, in `src/components/remote-control.tsx`.
+
+## MacBook frame
+
+A macOS guest streams inside a MacBook Pro. The default entry draws its lid alone with an image
+rendered from a 3D model, the stream in the screen's opening, so the screen takes most of the space;
+`@limrun/ui/lite` draws a plainer one in CSS.
+Neither draws it when `showFrame` is false. The stream starts at the top of the screen, so the notch
+covers the top of the guest's menu bar as it does on a MacBook. A guest with the 16-inch panel's
+shape, such as the 1728 × 1116 that Limrun's macOS instances draw, fills the screen; a guest of
+another shape keeps its own, with black glass where it falls short.
+
+A 2D and 3D switch above the MacBook turns it into a 3D model, like the iPhone Duo's, with the
+stream on its screen. The 3D MacBook opens its lid when it appears; set `animateLid={false}` to show
+it open from the start. The default entry bundles the 3D model, about 3.3 MB or 1.3 MB gzipped, in a
+chunk of its own. Your bundler splits it out with three.js, and a browser downloads them only when a
+viewer picks 3D, so the 2D stream's first frame never waits for them. The model needs no
+WebAssembly, so it loads under a content security policy without `'wasm-unsafe-eval'`. The lite
+entry has no model and draws a simpler built-in MacBook in 3D.
+
+To serve the model yourself, or another prepared one, pass its URL as `macbookModelUrl`. A model
+compressed with `EXT_meshopt_compression` also loads, but its decoder is WebAssembly, so the page's
+policy must allow `'wasm-unsafe-eval'`.
+`scripts/prepare-macbook-model.mjs` makes one from the source model and lists the nodes the 3D
+MacBook expects, and `scripts/render-macbook-frame.ts` renders the 2D image from it.
+
+The MacBook Pro image and model come from
+[macbook pro M3 16 inch 2024](https://sketchfab.com/3d-models/8e34fc2b303144f78490007d91ff57c4) by
+jackbaeten, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its wallpaper
+and lettering are removed, its lid is posed on its hinge, and its textures and meshes are compressed.
+
+A Windows instance gets the same treatment in a laptop: the default entry frames its stream in a
+2D image of a dark grey laptop, with the same 2D and 3D switch and a 3D model of about 1 MB, or 0.36 MB gzipped, that
+loads only when a viewer picks 3D. The lite entry streams Windows without a frame.
+`scripts/prepare-laptop-model.mjs` and `scripts/render-laptop-frame.ts` make the model and the image.
+
+The laptop image and model come from
+[Laptop](https://sketchfab.com/3d-models/laptop-f40e8dab87e34b1194d0a183f337961c) by keskin, licensed
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its textures are removed, its body is
+recoloured, its lid is posed on its hinge, and its meshes are compressed.
+
+## Chrome
+
+A Chrome instance is a browser window with no device around it, so both entries stream it
+without a frame, whatever `showFrame` says. It takes the same desktop input as macOS and Windows
+guests: a pointer with hover and every button, wheel scrolling, and every key as pressed.
+
+A Chrome instance reports the text it copies or cuts, and `RemoteControl` puts that text on
+the viewer's clipboard, so a viewer copies in the stream and pastes on their own computer. A browser
+takes the write only from a page its user is working in: Chrome wants the page focused, and Firefox
+and Safari want a click or key press in the last few seconds, which copying in the stream is. A copy
+nobody at the viewer made, as a script in the instance makes, may be refused; the stream carries on
+either way. A page that embeds the stream in an iframe gives the frame `allow="clipboard-write"`.
+`createDeviceStream` passes the text to `onClipboardChange` and leaves the clipboard to its host.
 
 ## Reconnecting
 
@@ -139,7 +203,7 @@ This package is not part of generated SDK, hence you need to publish it manually
 `RemoteControl` discovers native Duo support and starts in 2D with native video
 inside a silver Duo frame, including its hinge spine and physical buttons.
 Both modes share the fold, hinge-angle and rotation toolbar. No model prop is required. Select **3D**
-to load the interactive frame and its model on demand. Returning to **2D** releases
+to load the interactive frame and its bundled model on demand. Returning to **2D** releases
 the renderer and its graphics resources without reconnecting the simulator.
 
 ```tsx
@@ -180,14 +244,20 @@ accessibility inspection and the existing recording API do not follow the
 inner display. Use `screenshotDisplay` and `tapDisplay` from the TypeScript
 iOS client for explicit display automation.
 
-### Optional Duo appearance
+### Duo appearance
 
-`duoModelUrl` replaces the rigid body with a host-supplied GLB. The host provides
-and licenses the asset; no third-party model is bundled with this package.
-Live simulator screens, hinge control and input remain active. A failed load keeps
-the built-in frame available and reports the error.
+The default entry bundles a Star White Duo appearance, about 1.4 MB, in a chunk of its own. A browser
+downloads it only when a viewer picks 3D, so the 2D stream never waits for it. The lite entry has
+no appearance and draws the built-in body. Live simulator screens, hinge control and input work
+either way, and a failed load keeps the built-in body and reports the error.
 
-The prepared model must contain `folding-half` and `stationary-half` groups with
+The original model and textures are by Apple, and Apple and the respective owners retain their
+rights. The conversion and folding geometry come from
+[jal-co/iphone-duo](https://github.com/jal-co/iphone-duo/blob/3674f3343d20a72fd6c7277bdd5cfeffc9216f7d/THIRD_PARTY.md)
+at commit `3674f33`, whose MIT code license does not cover the asset. Limrun optimized the
+geometry, removed embedded textures, adjusted materials and added screen and button metadata.
+
+`duoModelUrl` replaces the bundled appearance with a GLB you serve. The prepared model must contain `folding-half` and `stationary-half` groups with
 flat mesh children measured in centimeters. Inner display surfaces lie in the
 XY plane, centered at the hinge with positive Z facing the inner display.
 Material names `inner-screen` and `cover-screen` identify surfaces replaced by live
@@ -336,7 +406,7 @@ Supply the instance's streaming URL and the resulting token to the viewer:
 <RemoteControl url={streamingUrl} token={watchToken} />
 ```
 
-`RemoteControl` derives watch-only mode from a signed `lim_st_` token's scopes for
+`RemoteControl` derives watch-only mode from a Limrun access token's scopes for
 the device ID in the streaming URL. A matching `stream` or `all` grant keeps it
 interactive. Set `watchOnly` to restrict an interactive token too; `false` cannot
 override a watch-only token. Opaque or malformed tokens, and URLs without a device

@@ -1,12 +1,16 @@
-// Hand-written following the Stainless resource pattern; a future generation
-// from the OpenAPI spec reconciles with this file.
-
 import { APIResource } from '../core/resource';
 import { APIPromise } from '../core/api-promise';
 import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followGradleSnapshot,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotConfig,
+  type GradleSnapshotFollowOptions,
+  type GradleSnapshotFollowResult,
+} from '../gradle-snapshot';
 
 export class GradleInstances extends APIResource {
   /**
@@ -53,6 +57,38 @@ export class GradleInstances extends APIResource {
   get(id: string, options?: RequestOptions): APIPromise<GradleInstance> {
     return this._client.get(path`/v1/gradle_instances/${id}`, options);
   }
+
+  /** Current disk snapshot configuration and status, including a save still running at termination. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<GradleInstanceSnapshot> {
+    return this._client.get(path`/v1/gradle_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Set the key the instance saves under at termination. Set once: binding the same key again is
+   * accepted, a different one is rejected. Works on an instance created without a snapshot.
+   */
+  bindSnapshotKey(id: string, key: string, options?: RequestOptions): APIPromise<GradleInstanceSnapshot> {
+    return this._client.put(path`/v1/gradle_instances/${id}/snapshot`, { body: { key }, ...options });
+  }
+
+  /** Follow the disk snapshot restore or save until it reaches a terminal phase. */
+  followSnapshot(id: string, options?: GradleSnapshotFollowOptions): Promise<GradleSnapshotFollowResult> {
+    return followGradleSnapshot(
+      {
+        baseURL: this._client.baseURL,
+        instanceId: id,
+        // Resolved per connection, so federated and workload credentials refresh on reconnect.
+        getHeaders: async () => {
+          const { req } = await this._client.buildRequest({
+            method: 'get',
+            path: path`/v1/gradle_instances/${id}/snapshot`,
+          });
+          return req.headers;
+        },
+      },
+      options,
+    );
+  }
 }
 
 export type GradleInstancesItems = Items<GradleInstance>;
@@ -98,6 +134,11 @@ export namespace GradleInstance {
     region: string;
 
     hardTimeout?: string;
+
+    snapshot?: GradleSnapshotConfig;
+
+    /** The private tunnel the instance named at create. */
+    tunnel?: string;
   }
 
   export interface Status {
@@ -113,6 +154,14 @@ export namespace GradleInstance {
     apiUrl?: string;
 
     errorMessage?: string;
+
+    /** What happened to the instance's disk snapshot. getSnapshot() has the full status. */
+    snapshot?: {
+      /** The snapshot key the instance restores from. Absent when it starts cold. */
+      restoreKey?: string;
+      /** The save requested at termination. Absent until the instance is deleted. */
+      save?: { phase: string; reason?: string; message?: string };
+    };
 
     /**
      * Machine-readable reason for instance termination. Present when state is
@@ -214,7 +263,22 @@ export namespace GradleInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
+
+    /**
+     * Disk snapshot to restore after assignment and save at termination. Omitted means an
+     * ordinary instance that restores and saves nothing.
+     */
+    snapshot?: GradleSnapshotConfig;
+
+    /**
+     * Names a private tunnel, created in the console (Network) or the API, that
+     * serves this instance. Creation fails while no connector (`lim tunnel run`)
+     * holds it, and the instance becomes ready only after the tunnel attaches.
+     * Builds and commands reach the tunnel's hosts through an HTTP proxy that
+     * their environment and Gradle's JVM proxy properties name.
+     */
+    tunnel?: string;
 
     /**
      * Where the instance will be created. If not given, the region is decided based on

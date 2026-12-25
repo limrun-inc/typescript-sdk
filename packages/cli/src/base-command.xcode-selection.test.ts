@@ -83,9 +83,26 @@ describe('readXcodeSelectionOrForget', () => {
     expect(clearLastInstanceIdMock).not.toHaveBeenCalled();
   });
 
+  it('forgets a remembered sandbox whose record says it terminated', async () => {
+    // Get still serves a deleted sandbox's record, with its final state.
+    const cmd = new TestCommand([], {} as never);
+    cmd.probe.mockResolvedValue({ metadata: { id: target.id }, status: { state: 'terminated' } });
+    await expect(cmd.read(target, 'memory', () => Promise.reject(unsupported()))).resolves.toBeUndefined();
+    expect(clearLastInstanceIdMock).toHaveBeenCalledWith(target.id);
+  });
+
+  it('takes a set-instance sandbox at its word, since the API has no record of it', async () => {
+    const cmd = new TestCommand([], {} as never);
+    const local: LastXcodeInstance = { id: 'xcode_local_0123456789ab', type: 'xcode' };
+    await expect(cmd.read(local, 'memory', () => Promise.reject(unsupported()))).rejects.toBeInstanceOf(
+      XcodeSelectionUnsupportedError,
+    );
+    expect(cmd.probe).not.toHaveBeenCalled();
+  });
+
   it('keeps the unsupported error when the sandbox is alive', async () => {
     const cmd = new TestCommand([], {} as never);
-    cmd.probe.mockResolvedValue({ metadata: { id: target.id } });
+    cmd.probe.mockResolvedValue({ metadata: { id: target.id }, status: { state: 'ready' } });
     await expect(cmd.read(target, 'memory', () => Promise.reject(unsupported()))).rejects.toBeInstanceOf(
       XcodeSelectionUnsupportedError,
     );

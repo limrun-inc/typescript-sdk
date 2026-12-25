@@ -1,5 +1,13 @@
 import { DeviceDetachUnavailableError } from '../device-detach';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import {
+  GradleSnapshotRequestUnavailableError,
+  GradleSnapshotTimeoutError,
+  isGradleRestoreTerminal,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotRestoreOptions,
+} from '../gradle-snapshot';
 import type { AndroidInstance } from './android-instances';
 import { pullBuildFile } from '../internal/build-pull-file';
 import { normalizeAssetUpload, type BuildUpload } from '../lib/asset-permissions';
@@ -25,8 +33,12 @@ import { syncFolder as syncFolderImpl, type FolderSyncOptions } from '../folder-
 import { createIgnoreFn } from '../folder-sync-ignore';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -35,7 +47,12 @@ import {
 
 export type GradleCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: GradleInstance }
-  | { apiUrl: string; token: string }
+  | {
+      apiUrl: string;
+      token: string;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+    }
 );
 
 export type GradleSyncOptions = {
@@ -102,7 +119,7 @@ export type EmulatorStatus = {
   installError?: string;
 };
 
-export type GradleClient = {
+export type GradleClient = EnvApi & {
   /** Attach an emulator, install the latest retained APK, and auto-install future builds. */
   attachEmulator(emulator: AndroidInstance | { apiUrl: string; token: string }): Promise<EmulatorStatus>;
   getEmulator(): Promise<EmulatorStatus>;
@@ -115,6 +132,15 @@ export type GradleClient = {
   run(commandLine: string, options?: GradleRunOptions): ExecChildProcess;
   /** Replay an existing build's logs, optionally following it to completion. */
   observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult>;
+  /**
+   * Give the instance its disk snapshot names and encryption key, restore, and resolve with the
+   * restore's final state. Call it once the instance is ready and before syncing. The instance
+   * keeps the names for its lifetime: asking again with the same names answers with the restore
+   * that already ran, other names are refused with HTTP 409. A failed or skipped restore leaves a
+   * usable cold workspace. The restore is read from the instance itself, because these names
+   * never reach the instance's spec.
+   */
+  restoreSnapshot(options: GradleSnapshotRestoreOptions): Promise<GradleInstanceSnapshot>;
 };
 
 // Machine-local or regenerable files that must never reach the build
@@ -129,6 +155,29 @@ function gradleDefaultIgnore(relativePath: string): boolean {
     return true;
   }
   return segments.length === 1 && (trimmed === '.gradle' || trimmed === '.kotlin' || trimmed === 'build');
+}
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** The build daemon's own snapshot report: its restore names the key it matched `key`. */
+type InstanceSnapshotReport = {
+  restore: Omit<GradleInstanceSnapshot['restore'], 'phase' | 'matchedKey'> & { phase: string; key?: string };
+  save: GradleInstanceSnapshot['save'];
+};
+
+/** The daemon's report in the shape `getSnapshot` returns, so one set of readers handles both. */
+function instanceSnapshot({ restore, save }: InstanceSnapshotReport): GradleInstanceSnapshot {
+  const { key, phase, ...rest } = restore;
+  return {
+    // Older images report one phase for download and extraction, which `getSnapshot` calls downloading.
+    restore: {
+      ...rest,
+      phase: (phase === 'restoring' ? 'downloading' : phase) as GradleInstanceSnapshot['restore']['phase'],
+      ...(key && { matchedKey: key }),
+    },
+    save,
+  };
 }
 
 // GradleBuildLog is one persisted build record from the director's
@@ -175,6 +224,15 @@ class GradleInstancesHelpers extends GradleInstances {
 
     const log = createDaemonLogger('[GradleInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const execOptions = {
+      apiUrl,
+      token,
+      log,
+      ...(instanceId && {
+        instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)),
+      }),
+    };
 
     async function emulatorRequest(
       body?: { apiUrl: string; token: string },
@@ -209,7 +267,6 @@ class GradleInstancesHelpers extends GradleInstances {
       },
       async sync(localCodePath: string, opts?: GradleSyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
-        const userIgnore = opts?.ignore;
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
@@ -224,7 +281,8 @@ class GradleInstancesHelpers extends GradleInstances {
             // .kotlin, so without this a locally-built project would sync its
             // nested build/ artifact trees.
             nestedGitignore: true,
-            additional: userIgnore ? (p) => gradleDefaultIgnore(p) || userIgnore(p) : gradleDefaultIgnore,
+            builtinExcludes: gradleDefaultIgnore,
+            ...(opts?.ignore ? { additional: opts.ignore } : {}),
             ...(opts?.include ? { include: opts.include } : {}),
           }),
           basisCacheDir,
@@ -247,7 +305,8 @@ class GradleInstancesHelpers extends GradleInstances {
         return out;
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun(execOptions),
+      ...createEnvApi({ apiUrl, token }),
 
       gradlebuild(options?: GradleBuildOptions): ExecChildProcess {
         const request: GradleBuildExecRequest = {
@@ -265,11 +324,41 @@ class GradleInstancesHelpers extends GradleInstances {
 
         if (options?.upload) Object.assign(request, normalizeAssetUpload(options.upload));
 
-        return exec(request, { apiUrl, token, log });
+        return exec(request, execOptions);
       },
 
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
+      },
+
+      async restoreSnapshot({ onUpdate, timeoutMs = RESTORE_TIMEOUT_MS, key, restoreKeys, encryptionKey }) {
+        let reported = '';
+        let state: GradleInstanceSnapshot | undefined;
+        await followDaemonSnapshot<InstanceSnapshotReport>({
+          apiUrl,
+          token,
+          request: {
+            ...(key !== undefined && { key }),
+            ...(restoreKeys !== undefined && { restoreKeys }),
+            ...(encryptionKey !== undefined && { encryptionKey }),
+          },
+          timeoutMs,
+          onStatus: (report) => {
+            const current = instanceSnapshot(report);
+            state = current;
+            const seen = `${current.restore.phase}/${current.restore.reason ?? ''}/${
+              current.restore.doneBytes ?? ''
+            }`;
+            if (seen !== reported) {
+              reported = seen;
+              onUpdate?.(current);
+            }
+            return isGradleRestoreTerminal(current.restore.phase);
+          },
+          unavailableError: () => new GradleSnapshotRequestUnavailableError(),
+          timeoutError: () => new GradleSnapshotTimeoutError('restore', timeoutMs, state),
+        });
+        return state!;
       },
     };
   }

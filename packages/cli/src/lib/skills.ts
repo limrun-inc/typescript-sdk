@@ -24,12 +24,6 @@ function claudeGlobalRoot(): string {
   return path.join(os.homedir(), '.claude');
 }
 
-function codexGlobalRoot(): string {
-  const override = process.env['CODEX_HOME'];
-  if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.codex');
-}
-
 export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: {
     id: 'claude',
@@ -42,23 +36,23 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
   cursor: {
     id: 'cursor',
     displayName: 'Cursor',
-    // Cursor auto-discovers .agents/skills/ natively, same as .cursor/skills/.
-    // Installing into .agents/skills/ also reaches OpenCode and any other
-    // AGENTS.md-aware tool with a single copy, so prefer the broader path.
-    // When only .cursor/skills/ already exists we adopt it instead of
-    // creating a second structure.
+    // Cursor reads .agents/skills/ as well as .cursor/skills/. Codex reads
+    // only .agents/skills/, so both install there: one copy that Cursor
+    // never sees twice, and that OpenCode and other AGENTS.md tools also read.
     skillsDirCandidates: (scope, projectRoot = process.cwd()) =>
       scope === 'project' ?
-        [path.join(projectRoot, '.agents', 'skills'), path.join(projectRoot, '.cursor', 'skills')]
-      : [path.join(os.homedir(), '.agents', 'skills'), path.join(os.homedir(), '.cursor', 'skills')],
+        [path.join(projectRoot, '.agents', 'skills')]
+      : [path.join(os.homedir(), '.agents', 'skills')],
   },
   codex: {
     id: 'codex',
     displayName: 'Codex',
+    // Codex discovers skills only in .agents/skills/, from the working
+    // directory up to the repository root, and in ~/.agents/skills/.
     skillsDirCandidates: (scope, projectRoot = process.cwd()) =>
       scope === 'project' ?
-        [path.join(projectRoot, '.codex', 'skills')]
-      : [path.join(codexGlobalRoot(), 'skills')],
+        [path.join(projectRoot, '.agents', 'skills')]
+      : [path.join(os.homedir(), '.agents', 'skills')],
   },
 };
 
@@ -190,39 +184,25 @@ export function planSkillDirectoryCopy(sourceDir: string, targetDir: string): { 
 
 export function applySkillDirectoryCopy(sourceDir: string, targetDir: string): void {
   const parentDir = path.dirname(targetDir);
-  const baseName = path.basename(targetDir);
-  const suffix = `${process.pid}-${Date.now()}`;
-  const tempDir = path.join(parentDir, `.${baseName}.tmp-${suffix}`);
-  const backupDir = path.join(parentDir, `.${baseName}.backup-${suffix}`);
-  let backedUp = false;
-  let installed = false;
-
+  const backupDir = path.join(parentDir, `.${path.basename(targetDir)}.backup-${process.pid}-${Date.now()}`);
   fs.mkdirSync(parentDir, { recursive: true });
 
+  // The skill is copied straight into place. Windows refuses to rename a
+  // directory while antivirus or a sync client scans files just written in it.
+  const backedUp = fs.existsSync(targetDir);
+  if (backedUp) fs.renameSync(targetDir, backupDir);
   try {
-    fs.cpSync(sourceDir, tempDir, { recursive: true });
-
-    if (fs.existsSync(targetDir)) {
-      fs.renameSync(targetDir, backupDir);
-      backedUp = true;
-    }
-
-    fs.renameSync(tempDir, targetDir);
-    installed = true;
+    fs.cpSync(sourceDir, targetDir, { recursive: true });
   } catch (err) {
-    if (backedUp && !installed && !fs.existsSync(targetDir) && fs.existsSync(backupDir)) {
-      try {
-        fs.renameSync(backupDir, targetDir);
-        backedUp = false;
-      } catch {
-        // Preserve the original error; rollback failure leaves the backup for manual recovery.
-      }
+    try {
+      // Node retries EPERM and EBUSY removals, which the same Windows scans cause.
+      fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 5 });
+      if (backedUp) fs.renameSync(backupDir, targetDir);
+    } catch {
+      // The copy error explains the failure; the message says where the previous skill is.
+      if (backedUp && err instanceof Error) err.message += ` The previous skill is kept in ${backupDir}.`;
     }
     throw err;
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    if (installed || !backedUp) {
-      fs.rmSync(backupDir, { recursive: true, force: true });
-    }
   }
+  if (backedUp) fs.rmSync(backupDir, { recursive: true, force: true });
 }

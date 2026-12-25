@@ -1,6 +1,9 @@
+import { createdInstanceOutput } from '../../lib/create-output';
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
+import { fetchWhoAmI } from '../../lib/backend';
+import { sandboxIosFolder } from '../../lib/sandbox-ios-folder';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { formatXcode, resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../lib/xcode-version';
@@ -15,7 +18,8 @@ import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instance
 export default class XcodeCreate extends BaseCommand {
   static summary = 'Create a new Xcode instance';
   static description =
-    'Create a new cloud Xcode sandbox for remote sync and build workflows. Use `--ios` to also create a fresh iOS simulator and attach it, or `--attach` to attach an existing one.';
+    'Create a new cloud Xcode sandbox for remote sync and build workflows. Use `--ios` to also create a fresh iOS simulator and attach it, or `--attach` to attach an existing one. ' +
+    'Without an `ios:` --permission, the sandbox gets an iOS folder of its own inside your default folder, so `xcrun simctl create` works inside it.';
 
   static examples = [
     '<%= config.bin %> xcode create',
@@ -23,6 +27,7 @@ export default class XcodeCreate extends BaseCommand {
     '<%= config.bin %> xcode create --attach --simulator-id <ios-instance-ID>',
     '<%= config.bin %> xcode create --rm --jurisdiction us',
     '<%= config.bin %> xcode create --label env=dev --display-name ci-builder',
+    '<%= config.bin %> xcode create --tunnel corp-network',
     '<%= config.bin %> xcode create --snapshot-restore-keys "myapp-features,myapp-main"',
     '<%= config.bin %> xcode create --snapshot-key myapp-pr51 --snapshot-paths "Pods"',
     '<%= config.bin %> xcode create --xcode-version 27',
@@ -48,18 +53,25 @@ export default class XcodeCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the sandbox must be created in. Unlike --region, this is a hard constraint: creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
       description: 'Inactivity timeout (e.g. 1m, 10m, 3h). Default is in organization settings.',
+    }),
+    tunnel: Flags.string({
+      description:
+        'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
+        "sandbox must attach to before it becomes ready. Builds reach the tunnel's hosts through an HTTP proxy.",
     }),
     label: Flags.string({
       description: 'Metadata label in key=value format. Repeat to attach multiple labels.',
       multiple: true,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing instance with matching labels; its permissions remain unchanged',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
     ios: Flags.boolean({
@@ -101,12 +113,38 @@ export default class XcodeCreate extends BaseCommand {
     if (cache && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
+    let encryptionKey: string | undefined;
+    try {
+      encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
+    if (encryptionKey && flags['reuse-if-exists']) {
+      // A reused sandbox may already have built without the key.
+      this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
+    }
 
     await this.withAuth(async () => {
       const labels = parseLabels(flags.label);
       const simulator = flags.attach ? await this.client.iosInstances.get(flags['simulator-id']!) : undefined;
 
-      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
+      const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [];
+      // Without an iOS permission of its own, the sandbox gets an iOS folder so `xcrun simctl create`
+      // works inside it. The sandbox takes the folder's name too, so it lies next to its simulators.
+      // A reuse matches on the name, so a sandbox meant for reuse keeps a name of the server's choosing.
+      let iosName: string | undefined;
+      if (!delegatedPermissions.some((p) => p.startsWith('ios:'))) {
+        // The folder is a convenience, so a failed lookup only leaves it out.
+        const ios = await fetchWhoAmI(this.client).then(sandboxIosFolder, () => undefined);
+        if (ios) {
+          delegatedPermissions.push(ios.permission);
+          if (!flags['reuse-if-exists']) iosName = ios.name;
+        } else {
+          this.info(
+            "The sandbox gets no iOS permission, so it cannot create simulators. Pass --permission 'ios:name/<folder>/*:all' with a folder you hold to give it one.",
+          );
+        }
+      }
       const params: XcodeInstanceCreateParamsWithCache = {
         wait: true,
         reuseIfExists: flags['reuse-if-exists'] || undefined,
@@ -114,28 +152,33 @@ export default class XcodeCreate extends BaseCommand {
           ...(cache ? { cache } : {}),
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
           fileFromSecret: parseSecretFiles(flags['file-from-secret']),
-          role: { permissions: delegatedPermissions ?? [] },
+          role: { permissions: delegatedPermissions },
         },
       };
 
       if (flags.region) params.spec!.region = flags.region;
-      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
+      const tunnel = this.autoCreateTunnel();
+      if (tunnel) params.spec!.tunnel = tunnel;
 
-      if (flags['display-name'] || labels) {
+      if (flags['display-name'] || labels || iosName) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
         if (labels) params.metadata.labels = labels;
+        if (iosName) params.metadata.name = iosName;
       }
 
       const start = Date.now();
       const instance = await this.client.xcodeInstances.create(params);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
-      const signedStreamUrl = this.signedStreamUrl(
-        instance.status as { signedStreamUrl?: string } | undefined,
-      );
       registerCreatedInstance(instance);
+      if (encryptionKey) {
+        // Before an Xcode selection or an attach, which would count as work and end the restore.
+        this._instancesCreatedThisRun.add(instance.metadata.id);
+        await this.sendXcodeSnapshotKey(instance, encryptionKey);
+      }
       let attachResult: SimulatorAttachResult | undefined;
       let attachedSimulator = simulator;
       let createdSimulator = false;
@@ -187,7 +230,7 @@ export default class XcodeCreate extends BaseCommand {
             spec: { role: { permissions: [] } },
           };
           if (flags.region) simParams.spec!.region = flags.region;
-          if (flags.jurisdiction) simParams.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+          if (flags.jurisdiction) simParams.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
           if (flags['hard-timeout']) simParams.spec!.hardTimeout = flags['hard-timeout'];
           if (flags['inactivity-timeout']) simParams.spec!.inactivityTimeout = flags['inactivity-timeout'];
           if (flags['display-name'] || labels) {
@@ -236,20 +279,14 @@ export default class XcodeCreate extends BaseCommand {
       this.info('Xcode Instance:');
       this.info(`  ID: ${instance.metadata.id}`);
       this.info(`  Console URL: ${consoleUrl}`);
-      if (signedStreamUrl) {
-        this.info(`  Signed Stream URL: ${signedStreamUrl}`);
-      }
       this.info(`  Region: ${instance.spec.region}`);
       this.info(`  State: ${instance.status.state}`);
       if (attachedSimulator) {
         registerCreatedInstance(attachedSimulator);
         if (createdSimulator) {
-          const simStreamUrl = this.signedStreamUrl(attachedSimulator.status);
           this.info('iOS Simulator:');
           this.info(`  ID: ${attachedSimulator.metadata.id}`);
-          if (simStreamUrl) {
-            this.info(`  Signed Stream URL: ${simStreamUrl}`);
-          }
+          this.info(`  Console URL: ${this.consoleStreamUrl(attachedSimulator.metadata.id)}`);
         }
         if (attachResult) {
           this.info(
@@ -258,19 +295,26 @@ export default class XcodeCreate extends BaseCommand {
         }
       }
 
-      if (wantsRestore(cache)) {
+      if (wantsRestore(cache) && !encryptionKey) {
         await this.awaitCacheRestore(instance.metadata.id);
       }
 
       if (flags.json) {
         if (attachResult && attachedSimulator) {
           this.outputJson({
-            ...instance,
-            ...(createdSimulator ? { simulator: attachedSimulator } : {}),
+            ...createdInstanceOutput(instance, consoleUrl),
+            ...(createdSimulator ?
+              {
+                simulator: createdInstanceOutput(
+                  attachedSimulator,
+                  this.consoleStreamUrl(attachedSimulator.metadata.id),
+                ),
+              }
+            : {}),
             attach: simulatorAttachJson(attachedSimulator.metadata.id, instance.metadata.id, attachResult),
           });
         } else {
-          this.outputJson(instance);
+          this.outputJson(createdInstanceOutput(instance, consoleUrl));
         }
       } else if (this.isQuietEnabled()) {
         this.output(instance.metadata.id);

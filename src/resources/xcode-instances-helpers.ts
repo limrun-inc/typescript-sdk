@@ -9,30 +9,40 @@ import {
   type XcodeInstanceCreateParams,
 } from './xcode-instances';
 import { type IosInstance, type IosInstanceCreateParams } from './ios-instances';
+import { type MacosInstance } from './macos-instances';
 import { APIPromise } from '../core/api-promise';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { instanceToken } from '../instance-token';
 import {
   followXcodeCache,
+  isRestoreTerminal,
+  XcodeCacheTimeoutError,
   type XcodeCacheConfig,
   type XcodeCacheFollowOptions,
   type XcodeCacheFollowResult,
   type XcodeInstanceCache,
 } from '../xcode-cache';
 import {
+  cacheFromDaemon,
   followXcodeSnapshot,
   snapshotFromCache,
+  XcodeSnapshotRequestUnavailableError,
+  XcodeSnapshotTimeoutError,
+  type XcodeDaemonSnapshotReport,
   type XcodeSnapshotConfig,
   type XcodeSnapshotFollowOptions,
   type XcodeSnapshotFollowResult,
+  type XcodeSnapshotRestoreOptions,
   type XcodeInstanceSnapshot,
 } from '../xcode-snapshot';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
   exec,
   isTestingAction,
   observeExecLogs,
   type AppStoreUploadConfig,
+  type AppStoreConnectTeamKey,
   type ExecChildProcess,
   type ExecLogOptions,
   type ExecLogResult,
@@ -41,17 +51,31 @@ import {
   type XctestEvent,
 } from '../exec-client';
 
-export type { AppStoreUploadConfig, ExecLogOptions, ExecLogResult, WebhookConfig } from '../exec-client';
+export type {
+  AppStoreConnectInlineKey,
+  AppStoreConnectKey,
+  AppStoreConnectKeySecret,
+  AppStoreConnectTeamKey,
+  AppStoreUploadConfig,
+  ExecLogOptions,
+  ExecLogResult,
+  WebhookConfig,
+} from '../exec-client';
 import {
   syncFolder as syncFolderImpl,
   type AdditionalFileSyncEntry,
   type FolderSyncOptions,
 } from '../folder-sync';
 import { createIgnoreFn } from '../folder-sync-ignore';
+import { projectFolderName } from '../project-identity';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -72,6 +96,9 @@ export type { Tunnel } from '../tunnel';
 // daemon-client module; re-exported here so existing deep importers of this
 // file keep working.
 export type { LogLevel, SyncResult } from './daemon-client-shared';
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const XCODE_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
 
 export type SyncOptions = {
   /**
@@ -104,6 +131,12 @@ export type SyncOptions = {
   additionalFiles?: AdditionalFileSyncEntry[];
   /** Called after every successful sync, including watch-triggered re-syncs. */
   onSyncComplete?: FolderSyncOptions['onSyncComplete'];
+  /**
+   * Folder the project syncs into on the instance. Defaults to a name taken from the Git
+   * repository, so every clone and worktree of a project shares one folder and its build state.
+   * A project outside Git uses the local folder's name.
+   */
+  rootName?: string;
 };
 
 export type XcodeRunOptions = BuildRunOptions;
@@ -111,7 +144,12 @@ export type XcodeProjectConfig = {
   workspace?: string;
   project?: string;
   scheme?: string;
-  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros';
+  /**
+   * The platform to build for. 'macosx' builds a Mac app signed to run locally, which installs
+   * on the attached macOS instance. Omit to let the instance choose: iphonesimulator, or
+   * macosx when a macOS instance is attached and no simulator is.
+   */
+  sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros' | 'macosx';
   /**
    * xcodebuild configuration. Omit to use limbuild's project-type default:
    * Debug for native Xcode builds and Release for React Native / Expo builds.
@@ -125,6 +163,8 @@ export type XcodeProjectConfig = {
    * discovery picks the wrong bundle.
    */
   artifactName?: string;
+  /** Recompile from a clean build folder for this invocation. */
+  clean?: boolean;
   /**
    * xcodebuild action. 'build' (default) produces one .app; with a simulator
    * attached it is installed there. 'build-for-testing' compiles the scheme's
@@ -156,10 +196,9 @@ export type XcodeProjectConfig = {
    */
   runTests?: boolean;
   /**
-   * Run the tests through Apple's xcodebuild on the attached simulator and
-   * keep their result bundle, reported as ExecResult.xctest.resultBundle;
-   * fetch it with XcodeClient.pullResultBundle. Needs a testing action and a
-   * test run.
+   * Keep the test run's result bundle, reported as
+   * ExecResult.xctest.resultBundle; fetch it with XcodeClient.pullResultBundle.
+   * Needs a testing action and a test run.
    */
   resultBundle?: boolean;
   /**
@@ -203,6 +242,20 @@ export type XcodeSigningConfig = {
    * are matched to bundles by the application-identifier inside them.
    */
   provisioningProfilesBase64?: string[];
+  /**
+   * Secret ID or name/<exact name> holding the signing certificate, read by
+   * the build itself instead of certificateP12Base64 and certificatePassword.
+   * The value is the JSON saved for an appleCertificate. The instance role
+   * needs `secret:<target>:read`. Requires a server with credential secret
+   * support.
+   */
+  certificateSecret?: string;
+  /**
+   * Secrets holding provisioning profiles saved for appleProvisioningProfile.
+   * The build adds them to provisioningProfilesBase64. The instance role
+   * needs `secret:<target>:read` for each.
+   */
+  provisioningProfileSecrets?: string[];
 };
 
 export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 'debugging';
@@ -215,9 +268,6 @@ export type XcodeCloudSigningMethod = 'app-store-connect' | 'release-testing' | 
 export type XcodeCloudSigningConfig = {
   method: XcodeCloudSigningMethod;
   teamId: string;
-  apiKeyId: string;
-  apiIssuerId: string;
-  apiPrivateKeyBase64: string;
   /**
    * Base64-encoded entitlements plists keyed by bundle id, embedded into
    * the archive so cloud signing preserves capability entitlements
@@ -227,7 +277,7 @@ export type XcodeCloudSigningConfig = {
    * limbuild servers silently ignore this field.
    */
   entitlements?: Record<string, string>;
-};
+} & AppStoreConnectTeamKey;
 
 export type ReactNativeBuildConfig = {
   /**
@@ -302,6 +352,26 @@ export type XcodeBuildOptions = {
    * dependency resolution, and xcodebuild.
    */
   gitInit?: boolean;
+  /**
+   * Build a Debug app whose Swift code later builds can replace while it runs:
+   * an iOS simulator app on the attached simulator or, with the macosx sdk, a
+   * Mac app on the attached macOS instance. When a later build with this
+   * option changed only Swift code, the running app shows the edit as the
+   * build ends and keeps its state; any other build is installed and launched
+   * as usual. Lines starting with "Hot reload:" in the build output say which
+   * happened.
+   *
+   * Needs the simulator or macOS instance to be attached; without it the
+   * build is a normal Debug build. Only the iphonesimulator and macosx sdks
+   * and the Debug configuration are supported, and the configuration defaults
+   * to Debug. React Native and Expo projects are built normally: Fast Refresh
+   * already shows their JavaScript edits. Code that already ran, such as app
+   * startup, and closures created before a reload keep their old behavior
+   * until the app restarts. Older limbuild servers silently ignore this
+   * option; one that reloads simulator apps only refuses it for the macosx
+   * sdk.
+   */
+  hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
   logProcessor?: 'xcbeautify' | 'none';
   /**
@@ -375,6 +445,16 @@ export type SimulatorAttachResult = {
   simulator?: SimulatorAttachment;
   latestBuild?: SimulatorBuildStatus;
   installError?: string;
+};
+
+export type MacOSAttachment = {
+  apiUrl: string;
+  macosInstanceId?: string;
+};
+
+export type MacOSStatus = {
+  attached: boolean;
+  macos?: MacOSAttachment;
 };
 
 /**
@@ -516,7 +596,7 @@ export type RbeBuildSummary = {
   error?: string | null;
 };
 
-export type XcodeClient = {
+export type XcodeClient = EnvApi & {
   /** Stream a regular file to disk. Paths may be absolute or relative to the synced project root. */
   pullFile(remotePath: string, localPath: string): Promise<void>;
   /**
@@ -576,6 +656,18 @@ export type XcodeClient = {
   detachSimulator: () => Promise<SimulatorStatus>;
 
   /**
+   * Attach a macOS instance to this xcode instance. Builds for the macosx sdk then install on it
+   * and launch, sending only what changed since the previous install.
+   */
+  attachMacOS: (macos: MacosInstance | { apiUrl: string; token: string }) => Promise<MacOSStatus>;
+
+  /** Return the attached macOS instance, if any. */
+  getMacOS: () => Promise<MacOSStatus>;
+
+  /** Disconnect the macOS instance, keeping both instances and installed apps. */
+  detachMacOS: () => Promise<MacOSStatus>;
+
+  /**
    * Return the Xcode this sandbox builds with and the Xcodes installed on its node.
    * Throws XcodeSelectionUnsupportedError on a sandbox whose daemon predates selection.
    */
@@ -591,6 +683,16 @@ export type XcodeClient = {
 
   /** Return the sandbox's home directory and, when the daemon reports it, its Xcode. */
   getInfo: () => Promise<SandboxInfo>;
+
+  /**
+   * Give the sandbox the encryption key of its disk snapshot, and resolve with the restore's final
+   * state. The snapshot keys stay the ones `spec.cache` named at creation. Call it once the
+   * sandbox is ready, before syncing, building or selecting an Xcode: a restore that failed on the
+   * key runs again with it only until work starts. Sending the same key again answers with the
+   * restore that ran. Another key is refused with HTTP 409, unless the last restore failed on the
+   * key. Throws XcodeSnapshotRequestUnavailableError on a sandbox whose image predates it.
+   */
+  restoreSnapshot: (options: XcodeSnapshotRestoreOptions) => Promise<XcodeInstanceSnapshot>;
 
   /**
    * Start the instance's embedded Bazel Remote Build Execution stack.
@@ -666,7 +768,13 @@ export type XcodeClient = {
 
 export type XcodeCreateClientParams =
   | { instance: XcodeInstance; logLevel?: LogLevel }
-  | { apiUrl: string; token: string; logLevel?: LogLevel };
+  | {
+      apiUrl: string;
+      token: string;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+      logLevel?: LogLevel;
+    };
 
 /** Create an Xcode instance with a persistent disk snapshot. */
 export type XcodeInstanceCreateParamsWithSnapshot = Omit<XcodeInstanceCreateParams, 'spec'> & {
@@ -885,9 +993,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
   /** Follow disk snapshot restoration or publication until it reaches a terminal phase. */
   followSnapshot(id: string, options?: XcodeSnapshotFollowOptions): Promise<XcodeSnapshotFollowResult> {
-    const apiKey = this._client.apiKey;
-    if (!apiKey) throw new Error('Following disk snapshot status needs an API key on the client');
-    return followXcodeSnapshot({ baseURL: this._client.baseURL, apiKey, instanceId: id }, options);
+    return followXcodeSnapshot(this.snapshotFollowTarget(id), options);
   }
 
   /** @deprecated Use getSnapshot instead. */
@@ -916,11 +1022,21 @@ export class XcodeInstances extends GeneratedXcodeInstances {
    * every phase change through `onUpdate`, so a caller can show a restore as it happens.
    */
   followCache(id: string, options?: XcodeCacheFollowOptions): Promise<XcodeCacheFollowResult> {
-    const apiKey = this._client.apiKey;
-    if (!apiKey) {
-      throw new Error('Following cache status needs an API key on the client');
-    }
-    return followXcodeCache({ baseURL: this._client.baseURL, apiKey, instanceId: id }, options);
+    return followXcodeCache(this.snapshotFollowTarget(id), options);
+  }
+
+  private snapshotFollowTarget(id: string) {
+    return {
+      baseURL: this._client.baseURL,
+      instanceId: id,
+      getHeaders: async () => {
+        const { req } = await this._client.buildRequest({
+          method: 'get',
+          path: path`/v1/xcode_instances/${id}/cache`,
+        });
+        return req.headers;
+      },
+    };
   }
 
   async createClient(params: XcodeCreateClientParams): Promise<XcodeClient> {
@@ -939,6 +1055,9 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
     const log = createDaemonLogger('[XcodeInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const instanceEnded =
+      instanceId && instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions));
 
     // Shared local closures. The methods below live in an object literal over
     // these closures (not `this`), so anything reused across methods is defined
@@ -1011,6 +1130,9 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       },
       async sync(localCodePath: string, opts?: SyncOptions): Promise<SyncResult> {
         const { cacheKey, basisCacheDir } = deriveBasisCache(localCodePath, opts?.basisCacheDir);
+        // Build state on the instance is tied to this folder's path. A name taken from the local
+        // folder gives each worktree its own path, so none could reuse another's snapshot.
+        const rootName = opts?.rootName ?? projectFolderName(localCodePath);
         const codeSyncOpts: FolderSyncOptions = {
           apiUrl,
           token,
@@ -1033,6 +1155,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           syncSymlinks: true,
           ...(opts?.additionalFiles && { additionalFiles: opts.additionalFiles }),
           ...(opts?.onSyncComplete ? { onSyncComplete: opts.onSyncComplete } : {}),
+          ...(rootName ? { rootName } : {}),
         };
 
         const result = await syncFolderImpl(localCodePath, codeSyncOpts);
@@ -1049,6 +1172,17 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       xcodebuild(settings?: XcodeProjectConfig, options?: XcodeBuildOptions): ExecChildProcess {
         if (options?.reactNative?.devServerURL && settings?.configuration === 'Release') {
           throw new Error('reactNative.devServerURL is only supported for Debug builds');
+        }
+        if (options?.hotReload && settings?.configuration === 'Release') {
+          throw new Error('hotReload is only supported for Debug builds');
+        }
+        if (
+          options?.hotReload &&
+          settings?.sdk !== undefined &&
+          settings.sdk !== 'iphonesimulator' &&
+          settings.sdk !== 'macosx'
+        ) {
+          throw new Error('hotReload requires the iphonesimulator or macosx sdk');
         }
         if (settings?.onlyTesting?.length && settings?.skipTesting?.length) {
           throw new Error('onlyTesting and skipTesting are mutually exclusive; pass one');
@@ -1101,6 +1235,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           ...(options?.envFromSecret && { envFromSecret: options.envFromSecret }),
           ...(options?.fileFromSecret && { fileFromSecret: options.fileFromSecret }),
           ...(options?.gitInit !== undefined && { gitInit: options.gitInit }),
+          ...(options?.hotReload && { hotReload: true }),
           ...(options?.logProcessor && { logProcessor: options.logProcessor }),
           ...(options?.webhook && { webhook: options.webhook }),
         };
@@ -1112,6 +1247,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           apiUrl,
           token,
           log,
+          ...(instanceEnded && { instanceEnded }),
           ...(options?.onXctestEvent && { onXctestEvent: options.onXctestEvent }),
         };
 
@@ -1120,7 +1256,8 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         return exec(request, execOptions);
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun({ apiUrl, token, log, ...(instanceEnded && { instanceEnded }) }),
+      ...createEnvApi({ apiUrl, token }),
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
       },
@@ -1164,6 +1301,72 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       attachSimulator: attachSimulatorImpl,
       attachNewSimulator: attachNewSimulatorImpl,
       deleteSimulator: deleteSimulatorImpl,
+
+      async attachMacOS(macos: MacosInstance | { apiUrl: string; token: string }): Promise<MacOSStatus> {
+        let macosApiUrl: string;
+        let macosToken: string;
+        if ('status' in macos) {
+          if (!macos.status.apiUrl) {
+            throw new Error('macOS instance not ready: apiUrl is not available');
+          }
+          macosApiUrl = macos.status.apiUrl;
+          macosToken = instanceToken(macos);
+        } else {
+          macosApiUrl = macos.apiUrl;
+          macosToken = macos.token;
+        }
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ apiUrl: macosApiUrl, token: macosToken }),
+        });
+        return readJsonResponse<MacOSStatus>(res, 'POST /macos');
+      },
+
+      async getMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'GET /macos');
+      },
+
+      async detachMacOS(): Promise<MacOSStatus> {
+        const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
+      },
+
+      async restoreSnapshot({
+        encryptionKey,
+        onUpdate,
+        timeoutMs = XCODE_RESTORE_TIMEOUT_MS,
+      }: XcodeSnapshotRestoreOptions): Promise<XcodeInstanceSnapshot> {
+        let reported = '';
+        let last: XcodeInstanceCache | undefined;
+        await followDaemonSnapshot<XcodeDaemonSnapshotReport>({
+          apiUrl,
+          token,
+          request: { encryptionKey },
+          timeoutMs,
+          onStatus: (report) => {
+            const cache = cacheFromDaemon(report);
+            last = cache;
+            const seen = `${cache.restore.phase}/${cache.restore.reason ?? ''}`;
+            if (seen !== reported) {
+              reported = seen;
+              onUpdate?.(snapshotFromCache(cache));
+            }
+            return isRestoreTerminal(cache.restore.phase);
+          },
+          unavailableError: () => new XcodeSnapshotRequestUnavailableError(),
+          timeoutError: () =>
+            new XcodeSnapshotTimeoutError(new XcodeCacheTimeoutError('restore', timeoutMs, last)),
+        });
+        return snapshotFromCache(last!);
+      },
 
       async getXcode(): Promise<XcodeStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/xcode`, {

@@ -1,16 +1,15 @@
-import Limrun, { AuthenticationError } from '@limrun/api';
+import Limrun, { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 
 import {
   createQuickTunnel,
   deleteTunnel,
   findTunnel,
-  getSecret,
-  putSecret,
   rotateTunnelToken,
   tunnelOrganization,
   updateTunnelSelectors,
   tunnelTokenClaims,
   whoAmI,
+  fetchWhoAmI,
 } from './backend';
 
 const apiEndpoint = 'https://api.example.test';
@@ -75,6 +74,16 @@ describe('backend client', () => {
     it('refuses a signed token as the API key, without a call', async () => {
       const tokenClient = new Limrun({
         apiKey: signedToken({ sub: 'org_1', scopes: ['tunnel:tunnel_01h455vb4pex5vsknk084sn02q:connect'] }),
+        baseURL: apiEndpoint,
+        maxRetries: 0,
+      });
+      await expect(tunnelOrganization(tokenClient)).rejects.toThrow('--token or LIM_TUNNEL_TOKEN');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses the token service's unprefixed access token as the API key", async () => {
+      const tokenClient = new Limrun({
+        apiKey: signedToken({ iss: 'limrun', sub: 'org_1', scopes: ['ios:*:all'] }).slice('lim_st_'.length),
         baseURL: apiEndpoint,
         maxRetries: 0,
       });
@@ -187,65 +196,26 @@ describe('backend client', () => {
       await expect(whoAmI(client)).rejects.toBeInstanceOf(AuthenticationError);
     });
 
+    it('passes a login-required 403 through so withAuth can handle it', async () => {
+      fetchMock.mockResolvedValue(mockResponse(403, { message: 'unauthenticated: login required' }));
+      await expect(whoAmI(client)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+
+    it('adds context to other 403s', async () => {
+      fetchMock.mockResolvedValue(mockResponse(403, { message: 'forbidden' }));
+      await expect(whoAmI(client)).rejects.toThrow(/^Failed to resolve the organization: /);
+    });
+
+    it('names the caller operation in wrapped errors', async () => {
+      fetchMock.mockResolvedValue(mockResponse(500, { message: 'boom' }));
+      await expect(fetchWhoAmI(client, 'Failed to look up your identity')).rejects.toThrow(
+        /^Failed to look up your identity: /,
+      );
+    });
+
     it('fails when no organization is reported', async () => {
       fetchMock.mockResolvedValue(mockResponse(200, { type: 'user', user: {} }));
       await expect(whoAmI(client)).rejects.toThrow(/did not report an organization/);
-    });
-  });
-
-  describe('getSecret', () => {
-    it('returns undefined on 404', async () => {
-      fetchMock.mockResolvedValue(mockResponse(404, { message: 'not found' }));
-      await expect(getSecret(client, 'org_1', 'androidSigningKey', 'com.x')).resolves.toBeUndefined();
-    });
-
-    it('URL-encodes path segments and returns the data', async () => {
-      fetchMock.mockResolvedValue(mockResponse(200, { data: { keyAlias: 'upload' } }));
-      await expect(getSecret(client, 'org/1', 'androidSigningKey', 'com/x')).resolves.toEqual({
-        keyAlias: 'upload',
-      });
-      const { url } = requestOf(fetchMock.mock.calls[0]);
-      expect(url).toBe(`${apiEndpoint}/v1/organizations/org%2F1/secrets/androidSigningKey/com%2Fx`);
-    });
-
-    it('surfaces the API error message', async () => {
-      fetchMock.mockResolvedValue(mockResponse(500, { message: 'db down' }));
-      await expect(getSecret(client, 'org_1', 'androidSigningKey', 'com.x')).rejects.toThrow(/db down/);
-    });
-  });
-
-  describe('putSecret', () => {
-    it("reads `created` from the response body (today's 200-only server)", async () => {
-      fetchMock.mockResolvedValue(mockResponse(200, { data: { keyAlias: 'upload' }, created: true }));
-      await expect(
-        putSecret(client, 'org_1', 'androidSigningKey', 'com.x', { keyAlias: 'upload' }),
-      ).resolves.toEqual({
-        data: { keyAlias: 'upload' },
-        created: true,
-      });
-    });
-
-    it('falls back to HTTP 201 when the body has no created field (status-split server)', async () => {
-      fetchMock.mockResolvedValue(mockResponse(201, { data: { keyAlias: 'upload' } }));
-      await expect(
-        putSecret(client, 'org_1', 'androidSigningKey', 'com.x', { keyAlias: 'upload' }),
-      ).resolves.toEqual({
-        data: { keyAlias: 'upload' },
-        created: true,
-      });
-    });
-
-    it('returns the WINNER data on a get-or-create hit, not the submitted data', async () => {
-      fetchMock.mockResolvedValue(mockResponse(200, { data: { keyAlias: 'winner' }, created: false }));
-      const result = await putSecret(client, 'org_1', 'androidSigningKey', 'com.x', { keyAlias: 'loser' });
-      expect(result).toEqual({ data: { keyAlias: 'winner' }, created: false });
-    });
-
-    it('rejects validation failures with the API message', async () => {
-      fetchMock.mockResolvedValue(mockResponse(400, { message: 'keystoreBase64 is required' }));
-      await expect(putSecret(client, 'org_1', 'androidSigningKey', 'com.x', {})).rejects.toThrow(
-        /keystoreBase64 is required/,
-      );
     });
   });
 });

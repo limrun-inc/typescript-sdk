@@ -3,11 +3,12 @@ import type { AppExitInfo, LaunchAppMode } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
 import { formatAppExit } from '../../lib/format-app-exit';
+import { formatAppHang } from '../../lib/format-app-hang';
 
 export default class AndroidLaunchApp extends BaseCommand {
   static summary = 'Launch an app on a running Android instance';
   static description =
-    'Launch an installed app on a running Android instance by package name and watch it until it exits: when the app crashes, ANRs, or stops, the exit reason, crash details, and a recent app log tail are printed. Use `--detach` to exit right after the launch instead. Choose `ForegroundIfRunning` to bring an already-running app to the front or `RelaunchIfRunning` to restart it.';
+    'Launch an installed app on a running Android instance by package name and watch it until it exits: when the app crashes, ANRs, or stops, the exit reason, crash details, and a recent app log tail are printed. While it runs, each hang of its main thread for 1 second or more is reported on stderr. Use `--detach` to exit right after the launch instead. Choose `ForegroundIfRunning` to bring an already-running app to the front or `RelaunchIfRunning` to restart it.';
   static examples = [
     '<%= config.bin %> android launch-app com.example.app',
     '<%= config.bin %> android launch-app com.example.app --detach',
@@ -70,6 +71,10 @@ export default class AndroidLaunchApp extends BaseCommand {
           onExit: (logs: string[], info: AppExitInfo) => {
             if (!flags.json) this.log(formatAppExit(info.packageName, info, logs));
             notifyAppExited({ logs, info });
+          },
+          onHang: (hang) => {
+            if (flags.json) this.outputEvent({ type: 'hang', ...hang });
+            else this.logToStderr(formatAppHang(hang.packageName, hang));
           },
         });
 

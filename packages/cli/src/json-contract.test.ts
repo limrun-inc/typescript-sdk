@@ -1,18 +1,34 @@
+import { openInBrowser } from './lib/browser';
+import { registerCreatedInstance } from './lib/config';
 import { EventEmitter } from 'events';
 import { spawn } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { startDetached } from './lib/detached';
 import {
+  dumpAndroidHeap,
   ensureDaemonSession,
   getAndroidInstanceClient,
   getIosInstanceClient,
+  reportAndroidMemory,
+  reportIosMemory,
+  sampleIosStacks,
   sendSessionCommand,
+  streamAndroidBatteryEstimate,
+  streamAndroidPerformance,
   streamIosPerformance,
 } from './lib/instance-client-factory';
-import { SessionStreamRejectedError } from '@limrun/api';
+import { AppProfilingUnavailableError, SessionStreamRejectedError, Ios } from '@limrun/api';
 import * as daemon from './lib/daemon';
 import { loadXcodeVersionPreference } from './lib/config';
 import { streamBuildCommand } from './lib/build-command-helpers';
+import { syntheticInstanceId } from './lib/set-instance';
 
 jest.mock('@limrun/api', () => ({ ...jest.requireActual('@limrun/api'), createInstanceClient: jest.fn() }));
+
+jest.mock('./lib/browser', () => ({ openInBrowser: jest.fn() }));
+jest.mock('./lib/detached', () => ({ ...jest.requireActual('./lib/detached'), startDetached: jest.fn() }));
 
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: jest.fn() }));
 jest.mock('./lib/config', () => ({
@@ -30,6 +46,12 @@ jest.mock('./lib/instance-client-factory', () => ({
   getIosInstanceClient: jest.fn(),
   sendSessionCommand: jest.fn(),
   streamIosPerformance: jest.fn(),
+  sampleIosStacks: jest.fn(),
+  reportIosMemory: jest.fn(),
+  reportAndroidMemory: jest.fn(),
+  dumpAndroidHeap: jest.fn(),
+  streamAndroidPerformance: jest.fn(),
+  streamAndroidBatteryEstimate: jest.fn(),
 }));
 jest.mock('./lib/daemon', () => ({
   ...jest.requireActual('./lib/daemon'),
@@ -60,6 +82,8 @@ let cleanup: jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(openInBrowser).mockResolvedValue(true);
+  jest.mocked(loadXcodeVersionPreference).mockReset().mockReturnValue(null);
   stdout = '';
   stderr = '';
   jest.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
@@ -98,14 +122,21 @@ beforeEach(() => {
       'stopRecording',
       'startRecordingSession',
       'stopRecordingSession',
+      'setPermission',
+      'getPermission',
+      'resetKeychain',
+      'restartServices',
+      'setOrientation',
     ].map((name) => [name, jest.fn().mockResolvedValue(undefined)]),
   );
   client.startRecordingSession!.mockResolvedValue('run-1');
+  client.startRecording!.mockResolvedValue('run-1');
   jest.mocked(getAndroidInstanceClient).mockResolvedValue({ client, disconnect: cleanup } as never);
   jest.mocked(getIosInstanceClient).mockResolvedValue({ client, disconnect: cleanup } as never);
   jest.mocked(daemon.listActiveSessions).mockReturnValue([]);
   jest.mocked(daemon.isDaemonRunning).mockReturnValue(false);
   jest.mocked(spawn).mockReturnValue({ pid: 11656, unref: jest.fn() } as never);
+  jest.mocked(startDetached).mockResolvedValue({ pid: 11656, logPath: '/tmp/connect.log', ready: {} });
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -134,7 +165,11 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
     resolveXcodeClientForWork: async () => client,
     resolveXcodeClient: async () => client,
     resolveGradleClient: async () => client,
+    resolveMacosClient: async () => ({ id: target.id, client }),
+    resolveWindowsClient: async () => ({ id: target.id, client }),
+    resolveChromeClient: async () => ({ id: target.id, client }),
     consoleStreamUrl: () => 'https://console.example.test',
+    consoleBuildUrl: () => 'https://console.example.test/builds',
     signedStreamUrl: () => undefined,
   });
   const resource = {
@@ -149,6 +184,7 @@ function command(name: string, args: Record<string, unknown> = {}, flags: Record
       xcodeInstances: resource,
       gradleInstances: resource,
       assets: resource,
+      get: jest.fn().mockResolvedValue({ type: 'organization', permissions: [] }),
     },
   });
   return result;
@@ -209,6 +245,59 @@ describe.each([false, true])('device actions with daemon=%s', (session) => {
     await command('ios/toggle-keyboard').run();
     expect(JSON.parse(stdout)).toEqual({ ok: true, instanceId: target.id });
   });
+  test('iOS permissions report the app, service and status', async () => {
+    await command('ios/permission/set', {
+      bundle_id: 'com.example.app',
+      service: 'photos',
+      status: 'limited',
+    }).run();
+    expect(client.setPermission).toHaveBeenCalledWith('com.example.app', 'photos', 'limited');
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      bundleId: 'com.example.app',
+      service: 'photos',
+      status: 'limited',
+    });
+    stdout = '';
+    client.getPermission!.mockResolvedValue('denied');
+    await command('ios/permission/get', { bundle_id: 'com.example.app', service: 'camera' }).run();
+    expect(JSON.parse(stdout)).toEqual({
+      instanceId: target.id,
+      bundleId: 'com.example.app',
+      service: 'camera',
+      status: 'denied',
+    });
+  });
+  test('iOS keychain reset, service restarts and orientation identify the instance', async () => {
+    await command('ios/keychain/reset').run();
+    expect(client.resetKeychain).toHaveBeenCalled();
+    expect(JSON.parse(stdout)).toEqual({ ok: true, instanceId: target.id });
+    stdout = '';
+    const restart = command('ios/restart-services');
+    Object.assign(restart, {
+      parse: async () => ({
+        argv: ['com.apple.SpringBoard', 'com.apple.tccd'],
+        args: {},
+        flags: { json: true },
+      }),
+    });
+    await restart.run();
+    expect(client.restartServices).toHaveBeenCalledWith(['com.apple.SpringBoard', 'com.apple.tccd']);
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      services: ['com.apple.SpringBoard', 'com.apple.tccd'],
+    });
+    stdout = '';
+    await command('ios/set-orientation', { orientation: 'portrait-upside-down' }).run();
+    expect(client.setOrientation).toHaveBeenCalledWith('PortraitUpsideDown');
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      instanceId: target.id,
+      orientation: 'portrait-upside-down',
+    });
+  });
   test.each(['android', 'ios'])('%s key result includes modifiers', async (platform) => {
     await command(`${platform}/press-key`, { key: 'a' }, { modifier: ['shift', 'control'] }).run();
     expect(JSON.parse(stdout)).toEqual({
@@ -242,7 +331,7 @@ describe.each([false, true])('device actions with daemon=%s', (session) => {
   });
   test.each([true, false])('Android install result identifies its source, local=%s', async (local) => {
     const source = local ? '/tmp/app.apk' : 'https://example.test/app.apk';
-    const c = command('android/install-app', { path_or_url: source });
+    const c = command('android/install', { path_or_url: source });
     jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
     c.client.assets.getOrUpload = jest
       .fn()
@@ -291,15 +380,18 @@ test.each(['android', 'ios', 'xcode', 'gradle'])('%s delete emits the resource I
 });
 
 test.each([true, false])('Android create emits the API resource with connect=%s', async (connect) => {
-  await command('android/create', {}, { connect, daemon: true, open: true, 'hard-timeout': '10m' }).run();
-  expect(JSON.parse(stdout)).toEqual(instance);
+  const c = command('android/create', {}, { connect, daemon: true, open: true, 'hard-timeout': '10m' });
+  c.client.androidInstances.create.mockResolvedValue(signedInstance);
+  await c.run();
+  expect(JSON.parse(stdout)).toEqual({ ...instance, consoleUrl: 'https://console.example.test' });
+  expect(openInBrowser).not.toHaveBeenCalled();
   expect(stderr).toBe('');
-  expect(spawn).toHaveBeenCalledTimes(connect ? 1 : 0);
+  expect(startDetached).toHaveBeenCalledTimes(connect ? 1 : 0);
 });
 
 test('Android create retains human tunnel instructions without --json', async () => {
   await command('android/create', {}, { json: false, connect: true, daemon: true }).run();
-  expect(stdout).toContain('ADB tunnel starting in background (PID 11656).');
+  expect(stdout).toContain('ADB tunnel running in background (PID 11656, log /tmp/connect.log).');
   expect(stdout).toContain(`lim android delete ${instance.metadata.id}`);
 });
 
@@ -394,13 +486,13 @@ test.each([0, 7])('remote commands preserve stdout, stderr and exit code %s', as
         resolve({ execId: 'exec_test', status: exitCode ? 'FAILED' : 'SUCCEEDED', exitCode });
       });
     }),
-    { stdout: out, stderr: err },
+    { command: new EventEmitter(), stdout: out, stderr: err },
   );
   const reportError = jest.fn((message: string) => {
     throw new Error(message);
   });
   const result = jest.fn();
-  const run = streamBuildCommand(proc as never, reportError, 'Command failed', result);
+  const run = streamBuildCommand(proc as never, 'gradle', reportError, 'Command failed', result);
   if (exitCode) await expect(run).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: 7 } });
   else await run;
   expect(result).toHaveBeenCalledWith({
@@ -585,9 +677,10 @@ test.each([false, true])('Android foreground create emits JSON before waiting, r
     return originalOn(event as never, handler);
   }) as typeof process.on);
   const c = command('android/create', {}, { connect: true, daemon: rm, rm });
+  c.client.androidInstances.create.mockResolvedValue(signedInstance);
   const running = c.run();
   for (let i = 0; i < 20 && signals.length < (rm ? 2 : 1); i++) await new Promise(setImmediate);
-  expect(JSON.parse(stdout)).toEqual(instance);
+  expect(JSON.parse(stdout)).toEqual({ ...instance, consoleUrl: 'https://console.example.test' });
   expect(api.createInstanceClient).toHaveBeenCalledWith(expect.objectContaining({ logLevel: 'warn' }));
   signals[signals.length - 1]!();
   await running;
@@ -669,7 +762,7 @@ test('iOS launch reports the effective relaunch mode without echoing environment
   });
 });
 
-test.each(['ios', 'android'])(
+test.each(['ios', 'android', 'macos', 'windows', 'chrome'])(
   '%s recording reports requested quality and parsed retention',
   async (platform) => {
     await command(
@@ -679,7 +772,8 @@ test.each(['ios', 'android'])(
         quality: 8,
         persist: true,
         'persist-ttl': '24h',
-        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false } : {}),
+        ...(platform === 'ios' ? { display: 'outer', 'touch-indicators': false, audio: false } : {}),
+        ...(platform === 'macos' ? { audio: false } : {}),
       },
     ).run();
     expect(JSON.parse(stdout)).toEqual({
@@ -690,7 +784,8 @@ test.each(['ios', 'android'])(
       quality: 8,
       persist: true,
       persistTtlSeconds: 86400,
-      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false } : {}),
+      ...(platform === 'ios' ? { display: 'outer', touchIndicators: false, audio: false } : {}),
+      ...(platform === 'macos' ? { audio: false } : {}),
     });
   },
 );
@@ -730,6 +825,7 @@ describe.each(['xcode', 'gradle'])('%s execution failures', (platform) => {
         };
         client.run = jest.fn(() =>
           Object.assign(Promise.resolve(expected), {
+            command: new EventEmitter(),
             stdout: new EventEmitter(),
             stderr: new EventEmitter(),
           }),
@@ -748,13 +844,14 @@ describe.each(['xcode', 'gradle'])('%s execution failures', (platform) => {
 
 test.each([false, true])('human execution failures retain diagnostics, timedOut=%s', async (timedOut) => {
   const proc = Object.assign(Promise.resolve({ exitCode: timedOut ? 124 : 7, timedOut }), {
+    command: new EventEmitter(),
     stdout: new EventEmitter(),
     stderr: new EventEmitter(),
   });
   const reportError = jest.fn((message: string) => {
     throw new Error(message);
   });
-  await expect(streamBuildCommand(proc as never, reportError)).rejects.toThrow(
+  await expect(streamBuildCommand(proc as never, 'gradle', reportError)).rejects.toThrow(
     timedOut ? 'Timed out waiting' : 'Command failed with exit code 7',
   );
   expect(reportError).toHaveBeenCalledWith(expect.any(String), { exit: timedOut ? 124 : 7 });
@@ -798,6 +895,7 @@ describe.each(['android', 'ios'])('%s foreground launch lifecycle', (platform) =
 
 test.each([
   ['xcode/detach-simulator', 'detachSimulator'],
+  ['xcode/detach-macos', 'detachMacOS'],
   ['gradle/detach-emulator', 'detachEmulator'],
 ])('%s returns detached status without deleting instances', async (name, method) => {
   client[method!] = jest.fn().mockResolvedValue({ attached: false });
@@ -807,6 +905,32 @@ test.each([
   expect(JSON.parse(stdout)).toEqual({ attached: false });
   expect(cmd.client.xcodeInstances.delete).not.toHaveBeenCalled();
   expect(cmd.client.gradleInstances.delete).not.toHaveBeenCalled();
+});
+
+test('xcode attach-macos sends the macOS instance and never prints its token', async () => {
+  client.attachMacOS = jest.fn().mockResolvedValue({
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  const c = command('xcode/attach-macos', { macosId: 'macos_abc' });
+  c.resolveMacosTarget = () => ({
+    id: 'macos_abc',
+    type: 'macos',
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  await c.run();
+  expect(client.attachMacOS).toHaveBeenCalledWith({
+    apiUrl: 'https://mac.example.test/v1/macos_abc/api',
+    token: 'secret',
+  });
+  expect(JSON.parse(stdout)).toEqual({
+    xcodeInstanceId: target.id,
+    macosInstanceId: 'macos_abc',
+    attached: true,
+    macos: { apiUrl: 'https://mac.example.test/v1/macos_abc/api', macosInstanceId: 'macos_abc' },
+  });
+  expect(stdout + stderr).not.toContain('secret');
 });
 
 describe('xcode test NDJSON', () => {
@@ -838,7 +962,7 @@ describe('xcode test NDJSON', () => {
             resolve({ execId: 'exec_test', ...result });
           });
         }),
-        { stdout: new EventEmitter(), stderr: new EventEmitter() },
+        { command: new EventEmitter(), stdout: new EventEmitter(), stderr: new EventEmitter() },
       ),
     );
   }
@@ -904,6 +1028,120 @@ describe('xcode test NDJSON', () => {
 
     expect(cmd.resolveXcodeClientForWork).toHaveBeenCalledWith(target, undefined);
     expect(client.xcodebuild!.mock.calls[0][0]).toEqual({ action: 'test-without-building' });
+  });
+});
+
+describe('android perf', () => {
+  const NOW = 600_000;
+  const sample = (ts: number, bundleId: string, cpuPercent: number) => ({
+    ts,
+    bundleId,
+    pid: 100,
+    startedAt: 0,
+    cpuPercent,
+    footprintBytes: 10,
+    peakFootprintBytes: 20,
+    threadCount: 3,
+  });
+  let emit: (sample: unknown) => void;
+  let fail: (error: Error) => void;
+  let stop: jest.Mock;
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+    stop = jest.fn();
+    jest.mocked(streamAndroidPerformance).mockImplementation((_connection, handlers) => {
+      emit = handlers.onSample as (sample: unknown) => void;
+      fail = handlers.onError!;
+      return stop;
+    });
+  });
+
+  // Android runtimes send no replayed event, so the pause after the burst ends the history read.
+  test('prints the newest sample of each app once the replay burst ends', async () => {
+    const run = command('android/perf').run();
+    await jest.advanceTimersByTimeAsync(0);
+    emit(sample(NOW - 2000, 'com.example.app', 10));
+    emit(sample(NOW - 1000, 'com.example.app', 20));
+    await jest.advanceTimersByTimeAsync(700);
+    await run;
+    expect(JSON.parse(stdout)).toEqual([sample(NOW - 1000, 'com.example.app', 20)]);
+    expect(stop).toHaveBeenCalled();
+    // Reading samples needs no control WebSocket.
+    expect(getAndroidInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test('explains a 404 from an instance whose runtime predates performance', async () => {
+    const run = command('android/perf').run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow('runtime from before app performance');
+    expect(stdout).toBe('');
+  });
+
+  test('reports a 404 from a terminated instance as not found', async () => {
+    const c = command('android/perf');
+    // Get serves a deleted instance's record with its final state rather than a 404.
+    c.client.androidInstances.get.mockResolvedValue({
+      ...instance,
+      status: { ...instance.status, state: 'terminated' },
+    });
+    const run = c.run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+  });
+
+  describe('--battery', () => {
+    const battery = (ts: number, drawMilliamps: number, usedMilliampHours: number) => ({
+      ts,
+      startedAt: NOW - 120_000,
+      device: 'Pixel 7',
+      capacityMilliampHours: 4356,
+      drawMilliamps,
+      usedMilliampHours,
+      usedPercent: (usedMilliampHours / 4356) * 100,
+      parts: { screen: drawMilliamps - 48.9, idle: 48.9 },
+    });
+    beforeEach(() => {
+      jest.mocked(streamAndroidBatteryEstimate).mockImplementation((_connection, handlers) => {
+        emit = handlers.onSample as (sample: unknown) => void;
+        fail = handlers.onError!;
+        return stop;
+      });
+    });
+
+    test('reports the battery the replayed samples used, and the total since the start', async () => {
+      const run = command('android/perf', {}, { battery: true }).run();
+      await jest.advanceTimersByTimeAsync(0);
+      emit(battery(NOW - 2000, 360, 11.8));
+      emit(battery(NOW - 1000, 360, 11.9));
+      emit(battery(NOW, 720, 12.1));
+      await jest.advanceTimersByTimeAsync(700);
+      await run;
+      expect(JSON.parse(stdout)).toEqual({
+        device: 'Pixel 7',
+        capacityMilliampHours: 4356,
+        seconds: 3,
+        // Two seconds at 360 mA and one at 720 mA.
+        usedMilliampHours: 0.4,
+        usedPercent: 0.009,
+        drawMilliamps: 480,
+        percentPerHour: 11,
+        parts: { screen: 431.1, idle: 48.9 },
+        sinceStart: { seconds: 120, usedMilliampHours: 12.1, usedPercent: (12.1 / 4356) * 100 },
+      });
+      expect(stop).toHaveBeenCalled();
+      // Apps are not listed, so the performance stream stays closed.
+      expect(streamAndroidPerformance).not.toHaveBeenCalled();
+    });
+
+    test('explains a 404 from an instance whose image has no battery estimate', async () => {
+      const run = command('android/perf', {}, { battery: true }).run();
+      await jest.advanceTimersByTimeAsync(0);
+      fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+      await expect(run).rejects.toThrow('has no battery estimate');
+      expect(stdout).toBe('');
+    });
   });
 });
 
@@ -985,6 +1223,18 @@ describe('ios perf', () => {
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
     await expect(run).rejects.toBe(gone);
+  });
+
+  test('reports a 404 from a terminated instance as not found', async () => {
+    const c = command('ios/perf');
+    c.client.iosInstances.get.mockResolvedValue({
+      ...instance,
+      status: { ...instance.status, state: 'terminated' },
+    });
+    const run = c.run();
+    await jest.advanceTimersByTimeAsync(0);
+    fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
+    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
   });
 
   // Runtimes without the replayed event keep streaming once a second, so the pause that ends the
@@ -1069,4 +1319,242 @@ describe('ios perf', () => {
       expect(stdout).toBe('');
     });
   });
+});
+
+const signedInstance = {
+  ...instance,
+  status: { ...instance.status, signedStreamUrl: 'https://console.example.test/signedStream#token=secret' },
+};
+
+test.each(['android', 'ios', 'xcode', 'gradle'])(
+  '%s create omits signed links from JSON without changing the cached resource',
+  async (platform) => {
+    const c = command(`${platform}/create`);
+    c.client[`${platform}Instances`].create.mockResolvedValue(signedInstance);
+    await c.run();
+    expect(JSON.parse(stdout)).toEqual({
+      ...instance,
+      consoleUrl:
+        platform === 'gradle' ? 'https://console.example.test/builds' : 'https://console.example.test',
+    });
+    expect(registerCreatedInstance).toHaveBeenCalledWith(signedInstance);
+    expect(signedInstance.status.signedStreamUrl).toContain('token=secret');
+  },
+);
+
+test.each(['android', 'ios', 'xcode'])(
+  '%s create opens only the console link where auto-open is supported',
+  async (platform) => {
+    const c = command(`${platform}/create`, {}, { json: false, open: true });
+    c.client[`${platform}Instances`].create.mockResolvedValue(signedInstance);
+    c.signedStreamUrl = () => signedInstance.status.signedStreamUrl;
+    await c.run();
+    expect(stdout).toContain('Console URL: https://console.example.test');
+    expect(stdout + stderr).not.toContain('signedStream');
+    expect(stdout + stderr).not.toContain('token=secret');
+    if (platform === 'xcode') expect(openInBrowser).not.toHaveBeenCalled();
+    else expect(openInBrowser).toHaveBeenCalledWith('https://console.example.test');
+  },
+);
+
+test.each([
+  ['ios', 'xcode', 'xcode'],
+  ['xcode', 'ios', 'simulator'],
+])('%s create omits signed links from its attached %s instance', async (platform, flag, field) => {
+  const c = command(`${platform}/create`, {}, { [flag]: true });
+  c.client.iosInstances.create.mockResolvedValue(signedInstance);
+  c.client.xcodeInstances.createClient = jest.fn().mockResolvedValue({
+    attachSimulator: jest.fn().mockResolvedValue({ alreadyAttached: false }),
+  });
+  await c.run();
+  const result = JSON.parse(stdout);
+  expect(result.status).toEqual(instance.status);
+  expect(result[field].status).toEqual(instance.status);
+  expect(result.consoleUrl).toBe('https://console.example.test');
+  expect(result[field].consoleUrl).toBe('https://console.example.test');
+  expect(result.attach).toMatchObject({ alreadyAttached: false });
+  expect(stdout + stderr).not.toContain('token=secret');
+});
+
+test.each(['android', 'ios'])('%s create respects --no-open, --quiet, and --json', async (platform) => {
+  for (const flags of [
+    { json: false, open: false },
+    { json: false, open: true, quiet: true },
+    { json: true, open: true },
+  ]) {
+    await command(`${platform}/create`, {}, flags).run();
+  }
+  expect(openInBrowser).not.toHaveBeenCalled();
+});
+
+describe('android perf-memory and perf-heap', () => {
+  const connection = { apiUrl: target.apiUrl, token: target.token };
+  const memory = {
+    bundleId: 'com.example.app',
+    pid: 7,
+    footprintBytes: 10,
+    peakFootprintBytes: 12,
+    openActivities: 1,
+    report: '** MEMINFO in pid 7 **\n',
+  };
+
+  test('perf-memory prints the SDK result', async () => {
+    jest.mocked(reportAndroidMemory).mockResolvedValue(memory);
+    await command('android/perf-memory', {}, {}).run();
+    expect(JSON.parse(stdout)).toEqual(memory);
+    expect(reportAndroidMemory).toHaveBeenCalledWith(connection, { bundleId: undefined });
+    expect(getAndroidInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test('perf-heap prints where it saved the dump and its size', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'perf-heap-'));
+    const localPath = path.join(folder, 'leak.hprof');
+    jest.mocked(dumpAndroidHeap).mockImplementation(async (_connection, file) => {
+      fs.writeFileSync(file, 'JAVA');
+    });
+    try {
+      await command('android/perf-heap', {}, { app: 'com.example.app', output: localPath }).run();
+    } finally {
+      fs.rmSync(folder, { recursive: true });
+    }
+    expect(JSON.parse(stdout)).toEqual({ localPath, bytes: 4 });
+    expect(dumpAndroidHeap).toHaveBeenCalledWith(connection, localPath, { bundleId: 'com.example.app' });
+  });
+
+  test.each([
+    ['android/perf-memory', reportAndroidMemory, {}, 'runtime from before memory reports'],
+    ['android/perf-heap', dumpAndroidHeap, { output: 'heap.hprof' }, 'runtime from before heap dumps'],
+  ] as const)('%s explains a 404 from an older runtime', async (name, call, flags, message) => {
+    jest.mocked(call).mockRejectedValue(new AppProfilingUnavailableError());
+    await expect(command(name, {}, flags).run()).rejects.toThrow(message);
+    expect(stdout).toBe('');
+  });
+});
+
+describe('ios perf-stacks and perf-memory', () => {
+  const stacks = { bundleId: 'com.example.app', pid: 7, durationSeconds: 10, report: 'Call graph:\n' };
+  const memory = {
+    bundleId: 'com.example.app',
+    pid: 7,
+    footprintBytes: 10,
+    peakFootprintBytes: 12,
+    leakCount: 2,
+    leakedBytes: 1808,
+    leaks: 'Process 7: 2 leaks for 1808 total leaked bytes.\n',
+    heap: 'COUNT BYTES\n',
+    regions: 'Physical footprint: 10\n',
+  };
+  const connection = { apiUrl: target.apiUrl, token: target.token };
+  beforeEach(() => {
+    jest.mocked(sampleIosStacks).mockResolvedValue(stacks);
+    jest.mocked(reportIosMemory).mockResolvedValue(memory);
+  });
+
+  test('print the SDK result for the app and duration asked for', async () => {
+    await command('ios/perf-stacks', {}, { app: 'com.example.app', duration: '10s' }).run();
+    expect(JSON.parse(stdout)).toEqual(stacks);
+    expect(sampleIosStacks).toHaveBeenCalledWith(connection, {
+      bundleId: 'com.example.app',
+      durationSeconds: 10,
+    });
+
+    stdout = '';
+    await command('ios/perf-memory', {}, {}).run();
+    expect(JSON.parse(stdout)).toEqual(memory);
+    // Without --app the instance picks the app launched last.
+    expect(reportIosMemory).toHaveBeenCalledWith(connection, { bundleId: undefined });
+    // Profiling is plain HTTP, so neither command opens the control WebSocket.
+    expect(getIosInstanceClient).not.toHaveBeenCalled();
+  });
+
+  test.each(['31s', '10', '1m'])(
+    'refuse duration %s before calling the instance, naming what works',
+    async (duration) => {
+      await expect(command('ios/perf-stacks', {}, { duration }).run()).rejects.toThrow(
+        '--duration must be a duration like 5s or 10s, at most 30s.',
+      );
+      expect(sampleIosStacks).not.toHaveBeenCalled();
+    },
+  );
+
+  const profilers = [
+    ['ios/perf-stacks', sampleIosStacks, { duration: '5s' }, 'runtime from before stack samples'],
+    ['ios/perf-memory', reportIosMemory, {}, 'runtime from before memory reports'],
+  ] as const;
+
+  test.each(profilers)(
+    '%s explains a 404 from an instance whose runtime predates it',
+    async (name, call, flags, message) => {
+      jest.mocked(call).mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      await expect(command(name, {}, flags).run()).rejects.toThrow(message);
+      expect(stdout).toBe('');
+    },
+  );
+
+  test.each(['terminating', 'terminated'])(
+    'report a 404 from a %s instance as gone, not as an older runtime',
+    async (state) => {
+      jest.mocked(sampleIosStacks).mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      const cmd = command('ios/perf-stacks', {}, { duration: '5s' });
+      // Get serves a deleted instance's record with its final state rather than a 404.
+      cmd.client.iosInstances.get.mockResolvedValue({ ...instance, status: { ...instance.status, state } });
+      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} was not found`);
+    },
+  );
+
+  test.each(profilers)(
+    '%s takes a 404 from a target pinned without an API record as an older runtime',
+    async (name, call, flags, message) => {
+      jest.mocked(call).mockRejectedValue(new Ios.AppProfilingUnavailableError());
+      const cmd = command(name, {}, flags);
+      cmd.resolveIosInstance = () => ({
+        ...target,
+        id: syntheticInstanceId('ios', target.apiUrl),
+        type: 'ios',
+      });
+      await expect(cmd.run()).rejects.toThrow(message);
+      expect(cmd.client.iosInstances.get).not.toHaveBeenCalled();
+    },
+  );
+});
+
+test.each(['xcode', 'gradle'])('%s build returns hints separately from SDK log events', async (platform) => {
+  const raw = 'ERR_PNPM_MISSING_TARBALL_INTEGRITY';
+  const result = { execId: 'exec_test', status: 'FAILED', exitCode: 1 };
+  const commandStream = new EventEmitter();
+  const out = new EventEmitter();
+  const err = new EventEmitter();
+  client.sync = jest.fn().mockResolvedValue({ bytesSent: 100 });
+  client.gradlebuild = client.xcodebuild = jest.fn(() =>
+    Object.assign(
+      new Promise((resolve) =>
+        setImmediate(() => {
+          commandStream.emit('data', 'pnpm install');
+          err.emit('data', raw);
+          resolve(result);
+        }),
+      ),
+      { command: commandStream, stdout: out, stderr: err },
+    ),
+  );
+  const c = command(`${platform}/build`);
+  c.applyBuildCacheToTarget = async () => {};
+  await expect(c.run()).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: 1 } });
+  expect(
+    stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line)),
+  ).toEqual([
+    { type: 'command', line: 'pnpm install' },
+    { type: 'stderr', line: raw },
+    {
+      type: 'result',
+      instanceId: target.id,
+      ...result,
+      hints: [expect.stringContaining(`lim ${platform} use pnpm@<version>`)],
+    },
+  ]);
+  expect(result).toEqual({ execId: 'exec_test', status: 'FAILED', exitCode: 1 });
+  expect(stderr).toBe('');
 });

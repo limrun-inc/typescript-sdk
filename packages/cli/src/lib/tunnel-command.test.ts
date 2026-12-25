@@ -49,7 +49,7 @@ describe('tunnel client facade inspection wiring', () => {
       },
       onInspectionEvent,
       onInspectionError,
-      resetsInactivityTimeout: false,
+      resetsInactivityTimeout: true,
     });
 
     expect(startTunnel).toHaveBeenCalledWith({
@@ -64,7 +64,7 @@ describe('tunnel client facade inspection wiring', () => {
       },
       onInspectionEvent,
       onInspectionError,
-      resetsInactivityTimeout: false,
+      resetsInactivityTimeout: true,
     });
   });
 
@@ -80,7 +80,7 @@ describe('tunnel client facade inspection wiring', () => {
         reconnect: false,
         inspect: false,
         harBodyLimit: 1024,
-        resetsInactivityTimeout: false,
+        resetsInactivityTimeout: true,
         connect: async () => ({
           startTunnel,
           getTunnelStatus: async () => ({}),
@@ -90,7 +90,7 @@ describe('tunnel client facade inspection wiring', () => {
         io,
       }),
     ).rejects.toThrow();
-    expect(startTunnel).toHaveBeenCalledWith(expect.objectContaining({ resetsInactivityTimeout: false }));
+    expect(startTunnel).toHaveBeenCalledWith(expect.objectContaining({ resetsInactivityTimeout: true }));
   });
 
   test('disconnects the client when HAR setup fails', async () => {
@@ -117,7 +117,7 @@ describe('tunnel client facade inspection wiring', () => {
           inspect: true,
           harBodyLimit: 1024,
           harPath: path.join(occupiedPath, 'capture.har'),
-          resetsInactivityTimeout: true,
+          resetsInactivityTimeout: false,
           connect: async () => client,
           io,
         }),

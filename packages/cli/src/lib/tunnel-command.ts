@@ -123,8 +123,8 @@ export interface TunnelCommandContext extends TunnelInspectionContext {
   verbose?: boolean;
   /** Reconnect with backoff after unexpected disconnects (Android behavior). */
   reconnect: boolean;
-  /** False asks the instance not to count tunnel traffic as activity. */
-  resetsInactivityTimeout: boolean;
+  /** Whether tunnel traffic counts as activity; undefined leaves it to the instance. */
+  resetsInactivityTimeout?: boolean | undefined;
   onInspectionEvent?: DestinationTunnelInspectionEventCallback;
   onInspectionError?: DestinationTunnelInspectionErrorCallback;
   connect: () => Promise<TunnelClientFacade>;
@@ -133,7 +133,7 @@ export interface TunnelCommandContext extends TunnelInspectionContext {
 }
 
 /** Per-tunnel settings parsed from the tunnel command's flags. */
-export type TunnelSettings = TunnelInspectionContext & { resetsInactivityTimeout: boolean };
+export type TunnelSettings = TunnelInspectionContext & { resetsInactivityTimeout?: boolean | undefined };
 
 /** Context for status/stop flows, which never start a tunnel. */
 export interface TunnelManagementContext {

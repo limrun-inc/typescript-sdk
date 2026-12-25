@@ -13,7 +13,9 @@ export type {
   ScreenshotData,
   MicrophoneState,
   CameraStreamStats,
+  GuestSimulator,
 } from './core/stream-types';
+export { watchGuestSimulators, type WatchGuestSimulatorsOptions } from './core/guest-simulators';
 export type {
   PlaybackStats,
   PlaybackVideoStats,
@@ -39,6 +41,7 @@ export {
   createTouchControlMessage,
   createTwoFingerTouchControlMessage,
   createInjectKeycodeMessage,
+  createInjectTextMessage,
   createSetClipboardMessage,
 } from './core/webrtc-messages';
 export {

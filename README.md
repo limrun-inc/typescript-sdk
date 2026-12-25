@@ -1,18 +1,72 @@
+![Limrun TypeScript SDK](https://raw.githubusercontent.com/limrun-inc/typescript-sdk/main/.github/cover.png)
+
 # Limrun TypeScript API Library
 
 [![NPM version](<https://img.shields.io/npm/v/@limrun/api.svg?label=npm%20(stable)>)](https://npmjs.org/package/@limrun/api) ![npm bundle size](https://img.shields.io/bundlephobia/minzip/@limrun/api)
 
 This library provides convenient access to the Limrun REST API from server-side TypeScript or JavaScript.
 
-The REST API documentation can be found on [lim.run](https://lim.run). The full API of this library can be found in [api.md](api.md).
-
-It is generated with [Stainless](https://www.stainless.com/).
+The documentation can be found on [docs.limrun.com](https://docs.limrun.com). The full API of this library can be found in [api.md](api.md).
 
 ## Installation
 
 ```sh
 npm install @limrun/api
 ```
+
+## Workload identity federation
+
+Authenticate with a JWT from your identity provider after an organization admin
+creates a [federation binding](https://docs.limrun.com/docs/platform/workload-identity-federation).
+Point the client at a file your runtime keeps current, such as a Kubernetes projected token:
+
+```ts
+const client = new Limrun({
+  workloadTokenFile: '/var/run/identity/token',
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+Or pass the JWT itself. A string is exchanged as is on every renewal, so it stops working once
+that JWT expires. Pass a function instead when the client outlives the JWT; the SDK calls it
+for every exchange:
+
+```ts
+const client = new Limrun({
+  workloadToken: async () => getIdTokenFromYourProvider(),
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+Some platforms never show the JWT to the workload. Their egress proxy adds it to outbound
+requests instead. Configure the proxy to send the JWT to `sts.limrun.com` in the
+`X-Limrun-Subject-Token` header, and tell the client not to send one:
+
+```ts
+const client = new Limrun({
+  workloadTokenInjected: true,
+  bindingId: 'binding_REPLACE_WITH_BINDING_ID',
+});
+```
+
+If the proxy terminates TLS with its own certificate authority, Node needs it too, for example
+through `NODE_EXTRA_CA_CERTS`.
+
+Alternatively, set `LIMRUN_WORKLOAD_IDENTITY_BINDING_ID` and one of
+`LIMRUN_WORKLOAD_IDENTITY_TOKEN` (the JWT), `LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE`, or
+`LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED=true`, and use
+the default client constructor. Explicit options take precedence over environment variables,
+and a token over a file. An API key takes precedence over workload identity when configured.
+The SDK caches a short-lived Limrun access token and reads the identity again on renewal.
+The access token never outlives the JWT it was exchanged for. `LIMRUN_STS_BASE_URL` overrides
+the default token service at `https://sts.limrun.com`.
+
+The instance's `status.token` grants `control` on that instance. It permits runtime
+operations and reading the instance record, but cannot create, update, or delete
+instance records. Use your configured API key or federated client for those calls,
+with the corresponding `create`, `update`, or `delete` permission. Existing `all`
+grants include both runtime control and lifecycle management. See the
+[permissions reference](https://docs.limrun.com/docs/reference/permissions).
 
 ## Usage
 
@@ -51,7 +105,7 @@ Documentation for each method, request param, and response field are available i
 ## Workload permissions
 
 An instance's role controls which resources its workload can access. Set
-`spec.role.permissions` when creating an Xcode, Gradle, iOS, or Android instance:
+`spec.role.permissions` when creating an Xcode, Gradle, iOS, Android, or macOS instance:
 
 ```ts
 spec: {
@@ -135,6 +189,250 @@ with `side: 'save'`; subscribe before deleting the instance. See the
 Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-named
 types remain supported. Snapshot methods expose the saved key as
 `save.snapshotKey`; legacy methods keep `save.cacheKey`.
+
+macOS, Windows and Chrome instances save under the key they were created with when they
+terminate. The instance stops reporting its save as soon as the save ends, so open the stream
+first and delete once it is open:
+
+```ts
+const { snapshot, gone } = await client.chromeInstances.followSnapshot(id, {
+  onOpen: () => client.chromeInstances.delete(id).catch(console.error),
+});
+// snapshot.save.phase is 'published' when the profile was saved. With gone set, the outcome is unknown.
+```
+
+A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
+it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the
+instance's role the snapshot's asset names (key `k` is the asset `shared/k`) and
+send the names and the key to the running instance:
+
+```ts
+const key = 'myapp-main';
+const instance = await client.gradleInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        `asset:name/shared/${key}:read`,
+        `asset:name/shared/${key}:create`,
+        `asset:name/shared/${key}:upload`,
+        `asset:name/shared/${key}:update`,
+      ],
+    },
+  },
+});
+const gradle = await client.gradleInstances.createClient({ instance });
+// SNAPSHOT_KEY holds 32 random bytes in base64, such as from: openssl rand -base64 32
+const { restore } = await gradle.restoreSnapshot({ key, encryptionKey: process.env.SNAPSHOT_KEY });
+```
+
+`restoreSnapshot` resolves when the restore ends; check `restore.phase` before
+syncing. The instance encrypts its save at termination with the same key. A
+restore with another key fails with `key_mismatch` and the stored snapshot is kept.
+
+An iOS simulator snapshot is encrypted the same way. Create the instance without
+`spec.snapshot`, with the same four permissions on its role, then ask the
+simulator to restore:
+
+```ts
+const ios = await Ios.createInstanceClient({ apiUrl: instance.status.apiUrl, token: instance.status.token });
+const { restore } = await ios.restoreSnapshot({ key, encryptionKey: process.env.SNAPSHOT_KEY });
+```
+
+Call it before changing anything on the simulator. A restore that fails with
+`key_mismatch` or `key_missing` may be retried with another key; until one opens
+the snapshot, the instance does not save.
+
+## macOS instances
+
+A macOS instance is a full macOS virtual machine. Create one and wait until it is ready:
+
+```ts
+const mac = await client.macosInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+To show and control its desktop in a React app, pass the instance's stream URL and
+token to `RemoteControl` from [`@limrun/ui`](packages/ui):
+
+```tsx
+import { RemoteControl } from '@limrun/ui';
+
+<RemoteControl url={mac.status.endpointWebSocketUrl!} token={mac.status.token!} />;
+```
+
+`status.token` controls the whole instance, so keep it on your backend and give a browser
+`status.streamToken` instead. It opens the stream, including keyboard and mouse input, but
+not the instance's API.
+
+To work inside the guest, create a client for the instance. It runs shell commands as the guest's
+user, turns on SSH for a public key and forwards local ports into the guest, and drives the screen:
+
+```ts
+const guest = await client.macosInstances.createClient({ instance: mac });
+const result = await guest.run('sw_vers -productVersion');
+await guest.enableSsh(publicKey);
+const tunnel = await guest.startPortForward(2222, 22); // then: ssh -p 2222 limrun@localhost
+await guest.tap({ x: 640, y: 360 });
+await guest.typeText('hello');
+```
+
+A macOS instance can add headers to its own requests to the domains you name, next to
+`Limrun-Instance-Id`, with no tunnel. Give them in `spec.egress.headers`: the API takes no such field, so the
+SDK leaves it out of the create request, waits for the instance to be ready even with `wait: false`, sends
+the set to the instance, and resolves only once it is applied. Header values stay in the instance's memory;
+a secret is read with the instance's role:
+
+```ts
+const mac = await client.macosInstances.create({
+  spec: {
+    role: { permissions: ['secret:name/api-key:read'] },
+    egress: {
+      headers: {
+        domains: ['api.example.com', '*.example.net'],
+        values: { 'X-Run-Id': 'run-4812' },
+        fromSecret: { Authorization: 'name/api-key' },
+      },
+    },
+  },
+});
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the set, cannot read a secret, or
+the retries run out, the SDK deletes the instance, unless `reuseIfExists` was set, and `create` rejects with
+a `MacosEgressHeadersError`. The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `reuseIfExists` returns only an instance with the same egress settings.
+
+To change the set on a running instance, send the whole set again. Each call replaces it:
+
+```ts
+const guest = await client.macosInstances.createClient({ instance: mac });
+await guest.setEgressHeaders({
+  domains: ['api.example.com'],
+  values: { 'X-Run-Id': 'run-4813' },
+  fromSecret: { Authorization: 'name/api-key' },
+});
+```
+
+A disk snapshot keeps the guest's changes between instances. It is an asset of kind
+`MacOSSnapshot`, so the instance's role grants it like any asset: read on the names it restores
+from, and create, upload and update on the name it saves under. Restore once the instance is ready;
+the instance saves under `key` when it terminates:
+
+```ts
+const mac = await client.macosInstances.create({
+  wait: true,
+  spec: {
+    role: {
+      permissions: [
+        'asset:name/my-mac*:read',
+        'asset:name/my-mac:create',
+        'asset:name/my-mac:upload',
+        'asset:name/my-mac:update',
+      ],
+    },
+  },
+});
+const guest = await client.macosInstances.createClient({ instance: mac });
+await guest.restoreSnapshot({ key: 'my-mac', onProgress: (p) => console.log(p.phase, p.doneBytes) });
+```
+
+Delete the instance when you are done with `client.macosInstances.delete(mac.metadata.id)`.
+
+## Windows instances
+
+A Windows instance is a full Windows virtual machine. Create one and wait until it is ready:
+
+```ts
+const win = await client.windowsInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Its stream works with `RemoteControl` from [`@limrun/ui`](packages/ui) as a macOS instance's does.
+To work inside the guest, create a client for the instance. It runs PowerShell as the logged-on user,
+moves files and folders in and out, turns on SSH for a public key and forwards local ports into the
+guest, and drives the screen:
+
+```ts
+const guest = await client.windowsInstances.createClient({ instance: win });
+const result = await guest.run('Get-ComputerInfo -Property OsName', { cwd: 'C:\\work' });
+await guest.sync('./my-app', { destination: '~\\my-app' });
+await guest.pushFile('./config.json', 'my-app\\config.json');
+await guest.pull('C:\\work\\logs', './logs');
+const access = await guest.enableSsh(publicKey);
+const tunnel = await guest.startPortForward(2222, access.port); // then: ssh -p 2222 <access.user>@localhost
+await guest.tap({ x: 640, y: 360 });
+await guest.typeText('hello');
+```
+
+Guest paths are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
+folder, such as `~\app` or `app`. `run` streams its output as it comes; `exec` waits for the
+command to end and answers its whole output, and can run it in `cmd` instead of PowerShell.
+
+The client also reads and acts on the guest's UI Automation tree with the element methods of the
+macOS client. Elements and selectors use UI Automation's own property names, as Inspect.exe shows
+them, such as `AutomationId`, `Name`, `ControlType` and `ClassName`:
+
+```ts
+const tree = await guest.elementTree(undefined, { visibleOnly: true });
+await guest.tapElement({ AutomationId: 'num1Button' });
+await guest.setElementValue('hello', { ControlType: 'Document', Name: 'Text Editor' });
+await guest.axSelectMenuItem(['Format', 'Word Wrap']);
+await guest.axWaitForElement({ ControlType: 'Window', Name: 'Font' });
+```
+
+Delete the instance when you are done with `client.windowsInstances.delete(win.metadata.id)`.
+
+## Chrome instances
+
+A Chrome instance is one Chrome browser on Linux. Create one and wait until it is ready:
+
+```ts
+const chrome = await client.chromeInstances.create({
+  wait: true,
+  spec: { inactivityTimeout: '10m' },
+});
+```
+
+Scripts drive the browser through the DevTools protocol, a WebSocket at `<status.apiUrl>/cdp` that
+takes `status.token` as a Bearer `Authorization` header. With Playwright:
+
+```ts
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.connectOverCDP(chrome.status.apiUrl!.replace(/^http/, 'ws') + '/cdp', {
+  headers: { Authorization: `Bearer ${chrome.status.token}` },
+});
+const page = browser.contexts()[0]!.pages()[0]!;
+await page.goto('https://example.com');
+```
+
+People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](packages/ui),
+given `status.endpointWebSocketUrl` and `status.streamToken`.
+
+To drive the screen as a person would, create a client for the instance. It takes the mouse and
+keyboard calls of the Windows client, records the screen, and opens URLs in the browser's tab:
+
+```ts
+const browser = await client.chromeInstances.createClient({ instance: chrome });
+await browser.openUrl('https://example.com');
+const recordingId = await browser.startRecording({ persist: true });
+await browser.tap({ x: 640, y: 360 });
+await browser.typeText('hello');
+await browser.pressKey('enter');
+const jpeg = await browser.screenshot();
+await browser.stopRecording(recordingId, { localPath: './run.mp4' });
+browser.disconnect();
+```
+
+Persisted recordings stay listed with `client.chromeInstances.listRecordings(chrome.metadata.id)`
+after the instance ends, until they expire.
+
+Delete the instance when you are done with `client.chromeInstances.delete(chrome.metadata.id)`.
 
 ## Handling errors
 
@@ -402,7 +700,7 @@ const client = new Limrun({
 To modify proxy behavior, you can provide custom `fetchOptions` that add runtime-specific proxy
 options to requests:
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/node.svg" align="top" width="18" height="21"> **Node** <sup>[[docs](https://github.com/nodejs/undici/blob/main/docs/docs/api/ProxyAgent.md#example---proxyagent-with-fetch)]</sup>
+**Node** <sup>[[docs](https://github.com/nodejs/undici/blob/main/docs/docs/api/ProxyAgent.md#example---proxyagent-with-fetch)]</sup>
 
 ```ts
 import Limrun from '@limrun/api';
@@ -416,7 +714,7 @@ const client = new Limrun({
 });
 ```
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/bun.svg" align="top" width="18" height="21"> **Bun** <sup>[[docs](https://bun.sh/guides/http/proxy)]</sup>
+**Bun** <sup>[[docs](https://bun.sh/guides/http/proxy)]</sup>
 
 ```ts
 import Limrun from '@limrun/api';
@@ -428,7 +726,7 @@ const client = new Limrun({
 });
 ```
 
-<img src="https://raw.githubusercontent.com/stainless-api/sdk-assets/refs/heads/main/deno.svg" align="top" width="18" height="21"> **Deno** <sup>[[docs](https://docs.deno.com/api/deno/~/Deno.createHttpClient)]</sup>
+**Deno** <sup>[[docs](https://docs.deno.com/api/deno/~/Deno.createHttpClient)]</sup>
 
 ```ts
 import Limrun from 'npm:@limrun/api';
@@ -462,7 +760,7 @@ TypeScript >= 4.9 is supported.
 The following runtimes are supported:
 
 - Web browsers (Up-to-date Chrome, Firefox, Safari, Edge, and more)
-- Node.js 20.18.1 or later ([non-EOL](https://endoflife.date/nodejs)) versions.
+- Node.js 20.9.0 or later ([non-EOL](https://endoflife.date/nodejs)) versions. Before 20.18.1, npm warns that the `undici` dependency expects a newer Node.js, and yarn 1 needs `--ignore-engines`.
 - Deno v1.28.0 or higher.
 - Bun 1.0 or later.
 - Cloudflare Workers.

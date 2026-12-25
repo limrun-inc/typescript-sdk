@@ -1,14 +1,17 @@
+import { createdInstanceOutput } from '../../lib/create-output';
 import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import path from 'path';
-import { spawn } from 'child_process';
+import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
+import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
-import { openInBrowser } from '../../lib/browser';
 import { parseDurationSeconds } from '../../lib/duration';
+import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
+import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
 import { type AndroidInstanceCreateParams } from '@limrun/api/resources/android-instances';
 import { instanceToken } from '@limrun/api/instance-token';
@@ -29,6 +32,9 @@ export function androidDeviceSelection(
   return spec;
 }
 
+// A missing adb is common on agent machines, and the other android commands do not need it.
+const ADB_NOT_FOUND_NOTE = 'adb not found, skipped the ADB tunnel. Other android commands work without it.';
+
 export default class AndroidCreate extends BaseCommand {
   static summary = 'Create a new Android instance';
   static description =
@@ -39,8 +45,11 @@ export default class AndroidCreate extends BaseCommand {
     '<%= config.bin %> android create --rm --install ./app.apk',
     '<%= config.bin %> android create --install-url https://example.t3.storage.dev/app.apk?...',
     '<%= config.bin %> android create --os-version 15 --model tablet',
+    '<%= config.bin %> android create --model foldable',
     '<%= config.bin %> android create --jurisdiction us --label env=dev',
     '<%= config.bin %> android create --tunnel staging',
+    "<%= config.bin %> android create --tunnel staging --tunnel-header 'X-Run-Id: run-4812'",
+    "<%= config.bin %> android create --tunnel staging --tunnel-header-from-secret 'Authorization=name/proxy-key'",
     "<%= config.bin %> android create --blocked-domain facebook.com --blocked-domain '*.facebook.com'",
     '<%= config.bin %> android create --no-connect',
     '<%= config.bin %> android create --daemon=false',
@@ -79,15 +88,15 @@ export default class AndroidCreate extends BaseCommand {
     jurisdiction: Flags.string({
       description:
         'Jurisdiction the instance must be created in. Unlike --region, this is a hard constraint: creation fails when no region in the jurisdiction has capacity.',
-      options: ['us', 'eu', 'as'],
+      options: ['us', 'eu'],
     }),
     'os-version': Flags.string({
-      description: 'Android OS major version to create (14 or 15)',
-      options: ['14', '15'],
+      description: 'Android OS major version to create (14 to 17)',
+      options: ['14', '15', '16', '17'],
     }),
     model: Flags.string({
       description: 'Android device model to create',
-      options: ['phone', 'tablet'],
+      options: ['phone', 'tablet', 'foldable'],
     }),
     'hard-timeout': Flags.string({ description: 'Hard timeout (e.g. 1m, 10m, 3h). Default: no timeout' }),
     'inactivity-timeout': Flags.string({
@@ -97,6 +106,38 @@ export default class AndroidCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
+      exclusive: ['proxy', 'residential-proxy'],
+    }),
+    proxy: Flags.string({
+      description:
+        'A proxy for the instance, fixed for its whole life: managed for the residential proxy that ' +
+        'Limrun runs, or the name of a proxy of your own, created with lim proxy create. The device ' +
+        "sends a saved proxy's domains through it. Managed, and a proxy saved with --all-traffic, carry " +
+        'every TCP connection it opens to a public IPv4 address; UDP other than DNS is refused, DNS ' +
+        'lookups still leave from Limrun, and there is no IPv6. If the proxy fails, those connections ' +
+        'fail: nothing leaves directly. Limrun enables managed per organization. A saved proxy that is ' +
+        'itself named managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
+        '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
+      exclusive: ['tunnel', 'residential-proxy'],
+    }),
+    'residential-proxy': Flags.boolean({
+      description: managedProxyFlagHelp.residential,
+      default: false,
+      exclusive: ['tunnel', 'proxy'],
+    }),
+    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country, exclusive: ['tunnel'] }),
+    'tunnel-header': Flags.string({
+      description:
+        "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
+        'through a tunnel, next to Limrun-Instance-Id. Repeat to add more.',
+      multiple: true,
+    }),
+    'tunnel-header-from-secret': Flags.string({
+      description:
+        "HTTP header, as 'Name=name/<secret>', whose value the instance reads from an organization secret " +
+        'and adds to every inspected request it sends through a tunnel. The instance role is granted read on ' +
+        'the secret. Repeat to add more.',
+      multiple: true,
     }),
     'blocked-domain': Flags.string({
       description:
@@ -109,7 +150,9 @@ export default class AndroidCreate extends BaseCommand {
       multiple: true,
     }),
     'reuse-if-exists': Flags.boolean({
-      description: 'Reuse an existing instance with matching labels; its permissions remain unchanged',
+      description:
+        'Return a running instance whose labels exactly match --label instead of creating one; ' +
+        'needs at least one --label, and the instance keeps its permissions',
       default: false,
     }),
     'install-asset': Flags.string({
@@ -130,8 +173,7 @@ export default class AndroidCreate extends BaseCommand {
         'Asset time-to-live for files uploaded via --install, as a Go duration (e.g. "24h", min 1m). Does not affect --install-asset. Defaults to no expiry.',
     }),
     open: Flags.boolean({
-      description:
-        'Open the signed stream URL in your browser once the instance is ready. Use --no-open to skip.',
+      description: 'Open the Console URL in your browser once the instance is ready. Use --no-open to skip.',
       default: true,
       allowNo: true,
     }),
@@ -149,9 +191,14 @@ export default class AndroidCreate extends BaseCommand {
         'Start a persisted event log capture (taps, scrolls, commands) as soon as the instance is ready. List results with `lim android events`.',
       default: false,
     }),
+    perf: Flags.boolean({
+      description:
+        'Save the CPU and memory of the apps you install, sampled once a second, from the moment the instance is ready, and the battery estimate beside them. List results with `lim android perf-captures`, or `lim android perf-captures --battery` for the battery files; read live figures any time with `lim android perf`.',
+      default: false,
+    }),
     'persist-ttl': Flags.string({
       description:
-        'How long captures started by --record, --app-logs, and --events are kept, as a duration like 72h or 90m.',
+        'How long captures started by --record, --app-logs, --events, and --perf are kept, as a duration like 72h or 90m.',
       default: '72h',
     }),
   };
@@ -164,9 +211,26 @@ export default class AndroidCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
-    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events;
-    // Parsed before the instance is created so a bad TTL fails before billing.
+    const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events || flags.perf;
+    // Parsed before the instance is created so a bad TTL or header fails before billing.
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
+    let tunnelHeaders: Record<string, string> | undefined;
+    let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    try {
+      tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
+      tunnelHeadersFromSecret = parseHeaderSecrets(
+        flags['tunnel-header-from-secret'],
+        '--tunnel-header-from-secret',
+      );
+      assertDistinctHeaderNames(
+        tunnelHeaders,
+        '--tunnel-header',
+        tunnelHeadersFromSecret,
+        '--tunnel-header-from-secret',
+      );
+    } catch (error) {
+      this.error(error instanceof Error ? error.message : String(error));
+    }
 
     await this.withAuth(async () => {
       // Upload local files first. Uploaded files are installed via their
@@ -218,7 +282,7 @@ export default class AndroidCreate extends BaseCommand {
       }
 
       if (flags.region) params.spec!.region = flags.region;
-      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu' | 'as';
+      if (flags.jurisdiction) params.spec!.jurisdiction = flags.jurisdiction as 'us' | 'eu';
       Object.assign(
         params.spec!,
         androidDeviceSelection(flags['os-version'], flags.model as AndroidModel | undefined),
@@ -226,6 +290,11 @@ export default class AndroidCreate extends BaseCommand {
       if (flags['hard-timeout']) params.spec!.hardTimeout = flags['hard-timeout'];
       if (flags['inactivity-timeout']) params.spec!.inactivityTimeout = flags['inactivity-timeout'];
       if (flags.tunnel) params.spec!.tunnel = flags.tunnel;
+      const proxy = await requestedProxy(flags, () => savedProxyNames(this.client));
+      if (proxy.note) this.info(proxy.note);
+      if (proxy.proxy) params.spec!.proxy = proxy.proxy;
+      if (tunnelHeaders) params.spec!.tunnelHeaders = tunnelHeaders;
+      if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
 
       const labels = parseLabels(flags.label);
@@ -237,7 +306,9 @@ export default class AndroidCreate extends BaseCommand {
 
       const start = Date.now();
       const instance = await this.client.androidInstances.create(params);
-      const signedStreamUrl = this.signedStreamUrl(instance.status);
+      const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
+      if (mismatch) this.error(mismatch);
+      const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
       if (wantsCaptures) {
@@ -257,6 +328,10 @@ export default class AndroidCreate extends BaseCommand {
             events: flags.events,
             ttlSeconds: captureTtlSeconds,
           });
+          if (flags.perf) {
+            await captureClient.startPerformanceCapture({ ttlSeconds: captureTtlSeconds });
+            started.push('performance capture');
+          }
           for (const capture of started) {
             this.info(`Started persisted ${capture} (kept for ${flags['persist-ttl']}).`);
           }
@@ -267,14 +342,11 @@ export default class AndroidCreate extends BaseCommand {
 
       this.info(`Created a new instance in ${((Date.now() - start) / 1000).toFixed(1)}s`);
       this.info(`Instance ID: ${instance.metadata.id}`);
-      this.info(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);
-      if (signedStreamUrl) {
-        this.info(`Signed Stream URL: ${signedStreamUrl}`);
-      }
+      this.info(`Console URL: ${consoleUrl}`);
 
-      if (flags.open && signedStreamUrl && !this.shouldSuppressInfo()) {
-        if (await openInBrowser(signedStreamUrl)) {
-          this.info('Opened the stream in your browser.');
+      if (flags.open && !this.shouldSuppressInfo()) {
+        if (await openInBrowser(consoleUrl)) {
+          this.info('Opened the console in your browser.');
         }
       }
 
@@ -299,30 +371,49 @@ export default class AndroidCreate extends BaseCommand {
 
       if (flags.connect) {
         if (flags.daemon && !flags.rm) {
-          const childArgs = [process.argv[1], 'android', 'connect', '--id', instance.metadata.id];
-          if (flags['adb-path']) {
-            childArgs.push('--adb-path', flags['adb-path']);
+          // android connect runs the tunnel in the background and waits until it is up, so a
+          // failure surfaces here with its log, and the PID printed is the one holding the tunnel.
+          const id = instance.metadata.id;
+          let tunnel: { pid: number; logPath: string } | undefined;
+          try {
+            tunnel = await startDetached({
+              name: `android-connect-${id}`,
+              args: [
+                'android',
+                'connect',
+                '--id',
+                id,
+                ...(flags['adb-path'] ? ['--adb-path', flags['adb-path']] : []),
+                ...inheritedFlags(flags),
+              ],
+            });
+          } catch (err) {
+            // The instance exists either way; the tunnel can be retried on its own.
+            if ((err as Error).message.includes('ENOENT')) {
+              this.logToStderr(ADB_NOT_FOUND_NOTE);
+            } else {
+              this.warn(
+                `The instance was created, but its ADB tunnel failed to start: ${(err as Error).message}\n` +
+                  `Retry with: lim android connect --id ${id}`,
+              );
+            }
           }
-          if (flags['api-key']) {
-            childArgs.push('--api-key', flags['api-key']);
-          }
-
-          const child = spawn(process.execPath, childArgs, {
-            detached: true,
-            stdio: 'ignore',
-          });
-          child.unref();
           if (flags.json) {
-            this.outputJson(instance);
+            this.outputJson(createdInstanceOutput(instance, consoleUrl));
+            return;
+          }
+          if (!tunnel) {
+            // Same as --no-connect, so --quiet still prints the instance ID.
+            this.output(this.isQuietEnabled() ? id : `Created instance ${id}`);
             return;
           }
           this.output('');
-          this.output(`ADB tunnel starting in background (PID ${child.pid}).`);
+          this.output(`ADB tunnel running in background (PID ${tunnel.pid}, log ${tunnel.logPath}).`);
           this.output('Find the device serial with: adb devices');
           this.output('');
           this.output(`Stop the tunnel by either killing the process or deleting the instance:`);
-          this.output(`- kill ${child.pid}`);
-          this.output(`- lim android delete ${instance.metadata.id}`);
+          this.output(`- kill ${tunnel.pid}`);
+          this.output(`- lim android delete ${id}`);
           return;
         }
 
@@ -335,15 +426,34 @@ export default class AndroidCreate extends BaseCommand {
           apiUrl: instance.status.apiUrl!,
           adbUrl: instance.status.adbWebSocketUrl,
           token: instanceToken(instance),
+          adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
 
-        const tunnel = await instanceClient.startAdbTunnel();
-        if (flags.json) this.outputJson(instance);
-        if (!flags.json)
+        let tunnel: Awaited<ReturnType<typeof instanceClient.startAdbTunnel>> | undefined;
+        try {
+          tunnel = await instanceClient.startAdbTunnel();
+        } catch (err) {
+          if (!(err as Error).message.includes('ENOENT')) throw err;
+          this.logToStderr(ADB_NOT_FOUND_NOTE);
+        }
+        if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
+        else if (tunnel)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
           );
+        else
+          this.output(
+            this.isQuietEnabled() ? instance.metadata.id : `Created instance ${instance.metadata.id}`,
+          );
+        if (!tunnel) {
+          if (!flags.rm) {
+            instanceClient.disconnect();
+            return;
+          }
+          // --rm still waits, so Ctrl+C deletes the instance.
+          this.info('Press Ctrl+C to delete the instance.');
+        }
         await new Promise<void>((resolve) => {
           const keepAlive = setInterval(() => {}, 1 << 30);
           const shutdown = () => {
@@ -354,11 +464,11 @@ export default class AndroidCreate extends BaseCommand {
           process.on('SIGTERM', shutdown);
         });
 
-        tunnel.close();
+        tunnel?.close();
         instanceClient.disconnect();
       } else {
         if (flags.json) {
-          this.outputJson(instance);
+          this.outputJson(createdInstanceOutput(instance, consoleUrl));
         } else if (this.isQuietEnabled()) {
           this.output(instance.metadata.id);
         } else {

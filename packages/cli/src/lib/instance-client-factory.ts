@@ -1,8 +1,27 @@
-import Limrun, { createInstanceClient, Ios, type AdbShellResult, type InstanceClient } from '@limrun/api';
+import Limrun, {
+  createInstanceClient,
+  heapDump,
+  Ios,
+  memoryReport,
+  streamBatteryEstimate,
+  streamPerformance,
+  type AdbShellResult,
+  type BatteryStreamHandlers,
+  type HeapDumpOptions,
+  type InstanceClient,
+  type MemoryReport,
+  type MemoryReportOptions,
+  type PerformanceStreamHandlers,
+} from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
 import { spawnSessionDaemon } from './daemon';
-import { saveInstanceCache, type LastAndroidInstance, type LastIosInstance } from './config';
+import {
+  saveInstanceCache,
+  type LastAndroidInstance,
+  type LastIosInstance,
+  type LastMacosInstance,
+} from './config';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
 
@@ -51,7 +70,7 @@ type SpawnFn = typeof spawnSessionDaemon;
  * next command auto-starts), or the daemon failed to start.
  */
 export async function ensureDaemonSession(
-  target: LastAndroidInstance | LastIosInstance,
+  target: LastAndroidInstance | LastIosInstance | LastMacosInstance,
   spawnFn: SpawnFn = spawnSessionDaemon,
 ): Promise<boolean> {
   if (isSessionActive(target.id)) return true;
@@ -167,7 +186,7 @@ export async function runAndroidAdbShell(
 }
 
 /** Where an iOS instance's daemon answers, and the token it accepts. */
-export type IosConnection = Pick<Ios.PerformanceStreamOptions, 'apiUrl' | 'token'>;
+export type IosConnection = Ios.InstanceAddress;
 
 /** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
 export async function resolveIosConnection(lim: Limrun, target: LastIosInstance): Promise<IosConnection> {
@@ -206,4 +225,80 @@ export function streamIosPerformance(
   handlers: Ios.PerformanceStreamHandlers,
 ): () => void {
   return Ios.streamPerformance({ ...connection, ...handlers });
+}
+
+/** Samples an iOS app's call stacks over HTTP alone; profiling needs no control WebSocket. */
+export function sampleIosStacks(
+  connection: IosConnection,
+  options: Ios.SampleStacksOptions,
+): Promise<Ios.StackSample> {
+  return Ios.sampleStacks({ ...options, ...connection });
+}
+
+/** Reports an iOS app's memory over HTTP alone; profiling needs no control WebSocket. */
+export function reportIosMemory(
+  connection: IosConnection,
+  options: Ios.MemoryReportOptions,
+): Promise<Ios.MemoryReport> {
+  return Ios.memoryReport({ ...options, ...connection });
+}
+
+/** Where an Android instance's runtime answers, and the token it accepts. */
+export type AndroidConnection = { apiUrl: string; token: string };
+
+/** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
+export async function resolveAndroidConnection(
+  lim: Limrun,
+  target: LastAndroidInstance,
+): Promise<AndroidConnection> {
+  if (target.apiUrl && target.token) return { apiUrl: target.apiUrl, token: target.token };
+  const instance = await lim.androidInstances.get(target.id);
+  const apiUrl = instance.status.apiUrl;
+  const token = instanceToken(instance);
+  if (!apiUrl) {
+    throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
+  }
+  saveInstanceCache(instance.metadata.id, {
+    apiUrl,
+    adbWebSocketUrl: instance.status.adbWebSocketUrl,
+    token,
+    endpointWebSocketUrl: instance.status.endpointWebSocketUrl,
+    mcpUrl: instance.status.mcpUrl,
+    signedStreamUrl: instance.status.signedStreamUrl,
+    targetHttpPortUrlPrefix: instance.status.targetHttpPortUrlPrefix,
+  });
+  return { apiUrl, token };
+}
+
+/** Tails an Android instance's performance samples over SSE alone; reading them needs no control WebSocket. */
+export function streamAndroidPerformance(
+  connection: AndroidConnection,
+  handlers: PerformanceStreamHandlers,
+): () => void {
+  return streamPerformance({ ...connection, ...handlers });
+}
+
+/** Reports an Android app's memory over HTTP alone; profiling needs no control WebSocket. */
+export function reportAndroidMemory(
+  connection: AndroidConnection,
+  options: MemoryReportOptions,
+): Promise<MemoryReport> {
+  return memoryReport({ ...options, ...connection });
+}
+
+/** Saves an Android app's Java heap over HTTP alone; profiling needs no control WebSocket. */
+export function dumpAndroidHeap(
+  connection: AndroidConnection,
+  localPath: string,
+  options: HeapDumpOptions,
+): Promise<void> {
+  return heapDump(localPath, { ...options, ...connection });
+}
+
+/** Tails an Android instance's battery estimate over SSE alone. */
+export function streamAndroidBatteryEstimate(
+  connection: AndroidConnection,
+  handlers: BatteryStreamHandlers,
+): () => void {
+  return streamBatteryEstimate({ ...connection, ...handlers });
 }

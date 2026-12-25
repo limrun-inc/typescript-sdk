@@ -1,6 +1,6 @@
 {
   "name": "@limrun/ui",
-  "version": "0.20.6",
+  "version": "0.33.0",
   "publishConfig": {
     "access": "public"
   },
@@ -60,7 +60,7 @@
     "react-dom": "^19.1.1",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
     "vite-plugin-lib-inject-css": "^2.2.2",
     "vitest": "^4.1.11"
@@ -69,11 +69,11 @@
     "three": "0.183.2"
   },
   "resolutions": {
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "@vitest/mocker": "4.1.12",
-    "**/@microsoft/api-extractor/minimatch": "11.0.1",
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1",
-    "**/@vue/language-core/minimatch": "11.0.1"
+    "**/@microsoft/api-extractor/minimatch": "11.0.10",
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
+    "**/@vue/language-core/minimatch": "11.0.10"
   },
   "packageManager": "yarn@1.22.22"
 }

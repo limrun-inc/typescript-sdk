@@ -30,10 +30,16 @@ import type { Fetch } from './internal/builtin-types';
 export const sseStreamPolicy = {
   healthyConnectionMs: 15_000,
   giveUpAfterMs: 300_000,
+  // Spaces out ExecOptions.instanceEnded lookups, so an outage that fails
+  // many streams at once does not turn each reconnect into an API request.
+  instanceLookupEveryMs: 10_000,
 };
 
 /** The event stream kept failing past the give-up window; remote state unknown. */
 export class ExecStreamLostError extends Error {}
+
+/** The instance ended while its event stream was failing; the execution is gone. */
+export class ExecInstanceEndedError extends Error {}
 
 /** The server closed the event stream for good (HTTP 204). */
 export class ExecStreamClosedError extends Error {}
@@ -55,9 +61,11 @@ export type XcodeBuildExecRequest = {
     workspace?: string;
     project?: string;
     scheme?: string;
-    sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros';
+    sdk?: 'iphonesimulator' | 'iphoneos' | 'watchsimulator' | 'watchos' | 'appletvos' | 'xros' | 'macosx';
     configuration?: 'Debug' | 'Release';
     artifactName?: string;
+    /** Recompile from a clean build folder for this invocation. */
+    clean?: boolean;
     /**
      * xcodebuild action. 'build' (default) produces one .app; with a
      * simulator attached it is installed there. 'build-for-testing' compiles
@@ -83,9 +91,9 @@ export type XcodeBuildExecRequest = {
      */
     runTests?: boolean;
     /**
-     * Run the tests through Apple's xcodebuild and keep their result bundle;
-     * the exec reports it as ExecResult.xctest.resultBundle. Needs a testing
-     * action and an attached simulator.
+     * Keep the test run's result bundle; the exec reports it as
+     * ExecResult.xctest.resultBundle. Needs a testing action and an attached
+     * simulator.
      */
     resultBundle?: boolean;
     /**
@@ -111,15 +119,16 @@ export type XcodeBuildExecRequest = {
     certificatePassword?: string;
     /** One profile per embedded bundle. */
     provisioningProfilesBase64?: string[];
+    /** Secret read by the build instead of the inline certificate fields. */
+    certificateSecret?: string;
+    /** Profile secrets the build adds to provisioningProfilesBase64. */
+    provisioningProfileSecrets?: string[];
   };
   cloudSigning?: {
     method: 'app-store-connect' | 'release-testing' | 'debugging';
     teamId: string;
-    apiKeyId: string;
-    apiIssuerId: string;
-    apiPrivateKeyBase64: string;
     entitlements?: Record<string, string>;
-  };
+  } & AppStoreConnectTeamKey;
   /** Wire name retained for compatibility with the limbuild exec API. */
   testflight?: AppStoreUploadConfig;
   buildSettings?: Record<string, string>;
@@ -133,6 +142,11 @@ export type XcodeBuildExecRequest = {
   envFromSecret?: Record<string, string>;
   fileFromSecret?: Record<string, string>;
   gitInit?: boolean;
+  /**
+   * Build a Debug simulator or Mac app that later builds with this option can
+   * update in place while it runs. See XcodeBuildOptions.hotReload.
+   */
+  hotReload?: boolean;
   /** How xcodebuild stdout is processed before streaming. Defaults to 'xcbeautify'. */
   logProcessor?: 'xcbeautify' | 'none';
   assetUpload?: AssetUpload;
@@ -218,13 +232,29 @@ export type GradleReactNativeConfig = {
  * passwords live only for the build's duration and never appear in
  * streamed output.
  */
-export type GradleSigningConfig = {
-  /** Base64-encoded PKCS12 or JKS upload keystore. */
-  keystoreBase64: string;
-  keystorePassword: string;
-  keyAlias: string;
-  keyPassword: string;
-};
+export type GradleSigningConfig =
+  | {
+      /** Base64-encoded PKCS12 or JKS upload keystore. */
+      keystoreBase64: string;
+      keystorePassword: string;
+      keyAlias: string;
+      keyPassword: string;
+      keystoreSecret?: never;
+    }
+  | {
+      /**
+       * Secret ID or name/<exact name> holding the upload key, read by the
+       * build itself. The value is the JSON saved for an androidSigningKey:
+       * keystoreBase64, keystorePassword, keyAlias and keyPassword. The
+       * instance role needs `secret:<target>:read`. Requires a server with
+       * credential secret support.
+       */
+      keystoreSecret: string;
+      keystoreBase64?: never;
+      keystorePassword?: never;
+      keyAlias?: never;
+      keyPassword?: never;
+    };
 
 export type GradleBuildExecRequest = {
   command: 'gradlebuild';
@@ -252,8 +282,8 @@ export type GradleBuildExecRequest = {
 
 /**
  * Publish the built AAB to a Google Play track after a successful build.
- * Requires signing. Exactly one of accessToken or serviceAccountJsonBase64
- * must be set; the credential is held in memory for the build duration
+ * Requires signing. Exactly one of accessToken, serviceAccountJsonBase64 or
+ * credentialsSecret must be set; the credential is held in memory for the build duration
  * only. Progress and failure causes stream as `playstore` SSE events.
  */
 export type GradlePlaystoreConfig = {
@@ -261,6 +291,15 @@ export type GradlePlaystoreConfig = {
   accessToken?: string;
   /** Base64-encoded service-account JSON key invited in Play Console. */
   serviceAccountJsonBase64?: string;
+  /**
+   * Secret ID or name/<exact name> holding the Play credential, read by the
+   * build itself: serviceAccountJsonBase64 as saved for a
+   * googlePlayServiceAccount, or clientId, clientSecret and refreshToken
+   * from a Google sign-in. The build refreshes a sign-in's access token
+   * itself. The instance role needs `secret:<target>:read`. Requires a
+   * server with credential secret support.
+   */
+  credentialsSecret?: string;
   /**
    * Play track ID, passed to Google verbatim: internal (default), alpha,
    * beta, production, or a custom closed-testing track. Publishing
@@ -309,6 +348,12 @@ export type ExecOptions = {
   token: string;
   log?: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
   /**
+   * Asked while the event stream is failing. Resolves with why the instance
+   * ended, or undefined while it is still running or its state is unknown.
+   * An answer ends the wait at once instead of after the give-up window.
+   */
+  instanceEnded?: () => Promise<string | undefined>;
+  /**
    * Called for each XCTest event as it streams from a build-for-testing run:
    * one per finished test case, then the terminal summary. The same data
    * lands accumulated on ExecResult.xctest.
@@ -350,9 +395,13 @@ export type ExecResult = {
    * 'timeout' is the completion budget expiring on a live stream;
    * 'stream-lost' means the event stream kept failing (the execution may
    * no longer exist); 'stream-closed' means the server ended the stream
-   * for good.
+   * for good; 'instance-ended' means the instance was terminated while the
+   * execution ran, and the message says why.
    */
-  incomplete?: { reason: 'timeout' | 'stream-lost' | 'stream-closed'; message: string };
+  incomplete?: {
+    reason: 'timeout' | 'stream-lost' | 'stream-closed' | 'instance-ended';
+    message: string;
+  };
 };
 
 export type XctestCaseEvent = {
@@ -417,6 +466,41 @@ export type PlaystoreEvent = {
   message?: string;
 };
 
+/**
+ * An App Store Connect API key passed inline. Prefer {@link AppStoreConnectKeySecret}
+ * so the private key stays in Limrun secret storage.
+ */
+export type AppStoreConnectInlineKey = {
+  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
+  apiKeyId: string;
+  /** Issuer ID for team API keys. Omit for individual API keys. */
+  apiIssuerId?: string;
+  /** Base64-encoded content of the .p8 private key file. */
+  apiPrivateKeyBase64: string;
+  apiKeySecret?: never;
+};
+
+/**
+ * An App Store Connect API key read from Limrun secret storage by the build
+ * itself. The value is the JSON saved for an appStoreConnectApiKey: keyId,
+ * privateKeyP8Base64 and, for team keys, issuerId. The instance role needs
+ * `secret:<target>:read`. Requires a server with credential secret support.
+ */
+export type AppStoreConnectKeySecret = {
+  /** Secret ID or name/<exact name>, e.g. name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY. */
+  apiKeySecret: string;
+  apiKeyId?: never;
+  apiIssuerId?: never;
+  apiPrivateKeyBase64?: never;
+};
+
+export type AppStoreConnectKey = AppStoreConnectInlineKey | AppStoreConnectKeySecret;
+
+/** Cloud signing needs a team key, which always has an issuer ID. */
+export type AppStoreConnectTeamKey =
+  | (AppStoreConnectInlineKey & { apiIssuerId: string })
+  | AppStoreConnectKeySecret;
+
 export type AppStoreUploadConfig = {
   /**
    * Optional App Store Connect app ID. Its bundle ID must exactly match the
@@ -424,12 +508,6 @@ export type AppStoreUploadConfig = {
    * exact bundle-ID match automatically.
    */
   appId?: string;
-  /** App Store Connect API key ID, e.g. 2X9R4HXF34. */
-  apiKeyId: string;
-  /** Issuer ID for team API keys. Omit for individual API keys. */
-  apiIssuerId?: string;
-  /** Base64-encoded content of the .p8 private key file. */
-  apiPrivateKeyBase64: string;
   /**
    * How long the server watches for App Store Connect's processing verdict
    * after the upload. A FAILED verdict within the window fails the build;
@@ -444,7 +522,7 @@ export type AppStoreUploadConfig = {
    * App Store Connect before upload.
    */
   autoIncrementBuildNumber?: boolean;
-};
+} & AppStoreConnectKey;
 
 type DataListener = (chunk: string) => void;
 type CloseListener = () => void;
@@ -512,6 +590,7 @@ type FollowExecEventStreamOptions = {
   onEvent: (event: ExecLogEvent) => void;
   onStreamDeadSince?: (since: number) => void;
   failOnClientError?: boolean;
+  instanceEnded?: ExecOptions['instanceEnded'];
   log?: ExecOptions['log'];
 };
 
@@ -539,6 +618,9 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     let proofOfLifeThisCycle = false;
     let cleanResponseThisCycle = false;
     let lastStreamError: Error | undefined;
+    let askingInstance = false;
+    let askedInstanceAt = 0;
+    let cleanConnectionOpen = false;
     const cleanup = () => {
       eventSource?.close();
       signal?.removeEventListener('abort', onAbort);
@@ -556,6 +638,30 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       reject(error);
     };
     const onAbort = () => fail(options.abortError());
+    // A failing stream cannot tell a network outage from an instance that
+    // ended, so the instance's own record decides. A failed lookup says
+    // nothing and leaves the give-up clock in charge. So does an answer
+    // that finds the stream recovered since the lookup began, or open
+    // again: such a stream may still deliver the real exit code.
+    const askInstance = () => {
+      if (!options.instanceEnded || askingInstance) return;
+      if (Date.now() - askedInstanceAt < sseStreamPolicy.instanceLookupEveryMs) return;
+      askingInstance = true;
+      askedInstanceAt = Date.now();
+      const deadSinceAtStart = streamDeadSince;
+      options
+        .instanceEnded()
+        .then(
+          (why) => {
+            const stillDead = streamDeadSince === deadSinceAtStart && !cleanConnectionOpen;
+            if (why !== undefined && stillDead) fail(new ExecInstanceEndedError(why));
+          },
+          () => {},
+        )
+        .finally(() => {
+          askingInstance = false;
+        });
+    };
 
     // Stream health is judged at the fetch surface, where the response
     // status is visible; the library fires onConnect for error responses
@@ -577,6 +683,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         lastStreamError = new Error(`server answered HTTP ${response.status}`);
       }
       cleanResponseThisCycle = response.ok;
+      cleanConnectionOpen = response.ok;
       return response;
     };
 
@@ -601,6 +708,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         if (settled || signal?.aborted) {
           return;
         }
+        cleanConnectionOpen = false;
         const now = Date.now();
         const mono = performance.now();
         const livedMs = connectedAt > 0 ? now - connectedAt : 0;
@@ -636,8 +744,10 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
           streamDeadSince = now;
           options.onStreamDeadSince?.(streamDeadSince);
           options.log?.('warn', 'SSE disconnected; reconnecting');
+          askInstance();
           return;
         }
+        askInstance();
         if (now - streamDeadSince >= sseStreamPolicy.giveUpAfterMs) {
           const seconds = Math.round((now - streamDeadSince) / 1000);
           const cause = lastStreamError ? `; last error: ${lastStreamError.message}` : '';
@@ -940,6 +1050,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
         const streakMs = this.streamDeadSince > 0 ? Date.now() - this.streamDeadSince : 0;
         let reason: NonNullable<ExecResult['incomplete']>['reason'] =
           err instanceof ExecStreamClosedError ? 'stream-closed'
+          : err instanceof ExecInstanceEndedError ? 'instance-ended'
           : err instanceof ExecStreamLostError ? 'stream-lost'
           : 'timeout';
         if (reason === 'timeout' && streakMs > 0) {
@@ -1015,6 +1126,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       signal: this.abortController.signal,
       abortError: () => new Error('killed'),
       log: this.log,
+      ...(this.options.instanceEnded && { instanceEnded: this.options.instanceEnded }),
       onStreamDeadSince: (since) => {
         this.streamDeadSince = since;
       },

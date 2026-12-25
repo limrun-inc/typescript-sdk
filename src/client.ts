@@ -1,6 +1,11 @@
-import { WorkloadCredentials } from './lib/workload-credentials';
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
+import {
+  WorkloadCredentials,
+  injectedWorkloadIdentityReader,
+  workloadTokenFileReader,
+  workloadTokenReader,
+  type WorkloadIdentityReader,
+  type WorkloadToken,
+} from './lib/workload-credentials';
 import type { RequestInit, RequestInfo, BodyInit } from './internal/builtin-types';
 import type { HTTPMethod, PromiseOrValue, MergedRequestInit, FinalizedRequestInit } from './internal/types';
 import { uuid4 } from './internal/utils/uuid';
@@ -52,6 +57,30 @@ import {
   GradleInstances,
   GradleInstancesItems,
 } from './resources/gradle-instances';
+import {
+  MacosInstance,
+  MacosInstanceUpdateParams,
+  MacosInstanceCreateParams,
+  MacosInstanceListParams,
+  MacosInstances,
+  MacosInstancesItems,
+} from './resources/macos-instances';
+import {
+  WindowsInstance,
+  WindowsInstanceUpdateParams,
+  WindowsInstanceCreateParams,
+  WindowsInstanceListParams,
+  WindowsInstances,
+  WindowsInstancesItems,
+} from './resources/windows-instances';
+import {
+  ChromeInstance,
+  ChromeInstanceUpdateParams,
+  ChromeInstanceCreateParams,
+  ChromeInstanceListParams,
+  ChromeInstances,
+  ChromeInstancesItems,
+} from './resources/chrome-instances';
 import {
   IosInstance,
   IosInstanceUpdateParams,
@@ -109,9 +138,65 @@ import {
 } from './internal/utils/log';
 import { isEmptyObj } from './internal/utils/values';
 
+/**
+ * Picks the workload identity source: explicit options before environment variables, and a token
+ * before a file. Null on either option turns off discovery of its environment variable.
+ */
+function workloadIdentity(opts: {
+  workloadToken?: WorkloadToken | null | undefined;
+  workloadTokenFile?: string | null | undefined;
+  workloadTokenInjected?: boolean | null | undefined;
+}): WorkloadIdentityReader | undefined {
+  const reader = workloadTokenSource(opts);
+  const injected =
+    opts.workloadTokenInjected === null ?
+      false
+    : opts.workloadTokenInjected ??
+      /^(1|true)$/i.test(readEnv('LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED') ?? '');
+  if (!injected) return reader;
+  // The proxy decides which JWT the exchange carries, so a second source would be ignored.
+  if (reader)
+    throw new Error(
+      'workloadTokenInjected cannot be combined with workloadToken, workloadTokenFile, or their environment variables',
+    );
+  return injectedWorkloadIdentityReader;
+}
+
+function workloadTokenSource(opts: {
+  workloadToken?: WorkloadToken | null | undefined;
+  workloadTokenFile?: string | null | undefined;
+}): WorkloadIdentityReader | undefined {
+  if (opts.workloadToken) return workloadTokenReader(opts.workloadToken);
+  if (opts.workloadTokenFile) return workloadTokenFileReader(opts.workloadTokenFile);
+  const token = opts.workloadToken === null ? undefined : readEnv('LIMRUN_WORKLOAD_IDENTITY_TOKEN');
+  if (token) return workloadTokenReader(token);
+  const file = opts.workloadTokenFile === null ? undefined : readEnv('LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE');
+  return file ? workloadTokenFileReader(file) : undefined;
+}
+
 export interface ClientOptions {
+  /**
+   * Workload JWT from your identity provider, or a function that returns the current one. A string is
+   * exchanged as is on every renewal, so pass a function when the JWT expires before the client is done.
+   * Takes precedence over workloadTokenFile. Defaults to LIMRUN_WORKLOAD_IDENTITY_TOKEN. Null disables discovery.
+   */
+  workloadToken?: WorkloadToken | null;
   /** Projected workload JWT file. Defaults to LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE. Null disables discovery. */
   workloadTokenFile?: string | null;
+  /**
+   * Exchange without sending a JWT, for platforms whose egress proxy adds it to requests for the token
+   * service in the X-Limrun-Subject-Token header, so the workload never handles it. Requires bindingId
+   * and cannot be combined with workloadToken or workloadTokenFile.
+   * Defaults to LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED=true. Null disables discovery.
+   */
+  workloadTokenInjected?: boolean | null;
+  /** Customer federation binding ID. Defaults to LIMRUN_WORKLOAD_IDENTITY_BINDING_ID. */
+  bindingId?: string | null;
+  /**
+   * Token service base URL. Defaults to LIMRUN_STS_BASE_URL, then https://sts.limrun.com for federation,
+   * or STS_URL, the region's token service that Limrun sets in instance pods, for a Limrun workload identity.
+   */
+  stsBaseURL?: string;
   /**
    * Defaults to process.env['LIM_API_KEY'].
    */
@@ -229,15 +314,23 @@ export class Limrun {
     apiKey = readEnv('LIM_API_KEY') ?? null,
     ...opts
   }: ClientOptions = {}) {
-    const tokenFile =
-      opts.workloadTokenFile === null ?
-        undefined
-      : opts.workloadTokenFile ?? readEnv('LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE');
+    // An API key wins, so workload identity settings it overrides cannot fail construction.
+    const identity = apiKey ? undefined : workloadIdentity(opts);
+    const bindingId =
+      opts.bindingId === null ? undefined : opts.bindingId ?? readEnv('LIMRUN_WORKLOAD_IDENTITY_BINDING_ID');
+    if (!apiKey && identity === injectedWorkloadIdentityReader && !bindingId)
+      throw new Error('workloadTokenInjected requires bindingId or LIMRUN_WORKLOAD_IDENTITY_BINDING_ID');
+    if (!apiKey && bindingId && !identity)
+      throw new Error(
+        'Federation requires workloadToken, workloadTokenFile, LIMRUN_WORKLOAD_IDENTITY_TOKEN, or LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE',
+      );
     const options: ClientOptions = {
       apiKey,
       ...opts,
       baseURL:
-        baseURL || (!apiKey && tokenFile ? readEnv('DIRECTOR_URL') : undefined) || `https://api.limrun.com`,
+        baseURL ||
+        (!apiKey && identity && !bindingId ? readEnv('DIRECTOR_URL') : undefined) ||
+        `https://api.limrun.com`,
     };
 
     this.baseURL = options.baseURL!;
@@ -270,12 +363,15 @@ export class Limrun {
     this._options = options;
 
     this.apiKey = apiKey;
-    if (!apiKey && tokenFile)
+    if (!apiKey && identity)
       this.workloadCredentials = new WorkloadCredentials(
-        this.baseURL,
-        tokenFile,
+        opts.stsBaseURL ??
+          readEnv('LIMRUN_STS_BASE_URL') ??
+          (bindingId ? 'https://sts.limrun.com' : readEnv('STS_URL')),
+        identity,
         this.fetch,
         this.fetchOptions,
+        bindingId,
       );
   }
 
@@ -877,11 +973,17 @@ export class Limrun {
   androidInstances: API.AndroidInstances = new API.AndroidInstances(this);
   assets: API.Assets = new API.Assets(this);
   secrets: API.Secrets = new API.Secrets(this);
+  proxies: API.Proxies = new API.Proxies(this);
   iosInstances: API.IosInstances = new API.IosInstances(this);
   xcodeInstances: API.XcodeInstances = new API.XcodeInstances(this);
   xcodeSnapshots: API.XcodeSnapshots = new API.XcodeSnapshots(this);
   iosSnapshots: API.IOSSnapshots = new API.IOSSnapshots(this);
+  gradleSnapshots: API.GradleSnapshots = new API.GradleSnapshots(this);
   gradleInstances: API.GradleInstances = new API.GradleInstances(this);
+  supportTickets: API.SupportTickets = new API.SupportTickets(this);
+  macosInstances: API.MacosInstances = new API.MacosInstances(this);
+  windowsInstances: API.WindowsInstances = new API.WindowsInstances(this);
+  chromeInstances: API.ChromeInstances = new API.ChromeInstances(this);
   analytics: API.Analytics = new API.Analytics(this);
   accessTokens: API.AccessTokens = new API.AccessTokens(this);
   /** @deprecated Use accessTokens. */
@@ -893,6 +995,9 @@ Limrun.Assets = Assets;
 Limrun.IosInstances = IosInstances;
 Limrun.XcodeInstances = XcodeInstances;
 Limrun.GradleInstances = GradleInstances;
+Limrun.MacosInstances = MacosInstances;
+Limrun.WindowsInstances = WindowsInstances;
+Limrun.ChromeInstances = ChromeInstances;
 Limrun.Analytics = Analytics;
 Limrun.AccessTokens = AccessTokens;
 Limrun.ScopedTokens = ScopedTokens;
@@ -967,6 +1072,33 @@ export declare namespace Limrun {
     type GradleInstanceUpdateParams as GradleInstanceUpdateParams,
     type GradleInstanceCreateParams as GradleInstanceCreateParams,
     type GradleInstanceListParams as GradleInstanceListParams,
+  };
+
+  export {
+    MacosInstances as MacosInstances,
+    type MacosInstance as MacosInstance,
+    type MacosInstancesItems as MacosInstancesItems,
+    type MacosInstanceUpdateParams as MacosInstanceUpdateParams,
+    type MacosInstanceCreateParams as MacosInstanceCreateParams,
+    type MacosInstanceListParams as MacosInstanceListParams,
+  };
+
+  export {
+    WindowsInstances as WindowsInstances,
+    type WindowsInstance as WindowsInstance,
+    type WindowsInstancesItems as WindowsInstancesItems,
+    type WindowsInstanceUpdateParams as WindowsInstanceUpdateParams,
+    type WindowsInstanceCreateParams as WindowsInstanceCreateParams,
+    type WindowsInstanceListParams as WindowsInstanceListParams,
+  };
+
+  export {
+    ChromeInstances as ChromeInstances,
+    type ChromeInstance as ChromeInstance,
+    type ChromeInstancesItems as ChromeInstancesItems,
+    type ChromeInstanceUpdateParams as ChromeInstanceUpdateParams,
+    type ChromeInstanceCreateParams as ChromeInstanceCreateParams,
+    type ChromeInstanceListParams as ChromeInstanceListParams,
   };
 
   export {

@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
+import { nodeProxyTransport } from '../internal/proxy-transport';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 
@@ -13,10 +14,8 @@ export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 // gradle responses share this exact shape (their OpenAPI schemas are
 // structurally identical), so it is defined once here and aliased per
 // resource; a platform gaining a field of its own is the signal to split the
-// aliases back into real interfaces. Hand-written against
-// api/public/director/openapiv3.yaml; if a Stainless regeneration ever picks
-// those paths up, reconcile with the generated surface instead of
-// duplicating it.
+// aliases back into real interfaces. Written against
+// api/public/director/openapiv3.yaml.
 export interface BuildLog {
   /** Exec ID assigned by the build daemon, e.g. build-1776140344112378000. */
   id: string;
@@ -102,6 +101,30 @@ export type BuildRunOptions = {
   timeoutSeconds?: number;
 };
 
+/** Keeps the lookup short, so a slow API neither delays the next one nor outlives the command. */
+export const instanceLookupOptions = { timeout: 10_000, maxRetries: 0 };
+
+type InstanceStatus = { state: string; terminationReason?: string; errorMessage?: string };
+
+/**
+ * Builds the ExecOptions.instanceEnded answer for one instance from its API
+ * record, so a build cut short says the instance ran out of memory or timed
+ * out instead of only that its stream died. Only a record that says the
+ * instance ended counts: the API also answers 404 for a running instance the
+ * caller's key cannot see.
+ */
+export function instanceEndedProbe(
+  id: string,
+  get: (id: string) => Promise<{ status: InstanceStatus }>,
+): NonNullable<ExecOptions['instanceEnded']> {
+  return async () => {
+    const { status } = await get(id);
+    if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
+    const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
+    return `instance ${id} was terminated while the command was running${why ? ` (${why})` : ''}`;
+  };
+}
+
 /** Create the shared shell command runner for build sandboxes. */
 export function createBuildRun(execOptions: ExecOptions) {
   return (commandLine: string, options?: BuildRunOptions) => {
@@ -124,5 +147,44 @@ export function createBuildRun(execOptions: ExecOptions) {
       ...(options?.timeoutSeconds !== undefined && { timeoutSeconds: options.timeoutSeconds }),
     };
     return exec(request, execOptions);
+  };
+}
+
+/** A change to the variables every later command on an instance gets. */
+export type EnvUpdate = {
+  /** KEY=VALUE entries to add or replace. */
+  set?: string[];
+  /** Names to remove. */
+  unset?: string[];
+  /** Remove every stored variable before applying `set`. */
+  clear?: boolean;
+};
+
+/** The calls that keep variables on an instance for every later command. */
+export type EnvApi = {
+  /**
+   * Change the variables every later command gets, and resolve with the stored names. A command's
+   * own `env` entry for the same name wins. The instance keeps the values in memory until it ends.
+   * `unset` and `clear` apply before `set`.
+   */
+  setEnv(update: EnvUpdate): Promise<string[]>;
+  /** Resolve with the stored names. Values never leave the instance. */
+  getEnv(): Promise<string[]>;
+};
+
+/** Create the env calls for an instance that serves GET and POST /env. */
+export function createEnvApi({ apiUrl, token }: { apiUrl: string; token: string }): EnvApi {
+  const call = async (init: RequestInit): Promise<string[]> => {
+    const response = await nodeProxyTransport.fetch(`${apiUrl}/env`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`env request failed: ${response.status} ${text}`);
+    return (JSON.parse(text) as { names?: string[] }).names ?? [];
+  };
+  return {
+    setEnv: (update) => call({ method: 'POST', body: JSON.stringify(update) }),
+    getEnv: () => call({ method: 'GET' }),
   };
 }

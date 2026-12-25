@@ -128,7 +128,12 @@ export default class TunnelRun extends BaseCommand {
    */
   private async serve(
     tunnel: { organizationId: string; tunnelId: string; token: string; created: boolean },
-    flags: { name?: string; replace: boolean; verbose: boolean; 'reset-inactivity-timeout': boolean },
+    flags: {
+      name?: string;
+      replace: boolean;
+      verbose: boolean;
+      'reset-inactivity-timeout'?: boolean | undefined;
+    },
     inspection: TunnelInspectionContext,
   ): Promise<void> {
     // A tunnel token's tunnel learns its name from the first active.

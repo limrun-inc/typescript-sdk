@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
-import { AMOTION_EVENT } from './constants';
+import { AMOTION_EVENT, CONTROL_MSG_TYPE } from './constants';
 import { createLatencyTrace } from './latency-trace';
-import { createTouchControlMessage } from './webrtc-messages';
+import { createInjectTextMessage, createTouchControlMessage } from './webrtc-messages';
 
 test('encodes a two-finger gesture as per-pointer transitions, with and without tracing', () => {
   const gesture = [
@@ -30,4 +30,9 @@ test('encodes a two-finger gesture as per-pointer transitions, with and without 
     });
     expect(actions).toEqual([0, 0, 2, 2, 1, 1]);
   }
+});
+
+test('encodes typed text as a type byte, a big-endian length and UTF-8', () => {
+  const message = new Uint8Array(createInjectTextMessage('ş@'));
+  expect(Array.from(message)).toEqual([CONTROL_MSG_TYPE.INJECT_TEXT, 0, 0, 0, 3, 0xc5, 0x9f, 0x40]);
 });

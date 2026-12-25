@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { resolveApplicationId, saveProvidedKey } from './gradle-signing';
-import * as backend from './backend';
+import { fakeSecretsClient } from './fake-secrets-client';
 
 describe('resolveApplicationId', () => {
   let dir: string;
@@ -73,7 +73,6 @@ describe('resolveApplicationId', () => {
 });
 
 describe('saveProvidedKey', () => {
-  const client = {} as never;
   const provided = {
     keystoreBase64: 'a2V5c3RvcmU=',
     keystorePassword: 'store',
@@ -81,29 +80,28 @@ describe('saveProvidedKey', () => {
     keyPassword: 'key',
   };
 
-  beforeEach(() => {
-    jest.spyOn(backend, 'whoAmI').mockResolvedValue('org_1');
+  it('saves a new key in Limrun secret storage', async () => {
+    const fake = fakeSecretsClient();
+    await expect(saveProvidedKey(fake.client, 'com.x', provided)).resolves.toBe(true);
+    expect(fake.value('com.x/ANDROID_UPLOAD_KEY')).toEqual(provided);
+    expect([...fake.secrets.values()][0]).toMatchObject({
+      type: 'androidSigningKey',
+      metadata: { keyAlias: 'upload' },
+    });
   });
 
-  afterEach(() => jest.restoreAllMocks());
-
-  it('escrows a new key', async () => {
-    const put = jest.spyOn(backend, 'putSecret').mockResolvedValue({ data: { ...provided }, created: true });
-    await expect(saveProvidedKey(client, 'com.x', provided)).resolves.toBe(true);
-    expect(put).toHaveBeenCalledWith(client, 'org_1', 'androidSigningKey', 'com.x', provided);
+  it('accepts an identical already-saved key', async () => {
+    const fake = fakeSecretsClient();
+    await saveProvidedKey(fake.client, 'com.x', provided);
+    await expect(saveProvidedKey(fake.client, 'com.x', provided)).resolves.toBe(false);
   });
 
-  it('accepts an identical already-escrowed key', async () => {
-    jest.spyOn(backend, 'putSecret').mockResolvedValue({ data: { ...provided }, created: false });
-    await expect(saveProvidedKey(client, 'com.x', provided)).resolves.toBe(false);
-  });
-
-  it('hard-fails when a DIFFERENT key is already escrowed', async () => {
-    jest
-      .spyOn(backend, 'putSecret')
-      .mockResolvedValue({ data: { ...provided, keystoreBase64: 'b3RoZXI=' }, created: false });
-    await expect(saveProvidedKey(client, 'com.x', provided)).rejects.toThrow(
+  it('hard-fails when a DIFFERENT key is already saved', async () => {
+    const fake = fakeSecretsClient();
+    await saveProvidedKey(fake.client, 'com.x', { ...provided, keystoreBase64: 'b3RoZXI=' });
+    await expect(saveProvidedKey(fake.client, 'com.x', provided)).rejects.toThrow(
       /already has a different upload key/,
     );
+    expect(fake.value('com.x/ANDROID_UPLOAD_KEY')?.keystoreBase64).toBe('b3RoZXI=');
   });
 });

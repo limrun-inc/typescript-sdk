@@ -15,6 +15,9 @@ function signedToken(scopes: unknown): string {
 
 const IOS_TID = 'ios_euna_01m02anjqredzr42pcn8s8jx90';
 const SANDBOX_TID = 'sandbox_euna_01m02anjqredzr42pcn8s8jx90';
+const MACOS_TID = 'macos_euna_01m02anjqredzr42pcn8s8jx90';
+const WINDOWS_TID = 'windows_euna_01m02anjqredzr42pcn8s8jx90';
+const CHROME_TID = 'chrome_euna_01m02anjqredzr42pcn8s8jx90';
 
 describe('instanceIdFromToken', () => {
   it('extracts the instance id from a matching scope', () => {
@@ -31,6 +34,11 @@ describe('instanceIdFromToken', () => {
     expect(instanceIdFromToken(signedToken([`xcode:${SANDBOX_TID}:all`]), 'xcode')).toBe(SANDBOX_TID);
   });
 
+  it('reads macOS instance ids from macos scopes', () => {
+    expect(instanceIdFromToken(signedToken([`macos:${MACOS_TID}:all`]), 'macos')).toBe(MACOS_TID);
+    expect(instanceIdFromToken(signedToken([`ios:${MACOS_TID}:all`]), 'macos')).toBeUndefined();
+  });
+
   it('yields nothing for wildcard scopes', () => {
     expect(instanceIdFromToken(signedToken(['ios:*:all']), 'ios')).toBeUndefined();
   });
@@ -41,6 +49,15 @@ describe('instanceIdFromToken', () => {
 
   it('yields nothing for a scope whose id prefix contradicts its resource', () => {
     expect(instanceIdFromToken(signedToken([`ios:${SANDBOX_TID}:all`]), 'ios')).toBeUndefined();
+  });
+
+  it('reads an unprefixed token from the token service by its limrun issuer', () => {
+    const bare = signedToken([`ios:${IOS_TID}:all`]).slice('lim_st_'.length);
+    expect(instanceIdFromToken(bare, 'ios')).toBe(IOS_TID);
+    const payload = Buffer.from(JSON.stringify({ iss: 'other', scopes: [`ios:${IOS_TID}:all`] })).toString(
+      'base64url',
+    );
+    expect(instanceIdFromToken(`eyJhbGciOiJFUzI1NiJ9.${payload}.c2ln`, 'ios')).toBeUndefined();
   });
 
   it('survives malformed payloads', () => {
@@ -101,6 +118,12 @@ describe('envInstanceTarget', () => {
     'LIM_ANDROID_INSTANCE_URL',
     'LIM_ANDROID_INSTANCE_TOKEN',
     'LIM_ANDROID_INSTANCE_ADB_URL',
+    'LIM_MACOS_INSTANCE_URL',
+    'LIM_MACOS_INSTANCE_TOKEN',
+    'LIM_WINDOWS_INSTANCE_URL',
+    'LIM_WINDOWS_INSTANCE_TOKEN',
+    'LIM_CHROME_INSTANCE_URL',
+    'LIM_CHROME_INSTANCE_TOKEN',
   ];
   const saved: Record<string, string | undefined> = {};
 
@@ -133,6 +156,40 @@ describe('envInstanceTarget', () => {
     expect(envInstanceTarget('android')).toMatchObject({
       type: 'android',
       adbWebSocketUrl: 'wss://region.limrun.com/adb',
+    });
+  });
+
+  it('pins a macOS instance from its URL and token', () => {
+    process.env['LIM_MACOS_INSTANCE_URL'] = 'https://node.limrun.com/v1/macos_x';
+    process.env['LIM_MACOS_INSTANCE_TOKEN'] = signedToken([`macos:${MACOS_TID}:all`]);
+    expect(envInstanceTarget('macos')).toEqual({
+      id: MACOS_TID,
+      type: 'macos',
+      apiUrl: 'https://node.limrun.com/v1/macos_x',
+      token: signedToken([`macos:${MACOS_TID}:all`]),
+    });
+  });
+
+  it('pins a Windows instance from its URL and token, by the ID its windows scope names', () => {
+    process.env['LIM_WINDOWS_INSTANCE_URL'] = 'https://node.limrun.com/v1/windows_x';
+    process.env['LIM_WINDOWS_INSTANCE_TOKEN'] = signedToken([
+      `macos:${MACOS_TID}:all`,
+      `windows:${WINDOWS_TID}:all`,
+    ]);
+    expect(envInstanceTarget('windows')).toMatchObject({ id: WINDOWS_TID, type: 'windows' });
+  });
+
+  it('pins a Chrome instance from its URL and token, by the ID its chrome scope names', () => {
+    process.env['LIM_CHROME_INSTANCE_URL'] = 'https://node.limrun.com/v1/chrome_x';
+    process.env['LIM_CHROME_INSTANCE_TOKEN'] = signedToken([
+      `windows:${WINDOWS_TID}:all`,
+      `chrome:${CHROME_TID}:all`,
+    ]);
+    expect(envInstanceTarget('chrome')).toEqual({
+      id: CHROME_TID,
+      type: 'chrome',
+      apiUrl: 'https://node.limrun.com/v1/chrome_x',
+      token: signedToken([`windows:${WINDOWS_TID}:all`, `chrome:${CHROME_TID}:all`]),
     });
   });
 });

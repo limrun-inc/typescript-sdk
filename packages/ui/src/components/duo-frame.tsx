@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createDuoModel } from './duo-model';
+import { createFoldableModel } from './foldable-model';
+import type { RemoteControlModel } from './remote-control';
+import { createDeviceStage, useStageView, type StageLighting } from './device-stage';
 import { duoFoldAngle } from './duo-fold-timing';
 import { hardwareLayout, hardwareHoverEdge } from './duo-hardware';
 import { DuoControls, DuoHardwareIcon } from './duo-controls';
@@ -10,14 +13,19 @@ import {
   duoPointerMode,
   DuoButtonSender,
   DUO_BUTTONS,
+  foldableShownDisplays,
   type DuoButton,
+  type DuoDisplay,
   type DuoState,
   type DuoOrientation,
 } from '../core/duo';
 
 export interface DuoFrameProps {
+  /** The Android foldable streams one display at a time on one track, already rotated. */
+  variant?: 'iphone-duo' | 'android-foldable';
   watchOnly?: boolean;
-  modelUrl?: string;
+  /** The prepared Duo appearance to draw over the built-in body. */
+  model?: RemoteControlModel;
   outer: HTMLVideoElement | null;
   inner: HTMLVideoElement | null;
   state: DuoState;
@@ -27,9 +35,25 @@ export interface DuoFrameProps {
   touch: (action: number, screenId: number, x: number, y: number) => void;
   onKeyDown: React.KeyboardEventHandler<HTMLDivElement>;
   onKeyUp: React.KeyboardEventHandler<HTMLDivElement>;
+  /** The appearance has loaded, or failed to and left the built-in body, or there is none to load. */
+  onReady?: () => void;
 }
 
 type View = 'front' | 'book' | 'table' | 'back';
+
+const TURNS: Record<DuoOrientation, number> = {
+  portrait: 0,
+  'landscape-left': 1,
+  pud: 2,
+  'landscape-right': 3,
+};
+
+const LIGHTING: StageLighting = {
+  environment: 0.4,
+  hemisphere: 1.1,
+  key: { intensity: 2.4, position: [-100, 180, 260] },
+  rim: { intensity: 0.8, position: [200, -40, -200] },
+};
 
 /** A procedural titanium frame. Each glass panel carries its own native video texture. */
 export default function DuoFrame(props: DuoFrameProps) {
@@ -45,13 +69,16 @@ export default function DuoFrame(props: DuoFrameProps) {
   );
   const angleRef = useRef(angle);
   angleRef.current = angle;
-  const [view, setView] = useState<View>('front');
-  const viewRevision = useRef(0);
-  const viewRef = useRef(view);
-  viewRef.current = view;
-  const [positionLocked, setPositionLocked] = useState(false);
-  const lockedRef = useRef(positionLocked);
-  lockedRef.current = positionLocked;
+  const {
+    view,
+    viewRef,
+    chooseView,
+    locked: positionLocked,
+    lockedRef,
+    setLocked: setPositionLocked,
+    orbit,
+    drag: turn,
+  } = useStageView<View>('front');
   const invalidateFrame = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -60,77 +87,60 @@ export default function DuoFrame(props: DuoFrameProps) {
 
   useEffect(() => {
     const container = host.current;
-    if (!container || !props.outer || !props.inner) return;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      setError('3D rendering is unavailable in this browser. Enable WebGL to use the folding frame.');
-      return;
-    }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1;
-    renderer.setClearColor(0x000000, 0);
-    container.appendChild(renderer.domElement);
-    const scene = new THREE.Scene();
+    const outer = props.outer;
+    const inner = props.inner;
+    if (!container || !outer || !inner) return;
     const camera = new THREE.OrthographicCamera(-150, 150, 150, -150, 1, 2000);
     let aspect = 1;
     camera.position.set(0, 0, 340);
-    const root = new THREE.Group();
-    // Continuous light-to-dark studio sweeps give broad metal faces reflections at every viewing angle.
-    const studioWidth = 512;
-    const studioHeight = 256;
-    const studioPixels = new Float32Array(studioWidth * studioHeight * 4);
-    for (let y = 0; y < studioHeight; y++) {
-      const latitude = ((y + 0.5) / studioHeight - 0.5) * Math.PI;
-      for (let x = 0; x < studioWidth; x++) {
-        const longitude = ((x + 0.5) / studioWidth) * Math.PI * 2;
-        const sweep = Math.pow(0.5 + 0.5 * Math.sin(4 * longitude + 1.8 * Math.sin(latitude)), 3);
-        const fill = Math.pow(0.5 + 0.5 * Math.cos(2 * longitude - 3 * latitude), 3);
-        const light = 0.12 + 3.2 * sweep + 0.8 * fill;
-        const offset = (y * studioWidth + x) * 4;
-        studioPixels.set([light, light, light, 1], offset);
-      }
+    const stage = createDeviceStage({
+      container,
+      videos: [outer, inner],
+      maxPixelRatio: 1.5,
+      lighting: LIGHTING,
+      resize: (width, height) => {
+        aspect = width / height;
+        camera.updateProjectionMatrix();
+      },
+      frame: (time, dt) => animate(time, dt),
+    });
+    if (!stage) {
+      setError('3D rendering is unavailable in this browser. Enable WebGL to use the folding frame.');
+      latest.current.onReady?.();
+      return;
     }
-    const studio = new THREE.DataTexture(
-      studioPixels,
-      studioWidth,
-      studioHeight,
-      THREE.RGBAFormat,
-      THREE.FloatType,
-    );
-    studio.mapping = THREE.EquirectangularReflectionMapping;
-    studio.needsUpdate = true;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const environmentMap = pmrem.fromEquirectangular(studio);
-    scene.environment = environmentMap.texture;
-    scene.environmentIntensity = 0.4;
-    studio.dispose();
-    pmrem.dispose();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xc1c8d1, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
-    key.position.set(-100, 180, 260);
-    scene.add(key);
-    const rim = new THREE.DirectionalLight(0xe4edff, 0.8);
-    rim.position.set(200, -40, -200);
-    scene.add(rim);
-    const outerTexture = new THREE.VideoTexture(props.outer);
-    const innerTexture = new THREE.VideoTexture(props.inner);
+    const { renderer, scene, invalidate } = stage;
+    const root = new THREE.Group();
+    const outerTexture = new THREE.VideoTexture(outer);
+    const innerTexture = new THREE.VideoTexture(inner);
     for (const texture of [outerTexture, innerTexture]) {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.minFilter = THREE.LinearFilter;
       texture.magFilter = THREE.LinearFilter;
+      // A VideoTexture uploads on the next new frame, and a still Android screen sends none.
+      if (texture.image.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) texture.needsUpdate = true;
     }
 
-    const model = createDuoModel(outerTexture, innerTexture, environmentMap.texture);
+    let disposed = false;
+    const foldable =
+      props.variant === 'android-foldable' ?
+        createFoldableModel(outerTexture, innerTexture, stage.environment)
+      : undefined;
+    const model = foldable ?? createDuoModel(outerTexture, innerTexture, stage.environment);
+    if (foldable) for (const texture of [outerTexture, innerTexture]) texture.center.set(0.5, 0.5);
     const { device } = model;
-    if (props.modelUrl)
+    // A load that outlives this effect, for a frame since rebuilt or gone, reports nothing.
+    if (props.model)
       void model
-        .loadAppearance(props.modelUrl)
+        .loadAppearance(props.model)
         .then(() => invalidate())
-        .catch((reason) => setError(String(reason)));
+        .catch((reason) => {
+          if (!disposed) setError(String(reason));
+        })
+        .finally(() => {
+          if (!disposed) latest.current.onReady?.();
+        });
+    else latest.current.onReady?.();
     const buttons = new DuoButtonSender(
       (button, down) => latest.current.button(button, down),
       (reason) => setError(String(reason)),
@@ -145,29 +155,22 @@ export default function DuoFrame(props: DuoFrameProps) {
           pointer: number;
           button?: DuoButton;
           screenId?: number;
+          display?: DuoDisplay['id'];
+          /** The touch ended because its panel went dark; the pointer does nothing until release. */
+          lifted?: boolean;
           x: number;
           y: number;
           clientX: number;
           clientY: number;
         }
       | undefined;
-    let yaw = 0,
-      pitch = 0;
-    let previousViewRevision = viewRevision.current;
     let renderedAngle = angleRef.current;
     let foldFrom = renderedAngle;
     let foldTarget = renderedAngle;
     let foldStartedAt = 0;
     let foldDragging = false;
     let renderedYaw = 0;
-    let animation = 0;
-    let visible = true;
-    let disposed = false;
-    const invalidate = () => {
-      if (!animation && visible && !document.hidden && !disposed) animation = requestAnimationFrame(animate);
-    };
     invalidateFrame.current = invalidate;
-    let lastTime = 0;
     let layout: ReturnType<typeof hardwareLayout> | undefined;
     let hoveredEdge: ReturnType<typeof hardwareHoverEdge>;
     const iconButton = (target: EventTarget | null) =>
@@ -198,7 +201,13 @@ export default function DuoFrame(props: DuoFrameProps) {
         (d) => d.id === intersection.object.userData['display'],
       );
       if (!display) return undefined;
-      return { screenId: display.screenId, ...panelTouch(intersection.uv.x, intersection.uv.y) };
+      // The foldable streams only the shown panel, so the dark one is part of the body.
+      if (foldable && !foldableShownDisplays(latest.current.state).includes(display.id)) return undefined;
+      return {
+        screenId: display.screenId,
+        display: display.id,
+        ...panelTouch(intersection.uv.x, intersection.uv.y),
+      };
     };
     const down = (event: PointerEvent) => {
       invalidate();
@@ -241,17 +250,18 @@ export default function DuoFrame(props: DuoFrameProps) {
         model.highlightButton(button);
         return;
       }
-      if (drag.pointer !== event.pointerId || drag.button) return;
-      if (drag.screenId) {
+      if (drag.pointer !== event.pointerId || drag.button || drag.lifted) return;
+      // An Android foldable streams both panels as display 0, so test for a screen, not a truthy id.
+      if (drag.screenId !== undefined) {
         const hit = pick(event);
-        if (hit && 'screenId' in hit && hit.screenId === drag.screenId) {
+        // Panels sharing screen 0 differ by display, so a move onto the other one is not this touch.
+        if (hit && 'screenId' in hit && hit.screenId === drag.screenId && hit.display === drag.display) {
           drag.x = hit.x;
           drag.y = hit.y;
           latest.current.touch(2, hit.screenId, hit.x, hit.y);
         }
       } else if (!lockedRef.current) {
-        yaw += (event.clientX - drag.clientX) * 0.008;
-        pitch = THREE.MathUtils.clamp(pitch + (event.clientY - drag.clientY) * 0.008, -1.4, 1.4);
+        turn(event.clientX - drag.clientX, event.clientY - drag.clientY, 1.4);
       }
       drag.clientX = event.clientX;
       drag.clientY = event.clientY;
@@ -262,7 +272,7 @@ export default function DuoFrame(props: DuoFrameProps) {
       if (drag.button) {
         buttons.release();
         model.highlightButton();
-      } else if (drag.screenId) latest.current.touch(1, drag.screenId, drag.x, drag.y);
+      } else if (drag.screenId !== undefined) latest.current.touch(1, drag.screenId, drag.x, drag.y);
       drag = undefined;
       if (event) move(event);
     };
@@ -329,31 +339,10 @@ export default function DuoFrame(props: DuoFrameProps) {
     container.addEventListener('focusin', focus);
     container.addEventListener('focusout', focusOut);
     window.addEventListener('blur', blur);
-    const resize = () => {
-      const w = container.clientWidth,
-        h = container.clientHeight;
-      if (!w || !h) return;
-      aspect = w / h;
-
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-      invalidate();
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
     const bounds = new THREE.Box3();
     const center = new THREE.Vector3();
     const extent = new THREE.Vector3();
-    const animate = (time: number) => {
-      animation = 0;
-      if (disposed || !visible || document.hidden) return;
-      const dt = Math.min((time - lastTime) / 1000, 0.05);
-      lastTime = time;
-      if (viewRevision.current !== previousViewRevision) {
-        yaw = 0;
-        pitch = 0;
-        previousViewRevision = viewRevision.current;
-      }
+    const animate = (time: number, dt: number) => {
       if (foldTarget !== angleRef.current) {
         foldFrom = renderedAngle;
         foldTarget = angleRef.current;
@@ -367,6 +356,20 @@ export default function DuoFrame(props: DuoFrameProps) {
         : duoFoldAngle(foldFrom, foldTarget, (time - foldStartedAt) / 1000);
       if (Math.abs(renderedAngle - angleRef.current) < 0.001) renderedAngle = angleRef.current;
       model.setAngle(renderedAngle);
+      if (foldable) {
+        const { orientation } = latest.current.state;
+        const shown = foldableShownDisplays(latest.current.state);
+        foldable.setActiveDisplays(shown.includes('outer'), shown.includes('inner'));
+        // Both panels are screen 0, so a panel going dark under a held touch must lift it here.
+        if (drag?.display && !shown.includes(drag.display)) {
+          latest.current.touch(1, drag.screenId ?? 0, drag.x, drag.y);
+          drag = { ...drag, screenId: undefined, display: undefined, lifted: true };
+        }
+        // Android rotates the stream itself; turn it back onto the native panel.
+        const rotation = (-(TURNS[orientation] ?? 0) * Math.PI) / 2;
+        outerTexture.rotation = rotation;
+        innerTexture.rotation = rotation;
+      }
       // Closed view presents the cover; intermediate poses retain depth and true occlusion.
       const closed = 1 - THREE.MathUtils.smoothstep(renderedAngle, 15, 110);
       const baseYaw = (closed * Math.PI) / 2 + (viewRef.current === 'back' ? Math.PI : 0);
@@ -374,11 +377,11 @@ export default function DuoFrame(props: DuoFrameProps) {
       if (Math.abs(renderedYaw - baseYaw) < 0.001) renderedYaw = baseYaw;
       // Camera orbit stays independent of the native device orientation.
       root.rotation.set(
-        pitch +
+        orbit.pitch +
           (viewRef.current === 'table' ? -0.35
           : viewRef.current === 'book' ? 0.2
           : 0),
-        yaw + (viewRef.current === 'book' ? -0.2 : 0),
+        orbit.yaw + (viewRef.current === 'book' ? -0.2 : 0),
         0,
       );
       // Apply screen rotation after turning the device over so the cover remains upright.
@@ -420,45 +423,20 @@ export default function DuoFrame(props: DuoFrameProps) {
         element.style.setProperty('--duo-hardware-icon-size', `${layout.iconSize}px`);
         element.dataset.visible = String(guide.edge === hoveredEdge);
       }
-      if (
-        motion.current ||
+      return (
+        !!motion.current ||
         renderedAngle !== angleRef.current ||
         renderedYaw !== baseYaw ||
         camera.top !== halfHeight ||
         buttonsMoving
-      )
-        invalidate();
+      );
     };
-    const videoCallbacks = new Map<HTMLVideoElement, number>();
-    for (const video of [props.outer, props.inner]) {
-      const frame = () => {
-        if (disposed) return;
-        invalidate();
-        videoCallbacks.set(video, video.requestVideoFrameCallback(frame));
-      };
-      if ('requestVideoFrameCallback' in video)
-        videoCallbacks.set(video, video.requestVideoFrameCallback(frame));
-    }
-    const fallback =
-      !('requestVideoFrameCallback' in props.outer) ? window.setInterval(invalidate, 1000 / 30) : undefined;
-    const intersection = new IntersectionObserver(([entry]) => {
-      visible = !!entry?.isIntersecting;
-      invalidate();
-    });
-    intersection.observe(container);
-    document.addEventListener('visibilitychange', invalidate);
-    resize();
+    stage.start();
     return () => {
       disposed = true;
       invalidateFrame.current = () => undefined;
-      intersection.disconnect();
-      document.removeEventListener('visibilitychange', invalidate);
-      for (const [video, id] of videoCallbacks) video.cancelVideoFrameCallback(id);
-      clearInterval(fallback);
       up();
       buttons.release();
-      cancelAnimationFrame(animation);
-      observer.disconnect();
       window.removeEventListener('blur', blur);
       container.removeEventListener('pointerleave', leave);
       container.removeEventListener('pointerdown', down);
@@ -470,15 +448,12 @@ export default function DuoFrame(props: DuoFrameProps) {
       container.removeEventListener('keyup', keyUp);
       container.removeEventListener('focusin', focus);
       container.removeEventListener('focusout', focusOut);
-      renderer.dispose();
-      renderer.forceContextLoss();
       model.dispose();
       outerTexture.dispose();
       innerTexture.dispose();
-      environmentMap.dispose();
-      renderer.domElement.remove();
+      stage.dispose();
     };
-  }, [props.outer, props.inner, props.modelUrl]);
+  }, [props.outer, props.inner, props.model, props.variant]);
 
   return (
     <div className="rc-duo">
@@ -488,7 +463,11 @@ export default function DuoFrame(props: DuoFrameProps) {
         data-position-locked={positionLocked}
         tabIndex={0}
         role="application"
-        aria-label="iPhone Duo simulator. Touch the screen to control iOS. Drag the frame or background to rotate when position is unlocked."
+        aria-label={
+          props.variant === 'android-foldable' ?
+            'Android foldable emulator. Touch the screen to control Android. Drag the frame or background to rotate when position is unlocked.'
+          : 'iPhone Duo simulator. Touch the screen to control iOS. Drag the frame or background to rotate when position is unlocked.'
+        }
         onKeyDown={props.onKeyDown}
         onKeyUp={props.onKeyUp}
       >
@@ -531,8 +510,7 @@ export default function DuoFrame(props: DuoFrameProps) {
             disabled={props.watchOnly && (value === 'book' || value === 'table')}
             aria-pressed={view === value}
             onClick={() => {
-              viewRevision.current++;
-              setView(value);
+              chooseView(value);
               invalidateFrame.current();
               if (value === 'book') {
                 void props
@@ -557,7 +535,7 @@ export default function DuoFrame(props: DuoFrameProps) {
           aria-pressed={positionLocked}
           title={
             positionLocked ?
-              'Position is locked. Screen touches still control iOS.'
+              'Position is locked. Screen touches still control the device.'
             : 'Drag the frame or background to rotate. Alt-drag rotates from the screen.'
           }
           onClick={() => setPositionLocked(!positionLocked)}

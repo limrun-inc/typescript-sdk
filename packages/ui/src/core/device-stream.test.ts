@@ -8,6 +8,7 @@ import {
   type RemoteControlHandle,
   type RemoteControlProps,
 } from '../components/remote-control';
+import { defaultRemoteControlAssets } from '../frame-assets';
 import { CONTROL_MSG_TYPE, axElementAtPoint, axElementSelectorExpression, normalizeIosTree } from '../core';
 
 vi.mock('./video-playback', () => ({
@@ -61,6 +62,9 @@ class Stream {
   }
   getAudioTracks() {
     return this.tracks.filter((t) => t.kind === 'audio');
+  }
+  addTrack(track: MediaStreamTrack) {
+    this.tracks.push(track);
   }
 }
 class Peer extends EventTarget {
@@ -629,6 +633,63 @@ describe('headless device stream', () => {
     },
   );
 
+  it.each(['macos', 'windows', 'chrome'])(
+    'sends imperative keys to a %s guest as Mac key codes, with their modifiers around them',
+    async (platform) => {
+      const client = create({ url: `wss://host/v1/${platform}_test/endpointWebSocket`, token: 'secret' });
+      const { peer } = await handshake(client);
+      peer.connected();
+      client.sendKeyEvent({ type: 'keydown', code: 'KeyC', metaKey: true, shiftKey: true });
+      client.sendKeyEvent({ type: 'keyup', code: 'KeyC', metaKey: true, shiftKey: true });
+      // A modifier sent as the key itself, on either side, is not pressed twice.
+      client.sendKeyEvent({ type: 'keydown', code: 'MetaLeft', metaKey: true });
+      client.sendKeyEvent({ type: 'keydown', code: 'ShiftRight', shiftKey: true });
+      const keys = peer.channel.send.mock.calls.map(([data]: [ArrayBuffer]) => {
+        const view = new DataView(data);
+        return [view.getUint8(0), view.getUint8(1), view.getUint16(2, true)];
+      });
+      expect(keys).toEqual([
+        [41, 0, 0x37],
+        [41, 0, 0x38],
+        [41, 0, 0x08],
+        [41, 1, 0x08],
+        [41, 1, 0x38],
+        [41, 1, 0x37],
+        [41, 0, 0x37],
+        [41, 0, 0x3c],
+      ]);
+    },
+  );
+
+  // A desktop guest serves no element tree, so inspect mode has nothing to poll.
+  it.each(['macos', 'windows', 'chrome'])(
+    'requests no element tree from a %s guest in inspect mode',
+    async (platform) => {
+      const client = create({
+        url: `wss://host/v1/${platform}_test/endpointWebSocket`,
+        token: 'secret',
+        inspectMode: true,
+      });
+      const { socket, peer } = await handshake(client);
+      peer.connected();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(socket.sent.some((message) => message.type === 'elementTree')).toBe(false);
+    },
+  );
+
+  it('reports the text a guest copied, and nothing for a frame without text', async () => {
+    const onClipboardChange = vi.fn();
+    const client = create({
+      url: 'wss://host/v1/chrome_test/endpointWebSocket',
+      token: 'secret',
+      onClipboardChange,
+    });
+    const { socket } = await handshake(client);
+    socket.message({ type: 'clipboardChanged' });
+    socket.message({ type: 'clipboardChanged', text: 'héllo\n✓' });
+    expect(onClipboardChange.mock.calls).toEqual([['héllo\n✓']]);
+  });
+
   it('leaves token permission inference to the host when using core directly', async () => {
     const token = `lim_st_header.${btoa(JSON.stringify({ scopes: ['ios:ios_test:watch'] }))}.signature`;
     const client = create({ url: 'wss://host/ios_test', token });
@@ -647,10 +708,10 @@ describe('headless device stream', () => {
     expect(new URL(socket.url).searchParams.get('token')).toBe('secret');
     expect(peer.configuration.iceTransportPolicy).toBe('relay');
     expect(peer.transceivers[1].setCodecPreferences.mock.calls[0][0].map((c: any) => c.mimeType)).toEqual([
-      'video/VP9',
       'video/H265',
       'video/H264',
       'video/VP8',
+      'video/VP9',
     ]);
     peer.connected();
     const stream = peer.track();
@@ -749,6 +810,124 @@ describe('headless device stream', () => {
     expect(socket.close).toHaveBeenCalledOnce();
     expect(client.getState().connection).toBe('idle');
     expect(vi.getTimerCount()).toBe(0);
+  });
+  it.each(['ios', 'macos', 'android'])('offers to receive speaker audio on %s', async (platform) => {
+    const { socket, peer } = await handshake(create({ url: `wss://host/${platform}_test`, token: 'secret' }));
+    expect(peer.createOffer).toHaveBeenCalledWith(expect.objectContaining({ offerToReceiveAudio: true }));
+    expect(socket.sent.find((m) => m.type === 'offer')!.speakerAudio).toBe(true);
+  });
+  const speakerTrackEvent = (peer: Peer) => {
+    const track = { kind: 'audio', id: 'speaker0' } as MediaStreamTrack;
+    peer.ontrack?.({
+      track,
+      streams: [new Stream([track])],
+      receiver: peer.transceivers[0].receiver,
+    } as unknown as RTCTrackEvent);
+    return track;
+  };
+  const audioElement = (play: (audio: HTMLAudioElement) => Promise<void> = async () => {}) => {
+    const audio = document.createElement('audio');
+    audio.muted = true;
+    audio.play = vi.fn(() => play(audio));
+    return audio;
+  };
+  it('tells limulator whether the viewer listens, once it answered and on every change', async () => {
+    const client = create({ url: 'wss://host/ios_test', token: 'secret', speakerMuted: false });
+    const { socket } = await handshake(client);
+    const speakerMessages = () => socket.sent.filter((m) => m.type === 'speakerAudio');
+    const offer = socket.sent.find((m) => m.type === 'offer')!;
+    expect(speakerMessages()).toEqual([]);
+    socket.message({ type: 'answer', sdp: 'v=0' });
+    await flush();
+    expect(speakerMessages()).toEqual([{ type: 'speakerAudio', sessionId: offer.sessionId, enabled: true }]);
+    client.updateOptions({ speakerMuted: true });
+    client.updateOptions({ speakerMuted: true });
+    expect(speakerMessages().map((m) => m.enabled)).toEqual([true, false]);
+  });
+  it.each(['macos', 'android'])('tells a %s device whether the viewer listens', async (platform) => {
+    const client = create({ url: `wss://host/${platform}_test`, token: 'secret', speakerMuted: false });
+    const { socket } = await handshake(client);
+    const offer = socket.sent.find((m) => m.type === 'offer')!;
+    socket.message({ type: 'answer', sdp: 'v=0' });
+    await flush();
+    client.updateOptions({ speakerMuted: true });
+    expect(socket.sent.filter((m) => m.type === 'speakerAudio')).toEqual([
+      { type: 'speakerAudio', sessionId: offer.sessionId, enabled: true },
+      { type: 'speakerAudio', sessionId: offer.sessionId, enabled: false },
+    ]);
+  });
+  it('keeps a muted viewer quiet', async () => {
+    const client = create({ url: 'wss://host/ios_test', token: 'secret' });
+    const { socket } = await handshake(client);
+    socket.message({ type: 'answer', sdp: 'v=0' });
+    await flush();
+    expect(socket.sent.filter((m) => m.type === 'speakerAudio')).toEqual([]);
+  });
+  it('plays speaker audio through audio elements, apart from the screen', async () => {
+    const client = create({ url: 'wss://host/ios_test', token: 'secret' });
+    const { peer } = await handshake(client);
+    peer.connected();
+    const early = audioElement();
+    client.attachAudio(early);
+    const video = document.createElement('video');
+    client.attachVideo(video);
+    const screen = peer.track();
+    const speaker = speakerTrackEvent(peer);
+    const late = audioElement();
+    client.attachAudio(late);
+    for (const audio of [early, late]) {
+      expect((audio.srcObject as unknown as Stream).getTracks()).toEqual([speaker]);
+      expect(audio.play).toHaveBeenCalledOnce();
+    }
+    expect((video.srcObject as unknown as Stream).getTracks()).toEqual(screen.getTracks());
+  });
+  it('keeps refused speaker audio playing muted and reports it', async () => {
+    const onSpeakerBlocked = vi.fn();
+    const client = create({
+      url: 'wss://host/ios_test',
+      token: 'secret',
+      onSpeakerBlocked,
+    });
+    const { peer } = await handshake(client);
+    const audio = audioElement((element) =>
+      element.muted ?
+        Promise.resolve()
+      : Promise.reject(Object.assign(new Error('needs a gesture'), { name: 'NotAllowedError' })),
+    );
+    audio.muted = false;
+    client.attachAudio(audio);
+    speakerTrackEvent(peer);
+    await flush();
+    expect(audio.muted).toBe(true);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(onSpeakerBlocked).toHaveBeenCalledOnce();
+
+    // A replacement track before the gesture plays muted and keeps waiting for it.
+    speakerTrackEvent(peer);
+    await flush();
+    expect(audio.muted).toBe(true);
+    expect(audio.play).toHaveBeenCalledTimes(3);
+
+    // A key press grants the gesture the browser wanted and plays the sound.
+    vi.mocked(audio.play).mockResolvedValue(undefined);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    await flush();
+    expect(audio.muted).toBe(false);
+    expect(audio.play).toHaveBeenCalledTimes(4);
+
+    // A detached element stops waiting for one.
+    vi.mocked(audio.play).mockImplementation((() => {
+      return audio.muted ?
+          Promise.resolve()
+        : Promise.reject(Object.assign(new Error('needs a gesture'), { name: 'NotAllowedError' }));
+    }) as () => Promise<void>);
+    speakerTrackEvent(peer);
+    await flush();
+    expect(audio.muted).toBe(true);
+    client.dispose();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    await flush();
+    expect(audio.muted).toBe(true);
   });
   it('attaches a late Duo renderer to the retained inner track', async () => {
     const client = create();
@@ -987,6 +1166,84 @@ describe('RemoteControl compatibility', () => {
     const fourth = await connect();
     handle.current!.sendKeyEvent({ type: 'keydown', code: 'Enter' });
     expect(fourth.peer.channel.send).toHaveBeenCalledOnce();
+  });
+
+  it('plays speaker audio muted until asked, reports refusals and never reconnects for it', async () => {
+    const onSpeakerBlocked = vi.fn();
+    const refuseSound = function (this: HTMLMediaElement) {
+      return this.muted ?
+          Promise.resolve()
+        : Promise.reject(Object.assign(new Error('needs a gesture'), { name: 'NotAllowedError' }));
+    };
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(refuseSound);
+    await render({ onSpeakerBlocked });
+    const first = await connect();
+    await act(async () => {
+      first.socket.message({ type: 'answer', sdp: 'v=0' });
+      await flush();
+    });
+    expect(first.socket.sent.find((m) => m.type === 'offer')).toMatchObject({ speakerAudio: true });
+    const video = host.querySelector('video')!;
+    const audio = host.querySelector('audio')!;
+    const track = { kind: 'audio', id: 'speaker0' } as MediaStreamTrack;
+    await act(async () => {
+      first.peer.ontrack?.({
+        track,
+        streams: [new Stream([track])],
+        receiver: first.peer.transceivers[0].receiver,
+      } as unknown as RTCTrackEvent);
+      await flush();
+    });
+    expect((audio.srcObject as unknown as Stream).getTracks()).toEqual([track]);
+    expect(audio.muted).toBe(true);
+
+    // An unmute the browser accepts plays sound; the screen stays muted.
+    play.mockResolvedValue(undefined);
+    await render({ speakerMuted: false, onSpeakerBlocked });
+    expect(audio.muted).toBe(false);
+    expect(video.muted).toBe(true);
+    expect(first.peer.close).not.toHaveBeenCalled();
+
+    // One it refuses, such as a reconnect long after the click, goes muted.
+    play.mockImplementation(refuseSound);
+    await render({ speakerMuted: true, onSpeakerBlocked });
+    await render({ speakerMuted: false, onSpeakerBlocked });
+    await act(flush);
+    expect(audio.muted).toBe(true);
+    expect(onSpeakerBlocked).toHaveBeenCalledOnce();
+
+    // The caller left it unmuted, so the next click anywhere brings the sound back.
+    play.mockResolvedValue(undefined);
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+    });
+    expect(audio.muted).toBe(false);
+
+    // A caller that mutes after a refusal keeps it muted through later clicks.
+    play.mockImplementation(refuseSound);
+    await render({ speakerMuted: true, onSpeakerBlocked });
+    await render({ speakerMuted: false, onSpeakerBlocked });
+    await act(flush);
+    await render({ speakerMuted: true, onSpeakerBlocked });
+    play.mockResolvedValue(undefined);
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+    });
+    expect(audio.muted).toBe(true);
+    expect(onSpeakerBlocked).toHaveBeenCalledTimes(2);
+
+    // Every mute change reaches limulator over the same connection.
+    expect(first.socket.sent.filter((m) => m.type === 'speakerAudio').map((m) => m.enabled)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(first.peer.close).not.toHaveBeenCalled();
   });
 
   it('applies watchOnly through RemoteControl and reconnects when it changes', async () => {
@@ -1235,8 +1492,9 @@ describe('RemoteControl compatibility', () => {
     const onTrace = vi.fn();
     const changes: Partial<RemoteControlProps>[] = [
       { onTrace },
-      { onTrace, deviceModel: 'iphone-16-pro' },
-      { onTrace, deviceModel: 'iphone-16-pro', url: 'wss://host/ios_other' },
+      // Only the Duo reaches the stream; other models change just the frame.
+      { onTrace, deviceModel: 'iphone-duo' },
+      { onTrace, deviceModel: 'iphone-duo', url: 'wss://host/ios_other' },
     ];
     for (const props of changes) {
       await render(props);
@@ -1359,6 +1617,56 @@ describe('RemoteControl compatibility', () => {
       expect(messages.map((message) => message.getUint8(1))).toEqual([0, 2, 1]);
     },
   );
+
+  it('lifts a drag released over the iPhone SE home button, and the button presses home on a click or tap', async () => {
+    vi.spyOn(HTMLImageElement.prototype, 'clientWidth', 'get').mockReturnValue(429);
+    vi.spyOn(HTMLImageElement.prototype, 'clientHeight', 'get').mockReturnValue(889);
+    await render({ deviceModel: 'iphone-se', assets: defaultRemoteControlAssets });
+    const { peer } = await connect();
+    const container = host.querySelector('.rc-container')!;
+    const home = host.querySelector('button[aria-label="Home"]')!;
+    const sent = () => peer.channel.send.mock.calls.map(([buffer]) => new DataView(buffer));
+
+    peer.channel.send.mockClear();
+    await act(async () => {
+      container.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 25, clientY: 50, bubbles: true, buttons: 1 }),
+      );
+      home.dispatchEvent(new MouseEvent('mouseup', { clientX: 25, clientY: 190, bubbles: true }));
+    });
+    expect(sent().map((message) => message.getUint8(0))).toEqual([
+      CONTROL_MSG_TYPE.INJECT_TOUCH_EVENT,
+      CONTROL_MSG_TYPE.INJECT_TOUCH_EVENT,
+    ]);
+    expect(sent().map((message) => message.getUint8(1))).toEqual([0, 1]);
+
+    peer.channel.send.mockClear();
+    await act(async () => {
+      home.dispatchEvent(
+        new MouseEvent('mousedown', { clientX: 25, clientY: 190, bubbles: true, buttons: 1 }),
+      );
+      home.dispatchEvent(new MouseEvent('mouseup', { clientX: 25, clientY: 190, bubbles: true }));
+      home.dispatchEvent(new MouseEvent('click', { clientX: 25, clientY: 190, bubbles: true }));
+    });
+    // Only the home key's press and release, no touch on the screen.
+    expect(sent().map((message) => message.getUint8(0))).toEqual([
+      CONTROL_MSG_TYPE.INJECT_KEYCODE,
+      CONTROL_MSG_TYPE.INJECT_KEYCODE,
+    ]);
+
+    // A tap presses home once and cancels the click the browser would synthesize after it.
+    peer.channel.send.mockClear();
+    const touchEnd = new TouchEvent('touchend', { bubbles: true, cancelable: true });
+    await act(async () => {
+      home.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
+      home.dispatchEvent(touchEnd);
+    });
+    expect(touchEnd.defaultPrevented).toBe(true);
+    expect(sent().map((message) => message.getUint8(0))).toEqual([
+      CONTROL_MSG_TYPE.INJECT_KEYCODE,
+      CONTROL_MSG_TYPE.INJECT_KEYCODE,
+    ]);
+  });
 
   it.each(['ios', 'android'])('retains %s Alt-drag pinch gestures', async (platform) => {
     await render({ url: `wss://host/${platform}_test` });

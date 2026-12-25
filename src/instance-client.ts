@@ -1,3 +1,5 @@
+import { assetSourceFields, type AssetSource } from './internal/asset-source';
+export type { AssetSource } from './internal/asset-source';
 import { WebSocket, Data } from 'ws';
 import { execFile } from 'node:child_process';
 import fs from 'fs';
@@ -5,9 +7,12 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 
+import { profileApp, type InstanceAddress } from './internal/app-profiling';
 import { downloadFileToLocalPath } from './internal/download-file';
+import { savePrivateFile } from './internal/file-transfer';
 import { bootstrapAndroidBasisCache } from './internal/android-basis-cache';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { HANDSHAKE_TIMEOUT_MS, isTransientHandshakeError } from './internal/signaling-transport';
 import { startTcpTunnel, isNonRetryableError } from './tunnel';
 import type { Tunnel } from './tunnel';
 import { syncFolder, type FolderSyncOptions, type SyncFolderResult } from './folder-sync';
@@ -25,11 +30,17 @@ import {
 import { deriveDestinationTunnelURL } from './internal/destination-tunnel-url';
 import { androidBlockedDomainsUrl, requestBlockedDomains } from './internal/blocked-domains';
 import { addTrustedCaCertificate, type TrustedCaCertificate } from './internal/trusted-ca';
-import { persistFields, type PersistOption } from './internal/persist-option';
+import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
 import { streamSessionEntries } from './internal/session-stream';
-import type { SessionLogLine, SessionEvent } from './resources/session-artifacts';
+import type {
+  BatterySample,
+  PerformanceSample,
+  SessionLogLine,
+  SessionEvent,
+} from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
 
+export { AppProfilingUnavailableError } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
 export { LogStream, type LogStreamEvents } from './log-stream';
 export { LogcatProcess, type LogcatProcessEvents } from './logcat-process';
@@ -154,6 +165,34 @@ export type InstanceClient = {
    */
   openUrl: (url: string) => Promise<OpenUrlResult>;
   /**
+   * Run a sequence of actions in order inside the instance, without a client
+   * round trip between steps. On the first failing action the batch stops and
+   * this method rejects with that action's error message. On success it
+   * resolves with one result per submitted action.
+   *
+   * Besides the single-action commands (`tap`, `setText`, `pressKey`,
+   * `scrollScreen`, `scrollElement`, `openUrl`) this accepts:
+   * - `wait` for delays between actions,
+   * - raw touches (`touchDown`/`touchMove`/`touchUp`) for drags, swipes,
+   *   long presses and two-finger gestures such as pinch.
+   *
+   * A touch left down at the end of a batch stays down for the next batch from
+   * the same connection, and is cancelled when that connection closes or a
+   * later action in its batch fails. Taps, scrolls and a `setText` that taps
+   * its target are refused while a touch is down.
+   *
+   * The default timeout grows with the batch (sum of `wait` durations, plus 2s
+   * per action, plus a 30s base). Pass `options.timeoutMs` to override.
+   *
+   * @param actions The actions to run in order.
+   * @param options.timeoutMs Custom client-side timeout in milliseconds.
+   * @throws If any action fails. Later actions do not run.
+   */
+  performActions: (
+    actions: PerformAction[],
+    options?: { timeoutMs?: number },
+  ) => Promise<PerformActionsResult>;
+  /**
    * Launch an installed app by package name.
    *
    * Pass `onExit` to be notified when the app shuts down. The callback receives
@@ -166,6 +205,7 @@ export type InstanceClient = {
    *   - mode: 'ForegroundIfRunning' (default) brings the app to foreground if
    *     already running; 'RelaunchIfRunning' kills and relaunches it
    *   - onExit: callback invoked once when the app shuts down
+   *   - onHang: callback invoked while the app's main thread hangs, and at each hang's end
    */
   launchApp: (packageName: string, options?: LaunchAppOptions) => Promise<LaunchAppResult>;
   /**
@@ -197,6 +237,23 @@ export type InstanceClient = {
    * @returns A handle whose `stop()` cancels the watch
    */
   watchApp: (packageName: string, onExit: LaunchAppExitCallback) => Promise<AppWatch>;
+  /**
+   * Monitor an app without launching it through {@link launchApp}, for example an app a test
+   * runner relaunches or one opened with {@link openUrl}. `onExit` fires at every exit of the app,
+   * with the same payload as a launch-attached `onExit`. `onHang` fires for each sample of a
+   * main-thread hang (no answer for 1 second or more) and once at its end. The monitor outlives
+   * exits and relaunches. It ends when you stop it, or when this client's connection drops.
+   *
+   * The app must be installed, but does not need to be running yet. Hangs are seen while the app
+   * is on screen, and each app process reports at most 100. An app that stops responding for so
+   * long that Android calls it an ANR is killed, and exits with reason `anr`. Instances that
+   * predate monitors reject the call after 10 seconds.
+   *
+   * @param packageName Package name of the app to monitor
+   * @param callbacks `onExit`, `onHang`, or both
+   * @returns A handle whose `stop()` ends the monitor
+   */
+  monitorApp: (packageName: string, callbacks: AppMonitorCallbacks) => Promise<AppWatch>;
   /**
    * Play an on-device WAV/MP3 file as microphone input.
    *
@@ -349,6 +406,21 @@ export type InstanceClient = {
   /** Stop the active event capture. */
   stopEventCapture: () => Promise<void>;
   /**
+   * Start saving the running apps' {@link PerformanceSample}s. The instance
+   * samples whether or not anything listens, so this capture always persists:
+   * it is uploaded to Limrun's bucket when it stops or the instance
+   * terminates, kept for `ttlSeconds` (server default 72h); list it with
+   * `androidInstances.listPerformanceCaptures`. One performance capture runs
+   * at a time; the server rejects a second start.
+   *
+   * On an image with a battery estimate it also saves the
+   * {@link BatterySample}s, counted from the capture's start, as a separate
+   * file; list it with `androidInstances.listBatteryCaptures`.
+   */
+  startPerformanceCapture: (options?: { ttlSeconds?: number }) => Promise<void>;
+  /** Stop the active performance capture, and its battery capture, and upload them. */
+  stopPerformanceCapture: () => Promise<void>;
+  /**
    * Tail the live app log stream fed by {@link startAppLogCapture}. On
    * connect the instance replays its recent buffer (up to 1000 lines), then
    * delivers lines as they are captured; a dropped connection reconnects
@@ -371,6 +443,45 @@ export type InstanceClient = {
     onEvent: (event: SessionEvent) => void;
     onError?: (error: Error) => void;
   }) => () => void;
+  /**
+   * Tail the running apps' {@link PerformanceSample}s; no capture is needed.
+   * On connect the instance replays its recent samples, so a late subscriber
+   * still sees history. Same reconnect and lifecycle semantics as
+   * {@link streamAppLogCapture}, except that a gap longer than the replay
+   * window loses the samples in between.
+   */
+  streamPerformance: (handlers: PerformanceStreamHandlers) => () => void;
+  /**
+   * Report the memory of a running app: its footprint, its Java and native heaps, how many
+   * activities and views it holds, and Android's own report. The app keeps running. Only apps you
+   * installed can be inspected.
+   *
+   * More `objects.activities` than `openActivities`, still so after a garbage collection, means
+   * the app leaks activities; {@link heapDump} shows what holds them.
+   *
+   * @throws {AppProfilingUnavailableError} If the instance's runtime predates this.
+   * @throws An error carrying the HTTP `status` when the instance refuses: 422 if the app is
+   * not running, 409 while another report or heap dump is in progress.
+   */
+  memoryReport: (options?: MemoryReportOptions) => Promise<MemoryReport>;
+  /**
+   * Save the Java heap of a running app to `localPath` as an hprof file, which Android Studio's
+   * profiler and LeakCanary's `shark-cli` open. Android collects garbage first, so what the file
+   * holds is what something still refers to. The app stops for about a second, longer with a large
+   * heap. Android allows this for debuggable apps only.
+   *
+   * The file holds everything the app had in memory, such as tokens and user data.
+   *
+   * @throws {AppProfilingUnavailableError} If the instance's runtime predates this.
+   * @throws An error carrying the HTTP `status` when the instance refuses: 422 if the app is
+   * not running or not debuggable, 409 while another report or heap dump is in progress.
+   */
+  heapDump: (localPath: string, options?: HeapDumpOptions) => Promise<void>;
+  /**
+   * Tail the instance's {@link BatterySample}s; see {@link streamBatteryEstimate}, which starts
+   * the estimate. Same reconnect and lifecycle semantics as {@link streamPerformance}.
+   */
+  streamBatteryEstimate: (handlers: BatteryStreamHandlers) => () => void;
   /** Send an application-level keepAlive message on the control websocket. */
   keepAlive: () => void;
   /**
@@ -420,11 +531,15 @@ export type InstanceClient = {
   /** The names the emulator cannot resolve. */
   getBlockedDomains: () => Promise<string[]>;
   /**
-   * Send an asset URL to the instance. The instance will download the asset
+   * Send a URL or { assetName } to the instance. Names require delegated asset read permission.
+   * The instance will download the asset
    * and process it (currently APK install is supported). Resolves on success,
    * rejects with an Error on failure.
    */
-  sendAsset: (url: string, timeoutMs?: number) => Promise<void>;
+  sendAsset: (source: AssetSource, timeoutMs?: number) => Promise<void>;
+
+  /** Install an APK by exact asset name using the instance role. */
+  installAppByName: (assetName: string, timeoutMs?: number) => Promise<void>;
 
   /**
    * Delta-sync a local APK to the instance and install it.
@@ -464,6 +579,153 @@ export type InstanceClient = {
  * Controls the verbosity of logging in the client
  */
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
+
+export type PerformanceStreamOptions = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+  onSample: (sample: PerformanceSample) => void;
+  /**
+   * Called after each connection's replay of recent samples. Android instances
+   * do not send the signal yet, so it is never called for them today.
+   */
+  onReplayed?: (() => void) | undefined;
+  /**
+   * Called at most once, when the stream closes for good: at once with a
+   * SessionStreamRejectedError (status 404 when the instance is gone or its runtime
+   * predates performance), or after the give-up window when it stays unreachable.
+   */
+  onError?: ((error: Error) => void) | undefined;
+};
+
+/** What a performance stream reports to, without the instance's address. */
+export type PerformanceStreamHandlers = Omit<PerformanceStreamOptions, 'apiUrl' | 'token'>;
+
+/**
+ * Tails the running apps' {@link PerformanceSample}s of an Android instance with only its apiUrl
+ * and token, without the WebSocket an {@link InstanceClient} opens. The instance samples every app
+ * you installed once a second; on connect it replays its recent samples, then sends new ones.
+ * Call the returned function to stop.
+ */
+export function streamPerformance(options: PerformanceStreamOptions): () => void {
+  return streamSessionEntries<PerformanceSample>({
+    url: `${options.apiUrl}/session/performance/events`,
+    token: options.token,
+    onEntry: options.onSample,
+    onReplayed: options.onReplayed,
+    onError: options.onError,
+  });
+}
+
+/** Which app {@link InstanceClient.memoryReport} inspects. */
+export type MemoryReportOptions = {
+  /** The app's package name. Defaults to the app on screen. */
+  bundleId?: string;
+};
+
+/** Which app {@link InstanceClient.heapDump} dumps. */
+export type HeapDumpOptions = {
+  /** The app's package name. Defaults to the app on screen. */
+  bundleId?: string;
+};
+
+/** The size of one of an app's heaps, and how much of it is allocated. */
+export type HeapUsage = {
+  sizeBytes: number;
+  allocatedBytes: number;
+};
+
+/** The memory of a running app at one moment. */
+export type MemoryReport = {
+  /** The app's package name. */
+  bundleId: string;
+  /** The process that was inspected: the app's main one. */
+  pid: number;
+  /** The app's memory footprint when the report started, as {@link PerformanceSample} counts it. */
+  footprintBytes: number;
+  /** The highest footprint the instance sampled of this process. */
+  peakFootprintBytes: number;
+  /** Absent, like `nativeHeap` and `objects`, when Android's report could not be read. */
+  javaHeap?: HeapUsage;
+  nativeHeap?: HeapUsage;
+  /** UI objects the process holds, whether or not anything still shows them. */
+  objects?: {
+    activities: number;
+    views: number;
+    viewRoots: number;
+    contexts: number;
+    webViews: number;
+  };
+  /** The app's activities that Android has open. Absent when a hung app kept Android from counting them. */
+  openActivities?: number;
+  /** The process's part of `dumpsys meminfo`, as Android printed it. */
+  report: string;
+};
+
+/**
+ * Reports a running app's memory with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.memoryReport}.
+ */
+export async function memoryReport(options: MemoryReportOptions & InstanceAddress): Promise<MemoryReport> {
+  return profileApp(
+    options,
+    'memoryReport',
+    '/performance/memory',
+    { bundleId: options.bundleId },
+    40,
+    (response) => response.json() as Promise<MemoryReport>,
+  );
+}
+
+/**
+ * Saves a running app's Java heap with only the instance's apiUrl and token, without the
+ * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.heapDump}.
+ */
+export async function heapDump(localPath: string, options: HeapDumpOptions & InstanceAddress): Promise<void> {
+  // Two minutes for Android to write the file, and as long again to download it.
+  return profileApp(
+    options,
+    'heapDump',
+    '/performance/heap',
+    { bundleId: options.bundleId },
+    240,
+    (response) => savePrivateFile(response, localPath),
+  );
+}
+
+export type BatteryStreamOptions = {
+  /** The instance's status.apiUrl. */
+  apiUrl: string;
+  /** The instance token. */
+  token: string;
+  onSample: (sample: BatterySample) => void;
+  /**
+   * Called at most once, when the stream closes for good: at once with a
+   * SessionStreamRejectedError (status 404 when the instance is gone or its Android image has no
+   * battery estimate), or after the give-up window when it stays unreachable.
+   */
+  onError?: ((error: Error) => void) | undefined;
+};
+
+/** What a battery stream reports to, without the instance's address. */
+export type BatteryStreamHandlers = Omit<BatteryStreamOptions, 'apiUrl' | 'token'>;
+
+/**
+ * Tails an Android instance's battery estimate with only its apiUrl and token: how much of a
+ * reference phone's battery the instance's activity would use, one {@link BatterySample} a second.
+ *
+ * The estimate runs from the instance's start until it is deleted, so a call replays up to ten
+ * minutes of samples before sending new ones. Call the returned function to stop listening.
+ */
+export function streamBatteryEstimate(options: BatteryStreamOptions): () => void {
+  return streamSessionEntries<BatterySample>({
+    url: `${options.apiUrl}/session/battery/events`,
+    token: options.token,
+    onEntry: options.onSample,
+    onError: options.onError,
+  });
+}
 
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 export enum RecordingQuality {
@@ -614,6 +876,54 @@ export type OpenUrlResult = {
   url: string;
 };
 
+/**
+ * One raw touch step in a {@link InstanceClient.performActions} batch, in
+ * device pixels like {@link InstanceClient.tap}. Add `x2` and `y2` for a second
+ * finger and keep the finger count the same from `touchDown` to `touchUp`.
+ */
+export type TouchPoint = {
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+};
+
+/**
+ * A single action in a {@link InstanceClient.performActions} batch. The `type`
+ * names the matching single-action command and takes the same fields.
+ *
+ * Touch steps are deliberately unpaired so callers can build their own
+ * gestures: a long press is `touchDown`, `wait`, `touchUp`; a drag adds
+ * `touchMove` steps with `wait`s between them.
+ */
+export type PerformAction =
+  | ({ type: 'tap' } & AndroidElementTarget)
+  | ({ type: 'setText'; text: string } & AndroidElementTarget)
+  | { type: 'pressKey'; key: string; modifiers?: string[] }
+  | { type: 'scrollScreen'; direction: ScrollDirection; amount?: number }
+  | ({ type: 'scrollElement'; direction: ScrollDirection; amount?: number } & AndroidElementTarget)
+  | { type: 'openUrl'; url: string }
+  | { type: 'wait'; durationMs: number }
+  | ({ type: 'touchDown' } & TouchPoint)
+  | ({ type: 'touchMove' } & TouchPoint)
+  | ({ type: 'touchUp' } & TouchPoint);
+
+/**
+ * The result of one action in a {@link InstanceClient.performActions} batch.
+ * `payload` holds what the matching single-action command returns, such as
+ * the tapped point for `tap`. `error` is set on the action that failed.
+ */
+export type PerformActionResult = {
+  type: PerformAction['type'];
+  payload?: Record<string, unknown>;
+  error?: { code?: string; message?: string; retriable?: boolean };
+};
+
+/** One result per submitted action, in order. */
+export type PerformActionsResult = {
+  results: PerformActionResult[];
+};
+
 export type LaunchAppMode = 'ForegroundIfRunning' | 'RelaunchIfRunning';
 
 /**
@@ -656,6 +966,58 @@ export type AppExitInfo = {
  */
 export type LaunchAppExitCallback = (logs: string[], info: AppExitInfo) => Promise<void> | void;
 
+/**
+ * A sample of an app's main-thread hang, or the hang's end. The main thread is hung once it has
+ * not answered for 1 second. The instance samples a hang 1, 3, 6 and 10 seconds in, then reports
+ * once more when the main thread answers or the app exits.
+ */
+export type AppHangInfo = {
+  packageName: string;
+  pid: number;
+  /** Numbers the process's hangs from 1. A hang's samples and its end share it. */
+  hangId: number;
+  /** `false` for a sample while the main thread is still hung, `true` once it answered or the app exited. */
+  ended: boolean;
+  /** The hang's age at this sample, or its whole length at the end. */
+  durationMs: number;
+  /**
+   * The main thread's run state at the sample: `running`, `waiting`, `uninterruptible` or
+   * `stopped`. This and the fields below come with samples only, each left out when the instance
+   * could not read it.
+   */
+  mainThreadState?: string;
+  /**
+   * CPU time the main thread used during the hang. Close to `durationMs` while `running` means the
+   * app kept its main thread busy; near zero while `waiting` means it waited, for a lock or a
+   * network call for example.
+   */
+  mainThreadCpuMs?: number;
+  /** The part of `mainThreadCpuMs` spent in the kernel. */
+  mainThreadKernelMs?: number;
+  /** CPU time all of the app's threads used during the hang. */
+  appCpuMs?: number;
+  /** Pages the app read in from disk during the hang. */
+  pageIns?: number;
+  /** The app's memory footprint at the sample. */
+  footprintBytes?: number;
+  /**
+   * The main thread's stack, followed by the stack of the thread that holds the lock it waits for,
+   * if any. Only instances whose Android image can read app stacks send it.
+   */
+  stackTrace?: string;
+};
+
+/** Called for each sample of a hang and once at its end. */
+export type AppHangCallback = (info: AppHangInfo) => Promise<void> | void;
+
+/** What {@link InstanceClient.monitorApp} reports. Pass either callback or both. */
+export type AppMonitorCallbacks = {
+  /** Called at every exit of the app. */
+  onExit?: LaunchAppExitCallback;
+  /** Called for each sample of a main-thread hang and once at its end. */
+  onHang?: AppHangCallback;
+};
+
 export type LaunchAppOptions = {
   /**
    * Launch behavior when the app may already be running.
@@ -664,6 +1026,12 @@ export type LaunchAppOptions = {
   mode?: LaunchAppMode;
   /** Called when the launched app exits, crashes, ANRs, or is terminated. */
   onExit?: LaunchAppExitCallback;
+  /**
+   * Called for each sample of the launched app's main-thread hangs and once at each hang's end,
+   * until the app exits. Instances that predate hang reports launch the app without them. See
+   * {@link InstanceClient.monitorApp}.
+   */
+  onHang?: AppHangCallback;
 };
 
 export type LaunchAppResult = {
@@ -684,11 +1052,11 @@ export type InstalledApp = {
   installedAt?: number;
 };
 
-/** Handle for an app watch registered via {@link InstanceClient.watchApp}. */
+/** Handle for a watch registered via {@link InstanceClient.monitorApp} or {@link InstanceClient.watchApp}. */
 export type AppWatch = {
   /** Identifier of this watch on the server. */
   execId: string;
-  /** Cancels the watch; the onExit callback will not be invoked afterwards. */
+  /** Cancels the watch; its callbacks will not be invoked afterwards. */
   stop: () => Promise<void>;
 };
 
@@ -770,15 +1138,14 @@ type ScreenshotErrorResponse = {
   id: string;
 };
 
-type AssetRequest = {
-  type: 'asset';
-  url: string;
-};
+type AssetRequest = { type: 'asset'; id: string } & ({ url: string } | { assetName: string });
 
 type AssetResultResponse = {
   type: 'assetResult';
   result: 'success' | 'failure' | string;
-  url: string;
+  url?: string;
+  assetName?: string;
+  id?: string;
   message?: string;
 };
 
@@ -844,6 +1211,13 @@ type ScrollElementResultMessage = {
   error?: CommandError;
 };
 
+type PerformActionsResultMessage = {
+  type: 'performActionsResult';
+  id: string;
+  payload?: PerformActionsResult;
+  error?: CommandError;
+};
+
 type OpenUrlResultMessage = {
   type: 'openUrlResult';
   id: string;
@@ -872,6 +1246,13 @@ type WatchAppResultMessage = {
   error?: CommandError;
 };
 
+type MonitorAppResultMessage = {
+  type: 'monitorAppResult';
+  id: string;
+  payload?: { packageName?: string };
+  error?: CommandError;
+};
+
 type ListAppsResultMessage = {
   type: 'listAppsResult';
   id: string;
@@ -886,8 +1267,16 @@ type UnwatchAppResultMessage = {
   error?: CommandError;
 };
 
+type AppHangMessage = {
+  type: 'appHang';
+  execId: string;
+  packageName: string;
+  hang: Omit<AppHangInfo, 'packageName'>;
+};
+
+// A one-shot watch reports appExit and a monitor monitorExit.
 type AppExitMessage = {
-  type: 'appExit';
+  type: 'appExit' | 'monitorExit';
   execId: string;
   packageName: string;
   reason: AppExitReason;
@@ -988,7 +1377,22 @@ type StopEventCaptureResultMessage = {
   error?: CommandError;
 };
 
+type StartPerformanceCaptureResultMessage = {
+  type: 'startPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
+type StopPerformanceCaptureResultMessage = {
+  type: 'stopPerformanceCaptureResult';
+  id: string;
+  payload?: EmptyCommandResult;
+  error?: CommandError;
+};
+
 type KnownCommandResultMessage =
+  | PerformActionsResultMessage
   | ScreenshotResultMessage
   | GetElementTreeResultMessage
   | FindElementResultMessage
@@ -1001,6 +1405,7 @@ type KnownCommandResultMessage =
   | LaunchAppResultMessage
   | TerminateAppResultMessage
   | WatchAppResultMessage
+  | MonitorAppResultMessage
   | UnwatchAppResultMessage
   | ListAppsResultMessage
   | PlayOnMicrophoneResultMessage
@@ -1014,7 +1419,9 @@ type KnownCommandResultMessage =
   | StartAppLogCaptureResultMessage
   | StopAppLogCaptureResultMessage
   | StartEventCaptureResultMessage
-  | StopEventCaptureResultMessage;
+  | StopEventCaptureResultMessage
+  | StartPerformanceCaptureResultMessage
+  | StopPerformanceCaptureResultMessage;
 
 type ServerMessage =
   | ScreenshotResponse
@@ -1033,9 +1440,11 @@ type CommandRequestMap = {
   scrollScreen: { direction: ScrollDirection; amount?: number };
   scrollElement: AndroidElementTarget & { direction: ScrollDirection; amount?: number };
   openUrl: { url: string };
-  launchApp: { packageName: string; mode?: LaunchAppMode; execId?: string };
+  performActions: { actions: PerformAction[] };
+  launchApp: { packageName: string; mode?: LaunchAppMode; execId?: string; hangs?: boolean };
   terminateApp: { packageName: string };
   watchApp: { packageName: string; execId: string };
+  monitorApp: { packageName: string; execId: string };
   unwatchApp: { execId: string };
   listApps: {};
   playOnMicrophone: { path: string; once?: boolean };
@@ -1055,6 +1464,8 @@ type CommandRequestMap = {
   stopAppLogCapture: {};
   startEventCapture: { persist?: boolean; ttlSeconds?: number };
   stopEventCapture: {};
+  startPerformanceCapture: { ttlSeconds?: number };
+  stopPerformanceCapture: {};
 };
 
 type CommandResultMap = {
@@ -1067,9 +1478,11 @@ type CommandResultMap = {
   scrollScreen: ScrollResult;
   scrollElement: ScrollResult;
   openUrl: OpenUrlResult;
+  performActions: PerformActionsResult;
   launchApp: LaunchAppResult;
   terminateApp: { packageName?: string };
   watchApp: { packageName?: string };
+  monitorApp: { packageName?: string };
   unwatchApp: EmptyCommandResult;
   listApps: { apps?: InstalledApp[] };
   playOnMicrophone: PlayOnMicrophoneResult;
@@ -1084,6 +1497,8 @@ type CommandResultMap = {
   stopAppLogCapture: EmptyCommandResult;
   startEventCapture: EmptyCommandResult;
   stopEventCapture: EmptyCommandResult;
+  startPerformanceCapture: EmptyCommandResult;
+  stopPerformanceCapture: EmptyCommandResult;
 };
 
 type PendingRequest<T> = {
@@ -1110,13 +1525,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
   let connectionState: ConnectionState = 'connecting';
   let reconnectAttempts = 0;
   let reconnectTimeout: NodeJS.Timeout | undefined;
+  let handshakeDeadline: NodeJS.Timeout | undefined;
   let intentionalDisconnect = false;
   let lastError: string | undefined;
   const pendingRequests: Map<string, PendingRequest<unknown>> = new Map();
-  const pendingAssetRequestsByUrl: Map<string, Array<PendingRequest<void>>> = new Map();
-  // App exit callbacks are keyed by execId. They intentionally survive transient
-  // WebSocket reconnects and are one-shot once a matching appExit is processed.
-  const appExitCallbacks: Map<string, LaunchAppExitCallback> = new Map();
+  const pendingAssetRequests: Map<string, PendingRequest<void> & { url?: string }> = new Map();
+  // Watches are keyed by execId. They intentionally survive transient WebSocket
+  // reconnects. An appExit ends its watch; a monitorExit does not.
+  const appWatches: Map<string, AppMonitorCallbacks> = new Map();
 
   const stateChangeCallbacks: Set<ConnectionStateCallback> = new Set();
 
@@ -1156,13 +1572,11 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       request.reject(new Error(reason));
     });
     pendingRequests.clear();
-    pendingAssetRequestsByUrl.forEach((requests) => {
-      requests.forEach((request) => {
-        clearTimeout(request.timeout);
-        request.reject(new Error(reason));
-      });
+    pendingAssetRequests.forEach((request) => {
+      clearTimeout(request.timeout);
+      request.reject(new Error(reason));
     });
-    pendingAssetRequestsByUrl.clear();
+    pendingAssetRequests.clear();
   };
 
   const cleanup = (): void => {
@@ -1170,6 +1584,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       clearTimeout(reconnectTimeout);
       reconnectTimeout = undefined;
     }
+    clearTimeout(handshakeDeadline);
     if (pingInterval) {
       clearInterval(pingInterval);
       pingInterval = undefined;
@@ -1177,6 +1592,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     if (ws) {
       ws.removeAllListeners();
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        // A socket abandoned mid-handshake still reports its failure after the listeners are gone.
+        ws.on('error', () => {});
         ws.close();
       }
       ws = undefined;
@@ -1190,6 +1607,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
   return new Promise<InstanceClient>((resolveConnection, rejectConnection) => {
     let hasResolved = false;
+    let retriedHandshake = false;
 
     const nextRequestId = (prefix: string): string => {
       requestCounter += 1;
@@ -1255,9 +1673,11 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'scrollScreenResult':
         case 'scrollElementResult':
         case 'openUrlResult':
+        case 'performActionsResult':
         case 'launchAppResult':
         case 'terminateAppResult':
         case 'watchAppResult':
+        case 'monitorAppResult':
         case 'unwatchAppResult':
         case 'listAppsResult':
         case 'playOnMicrophoneResult':
@@ -1272,6 +1692,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         case 'stopAppLogCaptureResult':
         case 'startEventCaptureResult':
         case 'stopEventCaptureResult':
+        case 'startPerformanceCaptureResult':
+        case 'stopPerformanceCaptureResult':
           return 'id' in message && typeof message.id === 'string';
         default:
           return false;
@@ -1349,7 +1771,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       updateConnectionState('connecting');
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(serverAddress);
-      ws = new WebSocket(serverAddress, proxyAgent ? { agent: proxyAgent } : {});
+      let opened = false;
+      let handshakeError: Error | undefined;
+      const socket = new WebSocket(serverAddress, proxyAgent ? { agent: proxyAgent } : {});
+      ws = socket;
+      // Without a deadline, a peer that never answers holds the connect until the OS gives up.
+      handshakeDeadline = setTimeout(() => {
+        handshakeError = Object.assign(new Error('Opening handshake has timed out'), { code: 'ETIMEDOUT' });
+        socket.terminate();
+      }, HANDSHAKE_TIMEOUT_MS);
 
       ws.on('message', (data: Data) => {
         let message: ServerMessage;
@@ -1373,19 +1803,20 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             });
             break;
           }
-          case 'appExit': {
+          case 'appExit':
+          case 'monitorExit': {
             const exitMessage = message as AppExitMessage;
             const { execId, packageName, reason } = exitMessage;
             if (typeof execId !== 'string' || typeof packageName !== 'string' || typeof reason !== 'string') {
-              logger.warn('Received malformed appExit message:', message);
+              logger.warn(`Received malformed ${message.type} message:`, message);
               break;
             }
-            const callback = appExitCallbacks.get(execId);
-            if (!callback) {
-              logger.debug(`Received appExit for unknown or already handled execId: ${execId}`);
+            const watch = appWatches.get(execId);
+            if (!watch) {
+              logger.debug(`Received ${message.type} for unknown or already handled execId: ${execId}`);
               break;
             }
-            appExitCallbacks.delete(execId);
+            if (message.type === 'appExit') appWatches.delete(execId);
             const logs = Array.isArray(exitMessage.logs) ? exitMessage.logs.map(String) : [];
             const info: AppExitInfo = {
               packageName,
@@ -1394,9 +1825,23 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
               ...(exitMessage.anr ? { anr: exitMessage.anr } : {}),
             };
             void Promise.resolve()
-              .then(() => callback(logs, info))
+              .then(() => watch.onExit?.(logs, info))
               .catch((error) => {
                 logger.error(`Error in onExit callback for execId ${execId}:`, error);
+              });
+            break;
+          }
+          case 'appHang': {
+            const { execId, packageName, hang } = message as AppHangMessage;
+            if (typeof execId !== 'string' || typeof packageName !== 'string' || !hang) {
+              logger.warn('Received malformed appHang message:', message);
+              break;
+            }
+            const watch = appWatches.get(execId);
+            void Promise.resolve()
+              .then(() => watch?.onHang?.({ ...hang, packageName }))
+              .catch((error) => {
+                logger.error(`Error in onHang callback for execId ${execId}:`, error);
               });
             break;
           }
@@ -1434,18 +1879,17 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           }
           case 'assetResult': {
             logger.debug('Received assetResult:', message);
-            const url = message.url as string;
-            const queue = pendingAssetRequestsByUrl.get(url);
-            if (!queue || queue.length === 0) {
-              logger.warn(`Received assetResult for unknown or already handled url: ${message.url}`);
+            let id = message.id;
+            // Old servers omit id. Only those replies may fall back to the oldest matching URL.
+            if (id === undefined && typeof message.url === 'string') {
+              id = [...pendingAssetRequests].find(([, request]) => request.url === message.url)?.[0];
+            }
+            const request = typeof id === 'string' ? pendingAssetRequests.get(id) : undefined;
+            if (!request || typeof id !== 'string') {
+              logger.warn('Received assetResult for an unknown or completed request');
               break;
             }
-            const request = queue.shift()!;
-            if (queue.length === 0) {
-              pendingAssetRequestsByUrl.delete(url);
-            } else {
-              pendingAssetRequestsByUrl.set(url, queue);
-            }
+            pendingAssetRequests.delete(id);
             clearTimeout(request.timeout);
             if (message.result === 'success') {
               logger.debug('Asset result is success');
@@ -1480,12 +1924,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         const errMessage = err.message;
         lastError = errMessage;
         logger.debug('WebSocket error:', errMessage);
-        if (!hasResolved && (ws?.readyState === WebSocket.CONNECTING || ws?.readyState === WebSocket.OPEN)) {
-          rejectConnection(err);
-        }
+        // ws reports a failed handshake with the socket already closing, so it settles on close.
+        if (!opened) handshakeError ??= err;
       });
 
       ws.on('close', () => {
+        clearTimeout(handshakeDeadline);
         if (pingInterval) {
           clearInterval(pingInterval);
           pingInterval = undefined;
@@ -1501,6 +1945,20 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
         failPendingRequests('Connection closed');
 
+        if (!hasResolved) {
+          // The first connect settles with the error that failed it. Only a transient failure
+          // is retried, once; reconnect backoff is for a client that was already connected.
+          const err = handshakeError ?? new Error('Connection closed before the client was ready');
+          if (!retriedHandshake && maxReconnectAttempts > 0 && isTransientHandshakeError(err)) {
+            retriedHandshake = true;
+            updateConnectionState('reconnecting');
+            reconnectTimeout = setTimeout(setupWebSocket, 100 + Math.floor(Math.random() * 151));
+          } else {
+            cleanup();
+            rejectConnection(err);
+          }
+          return;
+        }
         if (shouldReconnect) {
           scheduleReconnect();
         } else if (isNonRetryableError(lastError ?? '')) {
@@ -1513,6 +1971,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       });
 
       ws.on('open', () => {
+        clearTimeout(handshakeDeadline);
+        opened = true;
         logger.debug(`Connected to ${serverAddress}`);
         reconnectAttempts = 0;
         lastError = undefined;
@@ -1536,10 +1996,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             scrollScreen,
             scrollElement,
             openUrl,
+            performActions,
             launchApp,
             terminateApp,
             listApps,
             watchApp,
+            monitorApp,
             playOnMicrophone,
             pushFile,
             pullFile,
@@ -1556,8 +2018,18 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             stopAppLogCapture,
             startEventCapture,
             stopEventCapture,
+            startPerformanceCapture,
+            stopPerformanceCapture,
             streamAppLogCapture,
             streamEventCapture,
+            streamPerformance: (handlers: PerformanceStreamHandlers) =>
+              streamPerformance({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
+            memoryReport: (opts?: MemoryReportOptions) =>
+              memoryReport({ ...opts, apiUrl: options.apiUrl, token: options.token }),
+            heapDump: (localPath: string, opts?: HeapDumpOptions) =>
+              heapDump(localPath, { ...opts, apiUrl: options.apiUrl, token: options.token }),
+            streamBatteryEstimate: (handlers: BatteryStreamHandlers) =>
+              streamBatteryEstimate({ ...handlers, apiUrl: options.apiUrl, token: options.token }),
             keepAlive,
             disconnect,
             startAdbTunnel,
@@ -1568,6 +2040,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
             setBlockedDomains,
             getBlockedDomains,
             sendAsset,
+            installAppByName: (assetName, timeoutMs) => sendAsset({ assetName }, timeoutMs),
             syncApp,
             getConnectionState,
             onConnectionStateChange,
@@ -1659,22 +2132,33 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
     };
 
+    const performActions = async (
+      actions: PerformAction[],
+      options?: { timeoutMs?: number },
+    ): Promise<PerformActionsResult> => {
+      // Waits make the batch arbitrarily long, so the timeout grows with it.
+      const waitMs = actions.reduce((acc, a) => acc + (a.type === 'wait' ? Math.max(0, a.durationMs) : 0), 0);
+      const timeoutMs = options?.timeoutMs ?? 30_000 + waitMs + actions.length * 2_000;
+      const result = await sendRequest('performActions', { actions }, timeoutMs);
+      return { results: result.results ?? [] };
+    };
+
     /**
-     * Registers a one-shot exit callback under a fresh execId, runs the request that
-     * carries it (launchApp or watchApp), and unregisters the callback if the request
-     * fails so it can never fire for a watch the server never accepted.
+     * Registers an app's callbacks under a fresh execId, runs the request that carries it
+     * (launchApp, watchApp or monitorApp), and unregisters them if the request fails so they
+     * can never fire for a watch the server never accepted.
      */
-    const withExitCallback = async <T>(
+    const withAppWatch = async <T>(
       idPrefix: string,
-      onExit: LaunchAppExitCallback,
+      callbacks: AppMonitorCallbacks,
       send: (execId: string) => Promise<T>,
     ): Promise<{ execId: string; result: T }> => {
       const execId = nextRequestId(idPrefix);
-      appExitCallbacks.set(execId, onExit);
+      appWatches.set(execId, callbacks);
       try {
         return { execId, result: await send(execId) };
       } catch (error) {
-        appExitCallbacks.delete(execId);
+        appWatches.delete(execId);
         throw error;
       }
     };
@@ -1687,11 +2171,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         const request: CommandRequestMap['launchApp'] = { packageName };
         if (launchOptions.mode) request.mode = launchOptions.mode;
         if (execId) request.execId = execId;
+        if (launchOptions.onHang) request.hangs = true;
         return sendRequest('launchApp', request, 60_000);
       };
+      const { onExit, onHang } = launchOptions;
       const result =
-        launchOptions.onExit ?
-          (await withExitCallback('exec', launchOptions.onExit, sendLaunch)).result
+        onExit || onHang ?
+          (await withAppWatch('exec', { ...(onExit && { onExit }), ...(onHang && { onHang }) }, sendLaunch))
+            .result
         : await sendLaunch();
       return {
         packageName: typeof result.packageName === 'string' ? result.packageName : packageName,
@@ -1708,17 +2195,27 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     const watchApp = async (packageName: string, onExit: LaunchAppExitCallback): Promise<AppWatch> => {
-      const { execId } = await withExitCallback('watch', onExit, (execId) =>
+      const { execId } = await withAppWatch('watch', { onExit }, (execId) =>
         sendRequest('watchApp', { packageName, execId }),
       );
-      return {
-        execId,
-        stop: async () => {
-          appExitCallbacks.delete(execId);
-          await sendRequest('unwatchApp', { execId });
-        },
-      };
+      return appWatch(execId);
     };
+
+    const monitorApp = async (packageName: string, callbacks: AppMonitorCallbacks): Promise<AppWatch> => {
+      const { execId } = await withAppWatch('monitor', callbacks, (execId) =>
+        // Instances that predate monitors never answer, so the wait stays short.
+        sendRequest('monitorApp', { packageName, execId }, 10_000),
+      );
+      return appWatch(execId);
+    };
+
+    const appWatch = (execId: string): AppWatch => ({
+      execId,
+      stop: async () => {
+        appWatches.delete(execId);
+        await sendRequest('unwatchApp', { execId });
+      },
+    });
 
     const playOnMicrophone = async (
       inputPath: string,
@@ -1922,6 +2419,15 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       await sendRequest('stopEventCapture', {});
     };
 
+    const startPerformanceCapture = async (captureOptions?: { ttlSeconds?: number }): Promise<void> => {
+      await sendRequest('startPerformanceCapture', ttlFields(captureOptions?.ttlSeconds));
+    };
+
+    // The stop answers once the capture is uploaded, which grows with its length, as on iOS.
+    const stopPerformanceCapture = async (): Promise<void> => {
+      await sendRequest('stopPerformanceCapture', {}, 300_000);
+    };
+
     const streamAppLogCapture = (handlers: {
       onLine: (line: SessionLogLine) => void;
       onError?: (error: Error) => void;
@@ -2040,53 +2546,29 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const getBlockedDomains = (): Promise<string[]> =>
       requestBlockedDomains(androidBlockedDomainsUrl(requireAdbUrl('read blocked domains')), options.token);
 
-    const sendAsset = async (url: string, timeoutMs?: number): Promise<void> => {
+    const sendAsset = async (source: AssetSource, timeoutMs?: number): Promise<void> => {
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         return Promise.reject(new Error('WebSocket is not connected or connection is not open.'));
       }
-      const assetRequest: AssetRequest = {
-        type: 'asset',
-        url,
-      };
+      const fields = assetSourceFields(source);
+      const id = crypto.randomUUID();
+      const assetRequest: AssetRequest = { type: 'asset', ...fields, id };
       return new Promise<void>((resolve, reject) => {
-        let request: PendingRequest<void>;
         const timeout = setTimeout(() => {
-          const queue = pendingAssetRequestsByUrl.get(url);
-          if (!queue) {
-            return;
-          }
-          const idx = queue.indexOf(request);
-          if (idx >= 0) {
-            queue.splice(idx, 1);
-            reject(new Error(`Request asset timed out for url: ${url}`));
-          }
-          if (queue.length === 0) {
-            pendingAssetRequestsByUrl.delete(url);
-          } else {
-            pendingAssetRequestsByUrl.set(url, queue);
+          if (pendingAssetRequests.delete(id)) {
+            reject(new Error(`Request asset timed out for id: ${id}`));
           }
         }, timeoutMs ?? 120_000);
-        request = {
+        pendingAssetRequests.set(id, {
           resolve,
-          reject: (reason: Error) => reject(reason),
+          reject,
           timeout,
-        };
-        const queue = pendingAssetRequestsByUrl.get(url) ?? [];
-        queue.push(request);
-        pendingAssetRequestsByUrl.set(url, queue);
+          ...('url' in fields && { url: fields.url }),
+        });
         ws!.send(JSON.stringify(assetRequest), (err?: Error) => {
           if (err) {
             clearTimeout(timeout);
-            const queued = pendingAssetRequestsByUrl.get(url) ?? [];
-            const idx = queued.indexOf(request);
-            if (idx >= 0) {
-              queued.splice(idx, 1);
-            }
-            if (queued.length === 0) {
-              pendingAssetRequestsByUrl.delete(url);
-            } else {
-              pendingAssetRequestsByUrl.set(url, queued);
-            }
+            pendingAssetRequests.delete(id);
             logger.error('Failed to send asset request:', err);
             reject(err);
           }

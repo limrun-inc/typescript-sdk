@@ -145,3 +145,39 @@ describe('iOS file listing', () => {
     client.disconnect();
   });
 });
+
+describe('iOS pull', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('asks for a folder as a compressed tar and writes a file it gets', async () => {
+    const fs = await import('fs/promises');
+    const os = await import('os');
+    const path = await import('path');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lim-ios-pull-'));
+    mockFetch.mockResolvedValue(
+      new Response('photo', { headers: { 'Content-Type': 'application/octet-stream' } }),
+    );
+    const { createInstanceClient } = await import('../src/ios-client');
+    const client = await createInstanceClient({
+      apiUrl: 'https://example.test/v1/ios_123/api',
+      token: 'token',
+      logLevel: 'none',
+    });
+    try {
+      await expect(
+        client.pull('Documents/photo.jpg', dir, { bundleId: 'com.example.app', containerType: 'data' }),
+      ).resolves.toEqual({ path: path.join(dir, 'photo.jpg'), isDirectory: false });
+      expect(await fs.readFile(path.join(dir, 'photo.jpg'), 'utf8')).toBe('photo');
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.test/v1/ios_123/api/files?name=Documents%2Fphoto.jpg&bundleId=com.example.app&containerType=data&archive=tar' +
+          (typeof (require('zlib') as any).createZstdDecompress === 'function' ? '&compression=zstd' : ''),
+        { method: 'GET', headers: { Authorization: 'Bearer token' } },
+      );
+    } finally {
+      client.disconnect();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

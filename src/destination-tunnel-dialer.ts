@@ -2,7 +2,7 @@ import dns from 'dns';
 import net from 'net';
 import tls from 'tls';
 import { WebSocket, type RawData } from 'ws';
-import { nodeProxyTransport } from './internal/proxy-transport';
+import { nodeProxyTransport, type TcpConnectResult } from './internal/proxy-transport';
 import { toBuffer } from './internal/destination-tunnel-wire-reader';
 import {
   startDestinationTunnelInspectionStream,
@@ -36,18 +36,27 @@ import {
 } from './destination-tunnel';
 import type { LogLevel, TunnelConnectionState, TunnelConnectionStateCallback } from './tunnel';
 
-const blockedResolvedAddresses = new net.BlockList();
-blockedResolvedAddresses.addSubnet('0.0.0.0', 8, 'ipv4');
-blockedResolvedAddresses.addSubnet('127.0.0.0', 8, 'ipv4');
-blockedResolvedAddresses.addSubnet('169.254.0.0', 16, 'ipv4');
-blockedResolvedAddresses.addSubnet('224.0.0.0', 3, 'ipv4');
-blockedResolvedAddresses.addSubnet('::', 96, 'ipv6');
-blockedResolvedAddresses.addSubnet('fe80::', 10, 'ipv6');
-blockedResolvedAddresses.addSubnet('ff00::', 8, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:0.0.0.0', 104, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:127.0.0.0', 104, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:169.254.0.0', 112, 'ipv6');
-blockedResolvedAddresses.addSubnet('::ffff:224.0.0.0', 99, 'ipv6');
+// Addresses a resolved destination must not dial. Built on first use, never at import: a
+// browser bundle that reaches this module has no net.BlockList, and never dials.
+let blockedResolvedAddressList: net.BlockList | undefined;
+function blockedResolvedAddresses(): net.BlockList {
+  if (!blockedResolvedAddressList) {
+    const list = new net.BlockList();
+    list.addSubnet('0.0.0.0', 8, 'ipv4');
+    list.addSubnet('127.0.0.0', 8, 'ipv4');
+    list.addSubnet('169.254.0.0', 16, 'ipv4');
+    list.addSubnet('224.0.0.0', 3, 'ipv4');
+    list.addSubnet('::', 96, 'ipv6');
+    list.addSubnet('fe80::', 10, 'ipv6');
+    list.addSubnet('ff00::', 8, 'ipv6');
+    list.addSubnet('::ffff:0.0.0.0', 104, 'ipv6');
+    list.addSubnet('::ffff:127.0.0.0', 104, 'ipv6');
+    list.addSubnet('::ffff:169.254.0.0', 112, 'ipv6');
+    list.addSubnet('::ffff:224.0.0.0', 99, 'ipv6');
+    blockedResolvedAddressList = list;
+  }
+  return blockedResolvedAddressList;
+}
 
 export interface DestinationTcpTunnel {
   tunnelId: string;
@@ -74,8 +83,10 @@ export interface DestinationTcpTunnelOptions {
   name?: string;
   /**
    * Whether data relayed through the tunnel resets the instance's inactivity
-   * timeout. Defaults to true. Set false when the traffic does not mean anyone
-   * is using the device, such as a dev server that polls the app forever.
+   * timeout. Set true when tunnel traffic alone should keep the instance
+   * alive. Unset leaves it to the server, which does not count tunnel data,
+   * because traffic such as a dev server polling the app does not mean anyone
+   * is using the device.
    */
   resetsInactivityTimeout?: boolean;
   logLevel?: LogLevel;
@@ -451,25 +462,54 @@ export async function startDestinationTcpTunnel(
       }
     };
 
-    const dialTarget = async (
+    const resolveTarget = async (
       message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
-    ): Promise<{ host: string; dnsMs: number }> => {
+    ): Promise<{ hosts: string[]; dnsMs: number }> => {
       // Domain selectors resolve through the user's OS resolver and may only
       // reach ordinary unicast targets. Loopback and similar special targets
       // require an explicit exact route grant.
       const startedAt = Date.now();
       const results = await dns.promises.lookup(message.host, { all: true, verbatim: true });
       const dnsMs = Date.now() - startedAt;
-      for (const result of results) {
-        if (isDialableResolvedAddress(result.address, message.port, routes)) {
-          return { host: result.address, dnsMs };
-        }
-      }
+      const hosts = results
+        .map((result) => result.address)
+        .filter((address) => isDialableResolvedAddress(address, message.port, routes));
+      if (hosts.length > 0) return { hosts, dnsMs };
       const blockedError: NodeJS.ErrnoException = new Error(
         `all resolved addresses for ${message.host} are blocked`,
       );
       blockedError.code = 'EBLOCKED';
       throw blockedError;
+    };
+
+    // A service may listen on only some of its name's addresses, as a dev server on 127.0.0.1
+    // does for a name that also resolves to ::1. So an address that fails hands over to the next,
+    // and each gets an equal share of the time left, or one that never answers would use it all.
+    const connectToFirst = async (
+      hosts: readonly string[],
+      message: Extract<DestinationTunnelServerMessage, { type: 'open' }>,
+      deadline: number,
+      signal: AbortSignal,
+    ): Promise<TcpConnectResult> => {
+      let firstError: unknown;
+      for (const [index, host] of hosts.entries()) {
+        const untried = hosts.length - index;
+        try {
+          return await nodeProxyTransport.connectTcp({
+            host,
+            port: message.port,
+            proxyLookupHost: message.host,
+            proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
+            // The open's own timer bounds the last address and reports its timeout.
+            timeoutMs: untried > 1 ? (deadline - Date.now()) / untried : connectTimeoutMs,
+            signal,
+          });
+        } catch (error) {
+          firstError ??= error;
+          if (signal.aborted) break;
+        }
+      }
+      throw firstError;
     };
 
     const wrapTls = (
@@ -532,6 +572,7 @@ export async function startDestinationTcpTunnel(
       }
 
       const abortController = new AbortController();
+      const connectDeadline = Date.now() + connectTimeoutMs;
       const connectTimer = setTimeout(() => {
         if (connections.get(message.connId)?.phase !== 'connecting') return;
         logger.warn(`Failed to connect to ${message.host}:${message.port}: timed out`);
@@ -555,22 +596,17 @@ export async function startDestinationTcpTunnel(
       connections.set(message.connId, connection);
 
       void (async () => {
-        let host = message.host;
+        let hosts = [message.host];
         if (kind === 'domain') {
-          const resolved = await dialTarget(message);
-          host = resolved.host;
+          const resolved = await resolveTarget(message);
+          hosts = resolved.hosts;
           connection.dnsMs = resolved.dnsMs;
         }
         if (connections.get(message.connId) !== connection || closed) return;
 
-        const tcp = await nodeProxyTransport.connectTcp({
-          host,
-          port: message.port,
-          proxyLookupHost: message.host,
-          proxyLookupProtocol: message.transport.type === 'tls' ? 'https:' : 'http:',
-          timeoutMs: connectTimeoutMs,
-          signal: abortController.signal,
-        });
+        const connectStartedAt = Date.now();
+        const tcp = await connectToFirst(hosts, message, connectDeadline, abortController.signal);
+        const connectMs = Date.now() - connectStartedAt;
         if (connections.get(message.connId) !== connection || closed) {
           tcp.socket.destroy();
           return;
@@ -627,7 +663,7 @@ export async function startDestinationTcpTunnel(
             type: message.transport.type,
             ...(tcp.remoteAddress === undefined ? {} : { remoteAddress: tcp.remoteAddress }),
             ...(connection.dnsMs === undefined ? {} : { dnsMs: connection.dnsMs }),
-            connectMs: tcp.connectMs,
+            connectMs,
             ...(tlsMs === undefined ? {} : { tlsMs }),
             ...(socket instanceof tls.TLSSocket && socket.alpnProtocol ?
               { alpnProtocol: socket.alpnProtocol }
@@ -827,7 +863,9 @@ export async function startDestinationTcpTunnel(
         inspection,
         window: creditWindow,
         ...(options.name === undefined ? {} : { name: options.name }),
-        resetsInactivityTimeout: options.resetsInactivityTimeout ?? true,
+        ...(options.resetsInactivityTimeout === undefined ?
+          {}
+        : { resetsInactivityTimeout: options.resetsInactivityTimeout }),
       });
       pingInterval = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
@@ -890,8 +928,8 @@ export function isDialableResolvedAddress(
     if (route.host === 'localhost' && (address === '127.0.0.1' || address === '::1')) return true;
   }
   const version = net.isIP(address);
-  if (version === 4) return !blockedResolvedAddresses.check(address, 'ipv4');
-  if (version === 6) return !blockedResolvedAddresses.check(address, 'ipv6');
+  if (version === 4) return !blockedResolvedAddresses().check(address, 'ipv4');
+  if (version === 6) return !blockedResolvedAddresses().check(address, 'ipv6');
   return false;
 }
 

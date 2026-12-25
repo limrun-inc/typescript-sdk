@@ -2,6 +2,8 @@ import { secretEnvFlags, secretFileFlags } from './secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from './secret-env';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../base-command';
+import { buildSnapshotFlags, snapshotFlags } from './cache-flags';
+import { parseSnapshotConfig } from './cache';
 import { syncFlags, syncOptionsFromFlags } from './sync-flags';
 import { syncBuildProject, streamBuildCommand } from './build-command-helpers';
 import { parseEnvEntries } from './env-entries';
@@ -32,6 +34,8 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
       ...secretEnvFlags,
       ...secretFileFlags,
       ...syncFlags,
+      ...(platform === 'gradle' ? buildSnapshotFlags : snapshotFlags),
+      ...BaseCommand.tunnelFlags,
       id: Flags.string({
         description: `${platform} instance ID to run on. Defaults to the most recent standalone ${platform} target.`,
       }),
@@ -69,20 +73,10 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
 
       await this.withAuth(async () => {
         const { target, client } = await this.resolveBuildToolClient(platform, flags.id);
+        await this.applyBuildCacheToTarget(target, parseSnapshotConfig(flags), platform);
         const envFromSecret = parseSecretEnv(flags['env-from-secret']);
         const fileFromSecret = parseSecretFiles(flags['file-from-secret']);
         await this.ensureSecretPermissions(target.id, envFromSecret, fileFromSecret);
-
-        // The build sandbox hosts no simulators, so simctl install/boot/launch
-        // is denied there. Steer to the attach flow before the command runs.
-        if (platform === 'xcode' && /\bsimctl\b/.test(commandLine)) {
-          this.info(
-            `Note: the ${platform} sandbox does not host simulators, so simctl cannot install or launch apps here. ` +
-              'Create a cloud iOS simulator attached to this instance instead; it gets the latest build installed ' +
-              'right away and every next build installed and reloaded automatically:\n' +
-              `  lim ios create --attach ${target.id}`,
-          );
-        }
 
         if (!flags['no-sync']) {
           await syncBuildProject(client, syncOptionsFromFlags(flags), (message) => this.info(message));
@@ -98,6 +92,7 @@ export function buildRunCommand(platform: 'xcode' | 'gradle'): typeof BaseComman
         });
         await streamBuildCommand(
           proc,
+          platform,
           (message, options) => this.error(message, options),
           'Command failed',
           this.isJsonEnabled() ? (result) => this.outputJson(result) : undefined,

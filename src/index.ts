@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 export { Limrun as default } from './client';
 
 export { type Uploadable, toFile } from './core/uploads';
@@ -10,11 +8,18 @@ export { Limrun, type ClientOptions } from './client';
 export {
   XcodeSnapshots,
   IOSSnapshots,
+  GradleSnapshots,
   type XcodeSnapshot,
+  type GradleSnapshot,
   type IOSSnapshot,
   type SnapshotList,
   type SnapshotListParams,
 } from './resources/snapshots';
+export {
+  SupportTickets,
+  type SupportTicket,
+  type SupportTicketCreateParams,
+} from './resources/support-tickets';
 export { PagePromise } from './core/pagination';
 export * from './instance-client';
 export * as Ios from './ios-client';
@@ -75,6 +80,7 @@ export {
   type StartHttpProxyOptions,
   type StartForwardHttpProxyOptions,
 } from './http-proxy';
+export { deriveTargetHttpPortUrlPrefix } from './target-http-port';
 export {
   prepareMaestroRun,
   isMaestroRunnerRunning,
@@ -84,6 +90,13 @@ export {
   MAESTRO_RUNNER_PORT,
   type MaestroRun,
 } from './ios-maestro';
+export {
+  startArgentBridge,
+  ARGENT_PROVIDER_CAPABILITIES,
+  type ArgentBridge,
+  type ArgentBridgeClient,
+  type ArgentBridgeOptions,
+} from './ios-argent';
 export { buildSettingKeyPattern, parseBuildSettingEntries, validateBuildSettings } from './build-settings';
 export {
   exec,
@@ -98,6 +111,10 @@ export {
   type ExecResult,
   type ExecChildProcess,
   type AppStoreEvent,
+  type AppStoreConnectInlineKey,
+  type AppStoreConnectKey,
+  type AppStoreConnectKeySecret,
+  type AppStoreConnectTeamKey,
   type AppStoreUploadConfig,
   type PlaystoreEvent,
   type WebhookConfig,
@@ -142,11 +159,14 @@ export {
   type SimulatorAttachment,
   type SimulatorDeviceInfo,
   type SimulatorInstallState,
+  type MacOSAttachment,
+  type MacOSStatus,
   type XcodeBuildLog,
   type BazelBuildLog,
   type XcodeInstanceCreateParamsWithSnapshot,
   type XcodeInstanceCreateParamsWithCache,
 } from './resources/xcode-instances-helpers';
+export { projectIdentity, projectFolderName, type ProjectIdentity } from './project-identity';
 export {
   type GradleCreateClientParams,
   type GradleClient,
@@ -156,7 +176,119 @@ export {
   type GradleRunOptions,
   type GradleBuildLog,
 } from './resources/gradle-instances-helpers';
-export { type AssetUploadOptions } from './resources/daemon-client-shared';
+export {
+  type MacosCreateClientParams,
+  type MacosClient,
+  type MacosPoint,
+  type MacosModifier,
+  type MacosSshAccess,
+  type MacosEgress,
+  type MacosEgressHeaders,
+  type MacosEgressHeadersResult,
+  MacosEgressHeadersError,
+  type MacosSnapshotRestoreOptions,
+  type MacosSnapshotProgress,
+  type MacosTunnelOptions,
+  type MacosRecordingOptions,
+  type MacosRecordingDestination,
+  type MacosStreamHandlers,
+  type MacosLaunchMode,
+  type MacosLaunchAppOptions,
+  type MacosLaunchAppResult,
+  type MacosInstalledApp,
+  type MacosAuthDialogResult,
+  type MacosPermission,
+  type MacosPermissionChange,
+  type MacosPermissionResult,
+  type MacosElementTreeNode,
+  type MacosElementTree,
+  type MacosElementTreeOptions,
+  type MacosElementTreeRead,
+  type MacosFocusedElement,
+  type MacosTapElementActivation,
+  type MacosTapElementOptions,
+  type MacosTapElementResult,
+  type MacosElementResult,
+  type MacosAxStandardAction,
+  type MacosAxResult,
+  type MacosAxTextRange,
+  type MacosAxFindTextOptions,
+  type MacosAxFrame,
+  type MacosAxWindowState,
+  type MacosAxMenuOptions,
+  type MacosAxListMenuItemsOptions,
+  type MacosAxMenuSelection,
+  type MacosAxMenuItem,
+  type MacosAxWaitOptions,
+  type MacosSyncOptions,
+  type MacosSyncResult,
+  type MacosFileEntry,
+  type MacosSimulator,
+  type MacosSimulatorConnection,
+  type PullResult,
+  MacosSnapshotEncryptionUnsupportedError,
+} from './resources/macos-instances-helpers';
+export {
+  type WindowsCreateClientParams,
+  type WindowsClient,
+  type WindowsModifier,
+  type WindowsPoint,
+  type WindowsLaunchMode,
+  type WindowsLaunchAppOptions,
+  type WindowsLaunchAppResult,
+  type WindowsInstalledApp,
+  type WindowsInstallAppOptions,
+  type WindowsInstallAppResult,
+  type WindowsRecordingOptions,
+  type WindowsRecordingDestination,
+  type WindowsExecOptions,
+  type WindowsExecResult,
+  type WindowsRunOptions,
+  type WindowsSyncOptions,
+  type WindowsSyncResult,
+  type WindowsFileEntry,
+  type WindowsSshAccess,
+  type WindowsSelector,
+  type WindowsAxAction,
+  type WindowsElementAction,
+  type WindowsAxWindowState,
+  type WindowsElementTreeNode,
+  type WindowsElementTree,
+  type WindowsElementTreeOptions,
+  type WindowsElementTreeRead,
+  type WindowsFocusedElement,
+  type WindowsTapElementActivation,
+  type WindowsTapElementOptions,
+  type WindowsTapElementResult,
+  type WindowsElementResult,
+  type WindowsAxResult,
+  type WindowsAxTextRange,
+  type WindowsAxFindTextOptions,
+  type WindowsAxFrame,
+  type WindowsAxMenuOptions,
+  type WindowsAxListMenuItemsOptions,
+  type WindowsAxMenuSelection,
+  type WindowsAxMenuItem,
+  type WindowsAxWaitOptions,
+  type WindowsSnapshotRestoreOptions,
+  type WindowsSnapshotProgress,
+  WindowsSnapshotUnavailableError,
+} from './resources/windows-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
+  type ChromeFileEntry,
+  type ChromeTunnelOptions,
+  chromeFilesFolder,
+  openChromeUrl,
+} from './resources/chrome-instances-helpers';
+export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
   type SessionArtifactKind,
@@ -165,6 +297,8 @@ export {
   type SessionEventType,
   type PerformanceSample,
   type PerformanceThread,
+  type BatteryApp,
+  type BatterySample,
 } from './resources/session-artifacts';
 export { SessionStreamLostError, SessionStreamRejectedError } from './internal/session-stream';
 export {
@@ -211,8 +345,10 @@ export {
 export {
   followXcodeSnapshot,
   isSnapshotTerminal,
+  XcodeSnapshotRequestUnavailableError,
   XcodeSnapshotTimeoutError,
   XcodeSnapshotGoneError,
+  type XcodeSnapshotRestoreOptions,
   type XcodeSnapshotConfig,
   type XcodeInstanceSnapshot,
   type XcodeSnapshotRestoreStatus,
@@ -226,7 +362,54 @@ export {
   type XcodeSnapshotFollowTarget,
 } from './xcode-snapshot';
 export {
+  type IosSnapshotConfig,
+  type IosInstanceSnapshot,
+  type IosSnapshotRestoreStatus,
+  type IosSnapshotSaveStatus,
+  type IosSnapshotRestorePhase,
+  type IosSnapshotSavePhase,
+  type IosSnapshotRequest,
+  type IosSnapshotRestoreOptions,
+  type IosSnapshotRequestStatus,
+  type IosSnapshotRequestRestorePhase,
+  type IosSnapshotRequestSavePhase,
+  isIosRequestRestoreTerminal,
+  IosSnapshotRequestUnavailableError,
+  IosSnapshotTimeoutError,
+} from './ios-snapshot';
+export {
+  followGradleSnapshot,
+  isGradleRestoreTerminal,
+  isGradleSaveTerminal,
+  isGradleSnapshotTerminal,
+  GradleSnapshotGoneError,
+  GradleSnapshotRequestUnavailableError,
+  GradleSnapshotTimeoutError,
+  type GradleSnapshotConfig,
+  type GradleSnapshotRequest,
+  type GradleSnapshotRestoreOptions,
+  type GradleInstanceSnapshot,
+  type GradleSnapshotRestoreStatus,
+  type GradleSnapshotSaveStatus,
+  type GradleSnapshotRestorePhase,
+  type GradleSnapshotSavePhase,
+  type GradleSnapshotSkippedKey,
+  type GradleSnapshotSide,
+  type GradleSnapshotFollowOptions,
+  type GradleSnapshotFollowResult,
+  type GradleSnapshotFollowTarget,
+} from './gradle-snapshot';
+export {
+  isSnapshotSaveTerminal,
+  SnapshotSaveGoneError,
+  SnapshotSaveTimeoutError,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from './snapshot-save';
+export {
   LimrunError,
+  proxyFailureMessage,
   APIError,
   APIConnectionError,
   APIConnectionTimeoutError,
@@ -245,3 +428,4 @@ export { isDirectInstanceHttpError, type DirectInstanceHttpError } from './inter
 export { type AssetUpload, type BuildUpload } from './lib/asset-permissions';
 
 export * from './resources/secrets';
+export * from './resources/proxies';

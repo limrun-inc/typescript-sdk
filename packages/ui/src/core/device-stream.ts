@@ -1,6 +1,8 @@
-import { ANDROID_KEYS, codeMap } from './constants';
+import { ANDROID_KEYS, MAC_INPUT_ACTION, codeMap } from './constants';
+import { macKeyCodeFor } from './mac-keys';
 import {
   createInjectKeycodeMessage,
+  createMacKeyMessage,
   createTouchControlMessage,
   createSetClipboardMessage,
 } from './webrtc-messages';
@@ -19,7 +21,16 @@ import {
   parseCameraRequest,
   type CameraRequest,
 } from './camera';
-import { debugLog, debugWarn, safeInvoke, detectPlatform, withAuthenticationToken } from './stream-utils';
+import {
+  debugLog,
+  debugWarn,
+  safeInvoke,
+  detectPlatform,
+  isDesktopPlatform,
+  cancelSpeakerRetry,
+  playSpeaker,
+  withAuthenticationToken,
+} from './stream-utils';
 import type {
   CameraStreamStats,
   ScreenshotData,
@@ -99,8 +110,18 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     entry.stop?.();
     entry.stop = attachVideoStream(video, stream, (error) => debugWarn('Video playback fallback:', error));
   };
+  // Speaker audio plays from its own elements, so the screen's video elements
+  // stay muted and never need a user gesture to start.
+  const audios = new Set<HTMLAudioElement>();
+  let speakerStream: MediaStream | null = null;
+  const playSpeakerStream = (audio: HTMLAudioElement) => {
+    audio.srcObject = speakerStream;
+    if (speakerStream) playSpeaker(audio, () => safeInvoke('onSpeakerBlocked', options.onSpeakerBlocked));
+  };
   const clearPlayback = () => {
     streams.clear();
+    speakerStream = null;
+    for (const audio of audios) audio.srcObject = null;
     for (const [video, entry] of videos) {
       entry.clear?.();
       entry.stop?.();
@@ -114,6 +135,15 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   // Retries belong to one lifecycle; explicit start/stop invalidates its outstanding probes.
   let lifecycleGeneration = 0;
   let currentWs: WebSocket | null = null;
+  // The socket whose offer has an answer; the device ignores speaker state for sessions it has not set up.
+  let speakerSocket: WebSocket | null = null;
+  const sendSpeakerState = () => {
+    if (!speakerSocket || speakerSocket !== currentWs) return;
+    if (speakerSocket.readyState !== WebSocket.OPEN) return;
+    speakerSocket.send(
+      JSON.stringify({ type: 'speakerAudio', sessionId, enabled: !(options.speakerMuted ?? true) }),
+    );
+  };
   let currentPeerConnection: RTCPeerConnection | null = null;
   let currentDataChannel: RTCDataChannel | null = null;
   let currentLatencyTrace: ReturnType<typeof createLatencyTrace> | null = null;
@@ -862,6 +892,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       });
     }
     currentOutboundMicSender = null;
+    speakerSocket = null;
     if (currentWs) {
       currentWs.onopen = null;
       currentWs.onmessage = null;
@@ -1204,6 +1235,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       }
 
       const isDuo = deviceModel === 'iphone-duo' || foldSupported;
+      // An Android foldable shows one display at a time on the primary track.
+      const displayStreams = isDuo && platform === 'ios';
       setDetectedDuo(isDuo);
       // Keep browser LAN and VPN addresses out of signaling and connectivity checks.
       const peerConnection = new RTCPeerConnection({ ...rtcConfig, iceTransportPolicy: 'relay' });
@@ -1211,9 +1244,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       const playback = { peer: peerConnection, displays: new Map<RTCRtpReceiver, 'primary' | 'inner'>() };
       playbackConnection = playback;
       refreshPlaybackStats();
+      // Carries the device's speaker output, which flows only while `speakerMuted` is false.
       peerConnection.addTransceiver('audio', { direction: 'recvonly' });
       const videoTransceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
-      const duoTransceiver = isDuo ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
+      const duoTransceiver =
+        displayStreams ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
 
       // iOS always supports camera/mic injection; Android servers
       // advertise it through `cameraSupported` (Android 15 and newer).
@@ -1246,12 +1281,9 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         : null;
       currentOutboundMicSender = outboundMicTransceiver?.sender ?? null;
 
-      // As hardware encoder, we use H265 for iOS and VP9 for Android.
-      // We make sure these two are the first ones in the list.
-      // If not, the fallback is H264 which is also hardware accelerated, although not as good,
-      // available on all platforms.
-      //
-      // The rest is not important.
+      // Every Limrun stream server encodes H.265 in hardware, so it comes
+      // first for every platform, then H.264, which is hardware accelerated
+      // everywhere too. The rest is not important.
       if (RTCRtpReceiver.getCapabilities) {
         const capabilities = RTCRtpReceiver.getCapabilities('video');
         if (capabilities && capabilities.codecs) {
@@ -1259,10 +1291,9 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
           const sortedCodecs = codecs.sort((a, b) => {
             const getCodecPriority = (codec: { mimeType: string }): number => {
               const mimeType = codec.mimeType.toLowerCase();
-              if (mimeType.includes('vp9')) return 1;
-              if (mimeType.includes('h265') || mimeType.includes('hevc')) return 2;
-              if (mimeType.includes('h264') || mimeType.includes('avc')) return 3;
-              return 4; // Everything else
+              if (mimeType.includes('h265') || mimeType.includes('hevc')) return 1;
+              if (mimeType.includes('h264') || mimeType.includes('avc')) return 2;
+              return 3; // Everything else
             };
             return getCodecPriority(a) - getCodecPriority(b);
           });
@@ -1355,7 +1386,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         // channel. The fetcher's send function reuses this WS; it stops
         // sending if the WS dies. start() is called lazily based on the
         // inspectMode option or updateOptions().
-        if (!currentAxFetcher) {
+        // No accessibility tree is served for a desktop guest yet.
+        if (!currentAxFetcher && !isDesktopPlatform(platform)) {
           currentAxFetcher = new AxFetcher({
             platform,
             baseIntervalMs: axPollIntervalMs,
@@ -1527,6 +1559,10 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
             if (entry.display === display) playVideo(element, entry, stream);
           }
         }
+        if (event.track.kind === 'audio') {
+          speakerStream = new MediaStream([event.track]);
+          for (const audio of audios) playSpeakerStream(audio);
+        }
       };
 
       // Handle ICE candidates
@@ -1569,6 +1605,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         }
         updateStatus('Received: ' + message.type);
         switch (message.type) {
+          case 'clipboardChanged':
+            if (typeof message.text === 'string') {
+              safeInvoke('onClipboardChange', options.onClipboardChange, message.text);
+            }
+            break;
           case 'performActionsResult':
           case 'foldStateResult':
           case 'foldStateChanged': {
@@ -1577,7 +1618,12 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               setDuoState(message.state);
               setDuoError(undefined);
             } else if (message.id === 'duo-capabilities')
-              setDuoError(message.error || 'This instance does not support native iPhone Duo displays.');
+              setDuoError(
+                message.error ||
+                  (platform === 'ios' ?
+                    'This instance does not support native iPhone Duo displays.'
+                  : 'This instance does not support fold control.'),
+              );
             const request = currentDuoRequests.get(message.id);
             if (request) {
               clearTimeout(request.timer);
@@ -1615,6 +1661,9 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               return;
             }
             updateStatus('Set remote description');
+            // The device registers the session before it answers, so it can take the speaker state now.
+            speakerSocket = ws;
+            if (!(options.speakerMuted ?? true)) sendSpeakerState();
             break;
           case 'candidate':
             if (!currentPeerConnection || currentPeerConnection !== peerConnection) {
@@ -1785,7 +1834,9 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       if (currentPeerConnection === peerConnection) {
         const offer = await peerConnection.createOffer({
           offerToReceiveVideo: true,
-          offerToReceiveAudio: false,
+          // This legacy option overrides transceiver directions: false would
+          // turn the speaker's receive-only audio section inactive.
+          offerToReceiveAudio: true,
         });
         if (!isCurrentAttempt() || currentPeerConnection !== peerConnection) {
           return;
@@ -1799,7 +1850,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
           ws.send(
             JSON.stringify({
               type: 'offer',
-              ...(isDuo ? { displayStreams: true } : {}),
+              ...(displayStreams ? { displayStreams: true } : {}),
+              speakerAudio: true,
               ...(latencyTrace ? { latencyTraceVersion: 1 } : {}),
               sdp: offer.sdp,
               sessionId: sessionId,
@@ -1849,6 +1901,24 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     updateStatus('Stopped');
   };
 
+  /** Plays the speaker audio that `speakerMuted: false` asks for. The caller owns muting the element. */
+  const attachAudio = (audio: HTMLAudioElement) => {
+    if (disposed) throw new Error('Device stream is disposed');
+    if (audios.has(audio)) throw new Error('Audio element is already attached');
+    audios.add(audio);
+    if (speakerStream) playSpeakerStream(audio);
+    let detached = false;
+    const detach = () => {
+      if (detached) return;
+      detached = true;
+      attachments.delete(detach);
+      audios.delete(audio);
+      cancelSpeakerRetry(audio);
+      audio.srcObject = null;
+    };
+    attachments.add(detach);
+    return detach;
+  };
   const attachVideo = (video: HTMLVideoElement, display: StreamDisplay = 'primary') => {
     if (disposed) throw new Error('Device stream is disposed');
     if (videos.has(video)) throw new Error('Video element is already attached');
@@ -1926,6 +1996,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     start,
     stop,
     attachVideo,
+    attachAudio,
     attachFrameSink,
     dispose: () => {
       if (disposed) return;
@@ -1956,6 +2027,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         if (isMicrophoneWanted()) void attachMicrophone();
         else void detachMicrophone();
       }
+      if ((previous.speakerMuted ?? true) !== (options.speakerMuted ?? true)) sendSpeakerState();
       if (!!previous.inspectMode !== !!options.inspectMode) {
         if (options.inspectMode) currentAxFetcher?.start();
         else {
@@ -2030,6 +2102,39 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     sendKeyEvent: (event: ImperativeKeyboardEvent) => {
       if (!currentDataChannel || currentDataChannel.readyState !== 'open') {
         debugWarn('Data channel not ready for imperative key command:', currentDataChannel?.readyState);
+        return;
+      }
+
+      // A desktop guest takes keys by macOS virtual key code, and a modifier is a
+      // key of its own: the event's modifier flags are pressed before the key
+      // goes down and released after it comes up, so { code: 'KeyC', metaKey }
+      // is Cmd+C.
+      if (isDesktopPlatform(platform)) {
+        const keyCode = macKeyCodeFor(event.code);
+        if (keyCode === undefined) {
+          debugWarn(`Unknown event.code for imperative command: ${event.code}`);
+          return;
+        }
+        // A modifier key, left or right, already carries its own flag.
+        const modifiers = (
+          [
+            [event.metaKey, 'Meta'],
+            [event.ctrlKey, 'Control'],
+            [event.altKey, 'Alt'],
+            [event.shiftKey, 'Shift'],
+          ] as const
+        )
+          .filter(([held, family]) => held && !event.code.startsWith(family))
+          .map(([, family]) => macKeyCodeFor(`${family}Left`)!);
+        const send = (action: number, code: number) =>
+          sendBinaryControlMessage(createMacKeyMessage(action, code));
+        if (event.type === 'keydown') {
+          for (const modifier of modifiers) send(MAC_INPUT_ACTION.DOWN, modifier);
+          send(MAC_INPUT_ACTION.DOWN, keyCode);
+        } else {
+          send(MAC_INPUT_ACTION.UP, keyCode);
+          for (const modifier of [...modifiers].reverse()) send(MAC_INPUT_ACTION.UP, modifier);
+        }
         return;
       }
 
