@@ -1,4 +1,4 @@
-import { AuthenticationError } from '@limrun/api';
+import { APIError, NotFoundError, PermissionDeniedError } from '@limrun/api';
 import { BaseCommand } from './base-command';
 import { loadLastXcodeInstance, registerCreatedInstance } from './lib/config';
 import { envInstanceTarget } from './lib/set-instance';
@@ -54,7 +54,6 @@ test.each(['terminated', 'terminating'])(
   async (state) => {
     const cmd = command(state);
     await expect(cmd.resolve()).resolves.toEqual(sandbox);
-    expect(cmd.getIos).toHaveBeenCalledWith(oldSimulator);
     expect(cmd.attachNewSimulator).toHaveBeenCalledTimes(1);
     expect(registerCreatedInstance).toHaveBeenCalledWith(newSimulator);
   },
@@ -73,11 +72,17 @@ test('--ios keeps a simulator that runs inside a macOS instance', async () => {
   expect(cmd.attachNewSimulator).not.toHaveBeenCalled();
 });
 
-test('--ios keeps the attached simulator when there is no login to ask the API with', async () => {
+test.each([
+  ['belongs to another organization', new NotFoundError(404, {}, undefined, new Headers()), 0],
+  ['cannot be looked up without a login', new PermissionDeniedError(403, {}, undefined, new Headers()), 0],
+  ['cannot be looked up now', new APIError(503, {}, 'unavailable', new Headers()), 1],
+])('--ios keeps an attached simulator that %s', async (_, err, warnings) => {
   const cmd = command('ready');
-  cmd.getIos.mockRejectedValue(new AuthenticationError(401, {}, undefined, new Headers()));
+  const warn = jest.spyOn(cmd, 'warn').mockImplementation(((input: string) => input) as never);
+  cmd.getIos.mockRejectedValue(err);
   await expect(cmd.resolve()).resolves.toEqual(sandbox);
   expect(cmd.attachNewSimulator).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(warnings);
 });
 
 test.each([

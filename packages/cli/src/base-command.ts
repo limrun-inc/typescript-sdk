@@ -6,6 +6,7 @@ import Limrun, {
   APIError,
   DeviceDetachUnavailableError,
   NotFoundError,
+  PermissionDeniedError,
   GradleSnapshotGoneError,
   XcodeCacheGoneError,
   XcodeSelectionUnsupportedError,
@@ -73,6 +74,7 @@ import {
   type CacheFlags,
 } from './lib/cache';
 import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
+import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import { XcodeSnapshotRequestUnavailableError } from '@limrun/api';
 import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
@@ -917,7 +919,7 @@ export abstract class BaseCommand extends Command {
       }
       if (!(await this.hasRunningSimulator(await this.resolveXcodeClient(envTarget)))) {
         throw new Error(
-          `--ios requires an Xcode instance with a running simulator attached, but the one pinned by LIM_XCODE_INSTANCE_URL (${envTarget.id}) has none. Attach one with: lim xcode attach-simulator`,
+          `--ios requires an Xcode instance with a running simulator attached, but the one pinned by LIM_XCODE_INSTANCE_URL (${envTarget.id}) has none. Attach one with: lim ios create --attach`,
         );
       }
       this._lastResolvedInstanceId = envTarget.id;
@@ -944,7 +946,7 @@ export abstract class BaseCommand extends Command {
           if (!this.shouldAutoCreateOnNotFound()) {
             throw new Error(
               `The recorded Xcode target ${target.id} has no running simulator attached.\n` +
-                'Attach one with: lim xcode attach-simulator, or rerun without --no-create.',
+                `Attach one with: lim ios create --attach ${target.id}, or rerun without --no-create.`,
             );
           }
           // attachNewSimulator deletes the simulator itself when the attach fails.
@@ -985,8 +987,9 @@ export abstract class BaseCommand extends Command {
 
   /**
    * Whether the sandbox can install on its attached simulator. A sandbox still reports a simulator
-   * that has ended as attached, so the API says whether it runs. A sandbox set by URL and token
-   * works without a login, so when the API cannot answer, the sandbox's report stands.
+   * that has ended as attached, so the API says whether it runs. Only a record of its end counts:
+   * a sandbox set by URL and token works without a login, and its simulator can belong to an
+   * organization this login cannot see.
    */
   private async hasRunningSimulator(xcodeClient: XcodeClient): Promise<boolean> {
     const { attached, simulator } = await xcodeClient.getSimulator();
@@ -994,8 +997,13 @@ export abstract class BaseCommand extends Command {
     // A simulator inside a macOS instance carries that instance's ID and has no iOS record.
     if (!attached || !id?.startsWith('ios_')) return attached;
     try {
-      return !(await this.instanceGone({ id, type: 'ios' }));
-    } catch {
+      const { status } = await this.client.iosInstances.get(id, instanceLookupOptions);
+      return status.state !== 'terminating' && status.state !== 'terminated';
+    } catch (err) {
+      if (!(err instanceof NotFoundError || err instanceof PermissionDeniedError)) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.warn(`Could not check whether simulator ${id} still runs: ${reason}`);
+      }
       return true;
     }
   }
