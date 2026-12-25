@@ -140,6 +140,19 @@ test('a tunnel to an instance that its own command created says why it ended', a
   await expect(cmd.work(() => Promise.reject(lost))).rejects.toThrow('has ended (InactivityTimeout).');
 });
 
+test('a command that deletes the instance it created keeps the error that made it do so', async () => {
+  const cmd = new TestCommand('ios');
+  cmd['_instancesCreatedThisRun'].add(idOf('ios'));
+  cmd['client'].iosInstances.delete = jest.fn();
+  cmd.record.mockResolvedValue(ended);
+  const cause = new Error('Remote-execution stack failed to start: connection closed');
+  const start = cmd.work(async () => {
+    await cmd['deleteCreatedInstance'](idOf('ios'));
+    throw cause;
+  });
+  await expect(start).rejects.toBe(cause);
+});
+
 test('an instance that ended with a lost connection is still replaced', async () => {
   const cmd = new TestCommand('ios');
   const gone = new NotFoundError(
