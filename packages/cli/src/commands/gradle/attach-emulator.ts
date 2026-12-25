@@ -15,6 +15,7 @@ export default class GradleAttachEmulator extends BaseCommand {
   };
   static flags = {
     ...BaseCommand.baseFlags,
+    create: Flags.boolean({ hidden: true, default: false, allowNo: true }),
     id: Flags.string({ description: 'Gradle instance ID. Defaults to the last used Gradle sandbox.' }),
   };
 
