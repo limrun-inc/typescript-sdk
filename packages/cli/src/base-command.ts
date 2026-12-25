@@ -278,6 +278,8 @@ export abstract class BaseCommand extends Command {
   // --id or a pre-existing cached instance. Protected so the factories that
   // populate it and the helpers that read it stay in one visibility tier.
   protected _instancesCreatedThisRun = new Set<string>();
+  /** Instances this run deleted, so the end in their records explains no failure. */
+  private readonly _instancesDeletedThisRun = new Set<string>();
 
   protected get parsedFlags(): Record<string, unknown> | undefined {
     return this._parsedFlags;
@@ -449,7 +451,7 @@ export abstract class BaseCommand extends Command {
    */
   private async endedAfterFailure(id: string): Promise<string | undefined> {
     const type = instanceTypeFromId(id);
-    if (!type) return undefined;
+    if (!type || this._instancesDeletedThisRun.has(id)) return undefined;
     try {
       return (await this.recordedEnd({ id, type }, instanceLookupOptions))?.ended;
     } catch {
@@ -1896,6 +1898,7 @@ export abstract class BaseCommand extends Command {
           android: this.client.androidInstances,
         } as const;
         await resources[detectInstanceType(instanceId)].delete(instanceId);
+        this._instancesDeletedThisRun.add(instanceId);
       },
       (err) => this.debug(`best-effort delete of created instance ${id} failed:`, err),
     );
