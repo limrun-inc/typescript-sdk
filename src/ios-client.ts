@@ -3708,7 +3708,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       destination: string,
       opts?: ContainerTargetOptions,
     ): Promise<string> => {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile()) {
+        throw new Error(`Upload source is not a file: ${filePath}`);
+      }
       const fileStream = fs.createReadStream(filePath);
+      // The stream can fail before fetch attaches its own listener (for example if the file is
+      // removed after stat), and an unhandled 'error' event would crash the process.
+      fileStream.on('error', () => {});
       const uploadUrl = buildFilesUrl(destination, opts);
       try {
         // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
@@ -3717,7 +3724,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           method: 'PUT',
           headers: {
             'Content-Type': 'application/octet-stream',
-            'Content-Length': fs.statSync(filePath).size.toString(),
+            'Content-Length': stat.size.toString(),
             Authorization: `Bearer ${options.token}`,
           },
           body: fileStream as any,
@@ -3733,6 +3740,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       } catch (err) {
         logger.debug(`Failed to upload file ${filePath}:`, err);
         throw err;
+      } finally {
+        fileStream.destroy();
       }
     };
 

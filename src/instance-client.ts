@@ -2231,30 +2231,44 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     const pushFile = async (filePath: string, destination?: string): Promise<string> => {
+      const stat = await fs.promises.stat(filePath);
+      if (!stat.isFile()) {
+        throw new Error(`Upload source is not a file: ${filePath}`);
+      }
       const uploadUrl =
         destination === undefined ?
           `${options.apiUrl}/files`
         : `${options.apiUrl}/files?path=${encodeURIComponent(destination)}`;
       const fileStream = fs.createReadStream(filePath);
-      // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
-      // `duplex` and may not accept Node ReadStreams as BodyInit in some configs.
-      const response = await nodeProxyTransport.fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': fs.statSync(filePath).size.toString(),
-          Authorization: `Bearer ${options.token}`,
-        },
-        body: fileStream as any,
-        duplex: 'half' as any,
-      } as any);
-      if (!response.ok) {
-        const errorBody = await response.text();
-        logger.debug(`Upload failed: ${response.status} ${errorBody}`);
-        throw new Error(`Upload failed: ${response.status} ${errorBody}`);
+      // The stream can fail before fetch attaches its own listener (for example if the file is
+      // removed after stat), and an unhandled 'error' event would crash the process.
+      fileStream.on('error', () => {});
+      try {
+        // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
+        // `duplex` and may not accept Node ReadStreams as BodyInit in some configs.
+        const response = await nodeProxyTransport.fetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': stat.size.toString(),
+            Authorization: `Bearer ${options.token}`,
+          },
+          body: fileStream as any,
+          duplex: 'half' as any,
+        } as any);
+        if (!response.ok) {
+          const errorBody = await response.text();
+          logger.debug(`Upload failed: ${response.status} ${errorBody}`);
+          throw new Error(`Upload failed: ${response.status} ${errorBody}`);
+        }
+        const result = (await response.json()) as { path: string };
+        return result.path;
+      } catch (err) {
+        logger.debug(`Failed to upload file ${filePath}:`, err);
+        throw err;
+      } finally {
+        fileStream.destroy();
       }
-      const result = (await response.json()) as { path: string };
-      return result.path;
     };
 
     const pullFile = async (remotePath: string, localPath: string): Promise<void> => {

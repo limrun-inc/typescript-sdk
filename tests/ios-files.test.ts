@@ -181,3 +181,64 @@ describe('iOS pull', () => {
     }
   });
 });
+
+describe('iOS push', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('rejects a missing local file without starting an upload', async () => {
+    const fs = await import('fs/promises');
+    const os = await import('os');
+    const path = await import('path');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lim-ios-push-'));
+    const missing = path.join(dir, 'missing.txt');
+    const { createInstanceClient } = await import('../src/ios-client');
+    const client = await createInstanceClient({
+      apiUrl: 'https://example.test/v1/ios_123/api',
+      token: 'token',
+      logLevel: 'none',
+    });
+    try {
+      await expect(client.pushFile(missing, 'Documents/missing.txt')).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+    } finally {
+      client.disconnect();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('uploads a file and returns the remote path', async () => {
+    const fs = await import('fs/promises');
+    const os = await import('os');
+    const path = await import('path');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lim-ios-push-'));
+    const local = path.join(dir, 'note.txt');
+    await fs.writeFile(local, 'hello');
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ path: 'Documents/note.txt' }),
+    });
+    const { createInstanceClient } = await import('../src/ios-client');
+    const client = await createInstanceClient({
+      apiUrl: 'https://example.test/v1/ios_123/api',
+      token: 'token',
+      logLevel: 'none',
+    });
+    try {
+      await expect(client.pushFile(local, 'Documents/note.txt')).resolves.toBe('Documents/note.txt');
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.test/v1/ios_123/api/files?name=Documents%2Fnote.txt',
+        expect.objectContaining({
+          method: 'PUT',
+          headers: expect.objectContaining({ 'Content-Length': '5' }),
+        }),
+      );
+    } finally {
+      client.disconnect();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
