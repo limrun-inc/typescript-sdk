@@ -255,10 +255,7 @@ describe('headless device stream', () => {
   describe('when the network drops', () => {
     const dropOffline = async () => {
       const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => new Response()),
-      );
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
       const client = create();
       const { peer } = await handshake(client);
       peer.connected();
@@ -318,6 +315,54 @@ describe('headless device stream', () => {
       );
       await failAttempt();
       expect(client.getState().connection).toBe('terminated');
+    });
+
+    it('gives up when the server refuses it and the browser wrongly reports being offline', async () => {
+      const { client, failAttempt } = await dropOffline();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status: 401 })),
+      );
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      expect(client.getState().connection).toBe('failed');
+    });
+
+    it('keeps its attempts when it goes offline after the server answered', async () => {
+      const { client, onLine, failAttempt } = await dropOffline();
+      const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+      vi.stubGlobal('fetch', fetch);
+      onLine.mockReturnValue(true);
+      for (const delay of [1000, 2000]) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(delay);
+      }
+      fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+      onLine.mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+      await failAttempt();
+      expect(client.getState().connection).toBe('reconnecting');
+    });
+
+    it('counts a refusal that arrives while a later attempt fails', async () => {
+      const { client, failAttempt } = await dropOffline();
+      let answer!: (response: Response) => void;
+      const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+      fetch.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      vi.stubGlobal('fetch', fetch);
+      await failAttempt();
+      window.dispatchEvent(new Event('online'));
+      await failAttempt();
+      expect(fetch).toHaveBeenCalledOnce();
+      answer(new Response(null, { status: 401 }));
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await vi.advanceTimersByTimeAsync(5000);
+        await failAttempt();
+      }
+      expect(client.getState().connection).toBe('failed');
+      expect(fetch.mock.calls.length).toBeGreaterThan(1);
     });
 
     it('still gives up when attempts fail online', async () => {

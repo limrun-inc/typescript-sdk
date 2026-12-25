@@ -133,6 +133,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   let currentTerminated = false;
   // Guards against firing overlapping termination probes.
   let currentTerminationProbeInFlight = false;
+  let probeAnswered = false;
   // Retries belong to one lifecycle; explicit start/stop invalidates its outstanding probes.
   let lifecycleGeneration = 0;
   let currentWs: WebSocket | null = null;
@@ -958,8 +959,10 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       // (e.g. a stale 404 returned while offline would look like a
       // termination); the probe must always reach the live router.
       const res = await fetch(probeUrl, { method: 'GET', cache: 'no-store', signal: controller.signal });
+      probeAnswered = true;
       return res.status === 404;
     } catch {
+      probeAnswered = false;
       return false;
     } finally {
       window.clearTimeout(timeoutId);
@@ -1006,6 +1009,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     if (currentRetryTimeout) void startAttempt(0);
   };
 
+  // An answer from before the network went away does not prove the browser wrong.
+  const handleOffline = () => {
+    probeAnswered = false;
+  };
+
   const scheduleRetry = (reason: string, generation: number, delayMs?: number) => {
     if (currentTerminated) {
       return;
@@ -1039,7 +1047,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
 
     // A retry that failed offline does not use up the budget, and `online` retries at once.
     // The slow timer keeps trying meanwhile, because browsers can wrongly report being offline.
-    const failedOffline = navigator.onLine === false && currentConnectionAttempt >= 0;
+    // An answer from the server proves the browser wrong, so those failures count.
+    const failedOffline = navigator.onLine === false && !probeAnswered && currentConnectionAttempt >= 0;
     const nextAttempt = failedOffline ? currentConnectionAttempt : currentConnectionAttempt + 1;
     if (nextAttempt >= MAX_CONNECTION_ATTEMPTS) {
       updateStatus(`Connection failed after ${MAX_CONNECTION_ATTEMPTS} attempts: ${reason}`);
@@ -1888,6 +1897,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     if (currentConnectionState !== 'reconnecting') currentConnectionState = null;
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     if (!document.hidden) startKeepAlive();
     // An explicit start or reconnect
     // clears any prior terminated verdict so we re-evaluate from scratch.
@@ -1902,6 +1912,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     stopKeepAlive();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
     currentConnectionGeneration += 1;
     currentConnectionAttempt = 0;
     currentControlChannelOpened = false;
