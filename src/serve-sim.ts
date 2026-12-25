@@ -24,6 +24,17 @@ const orientations = {
   landscape_right: 'landscape-right',
 } as const;
 type Orientation = keyof typeof orientations;
+// Limrun names the interface orientation; serve-sim names the device's, which is its mirror image.
+const interfaceOrientations = {
+  portrait: 'Portrait',
+  portrait_upside_down: 'PortraitUpsideDown',
+  landscape_left: 'LandscapeRight',
+  landscape_right: 'LandscapeLeft',
+} as const;
+const deviceOrientation = (name: unknown): Orientation =>
+  (Object.keys(interfaceOrientations) as Orientation[]).find(
+    (key) => interfaceOrientations[key].toLowerCase() === String(name).toLowerCase(),
+  ) ?? 'portrait';
 const turns = (value: number) =>
   value === 2 ? 2
   : value === 3 ? 1
@@ -473,9 +484,7 @@ async function attachInput(client: WebSocket, signal: Signaling, platform: 'ios'
     const info = await signal.request('deviceInfo');
     width = info['screenWidth'];
     height = info['screenHeight'];
-    orientation = (['portrait', 'landscape_left', 'portrait_upside_down', 'landscape_right'] as const)[
-      turns(info['orientation'])
-    ]!;
+    orientation = deviceOrientation(info['orientation']);
     fold = (await signal.request('getFoldState'))['state'];
     if (client.readyState !== WebSocket.OPEN) return;
     configure();
@@ -603,7 +612,8 @@ async function attachInput(client: WebSocket, signal: Signaling, platform: 'ios'
               const next = value['orientation'];
               if (!(next in orientations)) throw new Error('Invalid orientation');
               await signal.request(fold ? 'setDuoOrientation' : 'setOrientation', {
-                orientation: fold ? orientations[next as Orientation] : next,
+                orientation:
+                  fold ? orientations[next as Orientation] : interfaceOrientations[next as Orientation],
               });
               orientation = next;
               if (fold) fold = (await signal.request('getFoldState'))['state'];

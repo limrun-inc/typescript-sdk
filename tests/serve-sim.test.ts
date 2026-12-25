@@ -63,7 +63,9 @@ async function fixture(
             id: message.id,
             screenWidth: 400,
             screenHeight: 800,
-            orientation,
+            orientation: ['portrait', 'portraitUpsideDown', 'landscapeRight', 'landscapeLeft'][
+              orientation - 1
+            ],
           });
           break;
         case 'getFoldState':
@@ -400,6 +402,23 @@ it.each([
     }
   },
 );
+
+it.each([
+  ['portrait', 'Portrait'],
+  ['portrait_upside_down', 'PortraitUpsideDown'],
+  ['landscape_left', 'LandscapeRight'],
+  ['landscape_right', 'LandscapeLeft'],
+])('asks an iPhone to rotate to %s by its interface orientation name', async (orientation, expected) => {
+  const f = await fixture('ios', null);
+  try {
+    const input = await openIosInput(f);
+    input.send(7, { orientation });
+    const request = await f.waitMessage((message) => message.type === 'setOrientation');
+    expect(request.orientation).toBe(expected);
+  } finally {
+    await f.close();
+  }
+});
 
 it('uses existing iOS button actions and releases held keys when the adapter closes', async () => {
   const f = await fixture();
