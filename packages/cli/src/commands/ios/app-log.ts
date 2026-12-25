@@ -5,6 +5,7 @@ import {
   ensureDaemonSession,
   sendSessionCommand,
 } from '../../lib/instance-client-factory';
+import { untilInterrupted } from '../../lib/interrupted';
 
 export default class IosAppLog extends BaseCommand {
   static summary = 'Stream or tail app logs from a running iOS instance';
@@ -72,20 +73,14 @@ export default class IosAppLog extends BaseCommand {
           if (flags.json) this.outputEvent({ line });
           else process.stdout.write(line + '\n');
         });
+        let reason = 'The app log stream ended.';
         logStream.on('error', (err: Error) => {
-          this.warn(`App log stream error: ${err.message}`);
+          reason = `App log stream error: ${err.message}`;
+          this.warn(reason);
         });
 
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            logStream.stop();
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await untilInterrupted((end) => logStream.on('close', () => end(reason)));
+        logStream.stop();
       } finally {
         disconnect();
       }

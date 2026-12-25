@@ -863,6 +863,8 @@ describe.each(['android', 'ios'])('%s foreground launch lifecycle', (platform) =
     jest.spyOn(process, 'on').mockReturnValue(process);
     const logStream = Object.assign(new EventEmitter(), { stop: jest.fn() });
     client.streamAppLog = jest.fn().mockReturnValue(logStream);
+    client.getConnectionState = jest.fn().mockReturnValue('connected');
+    client.onConnectionStateChange = jest.fn();
     const info = { [platform === 'ios' ? 'bundleId' : 'packageName']: 'com.example.app', reason: 'crash' };
     client.launchApp.mockImplementation(async (_app, options) => {
       if (exitsDuringLaunch) options.onExit(['crashed'], info);

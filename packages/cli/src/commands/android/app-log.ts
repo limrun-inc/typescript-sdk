@@ -1,6 +1,7 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
+import { interruption, stopBeforeQuitting } from '../../lib/interrupted';
 
 export default class AndroidAppLog extends BaseCommand {
   static summary = 'Stream or tail app logs from a running Android instance';
@@ -108,33 +109,30 @@ export default class AndroidAppLog extends BaseCommand {
           this.warn(`Attaching to the app log capture already active for ${active}.`);
         }
 
-        const closeStream = client.streamAppLogCapture({
-          onLine: (line) => {
-            if (flags.json) this.outputEvent(line);
-            else process.stdout.write(line.line + '\n');
-          },
-          onError: (err: Error) => {
-            this.warn(`App log stream error: ${err.message}`);
-          },
-        });
-
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
-
-        closeStream();
-        if (startedCapture) {
-          try {
-            await client.stopAppLogCapture();
-          } catch {
+        let stopRequest: Promise<boolean> | undefined;
+        const stop = () =>
+          (stopRequest ??=
+            startedCapture ? client.stopAppLogCapture().then(() => true) : Promise.resolve(false));
+        const interrupt = interruption(() => stopBeforeQuitting('app log capture', stop));
+        let closeStream = () => {};
+        try {
+          await new Promise<void>((resolve, reject) => {
+            void interrupt.signalled.then(resolve);
+            closeStream = client.streamAppLogCapture({
+              onLine: (line) => {
+                if (flags.json) this.outputEvent(line);
+                else process.stdout.write(line.line + '\n');
+              },
+              // Called once, when the stream has closed for good.
+              onError: reject,
+            });
+          });
+        } finally {
+          closeStream();
+          await stop().catch(() => {
             // The instance may already be gone; nothing to clean up then.
-          }
+          });
+          interrupt.release();
         }
       } finally {
         disconnect();

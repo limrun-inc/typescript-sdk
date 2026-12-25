@@ -2,6 +2,7 @@ import { Args, Flags } from '@oclif/core';
 import type { AppExitInfo, LaunchAppMode } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
+import { onConnectionLost, untilInterrupted } from '../../lib/interrupted';
 import { formatAppExit } from '../../lib/format-app-exit';
 import { formatAppHang } from '../../lib/format-app-hang';
 
@@ -84,19 +85,13 @@ export default class AndroidLaunchApp extends BaseCommand {
             `Launched ${args.packageName}. Watching until the app exits; press Ctrl+C to stop earlier, or pass --detach to skip watching.`,
           );
 
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const finish = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', finish);
-          process.on('SIGTERM', finish);
+        await untilInterrupted((end) => {
+          onConnectionLost(client, () => end('Lost the connection to the instance while watching the app.'));
           // An app can exit before launchApp resolves. Emit its JSON exit only
           // after the launch acknowledgement so consumers see lifecycle order.
           void appExited.then(({ logs, info }) => {
             if (flags.json) this.outputEvent({ type: 'exit', ...info, logs });
-            finish();
+            end();
           });
         });
       } finally {

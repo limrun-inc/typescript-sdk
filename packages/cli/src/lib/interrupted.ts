@@ -1,3 +1,6 @@
+import type { InstanceClient } from '@limrun/api';
+import { InstanceConnectionLostError } from './instance-connection-lost';
+
 /** How long a second Ctrl-C waits for the instance to answer a capture's stop. */
 export const quitStopWaitMs = 5_000;
 
@@ -41,6 +44,40 @@ export function interruption(onQuit?: () => Promise<void>): Interruption {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   return { signalled, release };
+}
+
+/**
+ * Waits for Ctrl-C or a stop request, or for what `watch` follows to end: `end()` returns, and
+ * `end(reason)` throws, because the connection is gone for good.
+ */
+export async function untilInterrupted(watch: (end: (reason?: string) => void) => void): Promise<void> {
+  const { signalled, release } = interruption();
+  try {
+    await Promise.race([
+      signalled,
+      new Promise<void>((resolve, reject) =>
+        watch((reason) => (reason ? reject(new InstanceConnectionLostError(reason)) : resolve())),
+      ),
+    ]);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Calls `lost` once the client has given up reconnecting. A client also reports `disconnected` right
+ * before it schedules its next try, so this looks again after that.
+ */
+export function onConnectionLost(
+  client: Pick<InstanceClient, 'getConnectionState' | 'onConnectionStateChange'>,
+  lost: () => void,
+): void {
+  const look = () =>
+    setImmediate(() => {
+      if (client.getConnectionState() === 'disconnected') lost();
+    });
+  client.onConnectionStateChange(look);
+  look();
 }
 
 /** Resolves when promise settles or after ms, whichever comes first. */
