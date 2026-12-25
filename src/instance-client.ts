@@ -2500,6 +2500,11 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           execFile(
             options.adbPath ?? 'adb',
             ['connect', `${tunnel.address.address}:${tunnel.address.port}`],
+            // An adb server started by this command lets several packets per
+            // stream be in flight, which makes shell and exec-out output about
+            // ten times faster over the tunnel. A server that is already running
+            // keeps its own setting.
+            { env: { ...process.env, ADB_BURST_MODE: '1' } },
             (err) => {
               if (err) return reject(err);
               resolve();
