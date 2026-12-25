@@ -150,7 +150,6 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   let currentLatencyTrace: ReturnType<typeof createLatencyTrace> | null = null;
   let currentKeepAliveInterval: number | undefined = undefined;
   let currentRetryTimeout: number | undefined = undefined;
-  let runScheduledRetry: (() => void) | undefined;
   let currentConnectionSuccessTimeout: number | undefined = undefined;
   let currentRequestFrameInterval: number | undefined = undefined;
   let currentIceDisconnectedGrace: number | undefined = undefined;
@@ -297,7 +296,6 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       window.clearTimeout(currentRetryTimeout);
       currentRetryTimeout = undefined;
     }
-    runScheduledRetry = undefined;
   };
 
   const clearConnectionSuccessTimeout = () => {
@@ -942,11 +940,6 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   // behavior and never mistake a connectivity problem for a termination.
   const probeTerminated = async (): Promise<boolean> => {
     if (options.transport) return options.transport.isTerminated?.() ?? false;
-    // The browser knows it has no network — this is a connectivity drop,
-    // not a termination. Don't probe (and don't risk a cached 404).
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return false;
-    }
     let probeUrl: string;
     try {
       const parsed = new URL(url!);
@@ -1008,7 +1001,10 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       });
   };
 
-  const handleOnline = () => runScheduledRetry?.();
+  // Attempts spent on the lost network say nothing about the new one, so the budget starts over.
+  const handleOnline = () => {
+    if (currentRetryTimeout) void startAttempt(0);
+  };
 
   const scheduleRetry = (reason: string, generation: number, delayMs?: number) => {
     if (currentTerminated) {
@@ -1041,7 +1037,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
 
     clearScheduledRetry();
 
-    // A retry that failed offline does not use up the budget, and `online` runs the next one at once.
+    // A retry that failed offline does not use up the budget, and `online` retries at once.
     // The slow timer keeps trying meanwhile, because browsers can wrongly report being offline.
     const failedOffline = navigator.onLine === false && currentConnectionAttempt >= 0;
     const nextAttempt = failedOffline ? currentConnectionAttempt : currentConnectionAttempt + 1;
@@ -1057,17 +1053,16 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     updateStatus(`Retrying connection (${nextAttempt + 1}/${MAX_CONNECTION_ATTEMPTS})`);
     reportConnectionState('reconnecting');
     teardownConnection();
-    runScheduledRetry = () => {
-      clearScheduledRetry();
-      if (generation !== currentConnectionGeneration) {
-        return;
-      }
-      void startAttempt(nextAttempt);
-    };
     // The wait grows per attempt, so an immediate first one does not make the player give up sooner.
     const onlineDelayMs = delayMs ?? CONNECTION_RETRY_DELAY_MS * Math.max(nextAttempt, 1);
     currentRetryTimeout = window.setTimeout(
-      runScheduledRetry,
+      () => {
+        currentRetryTimeout = undefined;
+        if (generation !== currentConnectionGeneration) {
+          return;
+        }
+        void startAttempt(nextAttempt);
+      },
       failedOffline ? OFFLINE_RETRY_DELAY_MS : onlineDelayMs,
     );
   };
