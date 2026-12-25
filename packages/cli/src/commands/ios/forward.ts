@@ -2,6 +2,7 @@ import { Args, Flags } from '@oclif/core';
 import { startTcpTunnel } from '@limrun/api/tunnel';
 import { BaseCommand } from '../../base-command';
 import { inheritedFlags, startDetached } from '../../lib/detached';
+import { InstanceConnectionLostError } from '../../lib/instance-connection-lost';
 import { resolveIosConnection } from '../../lib/instance-client-factory';
 import { parsePortMapping } from '../../lib/port-mapping';
 
@@ -95,7 +96,11 @@ export default class IosForward extends BaseCommand {
             };
             const disconnected = () => {
               cleanup();
-              reject(new Error('Port forward disconnected. Run lim ios forward again to reconnect.'));
+              reject(
+                new InstanceConnectionLostError(
+                  'Port forward disconnected. Run lim ios forward again to reconnect.',
+                ),
+              );
             };
             const unsubscribe = tunnel.onConnectionStateChange((state) => {
               if (state === 'disconnected') disconnected();

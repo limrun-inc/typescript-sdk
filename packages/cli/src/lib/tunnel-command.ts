@@ -39,6 +39,7 @@ import {
   type TunnelProcessState,
   type TunnelProduct,
 } from './tunnel-process';
+import { InstanceConnectionLostError } from './instance-connection-lost';
 import { createTunnelHarRecorder, formatInspectionSummary, type TunnelHarRecorder } from './tunnel-har';
 import { tunnelInspectionConfig, type TunnelInspectionContext } from './tunnel-inspection-flags';
 
@@ -269,7 +270,7 @@ export async function runTunnelForeground(context: TunnelCommandContext): Promis
       },
     });
     if (end === 'disconnected') {
-      throw new Error('Destination tunnel disconnected unexpectedly');
+      throw new InstanceConnectionLostError('Destination tunnel disconnected unexpectedly');
     }
     await inspection.finalize();
   } finally {

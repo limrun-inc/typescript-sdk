@@ -14,6 +14,7 @@ import {
 } from './lib/config';
 import { stopDaemon } from './lib/daemon';
 import { getAndroidInstanceClient, getIosInstanceClient } from './lib/instance-client-factory';
+import { InstanceConnectionLostError } from './lib/instance-connection-lost';
 
 jest.mock('./lib/config', () => ({
   ...jest.requireActual('./lib/config'),
@@ -108,12 +109,12 @@ test('a port forward to an ended instance says why it ended', async () => {
 });
 
 describe.each([
-  'Connection closed',
-  'DevTools connection closed',
-  'Port forward disconnected. Run lim ios forward again to reconnect.',
-  'WebSocket is not connected or connection is not open.',
+  new Error('Connection closed'),
+  new Error('DevTools connection closed'),
+  new Error('WebSocket is not connected or connection is not open.'),
+  new InstanceConnectionLostError('Port forward disconnected.'),
 ])('a command that fails with "%s"', (lost) => {
-  const fail = () => Promise.reject(new Error(lost));
+  const fail = () => Promise.reject(lost);
 
   test('says why its instance ended, and stops the session', async () => {
     const cmd = new TestCommand('ios');
@@ -125,9 +126,33 @@ describe.each([
   test('keeps its error and the session while its instance runs', async () => {
     const cmd = new TestCommand('ios');
     cmd.record.mockResolvedValue({ status: { state: 'ready' } });
-    await expect(cmd.work(fail)).rejects.toThrow(lost);
+    await expect(cmd.work(fail)).rejects.toBe(lost);
     expect(stopDaemon).not.toHaveBeenCalled();
   });
+});
+
+test('a tunnel to an instance that its own command created says why it ended', async () => {
+  const cmd = new TestCommand('ios');
+  jest.spyOn(cmd as any, 'wasCreatedThisRun').mockReturnValue(true);
+  cmd.record.mockResolvedValue(ended);
+  const lost = new InstanceConnectionLostError('Remote-execution tunnel could not be re-established');
+  await expect(cmd.work(() => Promise.reject(lost))).rejects.toThrow('has ended (InactivityTimeout).');
+});
+
+test('an instance that ended with a lost connection is still replaced', async () => {
+  const cmd = new TestCommand('ios');
+  const gone = new NotFoundError(
+    404,
+    { message: `Instance ${idOf('ios')} has ended (Failed: Unexpected server response: 404)` },
+    undefined,
+    new Headers(),
+  );
+  cmd.record.mockResolvedValue(ended);
+  cmd.replace.mockResolvedValue({ id: idOf('ios') });
+  await expect(cmd.work(jest.fn().mockRejectedValueOnce(gone).mockResolvedValueOnce('done'))).resolves.toBe(
+    'done',
+  );
+  expect(cmd.replace).toHaveBeenCalledWith(idOf('ios'));
 });
 
 test('gradle attach-emulator creates nothing when the remembered emulator is gone', async () => {
