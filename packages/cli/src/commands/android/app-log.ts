@@ -1,7 +1,7 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
-import { interruption, stopBeforeQuitting } from '../../lib/interrupted';
+import { interruption, quitStopWaitMs, stopBeforeQuitting, waitAtMost } from '../../lib/interrupted';
 
 export default class AndroidAppLog extends BaseCommand {
   static summary = 'Stream or tail app logs from a running Android instance';
@@ -130,9 +130,8 @@ export default class AndroidAppLog extends BaseCommand {
             });
           });
         } finally {
-          await stop().catch(() => {
-            // The instance may already be gone; nothing to clean up then.
-          });
+          // An instance that is gone never answers.
+          await waitAtMost(stop(), quitStopWaitMs);
           interrupt.release();
         }
       } finally {
