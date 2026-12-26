@@ -141,9 +141,10 @@ export type InstanceClient = {
   setText: (target: AndroidElementTarget | undefined, text: string) => Promise<SetTextResult>;
   /**
    * Press an Android key by key name, optionally with modifiers.
-   * Accepted key strings are case-insensitive and may be plain names like
-   * `'BACK'`, `'ENTER'`, `'A'`, `'TAB'`, full Android constants like
-   * `'KEYCODE_TAB'`, or digit strings like `'4'`.
+   * Accepted key strings are case-insensitive and may be names like `'BACK'`,
+   * `'ENTER'`, `'BACKSPACE'`, `'LEFT'`, any single US keyboard character like
+   * `'a'`, `'4'` or `'@'`, or full Android constants like `'KEYCODE_TAB'`.
+   * A single digit types that digit: for Back, pass `'BACK'`, not `'4'`.
    * Supported modifiers are `'shift'`, `'ctrl'`/`'control'`, `'alt'`/`'option'`,
    * `'meta'`/`'command'`/`'cmd'`, `'sym'`, and `'fn'`/`'function'`.
    */
