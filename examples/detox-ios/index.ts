@@ -69,6 +69,12 @@ const client = await Ios.createInstanceClient({
 let prepared: DetoxRunPrepareResult | undefined;
 let completed = false;
 try {
+  // Limrun shows a ripple at each tap. With Detox's own touch dot on top, the button counts as covered
+  // for a moment and a quick second tap fails, so turn the dot off.
+  await client
+    .simctl(['spawn', 'booted', 'defaults', 'write', '-g', 'detoxDisableTouchIndicators', '-bool', 'YES'])
+    .wait();
+
   console.log('Preparing Detox session...');
   prepared = await prepareDetoxRun({
     client,
