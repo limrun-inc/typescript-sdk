@@ -252,6 +252,145 @@ describe('headless device stream', () => {
     },
   );
 
+  describe('when the network drops', () => {
+    const dropOffline = async () => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+      const client = create();
+      const { peer } = await handshake(client);
+      peer.connected();
+      peer.iceConnectionState = 'disconnected';
+      peer.oniceconnectionstatechange?.();
+      await vi.advanceTimersByTimeAsync(3000);
+      // The grace period already waited, so the first retry follows it at once.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(Socket.sockets).toHaveLength(2);
+      const failAttempt = async () => {
+        Socket.sockets.at(-1)!.drop();
+        await flush();
+      };
+      const goOnline = () => {
+        onLine.mockReturnValue(true);
+        window.dispatchEvent(new Event('online'));
+      };
+      return { client, onLine, failAttempt, goOnline };
+    };
+
+    it('keeps its attempts while offline and reconnects as soon as the browser is online', async () => {
+      const { client, failAttempt, goOnline } = await dropOffline();
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      await failAttempt();
+      expect(client.getState().connection).toBe('reconnecting');
+      const offlineAttempts = Socket.sockets.length;
+      goOnline();
+      expect(Socket.sockets).toHaveLength(offlineAttempts + 1);
+      const { peer } = await handshake();
+      peer.connected();
+      expect(client.getState().controlReady).toBe(true);
+    });
+
+    it('starts the attempts over when the browser is online again', async () => {
+      const { client, onLine, failAttempt, goOnline } = await dropOffline();
+      // Two attempts fail before the browser notices that it is offline.
+      onLine.mockReturnValue(true);
+      await failAttempt();
+      await vi.advanceTimersByTimeAsync(1000);
+      await failAttempt();
+      await vi.advanceTimersByTimeAsync(2000);
+      onLine.mockReturnValue(false);
+      await failAttempt();
+      goOnline();
+      await failAttempt();
+      expect(client.getState().connection).toBe('reconnecting');
+    });
+
+    it('notices a terminated instance when the browser wrongly reports being offline', async () => {
+      const { client, failAttempt } = await dropOffline();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status: 404 })),
+      );
+      await failAttempt();
+      expect(client.getState().connection).toBe('terminated');
+    });
+
+    it('gives up when the server refuses it and the browser wrongly reports being offline', async () => {
+      const { client, failAttempt } = await dropOffline();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status: 401 })),
+      );
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(5000);
+      }
+      expect(client.getState().connection).toBe('failed');
+    });
+
+    it('keeps its attempts when it goes offline after the server answered', async () => {
+      const { client, onLine, failAttempt } = await dropOffline();
+      const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+      vi.stubGlobal('fetch', fetch);
+      onLine.mockReturnValue(true);
+      for (const delay of [1000, 2000]) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(delay);
+      }
+      fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+      onLine.mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+      await failAttempt();
+      expect(client.getState().connection).toBe('reconnecting');
+    });
+
+    it('counts a refusal that arrives while a later attempt fails', async () => {
+      const { client, failAttempt } = await dropOffline();
+      let answer!: (response: Response) => void;
+      const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+      fetch.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      vi.stubGlobal('fetch', fetch);
+      await failAttempt();
+      window.dispatchEvent(new Event('online'));
+      await failAttempt();
+      expect(fetch).toHaveBeenCalledOnce();
+      answer(new Response(null, { status: 401 }));
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await vi.advanceTimersByTimeAsync(5000);
+        await failAttempt();
+      }
+      expect(client.getState().connection).toBe('failed');
+      expect(fetch.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it('still gives up when attempts fail online', async () => {
+      const { client, failAttempt, goOnline } = await dropOffline();
+      await failAttempt();
+      goOnline();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await failAttempt();
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+      expect(client.getState().connection).toBe('failed');
+      const attempts = Socket.sockets.length;
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(Socket.sockets).toHaveLength(attempts);
+    });
+
+    it('does not reconnect after the caller stops the client', async () => {
+      const { client, failAttempt, goOnline } = await dropOffline();
+      await failAttempt();
+      const attempts = Socket.sockets.length;
+      client.stop();
+      goOnline();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(Socket.sockets).toHaveLength(attempts);
+    });
+  });
+
   it('retries a dropped session with the latest token', async () => {
     const client = create({ url: 'wss://host/ios_test', token: 'secret' });
     const { peer } = await handshake(client);
@@ -414,7 +553,7 @@ describe('headless device stream', () => {
     peer.fail();
     // Open each retry socket, then fail its RTC configuration request before the probe returns.
     for (let attempt = 0; attempt < 3; attempt++) {
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
       const socket = Socket.sockets.at(-1)!;
       socket.open();
       await flush();

@@ -47,6 +47,7 @@ import type {
 
 const MAX_CONNECTION_ATTEMPTS = 3;
 const CONNECTION_RETRY_DELAY_MS = 1000;
+const OFFLINE_RETRY_DELAY_MS = 5000;
 const CONNECTION_SUCCESS_TIMEOUT_MS = 15000;
 const ICE_DISCONNECTED_GRACE_MS = 3000;
 const TERMINATION_PROBE_TIMEOUT_MS = 4000;
@@ -132,6 +133,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   let currentTerminated = false;
   // Guards against firing overlapping termination probes.
   let currentTerminationProbeInFlight = false;
+  let probeAnswered = false;
   // Retries belong to one lifecycle; explicit start/stop invalidates its outstanding probes.
   let lifecycleGeneration = 0;
   let currentWs: WebSocket | null = null;
@@ -939,11 +941,6 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   // behavior and never mistake a connectivity problem for a termination.
   const probeTerminated = async (): Promise<boolean> => {
     if (options.transport) return options.transport.isTerminated?.() ?? false;
-    // The browser knows it has no network — this is a connectivity drop,
-    // not a termination. Don't probe (and don't risk a cached 404).
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return false;
-    }
     let probeUrl: string;
     try {
       const parsed = new URL(url!);
@@ -962,8 +959,10 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       // (e.g. a stale 404 returned while offline would look like a
       // termination); the probe must always reach the live router.
       const res = await fetch(probeUrl, { method: 'GET', cache: 'no-store', signal: controller.signal });
+      probeAnswered = true;
       return res.status === 404;
     } catch {
+      probeAnswered = false;
       return false;
     } finally {
       window.clearTimeout(timeoutId);
@@ -1005,7 +1004,17 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       });
   };
 
-  const scheduleRetry = (reason: string, generation: number) => {
+  // Attempts spent on the lost network say nothing about the new one, so the budget starts over.
+  const handleOnline = () => {
+    if (currentRetryTimeout) void startAttempt(0);
+  };
+
+  // An answer from before the network went away does not prove the browser wrong.
+  const handleOffline = () => {
+    probeAnswered = false;
+  };
+
+  const scheduleRetry = (reason: string, generation: number, delayMs?: number) => {
     if (currentTerminated) {
       return;
     }
@@ -1036,7 +1045,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
 
     clearScheduledRetry();
 
-    const nextAttempt = currentConnectionAttempt + 1;
+    // A retry that failed offline does not use up the budget, and `online` retries at once.
+    // The slow timer keeps trying meanwhile, because browsers can wrongly report being offline.
+    // An answer from the server proves the browser wrong, so those failures count.
+    const failedOffline = navigator.onLine === false && !probeAnswered && currentConnectionAttempt >= 0;
+    const nextAttempt = failedOffline ? currentConnectionAttempt : currentConnectionAttempt + 1;
     if (nextAttempt >= MAX_CONNECTION_ATTEMPTS) {
       updateStatus(`Connection failed after ${MAX_CONNECTION_ATTEMPTS} attempts: ${reason}`);
 
@@ -1049,13 +1062,18 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     updateStatus(`Retrying connection (${nextAttempt + 1}/${MAX_CONNECTION_ATTEMPTS})`);
     reportConnectionState('reconnecting');
     teardownConnection();
-    currentRetryTimeout = window.setTimeout(() => {
-      currentRetryTimeout = undefined;
-      if (generation !== currentConnectionGeneration) {
-        return;
-      }
-      void startAttempt(nextAttempt);
-    }, CONNECTION_RETRY_DELAY_MS);
+    // The wait grows per attempt, so an immediate first one does not make the player give up sooner.
+    const onlineDelayMs = delayMs ?? CONNECTION_RETRY_DELAY_MS * Math.max(nextAttempt, 1);
+    currentRetryTimeout = window.setTimeout(
+      () => {
+        currentRetryTimeout = undefined;
+        if (generation !== currentConnectionGeneration) {
+          return;
+        }
+        void startAttempt(nextAttempt);
+      },
+      failedOffline ? OFFLINE_RETRY_DELAY_MS : onlineDelayMs,
+    );
   };
 
   const startAttempt = async (attemptNumber = 0) => {
@@ -1532,7 +1550,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               return;
             }
             if (peerConnection.iceConnectionState === 'disconnected') {
-              scheduleRetry('ICE stayed disconnected past grace period', generation);
+              // The grace period already waited, so reconnect without a further delay.
+              scheduleRetry('ICE stayed disconnected past grace period', generation, 0);
             }
           }, ICE_DISCONNECTED_GRACE_MS);
         }
@@ -1877,6 +1896,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     publishAxSnapshot(null);
     if (currentConnectionState !== 'reconnecting') currentConnectionState = null;
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     if (!document.hidden) startKeepAlive();
     // An explicit start or reconnect
     // clears any prior terminated verdict so we re-evaluate from scratch.
@@ -1890,6 +1911,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     currentTerminationProbeInFlight = false;
     stopKeepAlive();
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
     currentConnectionGeneration += 1;
     currentConnectionAttempt = 0;
     currentControlChannelOpened = false;
