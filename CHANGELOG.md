@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.106.2](https://github.com/limrun-inc/typescript-sdk/compare/v0.106.1...v0.106.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **cli:** attach a new simulator for --ios when the old one has ended ([#1050](https://github.com/limrun-inc/typescript-sdk/issues/1050)) ([7ffff6b](https://github.com/limrun-inc/typescript-sdk/commit/7ffff6b83b2fee138912800a0e7249f185e28291))
+* **cli:** bound the waits on an instance that no longer answers ([d20a5fc](https://github.com/limrun-inc/typescript-sdk/commit/d20a5fc3437dba72fa89e4bc095987fc779f105f))
+* **cli:** create nothing in gradle attach-emulator ([4fbbc82](https://github.com/limrun-inc/typescript-sdk/commit/4fbbc821a1495fb8679a48188bb3b3b3081a5058))
+* **cli:** end a long-running command when its instance is gone ([e9e2b49](https://github.com/limrun-inc/typescript-sdk/commit/e9e2b49997f0e2ffb1c1992f9e911ad0fea790cd))
+* **cli:** find a lost connection behind a command's own words ([81c79b8](https://github.com/limrun-inc/typescript-sdk/commit/81c79b8f5b56d3edb8210fbc32785b4c5ba83b5d))
+* **cli:** keep the cause when lim deletes the instance it created ([3a38720](https://github.com/limrun-inc/typescript-sdk/commit/3a38720d49dbf2919953d14f43abd3960e4faf8d))
+* **cli:** log why a detached tunnel ended ([88ed25f](https://github.com/limrun-inc/typescript-sdk/commit/88ed25fb7be3d44b64d9acab3202ff938595e03d))
+* **cli:** recognize more errors of an ended instance ([c5850f7](https://github.com/limrun-inc/typescript-sdk/commit/c5850f7f68e9ed5fea2b311f0eff287d05f604f5))
+* **cli:** reconnect a background session that gave up ([314ce26](https://github.com/limrun-inc/typescript-sdk/commit/314ce266193170c3931912904f8957ca49fa786b))
+* **cli:** report an ended instance only when its record says so ([c76d86b](https://github.com/limrun-inc/typescript-sdk/commit/c76d86b23a0063013dbc6e5eeeaab9e53a0648dd))
+* **cli:** report why an instance ended while a build was running ([#1042](https://github.com/limrun-inc/typescript-sdk/issues/1042)) ([87213c3](https://github.com/limrun-inc/typescript-sdk/commit/87213c33d7b430eb2cef80fa78b6d3ce7a838c90))
+* **cli:** say that a device or desktop instance has ended, and why ([a0d555d](https://github.com/limrun-inc/typescript-sdk/commit/a0d555de821110b4de7eb57c6618f63cc3d4aba0))
+* **cli:** say that an instance has ended, and why ([8534394](https://github.com/limrun-inc/typescript-sdk/commit/8534394fd241454d4b0ee7edd8a84677ffefdbf8))
+* **cli:** say why a forward or tunnel lost its instance ([daebdaf](https://github.com/limrun-inc/typescript-sdk/commit/daebdafc4fe0a0119c4717b3d7712092ca57253a))
+* **cli:** stop watching the connection when the user stops the command ([142cd2c](https://github.com/limrun-inc/typescript-sdk/commit/142cd2c8d49a40d1579d4b2ce073ab5f1685b0e6))
+* **cli:** tell a lost connection by its type, not by its text ([672b1d9](https://github.com/limrun-inc/typescript-sdk/commit/672b1d99ed4280539ba3ea185a93537bfba17ed5))
+
+
+### Chores
+
+* **cli:** release 0.88.1 with SDK 0.106.1 ([#1044](https://github.com/limrun-inc/typescript-sdk/issues/1044)) ([ea01e1c](https://github.com/limrun-inc/typescript-sdk/commit/ea01e1c2470306daace7177f35f82a185ef82cc3))
+* **cli:** release 0.88.2 with SDK 0.106.1 ([#1051](https://github.com/limrun-inc/typescript-sdk/issues/1051)) ([0157f16](https://github.com/limrun-inc/typescript-sdk/commit/0157f16a2d7f5f9a0a4da697fbae890e8c2abe65))
+* **cli:** release 0.88.3 with SDK 0.106.1 ([22fac83](https://github.com/limrun-inc/typescript-sdk/commit/22fac83e56a7be0ce4203bd8d0c1047873fa9f58))
+* **cli:** release 0.88.4 with SDK 0.106.1 ([1d77909](https://github.com/limrun-inc/typescript-sdk/commit/1d779099c97421ac27df3067a569371db338811d))
+* **deps:** update semver in the CLI lockfile ([#1056](https://github.com/limrun-inc/typescript-sdk/issues/1056)) ([952b193](https://github.com/limrun-inc/typescript-sdk/commit/952b1933f39578bc2386ed38048ef94a98b06603))
+
 ## [0.106.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.106.0...v0.106.1) (2026-12-24)
 
 
