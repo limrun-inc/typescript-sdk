@@ -30,6 +30,8 @@ export default class ChromeCreate extends BaseCommand {
     '<%= config.bin %> chrome create --name team/preview --reuse-if-exists',
     '<%= config.bin %> chrome create --screen 1920x1080 --locale de-DE --timezone Europe/Berlin',
     '<%= config.bin %> chrome create --install-extension ./my-extension.zip',
+    '<%= config.bin %> chrome create --stealth',
+    '<%= config.bin %> chrome create --stealth --proxy-country DE',
     '<%= config.bin %> chrome create --proxy managed',
     '<%= config.bin %> chrome create --proxy my-proxy',
     '<%= config.bin %> chrome create --tunnel staging',
@@ -64,7 +66,17 @@ export default class ChromeCreate extends BaseCommand {
       description:
         'Name of a private tunnel, created in the console (Network) and run with lim tunnel run, that the ' +
         'instance must attach to before it becomes ready.',
-      exclusive: ['proxy', 'residential-proxy'],
+      exclusive: ['proxy', 'residential-proxy', 'stealth'],
+    }),
+    stealth: Flags.boolean({
+      description:
+        'Make websites less likely to block the browser. It uses the residential proxy that Limrun runs, ' +
+        'which Limrun enables per organization, and gives the browser the time zone and language of the ' +
+        'country the proxy exits in: --proxy-country, or the United States without one. It also hides ' +
+        'Playwright and Puppeteer from pages, so their scripts get no console messages or page errors, ' +
+        'and page.setContent and exposeFunction do not work. --timezone and --locale override its choice.',
+      default: false,
+      exclusive: ['tunnel', 'proxy'],
     }),
     proxy: Flags.string({
       description:
@@ -76,14 +88,17 @@ export default class ChromeCreate extends BaseCommand {
         'a proxy of its own. Limrun enables managed per organization. A saved proxy that is itself ' +
         'named managed keeps that name. An instance takes a private tunnel or a proxy, not both. ' +
         '--reuse-if-exists returns only an instance on the same proxy with the same domains.',
-      exclusive: ['tunnel', 'residential-proxy'],
+      exclusive: ['tunnel', 'residential-proxy', 'stealth'],
     }),
     'residential-proxy': Flags.boolean({
       description: managedProxyFlagHelp.residential,
       default: false,
       exclusive: ['tunnel', 'proxy'],
     }),
-    'proxy-country': Flags.string({ description: managedProxyFlagHelp.country, exclusive: ['tunnel'] }),
+    'proxy-country': Flags.string({
+      description: `${managedProxyFlagHelp.country} With --stealth it is the United States by default.`,
+      exclusive: ['tunnel'],
+    }),
     'tunnel-header': Flags.string({
       description:
         "HTTP header, as 'Name: value', that the instance adds to every inspected request it sends " +
@@ -223,7 +238,13 @@ export default class ChromeCreate extends BaseCommand {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
       };
-      const proxy = await requestedProxy(flags, () => savedProxyNames(this.client));
+      const proxy = await requestedProxy(
+        flags.stealth ?
+          // Named here too, so a browser that exits elsewhere is caught below.
+          { ...flags, 'residential-proxy': true, 'proxy-country': flags['proxy-country'] ?? 'US' }
+        : flags,
+        () => savedProxyNames(this.client),
+      );
       if (proxy.note) this.info(proxy.note);
       const params: ChromeInstanceCreateParams = {
         wait: true,
@@ -243,7 +264,9 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.timezone && { timezone: flags.timezone }),
           ...(initialAssets.length > 0 && { initialAssets }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
-          ...(proxy.proxy && { proxy: proxy.proxy }),
+          ...(flags.stealth ? { stealth: true, proxyCountry: proxy.country }
+          : proxy.proxy ? { proxy: proxy.proxy }
+          : {}),
           ...(tunnelHeaders && { tunnelHeaders }),
           ...(tunnelHeadersFromSecret && { tunnelHeadersFromSecret }),
           ...(snapshot && {

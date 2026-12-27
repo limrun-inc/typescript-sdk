@@ -10,6 +10,7 @@ import {
   type SnapshotSaveFollowOptions,
   type SnapshotSaveFollowResult,
 } from '../snapshot-save';
+import { withStealth } from '../internal/chrome-stealth';
 import { withResidentialProxy } from '../internal/residential-proxy';
 
 /**
@@ -21,7 +22,7 @@ export class ChromeInstances extends APIResource {
    * Create a Chrome instance
    */
   create(params: ChromeInstanceCreateParams, options?: RequestOptions): APIPromise<ChromeInstance> {
-    const { reuseIfExists, wait, ...body } = withResidentialProxy(params);
+    const { reuseIfExists, wait, ...body } = withResidentialProxy(withStealth(params));
     return this._client.post('/v1/chrome_instances', {
       query: { reuseIfExists, wait },
       body,
@@ -296,6 +297,16 @@ export namespace ChromeInstanceCreateParams {
     inactivityTimeout?: string;
 
     /**
+     * Keeps pages from noticing the scripts that drive the browser through the
+     * DevTools protocol, such as Playwright's and Puppeteer's. Those scripts then get
+     * no console messages or uncaught errors from their pages, and Playwright's
+     * `page.setContent` does not work. `exposeFunction`, and what Playwright builds on
+     * it, such as `routeWebSocket`, fails with an error. A page can still notice a
+     * console log capture while one runs. `stealth` turns this on.
+     */
+    hideAutomation?: boolean;
+
+    /**
      * Extensions the browser loads before the instance turns ready, at most 10. Each
      * is a zip of an unpacked Manifest V3 extension, the folder that holds
      * manifest.json. Upload it as an asset, or give a URL to download it from.
@@ -342,6 +353,15 @@ export namespace ChromeInstanceCreateParams {
     snapshot?: Spec.Snapshot;
 
     /**
+     * Makes websites less likely to block the browser. It sets `residentialProxy`,
+     * `hideAutomation`, and the `timezone` and `locale` of the country the proxy exits
+     * in: `proxyCountry`, or the United States without one. A `timezone`, `locale` or
+     * `hideAutomation` of your own is kept. It cannot be combined with `proxy` or
+     * `tunnel`. `hideAutomation` says what a script gives up for it.
+     */
+    stealth?: boolean;
+
+    /**
      * The IANA time zone the browser and its pages run in, such as Europe/Berlin.
      * Omit to keep UTC.
      */
@@ -383,8 +403,8 @@ export namespace ChromeInstanceCreateParams {
 
     /**
      * The country the residential proxy exits in, as an uppercase ISO 3166-1
-     * alpha-2 code such as `DE`. Only with `residentialProxy`. Leave it out for the
-     * country closest to the hardware the instance is placed on. A country that is
+     * alpha-2 code such as `DE`. Only with `residentialProxy` or `stealth`. With
+     * `residentialProxy` alone, leave it out for the country closest to the hardware the instance is placed on. A country that is
      * not offered where the instance runs is refused, never replaced by another;
      * the instance reports the effective one as `spec.proxyCountry`.
      */

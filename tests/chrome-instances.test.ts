@@ -480,6 +480,44 @@ test('a Chrome instance asks for the residential proxy as a proxy value an older
   expect(created.spec.residentialProxy).toBe(true);
 });
 
+test('stealth stands for a residential address, hidden automation and a matching time zone and locale', async () => {
+  const bodies: unknown[] = [];
+  const client = new Limrun({
+    apiKey: 'key',
+    baseURL: 'https://api.example.test',
+    fetch: async (_input, init) => {
+      bodies.push(JSON.parse(init?.body as string));
+      return Response.json(instance);
+    },
+  });
+  await client.chromeInstances.create({ spec: { stealth: true } });
+  await client.chromeInstances.create({ spec: { stealth: true, proxyCountry: 'DE' } });
+  await client.chromeInstances.create({
+    spec: { stealth: true, proxyCountry: 'US', timezone: 'America/Denver', hideAutomation: false },
+  });
+  await client.chromeInstances.create({
+    spec: { stealth: true, proxyCountry: 'FR', timezone: 'Europe/Paris', locale: 'fr-FR' },
+  });
+  await client.chromeInstances.create({ spec: { stealth: false } });
+  const home = (country: string, timezone: string, locale: string, hideAutomation = true) => ({
+    spec: { proxy: `limrun/residential/${country}`, hideAutomation, timezone, locale },
+  });
+  expect(bodies).toEqual([
+    home('US', 'America/New_York', 'en-US'),
+    home('DE', 'Europe/Berlin', 'de-DE'),
+    home('US', 'America/Denver', 'en-US', false),
+    home('FR', 'Europe/Paris', 'fr-FR'),
+    { spec: {} },
+  ]);
+
+  const create = async (spec: object) => client.chromeInstances.create({ spec: { stealth: true, ...spec } });
+  await expect(create({ proxy: 'office' })).rejects.toThrow('cannot be combined with spec.proxy');
+  await expect(create({ tunnel: 'office' })).rejects.toThrow('cannot be combined with spec.proxy');
+  await expect(create({ proxyCountry: 'FR' })).rejects.toThrow('no time zone and locale for FR');
+  await expect(create({ proxyCountry: 'de' })).rejects.toThrow('spec.stealth');
+  expect(bodies).toHaveLength(5);
+});
+
 // The browser's tunnel inspects HTTP by default, without bodies, as the other products' tunnels do.
 test('a Chrome tunnel dials the instance with its token and inspects by default', async () => {
   const { WebSocketServer } = await import('ws');
