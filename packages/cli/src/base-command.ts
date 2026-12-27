@@ -97,6 +97,8 @@ const ENDED_INSTANCE_ERRORS = [
   // the answer for an instance that is not there. A missing file on a running one has another text.
   /\bfailed: 404 404 page not found\b/,
   /\bUnexpected server response: 404\b/,
+  // An instance that ends kills what runs there. So does its kernel when memory runs out.
+  /\bexit code -1\b/,
   // The instance ended during the command.
   /\bconnection closed\b/i,
   /\btunnel WebSocket closed\b/,
