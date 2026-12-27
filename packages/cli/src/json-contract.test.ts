@@ -475,7 +475,7 @@ test('JSON log records escape embedded newlines', () => {
   ).toEqual([{ line: 'one\ntwo' }, { line: 'three' }]);
 });
 
-test.each([0, 7])('remote commands preserve stdout, stderr and exit code %s', async (exitCode) => {
+test.each([0, 7, -1])('remote commands preserve stdout, stderr and exit code %s', async (exitCode) => {
   const out = new EventEmitter();
   const err = new EventEmitter();
   const proc = Object.assign(
@@ -493,7 +493,7 @@ test.each([0, 7])('remote commands preserve stdout, stderr and exit code %s', as
   });
   const result = jest.fn();
   const run = streamBuildCommand(proc as never, 'gradle', reportError, 'Command failed', result);
-  if (exitCode) await expect(run).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: 7 } });
+  if (exitCode) await expect(run).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: exitCode } });
   else await run;
   expect(result).toHaveBeenCalledWith({
     execId: 'exec_test',
