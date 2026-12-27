@@ -1,5 +1,6 @@
 import http from 'http';
 import type { AddressInfo } from 'net';
+import { Errors } from '@oclif/core';
 import Limrun, { NotFoundError, SessionStreamLostError } from '@limrun/api';
 import { startTcpTunnel } from '@limrun/api/tunnel';
 import { BaseCommand } from './base-command';
@@ -109,7 +110,8 @@ test('a port forward to an ended instance says why it ended', async () => {
 });
 
 describe.each([
-  new Error('gradle build failed with exit code -1'),
+  new Errors.CLIError('gradle build failed with exit code -1', { exit: -1 }),
+  new Errors.ExitError(-1),
   new Error('Connection closed'),
   new Error('Could not start an app log capture: Connection closed'),
   new Error('DevTools connection closed'),
@@ -124,7 +126,10 @@ describe.each([
   test('says why its instance ended, and stops the session', async () => {
     const cmd = new TestCommand('ios');
     cmd.record.mockResolvedValue(ended);
-    await expect(cmd.work(fail)).rejects.toThrow('has ended (InactivityTimeout).');
+    await expect(cmd.work(fail)).rejects.toMatchObject({
+      message: expect.stringContaining('has ended (InactivityTimeout).'),
+      oclif: { exit: lost instanceof Errors.CLIError ? -1 : 2 },
+    });
     expect(stopDaemon).toHaveBeenCalledWith(idOf('ios'));
   });
 

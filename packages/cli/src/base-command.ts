@@ -1,7 +1,7 @@
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
-import { Command, Flags, type Interfaces } from '@oclif/core';
+import { Command, Errors, Flags, type Interfaces } from '@oclif/core';
 import Limrun, {
   APIError,
   DeviceDetachUnavailableError,
@@ -90,18 +90,19 @@ const VERSION = require('../package.json').version;
 // in error text (e.g. GRADLE_USER_HOME, gradle_wrapper) as if they were ids.
 const INSTANCE_ID_PATTERN =
   /\b(?:ios|android|xcode|sandbox|gradle|macos|windows|chrome)_[a-z0-9]+_[a-z0-9]{20,}\b/;
-/** SDK errors that an ended instance causes and that are not a NotFoundError. */
+/** Errors that an ended instance causes and that are not a NotFoundError. */
 const ENDED_INSTANCE_ERRORS = [
   /^(?:exec failed:|env request failed:|Download failed:|Emulator attachment returned HTTP) 404\b/,
   // These match anywhere, because some calls and commands put their own words in front. The first is
   // the answer for an instance that is not there. A missing file on a running one has another text.
   /\bfailed: 404 404 page not found\b/,
   /\bUnexpected server response: 404\b/,
-  // An instance that ends kills what runs there. So does its kernel when memory runs out.
-  /\bexit code -1\b/,
   // The instance ended during the command.
   /\bconnection closed\b/i,
   /\btunnel WebSocket closed\b/,
+  // A killed process reports -1. Memory running out also kills one, on an instance that still runs.
+  // `EEXIT` is how a command ends that prints no error text of its own, as with --json.
+  /\b(?:exit code|EEXIT:) -1\b/,
   // The background session answers this while it tries to reconnect.
   /\bWebSocket is not connected or connection is not open\b/,
 ];
@@ -593,6 +594,8 @@ export abstract class BaseCommand extends Command {
           }
           this.error(
             `Instance ${instanceId} ${outcome}. Local session and cached state were cleaned up. Create a new instance or target a different one.`,
+            // A command that passes on its remote process's exit code still does.
+            { exit: err instanceof Errors.CLIError ? err.oclif.exit : undefined },
           );
         }
       }
