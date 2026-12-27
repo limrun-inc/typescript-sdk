@@ -125,6 +125,29 @@ describe('chrome create', () => {
     expect(saved.calls[0]?.body).toEqual({ spec: { role: { permissions: [] }, proxy: 'office' } });
   });
 
+  test('--stealth sends its settings for the country asked for, and rejects a browser that exits elsewhere', async () => {
+    const exits = (proxyCountry: string) => () =>
+      Response.json({ ...instance, spec: { ...instance.spec, residentialProxy: true, proxyCountry } });
+    const { command, calls } = setup(
+      ChromeCreate,
+      ['--stealth', '--proxy-country', 'de', '--locale', 'en-GB', '--no-open'],
+      exits('DE'),
+    );
+    await command.run();
+    expect(calls[0]?.body).toEqual({
+      spec: {
+        role: { permissions: [] },
+        proxy: 'limrun/residential/DE',
+        hideAutomation: true,
+        timezone: 'Europe/Berlin',
+        locale: 'en-GB',
+      },
+    });
+
+    const elsewhere = setup(ChromeCreate, ['--stealth', '--proxy-country', 'DE', '--no-open'], exits('NL'));
+    await expect(elsewhere.command.run()).rejects.toThrow('exits in NL, not DE');
+  });
+
   test('a returned browser that is not on the proxy asked for is an error, not a success', async () => {
     const { command } = setup(ChromeCreate, ['--proxy', 'office', '--no-open']);
     await expect(command.run()).rejects.toThrow(`Instance ${ID} uses no proxy, not office.`);
