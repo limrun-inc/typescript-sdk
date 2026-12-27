@@ -109,6 +109,7 @@ test('a port forward to an ended instance says why it ended', async () => {
 });
 
 describe.each([
+  new Error('gradle build failed with exit code -1'),
   new Error('Connection closed'),
   new Error('Could not start an app log capture: Connection closed'),
   new Error('DevTools connection closed'),
