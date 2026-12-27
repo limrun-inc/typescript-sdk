@@ -45,7 +45,7 @@ export async function streamBuildCommand(
   const result = await proc;
   // A process here exits with the low 8 bits of its code, and a Windows exit code has 32, so a
   // failure whose low byte is zero exits with 1 instead of reading as success. The -1 of a killed
-  // process stays, since withAuth goes by it. It exits with the same 255.
+  // process stays, since withAuth goes by it. bin/run.js makes it 255.
   const exit = result.exitCode === -1 ? -1 : result.exitCode & 0xff || 1;
   const hints = failureHints?.getHints(result) ?? [];
   if (outputJson) {
