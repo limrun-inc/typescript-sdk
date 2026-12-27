@@ -146,6 +146,9 @@ describe('chrome create', () => {
 
     const elsewhere = setup(ChromeCreate, ['--stealth', '--proxy-country', 'DE', '--no-open'], exits('NL'));
     await expect(elsewhere.command.run()).rejects.toThrow('exits in NL, not DE');
+    const byDefault = setup(ChromeCreate, ['--stealth', '--no-open'], exits('NL'));
+    await expect(byDefault.command.run()).rejects.toThrow('exits in NL, not US');
+    expect(byDefault.calls[0]?.body).toMatchObject({ spec: { proxy: 'limrun/residential/US' } });
   });
 
   test('a returned browser that is not on the proxy asked for is an error, not a success', async () => {

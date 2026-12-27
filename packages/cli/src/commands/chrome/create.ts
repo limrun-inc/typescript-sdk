@@ -239,7 +239,10 @@ export default class ChromeCreate extends BaseCommand {
         ...(labels && { labels }),
       };
       const proxy = await requestedProxy(
-        { ...flags, 'residential-proxy': flags['residential-proxy'] || flags.stealth },
+        flags.stealth ?
+          // Named here too, so a browser that exits elsewhere is caught below.
+          { ...flags, 'residential-proxy': true, 'proxy-country': flags['proxy-country'] ?? 'US' }
+        : flags,
         () => savedProxyNames(this.client),
       );
       if (proxy.note) this.info(proxy.note);
@@ -261,7 +264,7 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.timezone && { timezone: flags.timezone }),
           ...(initialAssets.length > 0 && { initialAssets }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
-          ...(flags.stealth ? { stealth: true, ...(proxy.country && { proxyCountry: proxy.country }) }
+          ...(flags.stealth ? { stealth: true, proxyCountry: proxy.country }
           : proxy.proxy ? { proxy: proxy.proxy }
           : {}),
           ...(tunnelHeaders && { tunnelHeaders }),
