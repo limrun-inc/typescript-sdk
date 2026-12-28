@@ -706,6 +706,10 @@ describe('headless device stream', () => {
       ['nwse-resize'],
       ['url(data:image/png;base64,iVBORw0KGgo=) 5 0, default'],
     ]);
+    // A page may have hidden the pointer when the stream drops.
+    onCursorChange.mockClear();
+    client.dispose();
+    expect(onCursorChange.mock.calls).toEqual([[null]]);
   });
 
   it('leaves token permission inference to the host when using core directly', async () => {

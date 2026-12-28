@@ -81,7 +81,8 @@ either way. A page that embeds the stream in an iframe gives the frame `allow="c
 `createDeviceStream` passes the text to `onClipboardChange` and leaves the clipboard to its host.
 
 Over the stream of a Chrome instance, the viewer's pointer takes the shape that the page gives it, such as a
-hand over a link. `createDeviceStream` passes the shape to `onCursorChange` as a value for CSS `cursor`.
+hand over a link. `createDeviceStream` passes the shape to `onCursorChange` as a value for CSS `cursor`,
+and null once the stream ends.
 
 ## Reconnecting
 

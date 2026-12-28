@@ -665,7 +665,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
     // The shape of the guest's pointer, as a CSS cursor.
-    const [guestCursor, setGuestCursor] = useState<string>();
+    const [guestCursor, setGuestCursor] = useState<string | null>(null);
     const [retryExhausted, setRetryExhausted] = useState(false);
     // Set once we've concluded the instance is permanently gone (its
     // endpoint 404s after a drop), as opposed to a recoverable blip. When
@@ -2158,7 +2158,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
-      setGuestCursor(undefined);
     }, [url, streamDeviceModel]);
 
     useEffect(() => {
@@ -2213,9 +2212,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           pastedIntoRef.current = null;
           guestClipboard.receive(text);
         },
-        onCursorChange: (cursor) => {
-          if (active) setGuestCursor(cursor);
-        },
+        onCursorChange: setGuestCursor,
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -2743,8 +2740,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .join(' ')}
           style={{
             ...videoStyle,
-            // A page may hide its pointer. The viewer needs theirs back while there is no stream.
-            cursor: videoLoaded ? guestCursor : undefined,
+            cursor: guestCursor ?? undefined,
             ...(isDuo || macbook3dShown ?
               { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
             : {}),

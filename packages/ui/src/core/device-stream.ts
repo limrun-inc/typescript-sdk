@@ -212,6 +212,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
 
   let currentAxFetcher: AxFetcher | null = null;
   let currentAxSnapshot: AxSnapshot | null = null;
+  let currentCursor: string | null = null;
   let axSnapshotRevision = 0;
   const publishAxSnapshot = (snapshot: AxSnapshot | null) => {
     if (snapshot === null && currentAxSnapshot === null) return;
@@ -835,6 +836,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     });
   };
 
+  const reportCursor = (cursor: string | null) => {
+    currentCursor = cursor;
+    safeInvoke('onCursorChange', options.onCursorChange, cursor);
+  };
+
   const teardownConnection = () => {
     for (const cancel of pendingWaits) cancel();
     pendingWaits.clear();
@@ -868,6 +874,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       currentAxFetcher = null;
     }
     if (currentAxSnapshot !== null) publishAxSnapshot(null);
+    // A page may hide its pointer, and the viewer needs theirs back while there is no stream.
+    if (currentCursor !== null) reportCursor(null);
     // Drop any active outbound camera before the PC dies so the
     // browser doesn't leave the camera indicator lit between
     // reconnects.
@@ -1612,7 +1620,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
             break;
           case 'cursorChanged': {
             const cursor = guestCursor(message);
-            if (cursor) safeInvoke('onCursorChange', options.onCursorChange, cursor);
+            if (cursor) reportCursor(cursor);
             break;
           }
           case 'performActionsResult':

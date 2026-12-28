@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RemoteControl } from './remote-control';
 import { CONTROL_MSG_TYPE, MAC_INPUT_ACTION } from '../core/constants';
-import type { DeviceStreamOptions, DeviceStreamState } from '../core/stream-options';
+import type { DeviceStreamOptions } from '../core/stream-options';
 
 const { createDeviceStream, sendControl } = vi.hoisted(() => {
   const sendControl = vi.fn();
@@ -305,16 +305,13 @@ it.each([
   }
 });
 
-it("gives the viewer's pointer the guest's shape for as long as there is a stream", async () => {
+it("gives the viewer's pointer the guest's shape until the stream takes it back", async () => {
   const { video, unmount } = await renderChrome();
   try {
-    const { onCursorChange, onStateChange } = createDeviceStream.mock.lastCall![0];
-    const stream = (connection: string, videoReady: boolean) =>
-      act(async () => onStateChange!({ connection, videoReady } as DeviceStreamState));
-    await stream('connected', true);
+    const { onCursorChange } = createDeviceStream.mock.lastCall![0];
     await act(async () => onCursorChange!('none'));
     expect(video.style.cursor).toBe('none');
-    await stream('reconnecting', false);
+    await act(async () => onCursorChange!(null));
     expect(video.style.cursor).toBe('');
   } finally {
     await unmount();
