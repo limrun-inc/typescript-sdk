@@ -455,6 +455,9 @@ const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')
 // Left and right Control, which a Chrome instance pastes with as it does with Command.
 const MAC_CONTROL_KEYS = [macKeyCodeFor('ControlLeft')!, macKeyCodeFor('ControlRight')!];
 
+// An iPad names its platform as a Mac does, but has a touch screen.
+const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
+
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
@@ -1903,6 +1906,19 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
           debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
+          return;
+        }
+        // A Mac's browser reports one event per Caps Lock tap: a press when the lock turns on and,
+        // outside Firefox, a release when it turns off. The guest switches its lock on a press, so
+        // both send one. The press that turns it on stays down, because a macOS guest ignores a
+        // short one.
+        if (event.code === 'CapsLock' && isMac()) {
+          const press = () => sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, keyCode));
+          const release = () => sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
+          if (heldMacKeysRef.current.delete(keyCode)) release();
+          press();
+          if (event.getModifierState('CapsLock')) heldMacKeysRef.current.add(keyCode);
+          else release();
           return;
         }
         // The paste shortcut pastes what the viewer copied on their own computer: the browser's

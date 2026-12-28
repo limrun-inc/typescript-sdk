@@ -26,6 +26,7 @@ vi.mock('../core/device-stream', () => ({ createDeviceStream }));
 afterEach(() => {
   sendControl.mockClear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function macKeys() {
@@ -926,5 +927,38 @@ it("keeps the page's pointer over a macOS guest's screen", async () => {
     await act(async () => root.unmount());
     host.remove();
     vi.restoreAllMocks();
+  }
+});
+
+// What each browser reports for Caps Lock tapped on, then off.
+it.each([
+  ['Safari and Chrome on a Mac', 'MacIntel', ['keydown'], ['keyup']],
+  ['Firefox on a Mac', 'MacIntel', ['keydown'], ['keydown']],
+  ['a browser on Windows', 'Win32', ['keydown', 'keyup'], ['keydown', 'keyup']],
+])('presses Caps Lock in a desktop guest once per tap in %s', async (_, platform, on, off) => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+  const { host, root, video } = await renderMacOS();
+  const tap = async (types: string[], modifierCapsLock: boolean) => {
+    sendControl.mockClear();
+    for (const type of types) {
+      await act(async () => {
+        video.dispatchEvent(
+          new KeyboardEvent(type, { code: 'CapsLock', key: 'CapsLock', modifierCapsLock, bubbles: true }),
+        );
+      });
+    }
+    return macKeys();
+  };
+  const down = [MAC_INPUT_ACTION.DOWN, 0x39];
+  const up = [MAC_INPUT_ACTION.UP, 0x39];
+  try {
+    await act(async () => video.focus());
+    // On a Mac the press that turns the lock on is held until the next tap.
+    const mac = platform === 'MacIntel';
+    expect(await tap(on, true)).toEqual(mac ? [down] : [down, up]);
+    expect(await tap(off, false)).toEqual(mac ? [up, down, up] : [down, up]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });
