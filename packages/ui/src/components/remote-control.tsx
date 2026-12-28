@@ -1895,8 +1895,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A desktop guest gets keys down and up, modifiers included, so its own shortcuts work. It
-      // repeats a held key itself, so the browser's repeats matter only for what goes out whole.
+      // A desktop guest gets keys down and up, modifiers included, so its own shortcuts work.
       if (desktop) {
         const held = heldMacKeysRef.current;
         const press = (keyCode: number) =>
@@ -1932,7 +1931,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         if (event.type === 'keyup') {
           releaseHeld((code) => code === event.code);
           // A Mac's browser reports no release for a key let go while Command is down.
-          if (event.key === 'Meta') releaseHeld((code) => !isModifierCode(code));
+          if (event.key === 'Meta' && isApple()) releaseHeld((code) => !isModifierCode(code));
           return;
         }
 
@@ -2012,9 +2011,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           paste().catch((err) => console.warn('Nothing pasted from the clipboard:', err));
           return;
         }
+        // The guest repeats a key it holds.
+        if (event.repeat && held.has(event.code)) return;
         // With no release to wait for, a key pressed under Command goes as a whole press, and so does
         // each of its repeats.
-        if (event.metaKey && !isModifierCode(code)) {
+        if (event.metaKey && isApple() && !isModifierCode(code)) {
           tap(keyCode);
           return;
         }

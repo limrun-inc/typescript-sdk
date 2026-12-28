@@ -267,6 +267,18 @@ it.each([
   ).toEqual(['+KeyZ', '+MetaLeft', '+KeyA', '-KeyA', '-MetaLeft', '-KeyZ']);
 });
 
+it('keeps a key down through a Windows key press, whose browser reports every release', async () => {
+  expect(
+    await play(CHROME_URL, 'Win32', [
+      ['down', 'KeyZ', 'z'],
+      ['down', 'MetaLeft', 'Meta', META],
+      ['down', 'KeyZ', 'z', { ...META, repeat: true }],
+      ['up', 'MetaLeft', 'Meta'],
+      ['up', 'KeyZ', 'z'],
+    ]),
+  ).toEqual(['+KeyZ', '+MetaLeft', '-MetaLeft', '-KeyZ']);
+});
+
 it('moves by word for Option with an arrow on a Mac and an iPad, and leaves Alt to other computers', async () => {
   const events: Key[] = [
     ['down', 'AltLeft', 'Alt', ALT],
