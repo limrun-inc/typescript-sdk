@@ -152,6 +152,7 @@ it.each([
 it.each([
   ['Control-C', { code: 'KeyC', key: 'c', ctrlKey: true }, 0x08],
   ['Command-X', { code: 'KeyX', key: 'x', metaKey: true }, 0x07],
+  ['Dvorak Command-C', { code: 'KeyI', key: 'c', metaKey: true }, 0x08],
 ])(
   'starts the clipboard write inside a %s press and fills it with what the guest copied',
   async (_name, init, keyCode) => {
@@ -164,8 +165,11 @@ it.each([
       });
       expect(startedInsidePress).toBe(1);
       // The key still goes to the guest, which is what makes it copy.
-      const key = new DataView(sendControl.mock.lastCall![0] as ArrayBuffer);
-      expect([key.getUint8(1), key.getUint16(2, true)]).toEqual([MAC_INPUT_ACTION.DOWN, keyCode]);
+      const keys = sendControl.mock.calls.map(([data]) => new DataView(data as ArrayBuffer));
+      expect(keys.map((key) => [key.getUint8(1), key.getUint16(2, true)])).toContainEqual([
+        MAC_INPUT_ACTION.DOWN,
+        keyCode,
+      ]);
 
       guestCopies('copied in the guest');
       expect(await blobText(await started[0]!)).toBe('copied in the guest');

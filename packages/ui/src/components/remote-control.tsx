@@ -42,7 +42,7 @@ const MacbookFrame = lazy(() => import('./macbook-frame'));
 
 import { ANDROID_KEYS, AMOTION_EVENT, MAC_INPUT_ACTION, codeMap } from '../core/constants';
 import { macKeyCodeFor } from '../core/mac-keys';
-import { typedTextFor } from '../core/typed-text';
+import { typedTextFor, usKeyCodeFor } from '../core/typed-text';
 import { MacPointer, type MacTouchScreen, type MacTouchType } from '../core/mac-pointer';
 import { DeviceModeToggle, useDeviceView } from './device-view';
 import type { PlaybackStats } from '../core/playback-stats';
@@ -455,6 +455,13 @@ const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')
 // Left and right Control, which a Chrome instance pastes with as it does with Command.
 const MAC_CONTROL_KEYS = [macKeyCodeFor('ControlLeft')!, macKeyCodeFor('ControlRight')!];
 
+const MAC_CAPS_LOCK_KEY = macKeyCodeFor('CapsLock')!;
+
+// The keys that Option moves or deletes a whole word with on a Mac.
+const WORD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete']);
+
+const isModifierCode = (code: string) => /^(Meta|Control|Alt|Shift)(Left|Right)$|^(CapsLock|Fn)$/.test(code);
+
 // An iPad names its platform as a Mac does, but has a touch screen.
 const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
 
@@ -817,11 +824,10 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // Keys a desktop guest holds down. A key whose up the browser never delivers
     // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
     // guest keeps it held and later clicks and keys run as a shortcut.
-    const heldMacKeysRef = useRef(new Set<number>());
+    // Each is kept by its physical key, whose up then releases what its press sent.
+    const heldMacKeysRef = useRef(new Map<string, number>());
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
-    // Whether a desktop guest's V is part of its paste shortcut, whose keys go out as a paste.
-    const pasteKeyRef = useRef(false);
     const [guestClipboard] = useState(() => new GuestClipboard());
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
@@ -837,7 +843,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const macPointer = macPointerRef.current;
     useEffect(() => () => macPointer.release(), [macPointer]);
     const releaseHeldMacKeys = useCallback(() => {
-      for (const keyCode of heldMacKeysRef.current) {
+      for (const keyCode of heldMacKeysRef.current.values()) {
         clientRef.current?.sendControl(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
       }
       heldMacKeysRef.current.clear();
@@ -1891,7 +1897,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         platform === 'chrome' &&
         event.type === 'keydown' &&
         !event.repeat &&
-        (event.code === 'KeyC' || event.code === 'KeyX') &&
+        ['KeyC', 'KeyX'].includes(usKeyCodeFor(event.nativeEvent)) &&
         (event.metaKey || event.ctrlKey) &&
         !event.altKey
       ) {
@@ -1902,23 +1908,63 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       // shortcuts work. The guest repeats a held key itself, so the browser's repeats
       // are dropped.
       if (desktop) {
-        if (event.type === 'keydown' && event.repeat) return;
-        const keyCode = macKeyCodeFor(event.code);
-        if (keyCode === undefined) {
-          debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
-          return;
-        }
+        const held = heldMacKeysRef.current;
+        const press = (keyCode: number) =>
+          sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, keyCode));
+        const release = (keyCode: number) =>
+          sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
+        // Lets go of the held keys whose physical key matches.
+        const releaseHeld = (matches: (code: string) => boolean) => {
+          for (const [code, keyCode] of held) {
+            if (!matches(code)) continue;
+            held.delete(code);
+            release(keyCode);
+          }
+        };
+
         // A Mac's browser reports one event per Caps Lock tap: a press when the lock turns on and,
         // outside Firefox, a release when it turns off. The guest switches its lock on a press, so
         // both send one. The press that turns it on stays down, because a macOS guest ignores a
         // short one.
         if (event.code === 'CapsLock' && isMac()) {
-          const press = () => sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, keyCode));
-          const release = () => sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
-          if (heldMacKeysRef.current.delete(keyCode)) release();
-          press();
-          if (event.getModifierState('CapsLock')) heldMacKeysRef.current.add(keyCode);
-          else release();
+          releaseHeld((code) => code === 'CapsLock');
+          press(MAC_CAPS_LOCK_KEY);
+          if (event.getModifierState('CapsLock')) held.set('CapsLock', MAC_CAPS_LOCK_KEY);
+          else release(MAC_CAPS_LOCK_KEY);
+          return;
+        }
+
+        if (event.type === 'keyup') {
+          releaseHeld((code) => code === event.code);
+          // A Mac's browser reports no release for a key let go while Command is down.
+          if (event.key === 'Meta') releaseHeld((code) => !isModifierCode(code));
+          return;
+        }
+
+        let code = event.code;
+        // A Chrome instance's keyboard is always a US one.
+        if (platform === 'chrome') {
+          // A dead key types nothing yet: the next press reports the accented character.
+          if (event.key === 'Dead') return;
+          const text = typedTextFor(event.nativeEvent);
+          if (text !== null) {
+            sendBinaryControlMessage(createInjectTextMessage(text));
+            return;
+          }
+          code = usKeyCodeFor(event.nativeEvent);
+          // Option moves and deletes by word on a Mac, as Control does on Linux, where Alt with an
+          // arrow leaves the page.
+          if (isMac() && event.altKey && !event.metaKey && !event.ctrlKey && WORD_KEYS.has(code)) {
+            releaseHeld((code) => code === 'AltLeft' || code === 'AltRight');
+            const keys = [MAC_CONTROL_KEYS[0], macKeyCodeFor(code)!];
+            keys.forEach(press);
+            keys.reverse().forEach(release);
+            return;
+          }
+        }
+        const keyCode = macKeyCodeFor(code);
+        if (keyCode === undefined) {
+          debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
         }
         // The paste shortcut pastes what the viewer copied on their own computer: the browser's
@@ -1926,55 +1972,67 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         // Command-V on a macOS guest, and Control-V or Command-V, which it takes as Control, on a
         // Chrome instance. limacvm leaves the clipboard alone for text it has already set, so a
         // copy made inside a macOS guest since still pastes there.
-        if (event.code === 'KeyV' && event.type === 'keyup' && pasteKeyRef.current) {
-          pasteKeyRef.current = false;
+        const pastes =
+          code === 'KeyV' &&
+          !event.altKey &&
+          (platform === 'macos' ?
+            event.metaKey && !event.ctrlKey
+          : platform === 'chrome' && (event.metaKey || event.ctrlKey));
+        if (pastes) {
+          if (event.repeat) return;
+          // The browser may take a while to hand over its clipboard, as when it asks first.
+          // The paste goes only to the stream it was typed into, and Command, which may be up
+          // by then, is pressed again when it is. A Chrome instance's held Control serves too.
+          const client = clientRef.current;
+          const send = (data: ArrayBuffer) => {
+            if (client && clientRef.current === client) client.sendControl(data);
+          };
+          const pressV = () => {
+            const shortcutKeys =
+              platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
+            const modifierHeld = [...held.values()].some((code) => shortcutKeys.includes(code));
+            const keys = modifierHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
+            for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
+            for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
+          };
+          Promise.resolve()
+            .then(() => navigator.clipboard.readText())
+            .then(
+              (text) => {
+                // The guest still holds what was pasted before, so a clipboard that cannot reach it
+                // pastes nothing. A Chrome instance's own copies reach the viewer's clipboard, so an
+                // empty text there means an image or a file.
+                if (!text && platform === 'chrome') {
+                  console.warn('Nothing pasted: the clipboard holds no text.');
+                  return;
+                }
+                // limacvm and limchrome take at most 1 MiB of UTF-8.
+                if (new TextEncoder().encode(text).length > 1 << 20) {
+                  throw new Error('the text is over 1 MiB');
+                }
+                // Some browsers refuse a message well under that, and throw.
+                if (text) send(createSetClipboardMessage(text, false));
+                pressV();
+              },
+              // A refusal leaves the guest's own copies as the only ones to paste.
+              (err) => {
+                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err);
+                pressV();
+              },
+            )
+            .catch((err) => console.warn('Nothing pasted: the clipboard could not be sent.', err));
           return;
         }
-        if (event.code === 'KeyV' && event.type === 'keydown') {
-          pasteKeyRef.current =
-            !event.altKey &&
-            (platform === 'macos' ?
-              event.metaKey && !event.ctrlKey
-            : platform === 'chrome' && (event.metaKey || event.ctrlKey));
-          if (pasteKeyRef.current) {
-            // The browser may take a while to hand over its clipboard, as when it asks first.
-            // The paste goes only to the stream it was typed into, and Command, which may be up
-            // by then, is pressed again when it is. A Chrome instance's held Control serves too.
-            const client = clientRef.current;
-            const send = (data: ArrayBuffer) => {
-              if (client && clientRef.current === client) client.sendControl(data);
-            };
-            const pressV = () => {
-              const shortcutKeys =
-                platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
-              const modifierHeld = shortcutKeys.some((code) => heldMacKeysRef.current.has(code));
-              const keys = modifierHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
-              for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
-              for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
-            };
-            Promise.resolve()
-              .then(() => navigator.clipboard.readText())
-              .then((text) => {
-                // limacvm and limchrome take at most 1 MiB of UTF-8.
-                if (text && new TextEncoder().encode(text).length <= 1 << 20) {
-                  send(createSetClipboardMessage(text, false));
-                }
-              })
-              .catch((err) =>
-                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err),
-              )
-              .finally(pressV);
-            return;
-          }
+        // A Mac's browser reports no release for a key let go while Command is down, so each press
+        // goes as a whole one, and so does each of the browser's repeats.
+        if (event.metaKey && !isModifierCode(code)) {
+          press(keyCode);
+          release(keyCode);
+          return;
         }
-        if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
-        else heldMacKeysRef.current.delete(keyCode);
-        sendBinaryControlMessage(
-          createMacKeyMessage(
-            event.type === 'keydown' ? MAC_INPUT_ACTION.DOWN : MAC_INPUT_ACTION.UP,
-            keyCode,
-          ),
-        );
+        if (event.repeat) return;
+        held.set(event.code, keyCode);
+        press(keyCode);
         return;
       }
 
