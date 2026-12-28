@@ -664,6 +664,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [duoState, setDuoState] = useState<DuoState | null>(null);
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
+    // The shape of the guest's pointer, as a CSS cursor.
+    const [guestCursor, setGuestCursor] = useState<string | null>(null);
     const [retryExhausted, setRetryExhausted] = useState(false);
     // Set once we've concluded the instance is permanently gone (its
     // endpoint 404s after a drop), as opposed to a recoverable blip. When
@@ -2210,6 +2212,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           pastedIntoRef.current = null;
           guestClipboard.receive(text);
         },
+        onCursorChange: setGuestCursor,
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -2737,6 +2740,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .join(' ')}
           style={{
             ...videoStyle,
+            // A browser shows the pointer shape of the element that takes the mouse, which the video otherwise
+            // leaves to the container. The container still gets the video's mouse events.
+            ...(guestCursor !== null ? { cursor: guestCursor, pointerEvents: 'auto' as const } : {}),
             ...(isDuo || macbook3dShown ?
               { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
             : {}),

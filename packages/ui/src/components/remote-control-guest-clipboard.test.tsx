@@ -304,3 +304,19 @@ it.each([
     vi.restoreAllMocks();
   }
 });
+
+it("gives the viewer's pointer the guest's shape until the stream takes it back", async () => {
+  const { video, unmount } = await renderChrome();
+  try {
+    const { onCursorChange } = createDeviceStream.mock.lastCall![0];
+    await act(async () => onCursorChange!('none'));
+    expect(video.style.cursor).toBe('none');
+    // The stylesheet keeps the mouse off the video, and a browser then ignores the video's pointer shape.
+    expect(video.style.pointerEvents).toBe('auto');
+    await act(async () => onCursorChange!(null));
+    expect(video.style.cursor).toBe('');
+    expect(video.style.pointerEvents).toBe('');
+  } finally {
+    await unmount();
+  }
+});
