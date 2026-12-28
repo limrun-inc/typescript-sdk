@@ -457,10 +457,12 @@ const MAC_CONTROL_KEYS = [macKeyCodeFor('ControlLeft')!, macKeyCodeFor('ControlR
 
 const MAC_CAPS_LOCK_KEY = macKeyCodeFor('CapsLock')!;
 
-// The keys that Option moves or deletes a whole word with on a Mac.
+// The keys that Option moves or deletes a whole word with on Apple computers.
 const WORD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete']);
 
 const isModifierCode = (code: string) => /^(Meta|Control|Alt|Shift)(Left|Right)$|^(CapsLock|Fn)$/.test(code);
+
+const isApple = () => /^(Mac|iP)/.test(navigator.platform);
 
 // An iPad names its platform as a Mac does, but has a touch screen.
 const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
@@ -829,6 +831,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
     const [guestClipboard] = useState(() => new GuestClipboard());
+    // The stream whose guest's clipboard holds what the viewer last pasted there. It is none again once
+    // the guest reports a copy of its own.
+    const pastedIntoRef = useRef<DeviceStream | null>(null);
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
@@ -1952,9 +1957,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             return;
           }
           code = usKeyCodeFor(event.nativeEvent);
-          // Option moves and deletes by word on a Mac, as Control does on Linux, where Alt with an
-          // arrow leaves the page.
-          if (isMac() && event.altKey && !event.metaKey && !event.ctrlKey && WORD_KEYS.has(code)) {
+          // Option moves and deletes by word on a Mac and an iPad, as Control does on Linux, where Alt
+          // with an arrow leaves the page.
+          if (isApple() && event.altKey && !event.metaKey && !event.ctrlKey && WORD_KEYS.has(code)) {
             releaseHeld((code) => code === 'AltLeft' || code === 'AltRight');
             const keys = [MAC_CONTROL_KEYS[0], macKeyCodeFor(code)!];
             keys.forEach(press);
@@ -1999,10 +2004,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .then(() => navigator.clipboard.readText())
             .then(
               (text) => {
-                // The guest still holds what was pasted before, so a clipboard that cannot reach it
-                // pastes nothing. A Chrome instance's own copies reach the viewer's clipboard, so an
-                // empty text there means an image or a file.
-                if (!text && platform === 'chrome') {
+                // An empty text means an image or a file. V alone would then paste what the viewer pasted
+                // before, unless the guest has copied something of its own since.
+                if (!text && platform === 'chrome' && pastedIntoRef.current === client) {
                   console.warn('Nothing pasted: the clipboard holds no text.');
                   return;
                 }
@@ -2011,7 +2015,10 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
                   throw new Error('the text is over 1 MiB');
                 }
                 // Some browsers refuse a message well under that, and throw.
-                if (text) send(createSetClipboardMessage(text, false));
+                if (text) {
+                  send(createSetClipboardMessage(text, false));
+                  pastedIntoRef.current = client;
+                }
                 pressV();
               },
               // A refusal leaves the guest's own copies as the only ones to paste.
@@ -2217,7 +2224,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onClipboardChange: (text) => {
-          if (active) guestClipboard.receive(text);
+          if (!active) return;
+          pastedIntoRef.current = null;
+          guestClipboard.receive(text);
         },
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),

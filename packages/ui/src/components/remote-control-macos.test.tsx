@@ -267,21 +267,16 @@ it.each([
   ).toEqual(['+KeyZ', '+MetaLeft', '+KeyA', '-KeyA', '-MetaLeft', '-KeyZ']);
 });
 
-it('moves by word for Option with an arrow on a Mac, and leaves Alt to other computers', async () => {
+it('moves by word for Option with an arrow on a Mac and an iPad, and leaves Alt to other computers', async () => {
   const events: Key[] = [
     ['down', 'AltLeft', 'Alt', ALT],
     ['down', 'ArrowLeft', 'ArrowLeft', ALT],
     ['up', 'ArrowLeft', 'ArrowLeft', ALT],
     ['up', 'AltLeft', 'Alt'],
   ];
-  expect(await play(CHROME_URL, 'MacIntel', events)).toEqual([
-    '+AltLeft',
-    '-AltLeft',
-    '+ControlLeft',
-    '+ArrowLeft',
-    '-ArrowLeft',
-    '-ControlLeft',
-  ]);
+  const byWord = ['+AltLeft', '-AltLeft', '+ControlLeft', '+ArrowLeft', '-ArrowLeft', '-ControlLeft'];
+  expect(await play(CHROME_URL, 'MacIntel', events)).toEqual(byWord);
+  expect(await play(CHROME_URL, 'iPad', events)).toEqual(byWord);
   const asPressed = ['+AltLeft', '+ArrowLeft', '-ArrowLeft', '-AltLeft'];
   expect(await play(CHROME_URL, 'Win32', events)).toEqual(asPressed);
   expect(await play(MACOS_URL, 'MacIntel', events)).toEqual(asPressed);
@@ -324,7 +319,6 @@ it("sends a number pad's key for what it does on the viewer's computer", async (
 it.each([
   // Fewer characters than 1 MiB, but three bytes each in UTF-8.
   ['text over 1 MiB', MACOS_URL, '日'.repeat(400_000), 0],
-  ['no text, as for an image', CHROME_URL, '', 0],
   ['text the connection refuses', CHROME_URL, 'long', 1],
 ])('pastes nothing for a clipboard with %s', async (_name, url, text, sends) => {
   vi.stubGlobal('navigator', {

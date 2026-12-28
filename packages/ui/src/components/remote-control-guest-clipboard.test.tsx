@@ -268,3 +268,35 @@ it('starts no clipboard write for an instance kind that does not report its clip
     await unmount();
   }
 });
+
+it('pastes for a clipboard without text only what the guest copied itself', async () => {
+  let text = 'pasted before';
+  stubBrowser(WEBKIT, { ...clipboard, readText: async () => text });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { video, guestCopies, unmount } = await renderChrome();
+  // How many times V went down in the guest.
+  const paste = async () => {
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    return sendControl.mock.calls
+      .map(([data]) => new DataView(data as ArrayBuffer))
+      .filter((view) => view.getUint8(0) === CONTROL_MSG_TYPE.INJECT_MAC_KEY)
+      .filter((view) => view.getUint8(1) === MAC_INPUT_ACTION.DOWN && view.getUint16(2, true) === 0x09)
+      .length;
+  };
+  try {
+    expect(await paste()).toBe(1);
+    // The viewer copied an image since, so the guest still has the text pasted before.
+    text = '';
+    expect(await paste()).toBe(0);
+    guestCopies('copied in the guest');
+    expect(await paste()).toBe(1);
+  } finally {
+    await unmount();
+    vi.restoreAllMocks();
+  }
+});
