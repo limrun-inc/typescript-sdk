@@ -48,6 +48,7 @@ export default class GradleGet extends BaseCommand {
           ],
         ],
       );
+      this.outputTerminationReason(instance.status);
     });
   }
 }

@@ -619,6 +619,11 @@ export abstract class BaseCommand extends Command {
     }
   }
 
+  /** Says why an instance ended. Prints nothing while it runs. */
+  protected outputTerminationReason(status: { terminationReason?: string }): void {
+    if (status.terminationReason) this.output(`Termination Reason: ${status.terminationReason}`);
+  }
+
   protected outputJson(data: unknown): void {
     super.log(JSON.stringify(data, null, 2));
   }
