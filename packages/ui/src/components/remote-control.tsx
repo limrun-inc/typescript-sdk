@@ -2740,7 +2740,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .join(' ')}
           style={{
             ...videoStyle,
-            cursor: guestCursor ?? undefined,
+            // A browser shows the pointer shape of the element that takes the mouse, which the video otherwise
+            // leaves to the container. The container still gets the video's mouse events.
+            ...(guestCursor !== null ? { cursor: guestCursor, pointerEvents: 'auto' as const } : {}),
             ...(isDuo || macbook3dShown ?
               { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
             : {}),
