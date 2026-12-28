@@ -68,3 +68,13 @@ export function typedTextFor(event: TypedKeyEvent): string | null {
   if (event.metaKey || (event.ctrlKey && !event.getModifierState('AltGraph'))) return null;
   return event.key === usCharacter(event) ? null : event.key;
 }
+
+/**
+ * Returns the US keyboard's key, as an event.code, that does what this press does: the key that
+ * types a shortcut's letter, and the key that a number pad stands for while Num Lock is off.
+ */
+export function usKeyCodeFor(event: TypedKeyEvent): string {
+  if ((event.metaKey || event.ctrlKey) && /^[a-z]$/i.test(event.key)) return `Key${event.key.toUpperCase()}`;
+  if (/^Numpad[\dD]/.test(event.code) && event.key.length > 1) return event.key;
+  return event.code;
+}
