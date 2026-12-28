@@ -690,6 +690,24 @@ describe('headless device stream', () => {
     expect(onClipboardChange.mock.calls).toEqual([['héllo\n✓']]);
   });
 
+  it("reports the guest pointer's shape as a CSS cursor, and nothing that could load a page", async () => {
+    const onCursorChange = vi.fn();
+    const client = create({
+      url: 'wss://host/v1/chrome_test/endpointWebSocket',
+      token: 'secret',
+      onCursorChange,
+    });
+    const { socket } = await handshake(client);
+    socket.message({ type: 'cursorChanged', name: 'nwse-resize' });
+    socket.message({ type: 'cursorChanged', image: 'iVBORw0KGgo=', x: 5 });
+    socket.message({ type: 'cursorChanged', name: 'url(https://example.com/a.png), auto' });
+    socket.message({ type: 'cursorChanged', image: 'a) , url(https://example.com/a.png' });
+    expect(onCursorChange.mock.calls).toEqual([
+      ['nwse-resize'],
+      ['url(data:image/png;base64,iVBORw0KGgo=) 5 0, default'],
+    ]);
+  });
+
   it('leaves token permission inference to the host when using core directly', async () => {
     const token = `lim_st_header.${btoa(JSON.stringify({ scopes: ['ios:ios_test:watch'] }))}.signature`;
     const client = create({ url: 'wss://host/ios_test', token });

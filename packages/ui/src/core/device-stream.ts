@@ -1610,6 +1610,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               safeInvoke('onClipboardChange', options.onClipboardChange, message.text);
             }
             break;
+          case 'cursorChanged': {
+            const cursor = guestCursor(message);
+            if (cursor) safeInvoke('onCursorChange', options.onCursorChange, cursor);
+            break;
+          }
           case 'performActionsResult':
           case 'foldStateResult':
           case 'foldStateChanged': {
@@ -2269,6 +2274,21 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   };
 }
 export type DeviceStream = ReturnType<typeof createDeviceStream>;
+
+// The CSS cursor of a cursorChanged message: a named one, or an image and the pixel that points. Only
+// these forms pass, because a cursor may also be an address that the viewer's browser would load.
+const guestCursor = (message: any): string | null => {
+  const { name, image, x = 0, y = 0 } = message;
+  if (typeof name === 'string' && /^[a-z-]+$/.test(name)) return name;
+  if (
+    typeof image === 'string' &&
+    /^[A-Za-z0-9+/=]+$/.test(image) &&
+    Number.isInteger(x) &&
+    Number.isInteger(y)
+  )
+    return `url(data:image/png;base64,${image}) ${x} ${y}, default`;
+  return null;
+};
 
 const getScreenshotError = (message: any): string | null => {
   if (typeof message.message === 'string') {

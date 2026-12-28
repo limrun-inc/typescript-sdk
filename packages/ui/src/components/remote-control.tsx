@@ -664,6 +664,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [duoState, setDuoState] = useState<DuoState | null>(null);
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
+    // The shape of the guest's pointer, as a CSS cursor.
+    const [guestCursor, setGuestCursor] = useState<string>();
     const [retryExhausted, setRetryExhausted] = useState(false);
     // Set once we've concluded the instance is permanently gone (its
     // endpoint 404s after a drop), as opposed to a recoverable blip. When
@@ -2156,6 +2158,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
+      setGuestCursor(undefined);
     }, [url, streamDeviceModel]);
 
     useEffect(() => {
@@ -2209,6 +2212,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           if (!active) return;
           pastedIntoRef.current = null;
           guestClipboard.receive(text);
+        },
+        onCursorChange: (cursor) => {
+          if (active) setGuestCursor(cursor);
         },
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
@@ -2737,6 +2743,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .join(' ')}
           style={{
             ...videoStyle,
+            // A page may hide its pointer. The viewer needs theirs back while there is no stream.
+            cursor: videoLoaded ? guestCursor : undefined,
             ...(isDuo || macbook3dShown ?
               { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
             : {}),
