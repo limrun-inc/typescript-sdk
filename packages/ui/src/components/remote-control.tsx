@@ -1895,29 +1895,19 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
-      // some browsers let the page write the viewer's clipboard only inside this key press. Only a
-      // Chrome instance reports its clipboard.
-      if (
-        platform === 'chrome' &&
-        event.type === 'keydown' &&
-        !event.repeat &&
-        ['KeyC', 'KeyX'].includes(usKeyCodeFor(event.nativeEvent)) &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey
-      ) {
-        guestClipboard.expectCopy();
-      }
-
-      // A desktop guest gets every key as pressed, modifiers included, so its own
-      // shortcuts work. The guest repeats a held key itself, so the browser's repeats
-      // are dropped.
+      // A desktop guest gets keys down and up, modifiers included, so its own shortcuts work. It
+      // repeats a held key itself, so the browser's repeats matter only for what goes out whole.
       if (desktop) {
         const held = heldMacKeysRef.current;
         const press = (keyCode: number) =>
           sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, keyCode));
         const release = (keyCode: number) =>
           sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
+        // Presses the keys in order and lets go in reverse, as one keystroke.
+        const tap = (...keyCodes: number[]) => {
+          keyCodes.forEach(press);
+          keyCodes.reverse().forEach(release);
+        };
         // Lets go of the held keys whose physical key matches.
         const releaseHeld = (matches: (code: string) => boolean) => {
           for (const [code, keyCode] of held) {
@@ -1961,9 +1951,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           // with an arrow leaves the page.
           if (isApple() && event.altKey && !event.metaKey && !event.ctrlKey && WORD_KEYS.has(code)) {
             releaseHeld((code) => code === 'AltLeft' || code === 'AltRight');
-            const keys = [MAC_CONTROL_KEYS[0], macKeyCodeFor(code)!];
-            keys.forEach(press);
-            keys.reverse().forEach(release);
+            tap(MAC_CONTROL_KEYS[0], macKeyCodeFor(code)!);
             return;
           }
         }
@@ -1972,69 +1960,62 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
         }
-        // The paste shortcut pastes what the viewer copied on their own computer: the browser's
-        // text goes to the guest's clipboard first, then the shortcut goes as typed. That is
-        // Command-V on a macOS guest, and Control-V or Command-V, which it takes as Control, on a
-        // Chrome instance. limacvm leaves the clipboard alone for text it has already set, so a
-        // copy made inside a macOS guest since still pastes there.
-        const pastes =
-          code === 'KeyV' &&
+        // A Chrome instance takes Command as Control, so either makes its copy and paste shortcuts.
+        const shortcut =
           !event.altKey &&
           (platform === 'macos' ?
             event.metaKey && !event.ctrlKey
           : platform === 'chrome' && (event.metaKey || event.ctrlKey));
-        if (pastes) {
+        // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
+        // some browsers let the page write the viewer's clipboard only inside this key press. Only a
+        // Chrome instance reports its clipboard.
+        if (platform === 'chrome' && shortcut && !event.repeat && (code === 'KeyC' || code === 'KeyX')) {
+          guestClipboard.expectCopy();
+        }
+        // The paste shortcut pastes what the viewer copied on their own computer: the browser's
+        // text goes to the guest's clipboard first, then the shortcut goes as typed. limacvm leaves
+        // the clipboard alone for text it has already set, so a copy made inside a macOS guest since
+        // still pastes there.
+        if (shortcut && code === 'KeyV') {
           if (event.repeat) return;
-          // The browser may take a while to hand over its clipboard, as when it asks first.
-          // The paste goes only to the stream it was typed into, and Command, which may be up
-          // by then, is pressed again when it is. A Chrome instance's held Control serves too.
           const client = clientRef.current;
-          const send = (data: ArrayBuffer) => {
-            if (client && clientRef.current === client) client.sendControl(data);
-          };
-          const pressV = () => {
-            const shortcutKeys =
+          const paste = async () => {
+            let text = '';
+            let readable = true;
+            try {
+              text = await navigator.clipboard.readText();
+            } catch (err) {
+              readable = false;
+              debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err);
+            }
+            // The browser may take a while to hand over its clipboard, as when it asks first. The
+            // paste goes only to the stream it was typed into.
+            if (clientRef.current !== client) return;
+            if (text) {
+              // limacvm and limchrome take at most 1 MiB of UTF-8. Some browsers refuse a message well
+              // under that, and throw.
+              if (new TextEncoder().encode(text).length > 1 << 20) throw new Error('the text is over 1 MiB');
+              sendBinaryControlMessage(createSetClipboardMessage(text, false));
+              pastedIntoRef.current = client;
+            } else if (platform === 'chrome' && readable && pastedIntoRef.current === client) {
+              // The clipboard holds an image or a file. The guest would paste what the viewer pasted
+              // before, not a copy of its own. A macOS guest does not report its copies, so there V
+              // always pastes what it has.
+              throw new Error('it holds no text');
+            }
+            // The viewer may have let go of the modifier by now, so it goes down again.
+            const modifiers =
               platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
-            const modifierHeld = [...held.values()].some((code) => shortcutKeys.includes(code));
-            const keys = modifierHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
-            for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
-            for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
+            const modifierHeld = [...held.values()].some((keyCode) => modifiers.includes(keyCode));
+            tap(...(modifierHeld ? [] : [MAC_COMMAND_KEYS[0]]), keyCode);
           };
-          Promise.resolve()
-            .then(() => navigator.clipboard.readText())
-            .then(
-              (text) => {
-                // An empty text means an image or a file. V alone would then paste what the viewer pasted
-                // before, unless the guest has copied something of its own since.
-                if (!text && platform === 'chrome' && pastedIntoRef.current === client) {
-                  console.warn('Nothing pasted: the clipboard holds no text.');
-                  return;
-                }
-                // limacvm and limchrome take at most 1 MiB of UTF-8.
-                if (new TextEncoder().encode(text).length > 1 << 20) {
-                  throw new Error('the text is over 1 MiB');
-                }
-                // Some browsers refuse a message well under that, and throw.
-                if (text) {
-                  send(createSetClipboardMessage(text, false));
-                  pastedIntoRef.current = client;
-                }
-                pressV();
-              },
-              // A refusal leaves the guest's own copies as the only ones to paste.
-              (err) => {
-                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err);
-                pressV();
-              },
-            )
-            .catch((err) => console.warn('Nothing pasted: the clipboard could not be sent.', err));
+          paste().catch((err) => console.warn('Nothing pasted from the clipboard:', err));
           return;
         }
-        // A Mac's browser reports no release for a key let go while Command is down, so each press
-        // goes as a whole one, and so does each of the browser's repeats.
+        // With no release to wait for, a key pressed under Command goes as a whole press, and so does
+        // each of its repeats.
         if (event.metaKey && !isModifierCode(code)) {
-          press(keyCode);
-          release(keyCode);
+          tap(keyCode);
           return;
         }
         if (event.repeat) return;
@@ -2245,6 +2226,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         detach?.();
         detachAudio?.();
         clientRef.current = null;
+        pastedIntoRef.current = null;
       };
       // Token rotation must not restart a healthy stream: the server checks
       // the token only when a connection starts, so updateOptions carries it.

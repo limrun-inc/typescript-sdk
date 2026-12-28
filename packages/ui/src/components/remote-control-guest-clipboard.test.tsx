@@ -269,11 +269,15 @@ it('starts no clipboard write for an instance kind that does not report its clip
   }
 });
 
-it('pastes for a clipboard without text only what the guest copied itself', async () => {
+it.each([
+  ['chrome', 0],
+  // A macOS guest does not report its copies, so it may have one.
+  ['macos', 1],
+])('pastes for a clipboard without text only what a %s guest copied itself', async (kind, pastes) => {
   let text = 'pasted before';
   stubBrowser(WEBKIT, { ...clipboard, readText: async () => text });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { video, guestCopies, unmount } = await renderChrome();
+  const { video, guestCopies, unmount } = await renderInstance(kind);
   // How many times V went down in the guest.
   const paste = async () => {
     sendControl.mockClear();
@@ -292,7 +296,7 @@ it('pastes for a clipboard without text only what the guest copied itself', asyn
     expect(await paste()).toBe(1);
     // The viewer copied an image since, so the guest still has the text pasted before.
     text = '';
-    expect(await paste()).toBe(0);
+    expect(await paste()).toBe(pastes);
     guestCopies('copied in the guest');
     expect(await paste()).toBe(1);
   } finally {
