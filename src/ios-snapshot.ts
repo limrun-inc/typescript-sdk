@@ -23,9 +23,9 @@ export type IosSnapshotConfig = {
  * `restored` applied the saved state. `empty` found nothing under the key, so the simulator starts
  * clean and the save creates the snapshot. `failed` leaves the instance ready with saving disabled,
  * because the restore may have left partial state. `pending` has not finished; in client mode it
- * stays pending until the caller reports the restore done.
+ * stays pending until the caller reports the restore done. `disabled` means no key is set.
  */
-export type IosSnapshotRestorePhase = 'pending' | 'restored' | 'empty' | 'failed';
+export type IosSnapshotRestorePhase = 'disabled' | 'pending' | 'restored' | 'empty' | 'failed';
 
 /**
  * `idle` saves at termination. `disabled` means no key is set or the restore did not succeed. The
@@ -58,7 +58,7 @@ export type IosSnapshotSaveStatus = {
   sizeBytes?: number;
 };
 
-/** How the restore went and what the save will do. Only the create response carries it. */
+/** How the restore went, and what the save will do or how it ended. */
 export type IosInstanceSnapshot = {
   restore: IosSnapshotRestoreStatus;
   save: IosSnapshotSaveStatus;

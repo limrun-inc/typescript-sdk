@@ -11,6 +11,11 @@ import type {
   IosSnapshotRestoreStatus,
   IosSnapshotSaveStatus,
 } from '../ios-snapshot';
+import {
+  followSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 export class IosInstances extends APIResource {
   /**
@@ -29,11 +34,7 @@ export class IosInstances extends APIResource {
     }
     return this._client
       .post<IosInstance>('/v1/ios_instances', { query: { reuseIfExists, wait }, body: request, ...options })
-      ._thenUnwrap((instance) =>
-        instance.status?.deviceState ?
-          { ...instance, status: { ...instance.status, snapshot: instance.status.deviceState } }
-        : instance,
-      );
+      ._thenUnwrap(withSnapshotStatus);
   }
 
   /**
@@ -70,8 +71,25 @@ export class IosInstances extends APIResource {
    * Get iOS instance with given ID
    */
   get(id: string, options?: RequestOptions): APIPromise<IosInstance> {
-    return this._client.get(path`/v1/ios_instances/${id}`, options);
+    return this._client
+      .get<IosInstance>(path`/v1/ios_instances/${id}`, options)
+      ._thenUnwrap(withSnapshotStatus);
   }
+
+  /**
+   * Follow the save of the simulator snapshot until it ends. Start before `delete`, and delete once
+   * `onOpen` is called, to see every step.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'ios_instances', id, options);
+  }
+}
+
+/** Adds `status.snapshot`, which the wire calls `deviceState`. */
+function withSnapshotStatus(instance: IosInstance): IosInstance {
+  return instance.status?.deviceState ?
+      { ...instance, status: { ...instance.status, snapshot: instance.status.deviceState } }
+    : instance;
 }
 
 export type IosInstancesItems = Items<IosInstance>;
@@ -99,8 +117,9 @@ export namespace IosInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }
@@ -204,8 +223,9 @@ export namespace IosInstance {
     targetHttpPortUrlPrefix?: string;
 
     /**
-     * How the restore of `spec.snapshot` went and what the save will do. Present only
-     * on the create response; get and list do not carry it.
+     * How the restore of `spec.snapshot` went, and what the save will do or how it
+     * ended. Create and get return it. A terminated instance keeps the outcome of its
+     * save; absent then means no save ran or its outcome is unknown.
      */
     snapshot?: IosInstanceSnapshot;
 

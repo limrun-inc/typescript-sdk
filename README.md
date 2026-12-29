@@ -190,9 +190,8 @@ Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-name
 types remain supported. Snapshot methods expose the saved key as
 `save.snapshotKey`; legacy methods keep `save.cacheKey`.
 
-macOS, Windows and Chrome instances save under the key they were created with when they
-terminate. The instance stops reporting its save as soon as the save ends, so open the stream
-first and delete once it is open:
+iOS, macOS, Windows and Chrome instances save under the key they were created with when they
+terminate. Open the stream first and delete once it is open, to see every step of the save:
 
 ```ts
 const { snapshot, gone } = await client.chromeInstances.followSnapshot(id, {
@@ -200,6 +199,10 @@ const { snapshot, gone } = await client.chromeInstances.followSnapshot(id, {
 });
 // snapshot.save.phase is 'published' when the profile was saved. With gone set, the outcome is unknown.
 ```
+
+An iOS save ends as `saved` instead of `published`. An instance stays `terminating` until its save
+ends, and `get` returns the outcome afterwards, so wait for `terminated` or for `followSnapshot`
+before you create an instance from the same key.
 
 A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
 it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the
