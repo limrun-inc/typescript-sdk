@@ -38,13 +38,8 @@ describe('renewing the token of an instance named with --id', () => {
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  it("keeps the folder's default instance", async () => {
-    process.env['LIM_WORKSPACE'] = 'other-folder';
-    config.registerCreatedInstance(instance(OTHER, instanceToken(-3600)));
-    process.env['LIM_WORKSPACE'] = 'this-folder';
-    config.registerCreatedInstance(instance(DEFAULT, instanceToken(3600)));
-
-    const fresh = instanceToken(3600);
+  /** Runs a command's lookup of the instance, which renews its expired token. */
+  async function renew(fresh: string): Promise<void> {
     class TestCommand extends BaseCommand {
       async run(): Promise<void> {}
       resolve = (target: import('./lib/config').LastXcodeInstance) => this.resolveXcodeClient(target);
@@ -53,8 +48,38 @@ describe('renewing the token of an instance named with --id', () => {
     const xcodeInstances = { get: async () => instance(OTHER, fresh), createClient: async () => ({}) };
     Object.defineProperty(command, 'client', { value: { xcodeInstances } });
     await command.resolve(config.loadXcodeInstanceCache(OTHER)!);
+  }
+
+  it("keeps the folder's default instance", async () => {
+    process.env['LIM_WORKSPACE'] = 'other-folder';
+    config.registerCreatedInstance(instance(OTHER, instanceToken(-3600)));
+    process.env['LIM_WORKSPACE'] = 'this-folder';
+    config.registerCreatedInstance(instance(DEFAULT, instanceToken(3600)));
+
+    const fresh = instanceToken(3600);
+    await renew(fresh);
 
     expect(config.loadXcodeInstanceCache(OTHER)?.token).toBe(fresh);
     expect(config.loadLastXcodeInstance()?.id).toBe(DEFAULT);
+  });
+
+  it('leaves a target set by URL and token for the same instance in another folder as it is', async () => {
+    process.env['LIM_WORKSPACE'] = 'api-folder';
+    config.registerCreatedInstance(instance(OTHER, instanceToken(-3600)));
+    process.env['LIM_WORKSPACE'] = 'pinned-folder';
+    const pinned = {
+      id: OTHER,
+      type: 'xcode' as const,
+      apiUrl: 'https://pinned.example/api',
+      token: instanceToken(60),
+    };
+    config.setLastInstance(pinned);
+
+    const fresh = instanceToken(3600);
+    await renew(fresh);
+
+    expect(config.loadLastXcodeInstance()).toEqual(pinned);
+    process.env['LIM_WORKSPACE'] = 'api-folder';
+    expect(config.loadLastXcodeInstance()?.token).toBe(fresh);
   });
 });

@@ -215,13 +215,20 @@ function readParsedLastInstances(): unknown {
 }
 
 /**
- * Instance tokens last hours and an instance can outlive them. Commands ask the API for the
- * credentials a record lacks, so dropping an expired token renews it. Only a record that came from
- * the API has metadata. A target set by URL and token keeps its token, because its user may have no
+ * Whether the record is a target set by URL and token. Only a record that came from the API has
+ * metadata. These targets keep the credentials they were given, because their user may have no
  * login, or one that cannot see the instance.
  */
+function isSetByHand(record: LastInstance): boolean {
+  return !record.metadata && !!record.token;
+}
+
+/**
+ * Instance tokens last hours and an instance can outlive them. Commands ask the API for the
+ * credentials a record lacks, so dropping an expired token renews it.
+ */
 function withoutExpiredToken<T extends LastInstance>(record: T): T {
-  if (!record.metadata || !record.token || !tokenExpired(record.token)) return record;
+  if (isSetByHand(record) || !record.token || !tokenExpired(record.token)) return record;
   return { ...record, token: undefined };
 }
 
@@ -781,6 +788,7 @@ export function clearLastInstanceId(instanceId: string): void {
   });
 }
 
+/** Adds what the API returned to every record of the instance, except targets set by hand. */
 export function saveInstanceCache(
   instanceId: string,
   data:
@@ -795,48 +803,10 @@ export function saveInstanceCache(
   mutate((file) => {
     let changed = false;
     for (const scope of Object.values(file.scopes)) {
-      if (scope.android?.id === instanceId) {
-        scope.android = {
-          ...scope.android,
-          ...(data as Partial<LastAndroidInstance>),
-          type: 'android',
-        };
-        changed = true;
-      }
-      if (scope.ios?.id === instanceId) {
-        scope.ios = {
-          ...scope.ios,
-          ...(data as Partial<LastIosInstance>),
-          type: 'ios',
-        };
-        changed = true;
-      }
-      if (scope.xcode?.id === instanceId) {
-        scope.xcode = {
-          ...scope.xcode,
-          ...(data as Partial<LastXcodeInstance>),
-          type: 'xcode',
-        };
-        changed = true;
-      }
-      if (scope.gradle?.id === instanceId) {
-        scope.gradle = {
-          ...scope.gradle,
-          ...(data as Partial<LastGradleInstance>),
-          type: 'gradle',
-        };
-        changed = true;
-      }
-      if (scope.macos?.id === instanceId) {
-        scope.macos = { ...scope.macos, ...(data as Partial<LastMacosInstance>), type: 'macos' };
-        changed = true;
-      }
-      if (scope.windows?.id === instanceId) {
-        scope.windows = { ...scope.windows, ...(data as Partial<LastWindowsInstance>), type: 'windows' };
-        changed = true;
-      }
-      if (scope.chrome?.id === instanceId) {
-        scope.chrome = { ...scope.chrome, ...(data as Partial<LastChromeInstance>), type: 'chrome' };
+      for (const key of ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'] as const) {
+        const record = scope[key];
+        if (record?.id !== instanceId || isSetByHand(record)) continue;
+        Object.assign(record, data, { type: key });
         changed = true;
       }
     }
