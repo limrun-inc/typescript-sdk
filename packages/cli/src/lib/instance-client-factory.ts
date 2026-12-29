@@ -15,12 +15,14 @@ import Limrun, {
   type TokenSource,
 } from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
+import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import { isSessionActive, sendCommand } from './daemon-client';
 import { loadState, saveState, spawnSessionDaemon } from './daemon';
 import {
   isSetByHand,
   saveInstanceCache,
   type LastAndroidInstance,
+  type LastInstance,
   type LastIosInstance,
   type LastMacosInstance,
 } from './config';
@@ -156,9 +158,9 @@ export function sendSessionCommand(
  * new one from the API. A target set by URL and token keeps the one it was given.
  */
 export function renewingToken(
-  target: { token?: string; metadata?: object },
+  target: LastInstance,
   held: string,
-  fetchToken: () => Promise<string>,
+  fetchToken: (lookup: typeof instanceLookupOptions) => Promise<string>,
 ): string | TokenSource {
   if (isSetByHand(target)) return held;
   let token = held;
@@ -166,7 +168,8 @@ export function renewingToken(
   return async () => {
     if (!tokenExpired(token)) return token;
     // A dropped network reconnects the client and its tunnels at once, and one renewal serves them all.
-    renewal ??= fetchToken().finally(() => (renewal = undefined));
+    // A stalled lookup has to end before the reconnects that wait for it give up.
+    renewal ??= fetchToken(instanceLookupOptions).finally(() => (renewal = undefined));
     return (token = await renewal);
   };
 }
@@ -228,12 +231,20 @@ export async function resolveIosConnection(lim: Limrun, target: LastIosInstance)
     : await fetchIosConnection(lim, target.id);
   return {
     apiUrl,
-    token: renewingToken(target, token, async () => (await fetchIosConnection(lim, target.id)).token),
+    token: renewingToken(
+      target,
+      token,
+      async (lookup) => (await fetchIosConnection(lim, target.id, lookup)).token,
+    ),
   };
 }
 
-async function fetchIosConnection(lim: Limrun, id: string): Promise<{ apiUrl: string; token: string }> {
-  const instance = await lim.iosInstances.get(id);
+async function fetchIosConnection(
+  lim: Limrun,
+  id: string,
+  lookup?: typeof instanceLookupOptions,
+): Promise<{ apiUrl: string; token: string }> {
+  const instance = await lim.iosInstances.get(id, lookup);
   const apiUrl = instance.status.apiUrl;
   const token = instanceToken(instance);
   if (!apiUrl) {
@@ -300,15 +311,20 @@ export async function resolveAndroidConnection(
   return {
     apiUrl,
     adbUrl,
-    token: renewingToken(target, token, async () => (await fetchAndroidConnection(lim, target.id)).token),
+    token: renewingToken(
+      target,
+      token,
+      async (lookup) => (await fetchAndroidConnection(lim, target.id, lookup)).token,
+    ),
   };
 }
 
 async function fetchAndroidConnection(
   lim: Limrun,
   id: string,
+  lookup?: typeof instanceLookupOptions,
 ): Promise<{ apiUrl: string; adbUrl?: string; token: string }> {
-  const instance = await lim.androidInstances.get(id);
+  const instance = await lim.androidInstances.get(id, lookup);
   const { apiUrl, adbWebSocketUrl } = instance.status;
   const token = instanceToken(instance);
   if (!apiUrl) {

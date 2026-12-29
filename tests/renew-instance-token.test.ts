@@ -72,8 +72,8 @@ describe('a token source that gives no token', () => {
     await expect(currentToken(() => Promise.reject(aborted))).rejects.toMatchObject({ name: 'Error' });
   });
 
-  test('fails when it returns an empty token', async () => {
-    await expect(currentToken(() => '')).rejects.toThrow('empty token');
+  test.each(['', 'second\n'])('fails when it returns %j, which no header can carry', async (bad) => {
+    await expect(currentToken(() => bad)).rejects.toThrow('empty or malformed token');
   });
 
   test('fails when it never answers', async () => {

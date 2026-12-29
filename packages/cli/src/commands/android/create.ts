@@ -8,7 +8,7 @@ import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
-import { registerCreatedInstance } from '../../lib/config';
+import { registerCreatedInstance, type LastAndroidInstance } from '../../lib/config';
 import { resolveAndroidConnection } from '../../lib/instance-client-factory';
 import { parseDurationSeconds } from '../../lib/duration';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
@@ -310,7 +310,7 @@ export default class AndroidCreate extends BaseCommand {
       const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
-      registerCreatedInstance(instance);
+      const target = registerCreatedInstance(instance) as LastAndroidInstance;
 
       if (wantsCaptures) {
         if (!instance.status.apiUrl) {
@@ -427,14 +427,7 @@ export default class AndroidCreate extends BaseCommand {
 
         const { createInstanceClient } = await import('@limrun/api');
         const instanceClient = await createInstanceClient({
-          ...(await resolveAndroidConnection(this.client, {
-            id: instance.metadata.id,
-            type: 'android',
-            metadata: instance.metadata,
-            apiUrl: instance.status.apiUrl,
-            adbWebSocketUrl: instance.status.adbWebSocketUrl,
-            token: instance.status.token,
-          })),
+          ...(await resolveAndroidConnection(this.client, target)),
           adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });

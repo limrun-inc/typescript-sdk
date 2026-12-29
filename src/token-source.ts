@@ -23,10 +23,16 @@ export async function currentToken(token: string | TokenSource): Promise<string>
   });
   try {
     const current = await Promise.race([token(), deadline]);
-    if (!current) throw new Error('the token source returned an empty token');
+    // A stray line break would otherwise make opening the WebSocket throw instead of fail.
+    if (!/^[\x21-\x7e]+$/.test(current)) {
+      throw new Error('the token source returned an empty or malformed token');
+    }
     return current;
   } catch (err) {
-    throw new Error(`Failed to get the instance token: ${err instanceof Error ? err.message : err}`);
+    // @ts-ignore - not all envs have native support for cause yet
+    throw new Error(`Failed to get the instance token: ${err instanceof Error ? err.message : err}`, {
+      cause: err,
+    });
   } finally {
     clearTimeout(timer);
   }

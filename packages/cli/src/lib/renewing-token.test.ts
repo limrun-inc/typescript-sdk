@@ -14,7 +14,10 @@ function instanceToken(secondsLeft: number): string {
 }
 
 function api(token: string) {
-  const get = jest.fn(async () => ({ metadata: { id: ID }, status: { apiUrl: API_URL, token } }));
+  const get = jest.fn(async (_id: string, _lookup?: { timeout: number }) => ({
+    metadata: { id: ID },
+    status: { apiUrl: API_URL, token },
+  }));
   return { get, lim: { androidInstances: { get } } as never };
 }
 
@@ -43,6 +46,8 @@ test('a connection keeps its token until it is about to expire, then asks the AP
   expect(await Promise.all([token(), token()])).toEqual([fresh, fresh]);
   expect(await token()).toBe(fresh);
   expect(get).toHaveBeenCalledTimes(1);
+  // The SDK waits 30 seconds for a token, so a lookup that outlasts it would fail every reconnect.
+  expect(get.mock.calls[0]![1]?.timeout).toBeLessThan(30_000);
   expect(saveInstanceCache).toHaveBeenCalledWith(ID, expect.objectContaining({ token: fresh }));
 });
 

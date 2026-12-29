@@ -710,21 +710,29 @@ export abstract class BaseCommand extends Command {
   /** An Xcode or Gradle instance's apiUrl and token, from the cache or, failing that, the API. */
   private async resolveBuildConnection(
     target: XcodeTarget | LastGradleInstance,
-    instances: { get(id: string): Promise<XcodeInstance | GradleInstance> },
+    instances: {
+      get(id: string, lookup?: typeof instanceLookupOptions): Promise<XcodeInstance | GradleInstance>;
+    },
   ): Promise<{ apiUrl: string; token: string | TokenSource }> {
-    const fetchConnection = async () => {
-      const instance = await instances.get(target.id);
+    const fetchConnection = async (lookup?: typeof instanceLookupOptions) => {
+      const instance = await instances.get(target.id, lookup);
       const { apiUrl } = instance.status;
       const token = instanceToken(instance);
       if (!apiUrl) throw new Error(`Instance ${target.id} does not have an apiUrl. Is it ready?`);
-      saveFetchedInstance(instance);
-      return { apiUrl, token };
+      return { instance, apiUrl, token };
     };
-    const { apiUrl, token } =
-      target.apiUrl && target.token ?
-        { apiUrl: target.apiUrl, token: target.token }
-      : await fetchConnection();
-    return { apiUrl, token: renewingToken(target, token, async () => (await fetchConnection()).token) };
+    // Only updates a record: the folder's default can have changed while the command ran.
+    const renew = async (lookup: typeof instanceLookupOptions) => {
+      const { apiUrl, token } = await fetchConnection(lookup);
+      saveConnection(target.id, { apiUrl, token });
+      return token;
+    };
+    if (target.apiUrl && target.token) {
+      return { apiUrl: target.apiUrl, token: renewingToken(target, target.token, renew) };
+    }
+    const { instance, apiUrl, token } = await fetchConnection();
+    saveFetchedInstance(instance);
+    return { apiUrl, token: renewingToken(target, token, renew) };
   }
 
   private tryResolveAndroidInstance(providedId: string | undefined): LastAndroidInstance | null {
@@ -2204,7 +2212,10 @@ export abstract class BaseCommand extends Command {
   private async connectDesktopClient<C extends { disconnect(): void }>(
     target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
     instances: {
-      get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }>;
+      get(
+        id: string,
+        lookup?: typeof instanceLookupOptions,
+      ): Promise<{ status: { apiUrl?: string; token?: string } }>;
       createClient(params: { apiUrl: string; token: string | TokenSource; logLevel: 'warn' }): Promise<C>;
     },
   ): Promise<C> {
@@ -2214,7 +2225,8 @@ export abstract class BaseCommand extends Command {
       token: renewingToken(
         target,
         token,
-        async () => (await this.desktopConnection({ ...target, token: undefined }, instances)).token,
+        async (lookup) =>
+          (await this.desktopConnection({ ...target, token: undefined }, instances, lookup)).token,
       ),
       logLevel: 'warn',
     });
@@ -2225,12 +2237,18 @@ export abstract class BaseCommand extends Command {
   /** A macOS, Windows or Chrome instance's apiUrl and token, from the cache or, failing that, the API. */
   protected async desktopConnection(
     target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
-    instances: { get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }> },
+    instances: {
+      get(
+        id: string,
+        lookup?: typeof instanceLookupOptions,
+      ): Promise<{ status: { apiUrl?: string; token?: string } }>;
+    },
+    lookup?: typeof instanceLookupOptions,
   ): Promise<{ apiUrl: string; token: string }> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
-      const instance = await instances.get(target.id);
+      const instance = await instances.get(target.id, lookup);
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
       // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.

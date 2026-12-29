@@ -221,7 +221,7 @@ const INSTANCE_TYPES = ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows',
  * metadata. These targets keep the credentials they were given, because their user may have no
  * login, or one that cannot see the instance.
  */
-export function isSetByHand(record: { metadata?: object; token?: string }): boolean {
+export function isSetByHand(record: LastInstance): boolean {
   return !record.metadata && !!record.token;
 }
 
@@ -561,7 +561,7 @@ export type InstanceInput =
   | WindowsInstance
   | ChromeInstance;
 
-type LastInstance =
+export type LastInstance =
   | LastAndroidInstance
   | LastIosInstance
   | LastXcodeInstance
