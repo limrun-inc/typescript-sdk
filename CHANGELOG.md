@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.109.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.109.0...v0.109.1) (2026-12-29)
+
+
+### Features
+
+* agent-device and T3 Code on instances, and VoiceOver on iOS ([#1067](https://github.com/limrun-inc/typescript-sdk/issues/1067)) ([dc19a96](https://github.com/limrun-inc/typescript-sdk/commit/dc19a96bd4313b6d68880953e4b2b06bb505707e))
+
+
+### Chores
+
+* **cli:** release 0.90.0 with SDK 0.109.0 ([#1075](https://github.com/limrun-inc/typescript-sdk/issues/1075)) ([1644e4f](https://github.com/limrun-inc/typescript-sdk/commit/1644e4f6ca2680a40f3b1bbdfda46a718b0597ac))
+
 ## [0.109.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.108.0...v0.109.0) (2026-12-29)
 
 

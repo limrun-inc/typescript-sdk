@@ -1,7 +1,7 @@
 import { saveInstanceCache, type LastAndroidInstance } from './config';
 import { resolveAndroidConnection } from './instance-client-factory';
 
-jest.mock('./config', () => ({ saveInstanceCache: jest.fn() }));
+jest.mock('./config', () => ({ ...jest.requireActual('./config'), saveInstanceCache: jest.fn() }));
 
 const ID = 'android_euna_01m02anjqredzr42pcn8s8jx90';
 const API_URL = `https://node.example/v1/${ID}/api`;

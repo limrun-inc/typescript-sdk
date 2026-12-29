@@ -1,7 +1,7 @@
 import { Args, Flags } from '@oclif/core';
 import type { GradleClient } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
-import { registerCreatedInstance } from '../../lib/config';
+import { saveFetchedInstance } from '../../lib/config';
 
 export default class GradleAttachEmulator extends BaseCommand {
   static summary = 'Attach an Android emulator and auto-install Gradle builds';
@@ -30,7 +30,7 @@ export default class GradleAttachEmulator extends BaseCommand {
         attachment = { apiUrl: emulator.apiUrl, token: emulator.token };
       } else {
         const instance = await this.client.androidInstances.get(emulator.id);
-        registerCreatedInstance(instance);
+        saveFetchedInstance(instance);
         attachment = instance;
       }
       const target = this.resolveGradleTarget(flags.id);

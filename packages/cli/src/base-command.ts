@@ -27,11 +27,11 @@ import {
   readConfig,
   registerCreatedInstance,
   loadGradleInstanceCache,
+  saveFetchedInstance,
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
   loadLastChromeInstance,
-  saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
@@ -51,6 +51,7 @@ import {
   detectInstanceType,
   ensureDaemonSession,
   renewingToken,
+  saveConnection,
   sendSessionCommand,
   setSessionAutoStart,
 } from './lib/instance-client-factory';
@@ -711,22 +712,19 @@ export abstract class BaseCommand extends Command {
     target: XcodeTarget | LastGradleInstance,
     instances: { get(id: string): Promise<XcodeInstance | GradleInstance> },
   ): Promise<{ apiUrl: string; token: string | TokenSource }> {
-    let { apiUrl, token } = target;
-    if (!apiUrl || !token) {
+    const fetchConnection = async () => {
       const instance = await instances.get(target.id);
-      registerCreatedInstance(instance);
-      apiUrl = instance.status.apiUrl;
-      token = instanceToken(instance);
+      const { apiUrl } = instance.status;
+      const token = instanceToken(instance);
       if (!apiUrl) throw new Error(`Instance ${target.id} does not have an apiUrl. Is it ready?`);
-    }
-    return {
-      apiUrl,
-      token: renewingToken(target, token, async () => {
-        const renewed = instanceToken(await instances.get(target.id));
-        saveInstanceCache(target.id, { token: renewed });
-        return renewed;
-      }),
+      saveFetchedInstance(instance);
+      return { apiUrl, token };
     };
+    const { apiUrl, token } =
+      target.apiUrl && target.token ?
+        { apiUrl: target.apiUrl, token: target.token }
+      : await fetchConnection();
+    return { apiUrl, token: renewingToken(target, token, async () => (await fetchConnection()).token) };
   }
 
   private tryResolveAndroidInstance(providedId: string | undefined): LastAndroidInstance | null {
@@ -2236,7 +2234,7 @@ export abstract class BaseCommand extends Command {
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
       // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.
-      if (apiUrl && token) saveInstanceCache(target.id, { apiUrl, token });
+      if (apiUrl && token) saveConnection(target.id, { apiUrl, token });
     }
     if (!apiUrl || !token) {
       const label = desktopLabels[target.type];

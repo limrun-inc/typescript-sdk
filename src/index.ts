@@ -378,6 +378,7 @@ export {
   IosSnapshotRequestUnavailableError,
   IosSnapshotTimeoutError,
 } from './ios-snapshot';
+export { type InstanceSidecar, type InstanceSidecarStatus, type InstanceAdapters } from './instance-sidecar';
 export {
   followGradleSnapshot,
   isGradleRestoreTerminal,
