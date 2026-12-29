@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.108.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.107.0...v0.108.0) (2026-12-29)
+
+
+### Features
+
+* **ui:** show the pointer shape a Chrome instance reports ([#1064](https://github.com/limrun-inc/typescript-sdk/issues/1064)) ([f3f0128](https://github.com/limrun-inc/typescript-sdk/commit/f3f0128a00a566e79d3d52ed8c6810d337bc4f46))
+
+
+### Bug Fixes
+
+* **cli:** exit with 255 on Windows too when the remote process was killed ([c163087](https://github.com/limrun-inc/typescript-sdk/commit/c16308792fd8ec167118d67ba11e0e061989d7a3))
+* **cli:** keep the command's exit code when its instance has ended ([52500f5](https://github.com/limrun-inc/typescript-sdk/commit/52500f572fefc0bb3e897ad962d5b0d32fcff41a))
+* **cli:** say why an instance ended in every get command ([ac98645](https://github.com/limrun-inc/typescript-sdk/commit/ac98645a86d5427822f1735a317b2cebb3b3e5c9))
+* **cli:** say why the instance ended when that killed the command ([9b944ff](https://github.com/limrun-inc/typescript-sdk/commit/9b944ffb078e3bf957f58100ce22b68facae4462))
+* **cli:** say why the instance ended with --json too ([f691191](https://github.com/limrun-inc/typescript-sdk/commit/f691191a4dba25207699e702c9556acef6a916c2))
+* stop scripts from acting on the wrong instance, and keep file paths and forwarded responses whole ([#1068](https://github.com/limrun-inc/typescript-sdk/issues/1068)) ([1dfa88c](https://github.com/limrun-inc/typescript-sdk/commit/1dfa88caf4b18d41862dc20254cdd9a3f42a45cb))
+* **ui:** type as the viewer's own computer does in desktop guests ([#1063](https://github.com/limrun-inc/typescript-sdk/issues/1063)) ([41f8d17](https://github.com/limrun-inc/typescript-sdk/commit/41f8d17aeb62ba9f6e7b8ce4bdbcc4ae69cd3c67))
+
+
+### Chores
+
+* **cli:** release 0.89.0 with SDK 0.107.0 ([#1059](https://github.com/limrun-inc/typescript-sdk/issues/1059)) ([26f2d1a](https://github.com/limrun-inc/typescript-sdk/commit/26f2d1ac79987afc7f4563510d08bf063cff9001))
+* **cli:** release 0.89.1 with SDK 0.107.0 ([02afa56](https://github.com/limrun-inc/typescript-sdk/commit/02afa56bc8cf54e796041e78fab965b7eff7c35d))
+
+
+### Documentation
+
+* say which keys Android pressKey takes and that a digit types itself ([#1048](https://github.com/limrun-inc/typescript-sdk/issues/1048)) ([afd0ed2](https://github.com/limrun-inc/typescript-sdk/commit/afd0ed20a06a0181e6d838ed2f84c5e5c17df15b))
+
 ## [0.107.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.106.1...v0.107.0) (2026-12-27)
 
 
