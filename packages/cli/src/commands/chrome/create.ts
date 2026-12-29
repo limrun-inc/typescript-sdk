@@ -296,6 +296,10 @@ export default class ChromeCreate extends BaseCommand {
         this.outputJson({ ...createdInstanceOutput(instance, consoleUrl), ...(cdpUrl && { cdpUrl }) });
         return;
       }
+      if (this.isQuietEnabled()) {
+        this.output(id);
+        return;
+      }
       this.output(`Created Chrome instance: ${id}`);
       this.output(`Console URL: ${consoleUrl}`);
       if (cdpUrl) this.output(`CDP URL: ${cdpUrl}`);
