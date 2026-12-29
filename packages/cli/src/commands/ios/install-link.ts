@@ -63,7 +63,7 @@ export default class IosInstallLink extends BaseCommand {
         permissions: [`asset:${target}:read`, 'device:*:install'],
         ttlSeconds,
       });
-      const response = await fetch(`${flags['registry-endpoint'].replace(/\/+$/, '')}/ios/ota/sessions`, {
+      const response = await fetch(`${flags['registry-endpoint']!.replace(/\/+$/, '')}/ios/ota/sessions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ assetId, ttlSeconds, deepLinkOnCompletion: flags['open-url'] }),
