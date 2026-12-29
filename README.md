@@ -200,9 +200,9 @@ const { snapshot, gone } = await client.chromeInstances.followSnapshot(id, {
 // snapshot.save.phase is 'published' when the profile was saved. With gone set, the outcome is unknown.
 ```
 
-An iOS save ends as `saved` instead of `published`. An instance stays `terminating` until its save
-ends, and `get` returns the outcome afterwards, so wait for `terminated` or for `followSnapshot`
-before you create an instance from the same key.
+An iOS save ends as `saved` instead of `published`. A deleted instance is `terminating` while it
+shuts down, which includes the save, and `get` returns the outcome once it is `terminated`. Wait for
+`terminated` or for `followSnapshot` before you create an instance from the same key.
 
 A Gradle snapshot can be encrypted with a key you hold. Limrun stores no copy of
 it, so losing the key loses the snapshot. Instead of `spec.snapshot`, give the

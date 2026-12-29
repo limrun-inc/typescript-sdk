@@ -106,3 +106,17 @@ test('an instance that is already gone rejects instead of retrying to the timeou
   const { client } = await serve('gone');
   await expect(client.chromeInstances.followSnapshot('id_1')).rejects.toThrow(SnapshotSaveGoneError);
 });
+
+test('reading the recorded outcome ends at the timeout', async () => {
+  const server = http.createServer((req, res) => {
+    // The instance itself never answers.
+    if (req.url!.endsWith('/snapshot')) res.writeHead(404).end();
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const client = new Limrun({ apiKey: 'key', baseURL: `http://127.0.0.1:${port}` });
+  await expect(client.iosInstances.followSnapshot('id_1', { timeoutMs: 300 })).rejects.toThrow(
+    SnapshotSaveGoneError,
+  );
+});

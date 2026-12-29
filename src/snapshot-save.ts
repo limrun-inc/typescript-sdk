@@ -86,6 +86,7 @@ export async function followSnapshotSave(
   options: SnapshotSaveFollowOptions = {},
 ): Promise<SnapshotSaveFollowResult> {
   const timeoutMs = options.timeoutMs ?? 12 * 60 * 1000;
+  const deadline = Date.now() + timeoutMs;
   const endpoint = path`/v1/${resource}/${instanceId}/snapshot`;
   const followed = await followPhaseStream<InstanceSnapshotSave>({
     url: client.buildURL(endpoint, undefined),
@@ -112,7 +113,7 @@ export async function followSnapshotSave(
     return { snapshot: followed.state, gone: false };
   }
   // The save can end between two connections, and the instance keeps the outcome after it is gone.
-  const recorded = await recordedSave(client, resource, instanceId, options.signal);
+  const recorded = await recordedSave(client, resource, instanceId, deadline, options.signal);
   if (recorded) {
     options.onUpdate?.(recorded);
     return { snapshot: recorded, gone: false };
@@ -121,17 +122,21 @@ export async function followSnapshotSave(
   return { snapshot: followed.state, gone: true };
 }
 
-/** How the save of a terminated instance ended, or undefined when nothing says. */
+/** How the save of a terminated instance ended, or undefined when nothing says by the deadline. */
 async function recordedSave(
   client: Limrun,
   resource: string,
   instanceId: string,
+  deadline: number,
   signal: AbortSignal | undefined,
 ): Promise<InstanceSnapshotSave | undefined> {
+  const timeout = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
   try {
     const { status } = await client.get<{
       status: { snapshot?: InstanceSnapshotSave; deviceState?: InstanceSnapshotSave };
-    }>(path`/v1/${resource}/${instanceId}`, { signal });
+    }>(path`/v1/${resource}/${instanceId}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
     const save = (status.deviceState ?? status.snapshot)?.save;
     return save && isSnapshotSaveTerminal({ save }) ? { save } : undefined;
   } catch (error) {
