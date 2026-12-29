@@ -67,12 +67,14 @@ type SpawnFn = typeof spawnSessionDaemon;
 type InstanceConnection = Omit<LastAndroidInstance, 'id' | 'type' | 'metadata' | 'spec' | 'status'>;
 
 /**
- * Gives a running daemon the connection to use the next time it connects. The token goes with its
- * own URLs, so it is never sent to another host.
+ * Gives a running daemon whose token expired the connection to use the next time it connects. One
+ * with a valid token keeps its own, which may be a target set by hand. The token goes with its own
+ * URLs, so it is never sent to another host.
  */
 function renewDaemonState(id: string, { apiUrl, token, adbWebSocketUrl }: InstanceConnection): void {
   const state = isSessionActive(id) ? loadState(id) : null;
-  if (state && apiUrl && token) saveState(id, { ...state, apiUrl, token, adbUrl: adbWebSocketUrl });
+  if (!state || !tokenExpired(state.token) || !apiUrl || !token) return;
+  saveState(id, { ...state, apiUrl, token, adbUrl: adbWebSocketUrl });
 }
 
 /** Remembers a connection the API returned, for later commands and for the instance's daemon. */

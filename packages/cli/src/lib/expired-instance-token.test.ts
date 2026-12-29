@@ -110,6 +110,15 @@ describe('an instance that outlives its token', () => {
     await expect(factory.ensureDaemonSession(config.loadLastAndroidInstance()!)).resolves.toBe(true);
   });
 
+  it('leaves a daemon alone while its own token is valid', async () => {
+    const own = instanceToken(HOUR);
+    await runDaemon(own, true, 'https://pinned.example/api');
+
+    const target = { id: ANDROID_TID, type: 'android' as const };
+    await factory.resolveAndroidConnection(api(instanceToken(12 * HOUR)).lim, target);
+    expect(daemon.loadState(ANDROID_TID)).toMatchObject({ apiUrl: 'https://pinned.example/api', token: own });
+  });
+
   it('returns to the daemon after one direct connection, also for an instance it does not remember', async () => {
     const target = { id: ANDROID_TID, type: 'android' as const };
     await runDaemon(instanceToken(-HOUR), false);
