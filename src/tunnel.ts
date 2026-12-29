@@ -1057,9 +1057,9 @@ async function startMultiplexedTcpTunnel(
     };
 
     // The remote side closed the connection. A slow local reader may still have bytes to receive, so
-    // end the socket after them. It stays tracked until it closes, so closing the tunnel destroys it.
+    // the socket closes after them. It stays tracked until then, so closing the tunnel destroys it.
     const endConnection = (connId: number) => {
-      connections.get(connId)?.end();
+      connections.get(connId)?.destroySoon();
       logger.debug(`Ended connection ${connId}`);
     };
 

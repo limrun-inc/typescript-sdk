@@ -207,6 +207,29 @@ describe('multiplexed rbe tunnel framing', () => {
     expect(bytes).toBe(response.length);
     expect(received).toEqual(['request']);
   });
+
+  test('a client that keeps writing after the remote side closed gets an error', async () => {
+    server.removeAllListeners('connection');
+    server.on('connection', (socket: WebSocket) => {
+      socket.on('message', (data: Buffer) => {
+        if (data.length > 4) socket.send(data.subarray(0, 4));
+      });
+    });
+    tunnel = await startTcpTunnel(serverUrl(), 'test-token', '127.0.0.1', 0, {
+      mode: 'multiplexed',
+      logLevel: 'none',
+    });
+    const socket = net.connect({ host: '127.0.0.1', port: tunnel.address.port, allowHalfOpen: true });
+    let failed = false;
+    socket.on('error', () => (failed = true));
+    const writes = setInterval(() => socket.write('more'), 20);
+    try {
+      await waitFor(() => failed);
+    } finally {
+      clearInterval(writes);
+      socket.destroy();
+    }
+  });
 });
 
 describe('multiplexed rbe tunnel reconnect', () => {
