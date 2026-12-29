@@ -35,7 +35,7 @@ You can also take each step yourself, and use the app by the names on its screen
 
 ![Building an app with lim, starting a simulator and booking a trip in it from the terminal](.github/media/cli.webp)
 
-The output and its speed are real, with the build log shortened. The [CLI README](packages/cli) shows the same steps for Android, CI and scripts.
+The output is from a real run, with the build log shortened. The [CLI README](packages/cli) shows the same steps for Android, CI and scripts.
 
 ### With a coding agent
 
@@ -81,24 +81,26 @@ There are also SDKs for [Go](https://github.com/limrun-inc/go-sdk), [Python](htt
 ```tsx
 import { RemoteControl } from '@limrun/ui';
 
-<RemoteControl url={instance.status.endpointWebSocketUrl!} token={instance.status.streamToken!} />;
+const { endpointWebSocketUrl, streamToken } = instance.status;
+
+<RemoteControl url={endpointWebSocketUrl!} token={streamToken!} />;
 ```
 
 The [fullstack example](examples/fullstack) has both the server and the page.
 
 ## What is in here
 
-| Package                                             | What it does                                             |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| [`lim`](packages/cli)                               | The command line                                         |
-| [`@limrun/api`](docs/sdk.md)                        | The TypeScript SDK                                       |
-| [`@limrun/ui`](packages/ui)                         | React components that stream devices                     |
-| [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices          |
-| [`@limrun/detox`](packages/detox)                   | Detox on cloud simulators                                |
-| [`@limrun/apple-auth`](packages/apple-auth)         | Apple sign-in, signing and App Store Connect             |
-| [`@limrun/play-auth`](packages/play-auth)           | Google sign-in and Google Play publishing                |
-| [`@limrun/device-install`](packages/device-install) | Installs apps on a USB-connected iPhone from the browser |
-| [`@limrun/xdelta3-wasm`](packages/xdelta3-wasm)     | Makes small file patches, in WebAssembly                 |
+| Package                                             | What it does                                    |
+| --------------------------------------------------- | ----------------------------------------------- |
+| [`lim`](packages/cli)                               | The command line                                |
+| [`@limrun/api`](docs/sdk.md)                        | The TypeScript SDK                              |
+| [`@limrun/ui`](packages/ui)                         | React components that stream devices            |
+| [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices |
+| [`@limrun/detox`](packages/detox)                   | Detox on cloud simulators                       |
+| [`@limrun/apple-auth`](packages/apple-auth)         | Apple sign-in, signing and App Store Connect    |
+| [`@limrun/play-auth`](packages/play-auth)           | Google sign-in and Google Play publishing       |
+| [`@limrun/device-install`](packages/device-install) | Installs apps on a real iPhone from the browser |
+| [`@limrun/xdelta3-wasm`](packages/xdelta3-wasm)     | Makes small file patches, in WebAssembly        |
 
 The [examples](examples) include [Appium](examples/appium-ios), [Maestro](examples/maestro-ios), [Detox](examples/detox-ios), [Playwright](examples/playwright), [hot reload](examples/ios-hot-reload), [in-app purchases](examples/ios-iap-testing) and [publishing to the stores](examples/publish-to-stores).
 
