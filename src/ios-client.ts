@@ -3692,6 +3692,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return startExecution(id, execution, request, opts.disconnectOnExit);
     };
 
+    // The simulator's file server decodes %20 as a space but reads `+` literally. URLSearchParams
+    // writes a space as `+` and a real plus as %2B, so every `+` here stands for a space.
+    const filesQuery = (params: URLSearchParams): string => params.toString().replace(/\+/g, '%20');
+
     const buildFilesUrl = (name: string, opts?: ContainerTargetOptions): string => {
       const params = new URLSearchParams({ name });
       if (opts?.bundleId) {
@@ -3700,7 +3704,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           params.set('containerType', opts.containerType);
         }
       }
-      return `${options.apiUrl}/files?${params.toString()}`;
+      return `${options.apiUrl}/files?${filesQuery(params)}`;
     };
 
     const pushFile = async (
@@ -3770,7 +3774,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           params.set('containerType', opts.containerType);
         }
       }
-      const query = params.toString();
+      const query = filesQuery(params);
       const url = `${options.apiUrl}/files/list${query ? `?${query}` : ''}`;
       const response = await nodeProxyTransport.fetch(url, {
         method: 'GET',

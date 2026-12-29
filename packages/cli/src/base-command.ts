@@ -399,6 +399,28 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
+   * Refuses a blank ID, which a script passes when its create call failed. Falling back to the last
+   * used instance would act on, or even delete, one that belongs to other work.
+   */
+  protected override async parse<
+    F extends Record<string, any>,
+    B extends Record<string, any>,
+    A extends Record<string, any>,
+  >(options?: Interfaces.Input<F, B, A>, argv?: string[]): Promise<Interfaces.ParserOutput<F, B, A>> {
+    const parsed = await super.parse(options, argv);
+    const isBlank = (value: unknown) => typeof value === 'string' && value.trim() === '';
+    const blankFlag = ['id', 'ios-id', 'simulator-id'].find((name) => isBlank(parsed.flags[name]));
+    const blankArg = Object.keys(parsed.args).find(
+      (name) => (name === 'id' || name === 'simulator' || name.endsWith('Id')) && isBlank(parsed.args[name]),
+    );
+    if (blankFlag || blankArg) {
+      const name = blankFlag ? `--${blankFlag}` : `The ${blankArg} argument`;
+      this.error(`${name} is blank. Check the variable or command that should set it.`);
+    }
+    return parsed;
+  }
+
+  /**
    * Parses a command that forwards the arguments after `--` to a remote tool. oclif's argv moves a
    * repeated token, such as a second `--es`, next to its first occurrence. The arguments after `--`
    * therefore come from the raw argv, in the order the user typed them.

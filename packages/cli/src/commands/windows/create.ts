@@ -170,6 +170,10 @@ export default class WindowsCreate extends BaseCommand {
         this.outputJson(createdInstanceOutput(instance, consoleUrl));
         return;
       }
+      if (this.isQuietEnabled()) {
+        this.output(instance.metadata.id);
+        return;
+      }
       this.output(`Created Windows instance: ${instance.metadata.id}`);
       this.output(`Console URL: ${consoleUrl}`);
       this.output(`Region: ${instance.spec.region}`);

@@ -4,6 +4,7 @@ import path from 'path';
 import type { DestinationTunnelInspectionEvent } from '@limrun/api';
 import {
   runTunnelForeground,
+  runTunnelStatus,
   serveTunnelDetached,
   tunnelClientFacade,
   type TunnelClientFacade,
@@ -172,5 +173,49 @@ describe('tunnel client facade inspection wiring', () => {
     );
     await expect(serving).rejects.toBeInstanceOf(InstanceConnectionLostError);
     expect(updateTunnelProcess).toHaveBeenCalled();
+  });
+});
+
+describe('tunnel status', () => {
+  const failure = { tunnelId: 'tunnel-old', connectionId: 1, selectorId: 'selector-1', reason: 'refused' };
+  const active = {
+    tunnelId: 'tunnel-new',
+    state: 'ready',
+    selectors: [],
+    inspection: { enabled: false, captureBodies: false, persist: false },
+  };
+  async function status(result: object) {
+    const lines: string[] = [];
+    const isActive = await runTunnelStatus({
+      instanceId: 'instance-1',
+      connect: async () => ({
+        getTunnelStatus: async () => result as never,
+        stopTunnel: async () => {},
+        disconnect: () => {},
+      }),
+      io: {
+        error: (message): never => {
+          throw new Error(message);
+        },
+        info: () => {},
+        output: (line) => void lines.push(line),
+        outputJson: () => {},
+        isJsonEnabled: () => false,
+      },
+      renderActive: () => {},
+    });
+    return { isActive, text: lines.join('\n') };
+  }
+
+  test('reports no active tunnel, with the dial failure of the last one', async () => {
+    const { isActive, text } = await status({ lastDialFailure: failure });
+    expect(isActive).toBe(false);
+    expect(text).toContain('Last dial failure: tunnel tunnel-old');
+  });
+
+  test('leaves out a dial failure of an earlier tunnel while another is active', async () => {
+    const { isActive, text } = await status({ active, lastDialFailure: failure });
+    expect(isActive).toBe(true);
+    expect(text).not.toContain('Last dial failure');
   });
 });

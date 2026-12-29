@@ -443,13 +443,14 @@ export async function startTunnelDetached(context: TunnelCommandContext): Promis
 /**
  * Shared status flow: owner listing, JSON assembly, inspection, and failure
  * lines are identical across products; only how the active tunnel's targets
- * are rendered differs (Android adds binds to each selector).
+ * are rendered differs (Android adds binds to each selector). It returns whether a tunnel is active,
+ * which decides the command's exit status.
  */
 export async function runTunnelStatus(
   context: TunnelManagementContext & {
     renderActive: (active: NonNullable<DestinationTunnelStatus['active']>, io: TunnelCommandIO) => void;
   },
-): Promise<void> {
+): Promise<boolean> {
   const client = await context.connect();
   try {
     const status = await client.getTunnelStatus();
@@ -467,7 +468,7 @@ export async function runTunnelStatus(
         ...status,
         localOwners: owners,
       });
-      return;
+      return Boolean(status.active);
     }
 
     if (status.active) {
@@ -485,7 +486,11 @@ export async function runTunnelStatus(
     if (status.lastFailure) {
       context.io.output(`Last failure: ${status.lastFailure.tunnelId} (${status.lastFailure.code})`);
     }
-    if (status.lastDialFailure) {
+    // A dial failure of an earlier tunnel says nothing about the active one.
+    if (
+      status.lastDialFailure &&
+      (!status.active || status.lastDialFailure.tunnelId === status.active.tunnelId)
+    ) {
       context.io.output(formatTunnelDialFailure(status.lastDialFailure));
     }
     for (const owner of owners) {
@@ -495,6 +500,7 @@ export async function runTunnelStatus(
         }`,
       );
     }
+    return Boolean(status.active);
   } finally {
     client.disconnect();
   }

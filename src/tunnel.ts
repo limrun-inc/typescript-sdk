@@ -3,6 +3,9 @@ import * as net from 'net';
 import { WebSocket } from 'ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 
+/** How long a local client may keep its side open after it was sent everything. */
+const CLOSE_WAIT_MS = 5_000;
+
 /**
  * Controls the verbosity of logging in the tunnel
  */
@@ -1056,16 +1059,17 @@ async function startMultiplexedTcpTunnel(
       }
     };
 
-    // Remove a connection from tracking
-    const removeConnection = (connId: number) => {
+    // The remote side closed the connection. A slow local reader may still have bytes to receive, so
+    // the socket ends after them. Closing at once while the client still sends would reset the
+    // connection and lose them, so the client gets a moment to close its side first.
+    const endConnection = (connId: number) => {
       const socket = connections.get(connId);
-      if (socket) {
-        if (!socket.destroyed) {
-          socket.destroy();
-        }
-        connections.delete(connId);
-        logger.debug(`Removed connection ${connId}`);
-      }
+      if (!socket || socket.writableEnded) return;
+      socket.end(() => {
+        const timer = setTimeout(() => socket.destroy(), CLOSE_WAIT_MS);
+        socket.once('close', () => clearTimeout(timer));
+      });
+      logger.debug(`Ended connection ${connId}`);
     };
 
     const setupWebSocket = (): Promise<void> => {
@@ -1143,7 +1147,7 @@ async function startMultiplexedTcpTunnel(
             // Close signal (header only, no payload)
             if (payload.length === 0) {
               logger.debug(`Received close signal for connection ${connId}`);
-              removeConnection(connId);
+              endConnection(connId);
               return;
             }
 
@@ -1154,8 +1158,10 @@ async function startMultiplexedTcpTunnel(
                 .replace(/[\x00-\x1f]/g, '.')}`,
             );
 
+            // Data after a close signal answers bytes that crossed it on the way. Writing it to the
+            // ending socket would fail and drop what the local reader still has to receive.
             const tcpSocket = connections.get(connId);
-            if (tcpSocket && !tcpSocket.destroyed) {
+            if (tcpSocket?.writable) {
               tcpSocket.write(payload);
             } else {
               logger.debug(`Received data for unknown/closed connection ${connId}`);
@@ -1239,6 +1245,8 @@ async function startMultiplexedTcpTunnel(
 
       // TCP → WS: Forward data with connection ID header
       socket.on('data', (chunk: Buffer) => {
+        // The remote side already closed this connection. It would open a new one for more data.
+        if (socket.writableEnded) return;
         if (ws && ws.readyState === WebSocket.OPEN) {
           const header = encodeConnectionHeader(connId);
           const framed = Buffer.concat([header, chunk]);
