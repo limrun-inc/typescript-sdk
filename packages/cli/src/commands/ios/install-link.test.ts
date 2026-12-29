@@ -10,7 +10,7 @@ const session = {
   expiresAt: '2026-12-29T18:25:57Z',
 };
 
-function setup(argv: string[], registry: Response = Response.json(session, { status: 201 })) {
+function setup(argv: string[], { registry = Response.json(session, { status: 201 }), assets = [app] } = {}) {
   const calls: Array<{ path: string; authorization: string | null; body?: unknown }> = [];
   const record = (input: unknown, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -28,9 +28,7 @@ function setup(argv: string[], registry: Response = Response.json(session, { sta
     fetch: async (input, init) => {
       const path = record(input, init);
       if (path === '/v1/access_tokens') return Response.json({ token: 'lim_st_app' });
-      return Response.json(
-        path === '/v1/assets' ? [{ ...app, id: 'asset_other', name: 'MyApp.ipa.old' }, app] : app,
-      );
+      return Response.json(assets);
     },
   });
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -74,22 +72,32 @@ test('the link carries a token for this one app that expires with the link', asy
   expect(json).toHaveBeenCalledWith(session);
 });
 
-test('an asset ID is looked up directly, and --quiet prints only the link', async () => {
-  const { command, calls, output } = setup([app.id, '--quiet']);
+test.each([
+  ['an asset ID', app.id],
+  ['a name the permission syntax would read as a pattern', 'My*.ipa'],
+])('%s is granted by ID, so the link cannot reach another app', async (_case, asset) => {
+  const { command, calls } = setup([asset]);
   await command.run();
-  expect(calls[0]!.path).toBe(`/v1/assets/${app.id}`);
-  expect(output).toHaveBeenCalledWith(session.installPageUrl);
+  expect(calls.find((call) => call.path === '/v1/access_tokens')!.body).toMatchObject({
+    permissions: [`asset:${app.id}:read`, 'device:*:install'],
+  });
 });
 
-test('a similar asset name is not installed in place of the one asked for', async () => {
-  const { command, calls } = setup(['MyApp']);
-  await expect(command.run()).rejects.toThrow('No asset named MyApp.');
+test('--quiet prints only the link', async () => {
+  const { command, output } = setup(['MyApp.ipa', '--quiet']);
+  await command.run();
+  expect(output.mock.calls).toEqual([[session.installPageUrl]]);
+});
+
+test('an unknown name stops before a token is created', async () => {
+  const { command, calls } = setup(['MyApp.ipa'], { assets: [] });
+  await expect(command.run()).rejects.toThrow('No asset named MyApp.ipa');
   expect(calls).toHaveLength(1);
 });
 
 test("the registry's reason for refusing an app reaches the user", async () => {
   const refusal = Response.json({ message: 'simulator builds cannot be installed' }, { status: 400 });
-  const { command } = setup(['MyApp.ipa'], refusal);
+  const { command } = setup(['MyApp.ipa'], { registry: refusal });
   await expect(command.run()).rejects.toThrow('simulator builds cannot be installed');
 });
 

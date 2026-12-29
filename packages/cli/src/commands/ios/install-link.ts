@@ -1,5 +1,4 @@
 import { Args, Flags } from '@oclif/core';
-import type Limrun from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { appleSessionFlags } from '../../lib/apple-session';
 import { parseDurationSeconds } from '../../lib/duration';
@@ -56,16 +55,18 @@ export default class IosInstallLink extends BaseCommand {
     if (ttlSeconds > maxTTLSeconds) this.error('--ttl can be at most 4h.');
 
     await this.withAuth(async () => {
-      const asset = await findAsset(this.client, args.asset);
-      // The link carries this token, so it can read this one app and nothing else.
+      const assetId = isAssetId(args.asset) ? args.asset : await this.findAssetId(args.asset);
+      // Whoever has the link has this token, so it reads only this app. Permissions treat * and ? in
+      // a name as wildcards that could match other apps, so such a name is granted by ID.
+      const target = isAssetId(args.asset) || /[*?]/.test(args.asset) ? assetId : `name/${args.asset}`;
       const { token } = await this.client.accessTokens.create({
-        permissions: [`asset:name/${asset.name}:read`, 'device:*:install'],
+        permissions: [`asset:${target}:read`, 'device:*:install'],
         ttlSeconds,
       });
       const response = await fetch(new URL('/ios/ota/sessions', flags['registry-endpoint']), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assetId: asset.id, ttlSeconds, deepLinkOnCompletion: flags['open-url'] }),
+        body: JSON.stringify({ assetId, ttlSeconds, deepLinkOnCompletion: flags['open-url'] }),
       });
       const body = (await response.json().catch(() => undefined)) as
         | (InstallLink & { message?: string })
@@ -85,16 +86,18 @@ export default class IosInstallLink extends BaseCommand {
       );
     });
   }
+
+  private async findAssetId(name: string): Promise<string> {
+    const [asset] = await this.client.assets.list({ nameFilter: name });
+    if (!asset) {
+      this.error(
+        `No asset named ${name}. Upload a signed device build first; \`lim ios install-link --help\` shows the command.`,
+      );
+    }
+    return asset.id;
+  }
 }
 
-async function findAsset(client: Limrun, nameOrId: string): Promise<{ id: string; name: string }> {
-  if (/^asset_[0-9a-z]{26}$/.test(nameOrId)) return client.assets.get(nameOrId);
-  const assets = await client.assets.list({ nameFilter: nameOrId });
-  const asset = assets.find((candidate) => candidate.name === nameOrId);
-  if (!asset) {
-    throw new Error(
-      `No asset named ${nameOrId}. Upload a signed build with \`lim xcode build --upload ${nameOrId}\`.`,
-    );
-  }
-  return asset;
+function isAssetId(nameOrId: string): boolean {
+  return /^asset_[0-9a-z]{26}$/.test(nameOrId);
 }
