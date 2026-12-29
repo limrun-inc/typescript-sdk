@@ -3,6 +3,9 @@ import * as net from 'net';
 import { WebSocket } from 'ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
 
+/** How long a local client may keep its side open after it was sent everything. */
+const CLOSE_WAIT_MS = 5_000;
+
 /**
  * Controls the verbosity of logging in the tunnel
  */
@@ -1057,9 +1060,15 @@ async function startMultiplexedTcpTunnel(
     };
 
     // The remote side closed the connection. A slow local reader may still have bytes to receive, so
-    // the socket closes after them. It stays tracked until then, so closing the tunnel destroys it.
+    // the socket ends after them. Closing at once while the client still sends would reset the
+    // connection and lose them, so the client gets a moment to close its side first.
     const endConnection = (connId: number) => {
-      connections.get(connId)?.destroySoon();
+      const socket = connections.get(connId);
+      if (!socket || socket.writableEnded) return;
+      socket.end(() => {
+        const timer = setTimeout(() => socket.destroy(), CLOSE_WAIT_MS);
+        socket.once('close', () => clearTimeout(timer));
+      });
       logger.debug(`Ended connection ${connId}`);
     };
 

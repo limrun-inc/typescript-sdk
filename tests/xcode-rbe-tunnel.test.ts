@@ -224,12 +224,12 @@ describe('multiplexed rbe tunnel framing', () => {
     socket.on('error', () => (failed = true));
     const writes = setInterval(() => socket.write('more'), 20);
     try {
-      await waitFor(() => failed);
+      await waitFor(() => failed, 8000);
     } finally {
       clearInterval(writes);
       socket.destroy();
     }
-  });
+  }, 10_000);
 });
 
 describe('multiplexed rbe tunnel reconnect', () => {
