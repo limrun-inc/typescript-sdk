@@ -41,8 +41,14 @@ export async function startAppleIDLogin({
 }: AppleIDLoginInput): Promise<AppleIDLoginResult> {
   const relay = await openAppleRelayWebSocket(registryApiUrl, token, organizationId);
   try {
-    const srp = new AppleGsaSrpClient(accountName);
-    const initResponse = await relay.request<AppleSRPInitResponse>('srpInit', await srp.init());
+    let srp = new AppleGsaSrpClient(accountName);
+    let initResponse = await relay.request<AppleSRPInitResponse>('srpInit', await srp.init());
+    if (isFirstInitRefusal(initResponse)) {
+      // Apple refuses the first init for some accounts and accepts one sent straight after with a
+      // new key, as its own sign-in page does. The relay sends back the scnt from the refusal.
+      srp = new AppleGsaSrpClient(accountName);
+      initResponse = await relay.request<AppleSRPInitResponse>('srpInit', await srp.init());
+    }
     if (initResponse.status < 200 || initResponse.status >= 300) {
       throw new Error(
         `Apple SRP init failed: HTTP ${initResponse.status} ${initResponse.rawBody ?? ''}`.trim(),
@@ -127,6 +133,11 @@ export async function startAppleIDLogin({
     if (error instanceof AppleRelayError) throw error;
     throw new AppleRelayError(error instanceof Error ? error.message : String(error), relay.relaySessionId);
   }
+}
+
+function isFirstInitRefusal({ status, body }: AppleRelayResponse) {
+  if (status !== 400 || !isRecord(body) || !Array.isArray(body.serviceErrors)) return false;
+  return body.serviceErrors.some((error) => isRecord(error) && error.code === '-900007');
 }
 
 function challengeHasNoTrustedDevices(body: unknown) {
