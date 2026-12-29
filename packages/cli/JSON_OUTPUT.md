@@ -47,6 +47,7 @@ produces the same output.
 | Instance `list` commands                                                          | Array of instance resources.                                                                                                              |
 | Instance `delete`, `asset delete`, `tunnel delete`                                | `{"ok":true,"id":"..."}`. The ID identifies the resource deleted. Instance deletion remains idempotent for an already-missing instance.   |
 | `asset push`                                                                      | The uploaded asset resource, including `id`, `name`, and any API-provided expiry and URLs.                                                |
+| `ios install-link`                                                                | The link: `id`, `installPageUrl` to open on the iPhone, `statusUrl` to poll its download, and `expiresAt`.                                |
 | `asset list`                                                                      | Array of asset resources.                                                                                                                 |
 | `asset pull`                                                                      | `{"localPath":"/absolute/path","bytes":123}`.                                                                                             |
 
