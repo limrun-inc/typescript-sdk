@@ -166,6 +166,47 @@ describe('multiplexed rbe tunnel framing', () => {
     expect(seenIds.size).toBe(3);
     for (const socket of sockets) socket.destroy();
   });
+
+  test('a slow reader gets the whole response after the remote side closes, and its late data stays local', async () => {
+    const response = Buffer.alloc(8 * 1024 * 1024, 'x');
+    const received: string[] = [];
+    server.removeAllListeners('connection');
+    server.on('connection', (socket: WebSocket) => {
+      socket.on('message', (data: Buffer) => {
+        const header = data.subarray(0, 4);
+        const payload = data.subarray(4).toString('utf8');
+        if (payload === '') return;
+        received.push(payload);
+        for (let i = 0; i < response.length; i += 64 * 1024) {
+          socket.send(Buffer.concat([header, response.subarray(i, i + 64 * 1024)]));
+        }
+        socket.send(header);
+        // A reply on the closed connection, as when client data crosses the close signal.
+        socket.send(Buffer.concat([header, Buffer.from('stray')]));
+      });
+    });
+
+    tunnel = await startTcpTunnel(serverUrl(), 'test-token', '127.0.0.1', 0, {
+      mode: 'multiplexed',
+      logLevel: 'none',
+    });
+    const socket = await connect(tunnel.address.port);
+    let bytes = 0;
+    socket.pause();
+    socket.on('data', (chunk) => (bytes += chunk.length));
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    socket.write('request');
+    await waitFor(() => received.length === 1);
+    // Long enough for the whole response and the close signal to reach the tunnel.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    socket.write('late');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    socket.resume();
+    await closed;
+
+    expect(bytes).toBe(response.length);
+    expect(received).toEqual(['request']);
+  });
 });
 
 describe('multiplexed rbe tunnel reconnect', () => {

@@ -778,7 +778,9 @@ export interface MacosClient extends EnvApi {
 
   /**
    * Grant or revoke privacy permissions in the guest, as System Settings would, all in one pass.
-   * Pass 1 to 64 changes; it resolves with what each change applied, in the same order. Camera,
+   * Pass 1 to 64 changes; it resolves with what each change applied, in the same order. Changing
+   * screen recording, input monitoring, post events or full disk access quits and reopens the app
+   * if it is running, so change them before starting a test in it. Camera,
    * microphone and other permissions macOS keeps per user are not covered: answer their prompts
    * on the screen instead.
    */
