@@ -1,6 +1,6 @@
 # This workflow is triggered when a GitHub release is created.
 # It can also be run manually to re-publish to NPM in case it failed for some reason.
-# You can run this workflow by navigating to https://www.github.com/limrun-inc/typescript-sdk/actions/workflows/publish-npm.yml
+# You can run this workflow by navigating to https://www.github.com/limrun-inc/lim/actions/workflows/publish-npm.yml
 name: Publish NPM
 on:
   workflow_dispatch:
@@ -43,8 +43,8 @@ jobs:
         with:
           path: .
           format: spdx-json
-          artifact-name: typescript-sdk-source.spdx.json
-          output-file: typescript-sdk-source.spdx.json
+          artifact-name: lim-source.spdx.json
+          output-file: lim-source.spdx.json
           upload-artifact: true
           upload-release-assets: ${{ github.event_name == 'release' }}
 
