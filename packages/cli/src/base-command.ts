@@ -1,3 +1,4 @@
+import { type GradleInstance } from '@limrun/api/resources/gradle-instances';
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
@@ -25,11 +26,11 @@ import {
   readConfig,
   registerCreatedInstance,
   loadGradleInstanceCache,
+  saveInstanceCache,
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
   loadLastChromeInstance,
-  saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
@@ -48,6 +49,7 @@ import { stopDaemon } from './lib/daemon';
 import {
   detectInstanceType,
   ensureDaemonSession,
+  saveConnection,
   sendSessionCommand,
   setSessionAutoStart,
 } from './lib/instance-client-factory';
@@ -681,6 +683,22 @@ export abstract class BaseCommand extends Command {
     return status?.signedStreamUrl;
   }
 
+  /**
+   * Saves an instance fetched for its credentials. One that is remembered already, in any folder,
+   * is renewed where it is, so that using it by --id does not make it this folder's default.
+   */
+  private rememberFetched(
+    target: LastXcodeInstance | LastGradleInstance,
+    instance: XcodeInstance | GradleInstance,
+  ): void {
+    if (!target.metadata) {
+      registerCreatedInstance(instance);
+      return;
+    }
+    const { metadata, spec, status } = instance;
+    saveInstanceCache(target.id, { metadata, spec, status, apiUrl: status.apiUrl, token: status.token });
+  }
+
   protected async resolveXcodeClient(target: XcodeTarget) {
     if (target.apiUrl && target.token) {
       try {
@@ -699,7 +717,7 @@ export abstract class BaseCommand extends Command {
     }
 
     const instance = await this.client.xcodeInstances.get(target.id);
-    registerCreatedInstance(instance);
+    this.rememberFetched(target, instance);
     return this.client.xcodeInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
@@ -2205,7 +2223,7 @@ export abstract class BaseCommand extends Command {
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
       // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.
-      if (apiUrl && token) saveInstanceCache(target.id, { apiUrl, token });
+      if (apiUrl && token) saveConnection(target.id, { apiUrl, token });
     }
     if (!apiUrl || !token) {
       const label = desktopLabels[target.type];
@@ -2325,7 +2343,7 @@ export abstract class BaseCommand extends Command {
       });
     }
     const instance = await this.client.gradleInstances.get(target.id);
-    registerCreatedInstance(instance);
+    this.rememberFetched(target, instance);
     return this.client.gradleInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',

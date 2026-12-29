@@ -63,7 +63,10 @@ function ensureDir(dir: string): void {
 
 export function saveState(instanceId: string, state: SessionState): void {
   ensureDir(sessionDir(instanceId));
-  fs.writeFileSync(stateFile(instanceId), JSON.stringify(state, null, 2), { mode: 0o600 });
+  // Renamed into place, because a running daemon can read the file at any time.
+  const tmp = `${stateFile(instanceId)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, stateFile(instanceId));
 }
 
 export function loadState(instanceId: string): SessionState | null {
@@ -480,7 +483,11 @@ export function startDaemonServer(): void {
           type: 'result',
           data:
             state ?
-              { ...state, daemonPid: process.pid, connected: !!instanceClient }
+              {
+                ...state,
+                daemonPid: process.pid,
+                connected: instanceClient?.getConnectionState() === 'connected',
+              }
             : { daemonPid: process.pid, connected: false },
         });
         send(socket, { type: 'done', exitCode: 0 });

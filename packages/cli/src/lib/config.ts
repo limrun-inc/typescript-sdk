@@ -216,13 +216,13 @@ function readParsedLastInstances(): unknown {
 
 /**
  * Instance tokens last hours and an instance can outlive them. Commands ask the API for the
- * credentials a record lacks, so dropping an expired token renews it. A `_local_` record has no
- * API entry to renew from.
+ * credentials a record lacks, so dropping an expired token renews it. Only a record that came from
+ * the API has metadata. A target set by URL and token keeps its token, because its user may have no
+ * login, or one that cannot see the instance.
  */
 function withoutExpiredToken<T extends LastInstance>(record: T): T {
-  if (!record.token || record.id.includes('_local_') || !tokenExpired(record.token)) return record;
-  const { token: _expired, ...rest } = record;
-  return rest as T;
+  if (!record.metadata || !record.token || !tokenExpired(record.token)) return record;
+  return { ...record, token: undefined };
 }
 
 function sanitizeScope(value: unknown): ScopeInstances {

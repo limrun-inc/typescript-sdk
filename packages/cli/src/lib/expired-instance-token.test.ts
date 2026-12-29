@@ -1,6 +1,8 @@
 import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
+import { buildManualInstanceRecord } from './set-instance';
 
 const ANDROID_TID = 'android_usea_01m02anjqredzr42pcn8s8jx90';
 const API_URL = `https://node.example/v1/${ANDROID_TID}/api`;
@@ -8,12 +10,14 @@ const HOUR = 3600;
 
 function instanceToken(secondsLeft: number): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const scopes = [`android:${ANDROID_TID}:control`];
   const exp = Math.floor(Date.now() / 1000) + secondsLeft;
-  return `lim_st_${encode({ alg: 'EdDSA' })}.${encode({ iss: 'limrun', exp })}.signature`;
+  return `lim_st_${encode({ alg: 'EdDSA' })}.${encode({ iss: 'limrun', scopes, exp })}.signature`;
 }
 
 describe('an instance that outlives its token', () => {
   let home: string;
+  let server: net.Server | undefined;
   let config: typeof import('./config');
   let daemon: typeof import('./daemon');
   let factory: typeof import('./instance-client-factory');
@@ -30,32 +34,50 @@ describe('an instance that outlives its token', () => {
   });
 
   afterEach(() => {
+    server?.close();
+    server = undefined;
     jest.restoreAllMocks();
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  const remember = (id: string, token: string) =>
-    config.setLastInstance({ id, type: 'android', apiUrl: API_URL, token });
+  /** An instance this machine created or looked up. */
+  const remember = (token: string, apiUrl = API_URL) =>
+    config.registerCreatedInstance({
+      metadata: { id: ANDROID_TID },
+      spec: {},
+      status: { state: 'ready', apiUrl, token },
+    } as never);
 
-  /** Stands in for a running daemon: a live pid and the state it connects with. */
-  function runDaemon(token: string): void {
-    daemon.saveState(ANDROID_TID, {
-      instanceId: ANDROID_TID,
-      instanceType: 'android',
-      apiUrl: API_URL,
-      token,
-    });
+  /** Stands in for a running daemon: a live pid, the state it connects with and its status answer. */
+  async function runDaemon(token: string, connected: boolean, apiUrl = API_URL): Promise<void> {
+    daemon.saveState(ANDROID_TID, { instanceId: ANDROID_TID, instanceType: 'android', apiUrl, token });
     fs.writeFileSync(daemon.pidFile(ANDROID_TID), String(process.pid));
+    server = net.createServer((socket) => {
+      socket.on('error', () => {});
+      socket.on('data', () =>
+        socket.write(
+          JSON.stringify({ type: 'result', data: { connected } }) +
+            '\n' +
+            JSON.stringify({ type: 'done', exitCode: 0 }) +
+            '\n',
+        ),
+      );
+    });
+    await new Promise<void>((resolve) => server!.listen(daemon.socketPath(ANDROID_TID), resolve));
   }
 
-  it('asks the API for a new token and remembers it', async () => {
-    remember(ANDROID_TID, instanceToken(-HOUR));
-    const fresh = instanceToken(12 * HOUR);
+  function api(token: string) {
     const get = jest.fn().mockResolvedValue({
       metadata: { id: ANDROID_TID },
-      status: { apiUrl: API_URL, token: fresh },
+      status: { apiUrl: API_URL, token },
     });
-    const lim = { androidInstances: { get } } as never;
+    return { get, lim: { androidInstances: { get } } as never };
+  }
+
+  it('asks the API for a new token once and remembers it', async () => {
+    remember(instanceToken(-HOUR));
+    const fresh = instanceToken(12 * HOUR);
+    const { get, lim } = api(fresh);
 
     const connection = await factory.resolveAndroidConnection(lim, config.loadLastAndroidInstance()!);
     expect(connection.token).toBe(fresh);
@@ -64,25 +86,38 @@ describe('an instance that outlives its token', () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the token of a target set by URL, which the API cannot renew', () => {
+  it('keeps the token of a target set by URL and token, even when the token names the instance', () => {
     const expired = instanceToken(-HOUR);
-    remember('android_local_0123456789ab', expired);
+    const record = buildManualInstanceRecord({ type: 'android', apiUrl: API_URL, token: expired });
+    expect(record.id).toBe(ANDROID_TID);
+    config.setLastInstance(record);
     expect(config.loadLastAndroidInstance()?.token).toBe(expired);
   });
 
-  it('hands a renewed token to a daemon that still has the expired one', async () => {
+  it('gives a daemon with an expired token the renewed one together with its URL', async () => {
     const fresh = instanceToken(12 * HOUR);
-    remember(ANDROID_TID, fresh);
-    runDaemon(instanceToken(-HOUR));
+    remember(fresh);
+    await runDaemon(instanceToken(-HOUR), false, 'https://old.example/api');
 
     await expect(factory.ensureDaemonSession(config.loadLastAndroidInstance()!)).resolves.toBe(true);
-    expect(daemon.loadState(ANDROID_TID)?.token).toBe(fresh);
+    expect(daemon.loadState(ANDROID_TID)).toMatchObject({ apiUrl: API_URL, token: fresh });
   });
 
-  it('connects directly, which renews the token, while neither has a valid one', async () => {
-    remember(ANDROID_TID, instanceToken(-HOUR));
-    runDaemon(instanceToken(-HOUR));
+  it('keeps using a daemon whose connection is still open', async () => {
+    remember(instanceToken(-HOUR));
+    await runDaemon(instanceToken(-HOUR), true);
 
-    await expect(factory.ensureDaemonSession(config.loadLastAndroidInstance()!)).resolves.toBe(false);
+    await expect(factory.ensureDaemonSession(config.loadLastAndroidInstance()!)).resolves.toBe(true);
+  });
+
+  it('returns to the daemon after one direct connection, also for an instance it does not remember', async () => {
+    const target = { id: ANDROID_TID, type: 'android' as const };
+    await runDaemon(instanceToken(-HOUR), false);
+    await expect(factory.ensureDaemonSession(target)).resolves.toBe(false);
+
+    const fresh = instanceToken(12 * HOUR);
+    await factory.resolveAndroidConnection(api(fresh).lim, target);
+    expect(daemon.loadState(ANDROID_TID)?.token).toBe(fresh);
+    await expect(factory.ensureDaemonSession(target)).resolves.toBe(true);
   });
 });
