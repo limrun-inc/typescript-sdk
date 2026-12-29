@@ -129,4 +129,17 @@ describe('an instance that outlives its token', () => {
     expect(daemon.loadState(ANDROID_TID)?.token).toBe(fresh);
     await expect(factory.ensureDaemonSession(target)).resolves.toBe(true);
   });
+
+  it('leaves no token behind when a session ends after a save that was cut short', () => {
+    const token = instanceToken(HOUR);
+    daemon.saveState(ANDROID_TID, {
+      instanceId: ANDROID_TID,
+      instanceType: 'android',
+      apiUrl: API_URL,
+      token,
+    });
+    fs.writeFileSync(path.join(daemon.sessionDir(ANDROID_TID), 'state.json.123.tmp'), token);
+    daemon.clearSession(ANDROID_TID);
+    expect(fs.existsSync(daemon.sessionDir(ANDROID_TID))).toBe(false);
+  });
 });

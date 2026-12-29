@@ -18,10 +18,11 @@ const instance = (id: string, token: string) =>
     status: { state: 'ready', apiUrl: `https://node.example/${id}`, token },
   }) as never;
 
-describe('renewing the token of an instance named with --id', () => {
+describe('renewing the token of an instance another folder remembers', () => {
   let home: string;
   let config: typeof import('./lib/config');
   let BaseCommand: typeof import('./base-command').BaseCommand;
+  let AttachSimulator: typeof import('./commands/xcode/attach-simulator').default;
 
   beforeEach(() => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-'));
@@ -29,6 +30,7 @@ describe('renewing the token of an instance named with --id', () => {
     jest.isolateModules(() => {
       config = require('./lib/config');
       BaseCommand = require('./base-command').BaseCommand;
+      AttachSimulator = require('./commands/xcode/attach-simulator').default;
     });
   });
 
@@ -61,6 +63,40 @@ describe('renewing the token of an instance named with --id', () => {
 
     expect(config.loadXcodeInstanceCache(OTHER)?.token).toBe(fresh);
     expect(config.loadLastXcodeInstance()?.id).toBe(DEFAULT);
+  });
+
+  it('keeps the simulator of a folder that attaches another one', async () => {
+    const simulator = 'ios_euna_01m02anjqredzr42pcn8s8jx90';
+    process.env['LIM_WORKSPACE'] = 'other-folder';
+    config.registerCreatedInstance(instance(simulator, instanceToken(-3600)));
+    process.env['LIM_WORKSPACE'] = 'this-folder';
+    const pinned = {
+      id: 'ios_local_1',
+      type: 'ios' as const,
+      apiUrl: 'https://pinned.example/api',
+      token: 't',
+    };
+    config.setLastInstance(pinned);
+
+    const fresh = instanceToken(3600);
+    const attachSimulator = jest.fn(async () => ({}));
+    const command = new AttachSimulator([], {} as never);
+    Object.assign(command, {
+      parse: async () => ({ args: { simulatorId: simulator }, flags: { id: OTHER, json: true } }),
+      setParsedFlags: () => {},
+      withAuth: (run: () => Promise<void>) => run(),
+      resolveXcodeTarget: async () => ({ id: OTHER, type: 'xcode' }),
+      resolveXcodeClient: async () => ({ attachSimulator }),
+      info: () => {},
+      outputJson: () => {},
+    });
+    const iosInstances = { get: async () => instance(simulator, fresh) };
+    Object.defineProperty(command, 'client', { value: { iosInstances } });
+    await command.run();
+
+    expect(attachSimulator).toHaveBeenCalled();
+    expect(config.loadLastIosInstance()).toEqual(pinned);
+    expect(config.loadIosInstanceCache(simulator)?.token).toBe(fresh);
   });
 
   it('leaves a target set by URL and token for the same instance in another folder as it is', async () => {

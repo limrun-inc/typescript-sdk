@@ -214,6 +214,8 @@ function readParsedLastInstances(): unknown {
   return null;
 }
 
+const INSTANCE_TYPES = ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'] as const;
+
 /**
  * Whether the record is a target set by URL and token. Only a record that came from the API has
  * metadata. These targets keep the credentials they were given, because their user may have no
@@ -777,7 +779,7 @@ export function clearLastInstanceId(instanceId: string): void {
   mutate((file) => {
     let changed = false;
     for (const scope of Object.values(file.scopes)) {
-      for (const key of ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'] as const) {
+      for (const key of INSTANCE_TYPES) {
         if (scope[key]?.id === instanceId) {
           delete scope[key];
           changed = true;
@@ -788,7 +790,19 @@ export function clearLastInstanceId(instanceId: string): void {
   });
 }
 
-/** Adds what the API returned to every record of the instance, except targets set by hand. */
+/**
+ * Saves an instance fetched for its credentials. One that any folder remembers is renewed where it
+ * is, so that using it does not make it this folder's default.
+ */
+export function saveFetchedInstance(instance: InstanceInput): void {
+  const record = buildLastInstanceRecord(instance);
+  if (!saveInstanceCache(record.id, record)) registerCreatedInstance(instance);
+}
+
+/**
+ * Adds what the API returned to every record of the instance, except targets set by hand. Returns
+ * whether there was one.
+ */
 export function saveInstanceCache(
   instanceId: string,
   data:
@@ -799,11 +813,11 @@ export function saveInstanceCache(
     | Partial<LastMacosInstance>
     | Partial<LastWindowsInstance>
     | Partial<LastChromeInstance>,
-): void {
+): boolean {
+  let changed = false;
   mutate((file) => {
-    let changed = false;
     for (const scope of Object.values(file.scopes)) {
-      for (const key of ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'] as const) {
+      for (const key of INSTANCE_TYPES) {
         const record = scope[key];
         if (record?.id !== instanceId || isSetByHand(record)) continue;
         Object.assign(record, data, { type: key });
@@ -812,6 +826,7 @@ export function saveInstanceCache(
     }
     return changed;
   });
+  return changed;
 }
 
 export function loadAndroidInstanceCache(instanceId: string): LastAndroidInstance | null {

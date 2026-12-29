@@ -82,7 +82,10 @@ export function loadState(instanceId: string): SessionState | null {
 export function clearSession(instanceId: string): void {
   const dir = sessionDir(instanceId);
   try {
-    fs.unlinkSync(path.join(dir, 'state.json'));
+    // A process that died in saveState can leave a temporary copy, which also holds the token.
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith('state.json')) fs.unlinkSync(path.join(dir, name));
+    }
   } catch {}
   try {
     fs.unlinkSync(path.join(dir, 's.sock'));

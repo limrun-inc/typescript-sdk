@@ -1,4 +1,3 @@
-import { type GradleInstance } from '@limrun/api/resources/gradle-instances';
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
@@ -26,7 +25,7 @@ import {
   readConfig,
   registerCreatedInstance,
   loadGradleInstanceCache,
-  saveInstanceCache,
+  saveFetchedInstance,
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
@@ -683,22 +682,6 @@ export abstract class BaseCommand extends Command {
     return status?.signedStreamUrl;
   }
 
-  /**
-   * Saves an instance fetched for its credentials. One that is remembered already, in any folder,
-   * is renewed where it is, so that using it by --id does not make it this folder's default.
-   */
-  private rememberFetched(
-    target: LastXcodeInstance | LastGradleInstance,
-    instance: XcodeInstance | GradleInstance,
-  ): void {
-    if (!target.metadata) {
-      registerCreatedInstance(instance);
-      return;
-    }
-    const { metadata, spec, status } = instance;
-    saveInstanceCache(target.id, { metadata, spec, status, apiUrl: status.apiUrl, token: status.token });
-  }
-
   protected async resolveXcodeClient(target: XcodeTarget) {
     if (target.apiUrl && target.token) {
       try {
@@ -717,7 +700,7 @@ export abstract class BaseCommand extends Command {
     }
 
     const instance = await this.client.xcodeInstances.get(target.id);
-    this.rememberFetched(target, instance);
+    saveFetchedInstance(instance);
     return this.client.xcodeInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
@@ -2343,7 +2326,7 @@ export abstract class BaseCommand extends Command {
       });
     }
     const instance = await this.client.gradleInstances.get(target.id);
-    this.rememberFetched(target, instance);
+    saveFetchedInstance(instance);
     return this.client.gradleInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',

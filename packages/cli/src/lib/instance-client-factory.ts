@@ -73,7 +73,8 @@ type InstanceConnection = Omit<LastAndroidInstance, 'id' | 'type' | 'metadata' |
  */
 function renewDaemonState(id: string, { apiUrl, token, adbWebSocketUrl }: InstanceConnection): void {
   const state = isSessionActive(id) ? loadState(id) : null;
-  if (!state || !tokenExpired(state.token) || !apiUrl || !token) return;
+  if (!state || !tokenExpired(state.token)) return;
+  if (!apiUrl || !token || tokenExpired(token)) return;
   saveState(id, { ...state, apiUrl, token, adbUrl: adbWebSocketUrl });
 }
 
@@ -105,11 +106,10 @@ export async function ensureDaemonSession(
 ): Promise<boolean> {
   if (isSessionActive(target.id)) {
     const state = loadState(target.id);
-    if (state && tokenExpired(state.token)) {
-      // An open connection outlives its token. Without one, connecting directly renews the token.
-      if (!target.token) return daemonConnected(target.id);
-      if (!tokenExpired(target.token)) renewDaemonState(target.id, target);
-    }
+    if (!state || !tokenExpired(state.token)) return true;
+    // An open connection outlives its token. Without one, connecting directly renews the token.
+    if (!target.token) return daemonConnected(target.id);
+    renewDaemonState(target.id, target);
     return true;
   }
   if (!sessionAutoStart.enabled) return false;
