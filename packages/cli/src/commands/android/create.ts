@@ -9,6 +9,7 @@ import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
+import { renewingToken } from '../../lib/instance-client-factory';
 import { parseDurationSeconds } from '../../lib/duration';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
@@ -428,7 +429,9 @@ export default class AndroidCreate extends BaseCommand {
         const instanceClient = await createInstanceClient({
           apiUrl: instance.status.apiUrl!,
           adbUrl: instance.status.adbWebSocketUrl,
-          token: instanceToken(instance),
+          token: renewingToken(instance, instanceToken(instance), async () =>
+            instanceToken(await this.client.androidInstances.get(instance.metadata.id)),
+          ),
           adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });

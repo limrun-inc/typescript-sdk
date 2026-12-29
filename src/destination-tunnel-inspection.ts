@@ -160,7 +160,12 @@ export function followInspectionEvents(
     url,
     fetch: async (input, init) => {
       const authorized = new URL(input);
-      authorized.searchParams.set('token', await currentToken(token));
+      try {
+        authorized.searchParams.set('token', await currentToken(token));
+      } catch (error) {
+        if (active) reportError(error instanceof Error ? error : new Error(String(error)));
+        throw error;
+      }
       return nodeProxyTransport.fetch(authorized, init);
     },
     onMessage: (message) => {

@@ -541,7 +541,7 @@ export type HttpProxyOptions = {
   localPort: number;
 };
 
-export type ForwardHttpProxyOptions = Omit<StartForwardHttpProxyOptions, 'headers'>;
+export type ForwardHttpProxyOptions = Omit<StartForwardHttpProxyOptions, 'headers' | 'token'>;
 
 /**
  * Targets a file operation at an installed app's container instead of the
@@ -3993,7 +3993,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalHttpProxy({
         localPort: proxyOptions.localPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: async () => ({ authorization: await bearer(options.token) }),
+        token: options.token,
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;
@@ -4005,7 +4005,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalForwardHttpProxy({
         matchPort: proxyOptions.matchPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: async () => ({ authorization: await bearer(options.token) }),
+        token: options.token,
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;

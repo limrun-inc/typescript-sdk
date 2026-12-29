@@ -691,7 +691,7 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async resolveXcodeClient(target: XcodeTarget) {
-    const connection = await this.buildConnection(target, this.client.xcodeInstances);
+    const connection = await this.resolveBuildConnection(target, this.client.xcodeInstances);
     try {
       return await this.client.xcodeInstances.createClient({
         ...connection,
@@ -707,7 +707,7 @@ export abstract class BaseCommand extends Command {
   }
 
   /** An Xcode or Gradle instance's apiUrl and token, from the cache or, failing that, the API. */
-  private async buildConnection(
+  private async resolveBuildConnection(
     target: XcodeTarget | LastGradleInstance,
     instances: { get(id: string): Promise<XcodeInstance | GradleInstance> },
   ): Promise<{ apiUrl: string; token: string | TokenSource }> {
@@ -2348,7 +2348,7 @@ export abstract class BaseCommand extends Command {
 
   protected async resolveGradleClient(target: LastGradleInstance) {
     return this.client.gradleInstances.createClient({
-      ...(await this.buildConnection(target, this.client.gradleInstances)),
+      ...(await this.resolveBuildConnection(target, this.client.gradleInstances)),
       instanceId: target.id,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
     });

@@ -381,7 +381,10 @@ export interface MacosSimulator {
 export interface MacosSimulatorConnection {
   apiUrl: string;
   endpointWebSocketUrl: string;
-  /** The token of the macOS client's latest connection, which needs full control. */
+  /**
+   * The token of the macOS client's latest connection, which needs full control. It can expire while
+   * that connection stays open, so pass your own `TokenSource` to a client that starts later.
+   */
   token: string;
 }
 

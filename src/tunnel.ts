@@ -1038,10 +1038,9 @@ async function startMultiplexedTcpTunnel(
 
     // Single reconnect scheduler. After the tunnel is established, each attempt
     // drives it once: from ws.on('close'), or from a token source that failed
-    // before there was a ws. The `reconnectTimeout` guard is
-    // belt-and-suspenders. Mirrors the singleton
-    // tunnel's backoff, but tears down per-connection streams on each drop
-    // since a multiplexed connId cannot be resumed across a WS reconnect.
+    // before there was a ws. Mirrors the singleton tunnel's backoff, but tears
+    // down per-connection streams on each drop since a multiplexed connId
+    // cannot be resumed across a WS reconnect.
     const scheduleReconnect = (): void => {
       if (intentionalDisconnect || reconnectTimeout) {
         return;
