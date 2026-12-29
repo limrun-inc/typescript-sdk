@@ -25,11 +25,11 @@ import {
   readConfig,
   registerCreatedInstance,
   loadGradleInstanceCache,
+  saveFetchedInstance,
   loadLastGradleInstance,
   loadLastMacosInstance,
   loadLastWindowsInstance,
   loadLastChromeInstance,
-  saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastXcodeInstance,
@@ -48,6 +48,7 @@ import { stopDaemon } from './lib/daemon';
 import {
   detectInstanceType,
   ensureDaemonSession,
+  saveConnection,
   sendSessionCommand,
   setSessionAutoStart,
 } from './lib/instance-client-factory';
@@ -699,7 +700,7 @@ export abstract class BaseCommand extends Command {
     }
 
     const instance = await this.client.xcodeInstances.get(target.id);
-    registerCreatedInstance(instance);
+    saveFetchedInstance(instance);
     return this.client.xcodeInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
@@ -2205,7 +2206,7 @@ export abstract class BaseCommand extends Command {
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
       // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.
-      if (apiUrl && token) saveInstanceCache(target.id, { apiUrl, token });
+      if (apiUrl && token) saveConnection(target.id, { apiUrl, token });
     }
     if (!apiUrl || !token) {
       const label = desktopLabels[target.type];
@@ -2325,7 +2326,7 @@ export abstract class BaseCommand extends Command {
       });
     }
     const instance = await this.client.gradleInstances.get(target.id);
-    registerCreatedInstance(instance);
+    saveFetchedInstance(instance);
     return this.client.gradleInstances.createClient({
       instance,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',

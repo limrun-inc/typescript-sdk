@@ -15,13 +15,14 @@ import Limrun, {
 } from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
-import { spawnSessionDaemon } from './daemon';
+import { loadState, saveState, spawnSessionDaemon } from './daemon';
 import {
   saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastMacosInstance,
 } from './config';
+import { tokenExpired } from './signed-token';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
 
@@ -62,18 +63,55 @@ export function setSessionAutoStart(config: { enabled: boolean; silent?: boolean
 /** Injectable for tests. */
 type SpawnFn = typeof spawnSessionDaemon;
 
+/** Where an instance answers and the token it accepts, as the API returns them. */
+type InstanceConnection = Omit<LastAndroidInstance, 'id' | 'type' | 'metadata' | 'spec' | 'status'>;
+
+/**
+ * Gives a running daemon whose token expired the connection to use the next time it connects. One
+ * with a valid token keeps its own, which may be a target set by hand. The token goes with its own
+ * URLs, so it is never sent to another host.
+ */
+function renewDaemonState(id: string, { apiUrl, token, adbWebSocketUrl }: InstanceConnection): void {
+  const state = isSessionActive(id) ? loadState(id) : null;
+  if (!state || !tokenExpired(state.token)) return;
+  if (!apiUrl || !token || tokenExpired(token)) return;
+  saveState(id, { ...state, apiUrl, token, adbUrl: adbWebSocketUrl });
+}
+
+/** Remembers a connection the API returned, for later commands and for the instance's daemon. */
+export function saveConnection(id: string, connection: InstanceConnection): void {
+  saveInstanceCache(id, connection);
+  renewDaemonState(id, connection);
+}
+
+async function daemonConnected(id: string): Promise<boolean> {
+  try {
+    const status = (await sendCommand(id, 'status')) as { connected?: boolean };
+    return status.connected === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ensure a daemon session exists for the target so the command can use the
  * ~50ms Unix-socket path, starting one if needed. Returns false when the
  * command should fall back to a direct WebSocket instead: auto-start disabled,
- * credentials not known yet (the direct path fetches and caches them, so the
- * next command auto-starts), or the daemon failed to start.
+ * credentials not known yet or expired (the direct path fetches and saves them,
+ * so the next command uses the daemon), or the daemon failed to start.
  */
 export async function ensureDaemonSession(
   target: LastAndroidInstance | LastIosInstance | LastMacosInstance,
   spawnFn: SpawnFn = spawnSessionDaemon,
 ): Promise<boolean> {
-  if (isSessionActive(target.id)) return true;
+  if (isSessionActive(target.id)) {
+    const state = loadState(target.id);
+    if (!state || !tokenExpired(state.token)) return true;
+    // An open connection outlives its token. Without one, connecting directly renews the token.
+    if (!target.token) return daemonConnected(target.id);
+    renewDaemonState(target.id, target);
+    return true;
+  }
   if (!sessionAutoStart.enabled) return false;
   if (!target.apiUrl || !target.token) return false;
 
@@ -133,7 +171,7 @@ export async function getAndroidInstanceClient(
   if (!apiUrl) {
     throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
   }
-  saveInstanceCache(instance.metadata.id, {
+  saveConnection(instance.metadata.id, {
     apiUrl,
     adbWebSocketUrl: instance.status.adbWebSocketUrl,
     token,
@@ -197,7 +235,7 @@ export async function resolveIosConnection(lim: Limrun, target: LastIosInstance)
   if (!apiUrl) {
     throw new Error(`iOS instance ${target.id} does not have an apiUrl. Is it ready?`);
   }
-  saveInstanceCache(instance.metadata.id, {
+  saveConnection(instance.metadata.id, {
     apiUrl,
     token,
     endpointWebSocketUrl: instance.status.endpointWebSocketUrl,
@@ -258,7 +296,7 @@ export async function resolveAndroidConnection(
   if (!apiUrl) {
     throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
   }
-  saveInstanceCache(instance.metadata.id, {
+  saveConnection(instance.metadata.id, {
     apiUrl,
     adbWebSocketUrl: instance.status.adbWebSocketUrl,
     token,

@@ -1,6 +1,6 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { registerCreatedInstance } from '../../lib/config';
+import { saveFetchedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 
 export default class IosAttachXcode extends BaseCommand {
@@ -50,7 +50,7 @@ export default class IosAttachXcode extends BaseCommand {
         attachInput = { apiUrl: simulator.apiUrl, token: simulator.token };
       } else {
         const instance = await this.client.iosInstances.get(simulator.id);
-        registerCreatedInstance(instance);
+        saveFetchedInstance(instance);
         attachInput = instance;
       }
 
