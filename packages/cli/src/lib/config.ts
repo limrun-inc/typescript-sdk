@@ -11,6 +11,7 @@ import { type MacosInstance } from '@limrun/api/resources/macos-instances';
 import { type WindowsInstance } from '@limrun/api/resources/windows-instances';
 import { type ChromeInstance } from '@limrun/api/resources/chrome-instances';
 import { getScopeKey, GLOBAL_SCOPE_KEY } from './scope';
+import { tokenExpired } from './signed-token';
 
 const CONFIG_DIR = path.join(os.homedir(), '.lim');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.yaml');
@@ -213,6 +214,17 @@ function readParsedLastInstances(): unknown {
   return null;
 }
 
+/**
+ * Instance tokens last hours and an instance can outlive them. Commands ask the API for the
+ * credentials a record lacks, so dropping an expired token renews it. A `_local_` record has no
+ * API entry to renew from.
+ */
+function withoutExpiredToken<T extends LastInstance>(record: T): T {
+  if (!record.token || record.id.includes('_local_') || !tokenExpired(record.token)) return record;
+  const { token: _expired, ...rest } = record;
+  return rest as T;
+}
+
 function sanitizeScope(value: unknown): ScopeInstances {
   const scope: ScopeInstances = {};
   if (!isRecord(value)) return scope;
@@ -221,14 +233,14 @@ function sanitizeScope(value: unknown): ScopeInstances {
   if (typeof value['xcodeVersion'] === 'string' && /^\d+(\.\d+)?$/.test(value['xcodeVersion'])) {
     scope.xcodeVersion = value['xcodeVersion'];
   }
-  if (isLastAndroidInstance(value['android'])) scope.android = value['android'];
-  if (isLastIosInstance(value['ios'])) scope.ios = value['ios'];
+  if (isLastAndroidInstance(value['android'])) scope.android = withoutExpiredToken(value['android']);
+  if (isLastIosInstance(value['ios'])) scope.ios = withoutExpiredToken(value['ios']);
   // An iOS record here is a paired simulator from an older CLI; its embedded sandbox is no longer driven.
-  if (isLastXcodeInstance(value['xcode'])) scope.xcode = value['xcode'];
-  if (isLastGradleInstance(value['gradle'])) scope.gradle = value['gradle'];
-  if (isLastMacosInstance(value['macos'])) scope.macos = value['macos'];
-  if (isLastWindowsInstance(value['windows'])) scope.windows = value['windows'];
-  if (isLastChromeInstance(value['chrome'])) scope.chrome = value['chrome'];
+  if (isLastXcodeInstance(value['xcode'])) scope.xcode = withoutExpiredToken(value['xcode']);
+  if (isLastGradleInstance(value['gradle'])) scope.gradle = withoutExpiredToken(value['gradle']);
+  if (isLastMacosInstance(value['macos'])) scope.macos = withoutExpiredToken(value['macos']);
+  if (isLastWindowsInstance(value['windows'])) scope.windows = withoutExpiredToken(value['windows']);
+  if (isLastChromeInstance(value['chrome'])) scope.chrome = withoutExpiredToken(value['chrome']);
   return scope;
 }
 

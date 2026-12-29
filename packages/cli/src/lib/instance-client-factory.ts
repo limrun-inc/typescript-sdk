@@ -15,13 +15,14 @@ import Limrun, {
 } from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
-import { spawnSessionDaemon } from './daemon';
+import { loadState, saveState, spawnSessionDaemon } from './daemon';
 import {
   saveInstanceCache,
   type LastAndroidInstance,
   type LastIosInstance,
   type LastMacosInstance,
 } from './config';
+import { tokenExpired } from './signed-token';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
 
@@ -73,7 +74,16 @@ export async function ensureDaemonSession(
   target: LastAndroidInstance | LastIosInstance | LastMacosInstance,
   spawnFn: SpawnFn = spawnSessionDaemon,
 ): Promise<boolean> {
-  if (isSessionActive(target.id)) return true;
+  if (isSessionActive(target.id)) {
+    // The daemon reads its saved token each time it connects, so an expired one would fail
+    // every reconnect.
+    const state = loadState(target.id);
+    if (state && tokenExpired(state.token)) {
+      if (!target.token) return false;
+      saveState(target.id, { ...state, token: target.token });
+    }
+    return true;
+  }
   if (!sessionAutoStart.enabled) return false;
   if (!target.apiUrl || !target.token) return false;
 
