@@ -11,6 +11,7 @@ import { nodeProxyTransport } from './internal/proxy-transport';
 import { refusesStream, sseFetch } from './internal/sse-fetch';
 import { directInstanceHttpError } from './internal/direct-instance-errors';
 import type { Fetch } from './internal/builtin-types';
+import { bearer, type TokenSource } from './token-source';
 
 /**
  * Give-up policy for the exec event stream. The EventSource reconnects
@@ -345,7 +346,7 @@ export type RunExecRequest = {
 
 export type ExecOptions = {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   log?: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
   /**
    * Asked while the event stream is failing. Resolves with why the instance
@@ -584,7 +585,7 @@ export class ReadableStream {
 
 type FollowExecEventStreamOptions = {
   eventsUrl: string;
-  token: string;
+  token: string | TokenSource;
   signal?: AbortSignal;
   abortError: () => Error;
   onEvent: (event: ExecLogEvent) => void;
@@ -672,7 +673,8 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     // capture it for the give-up message and let the clock decide, so
     // one transient refusal does not kill a live build.
     const fetchWithStreamPolicy: Fetch = async (input, init) => {
-      const response = await nodeProxyTransport.fetch(input, init);
+      const headers = { ...init?.headers, Authorization: await bearer(options.token) };
+      const response = await nodeProxyTransport.fetch(input, { ...init, headers });
       if (response.status === 204) {
         fail(new ExecStreamClosedError(`event stream to ${eventsUrl} was closed by the server (HTTP 204)`));
       } else if (options.failOnClientError && refusesStream(response.status)) {
@@ -692,7 +694,6 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       fetch: sseFetch(fetchWithStreamPolicy, (err) => {
         lastStreamError = err instanceof Error ? err : new Error(String(err));
       }),
-      headers: { Authorization: `Bearer ${options.token}` },
       onConnect: () => {
         connectedAt = Date.now();
       },
@@ -925,7 +926,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       await nodeProxyTransport.fetch(`${this.options.apiUrl}/exec/${this.execId}/cancel`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.options.token}`,
+          Authorization: await bearer(this.options.token),
         },
       });
       this.log('info', 'Execution cancelled');
@@ -954,7 +955,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: await bearer(token),
         },
         body: JSON.stringify(wireRequest),
         signal: this.abortController.signal,
@@ -1243,7 +1244,7 @@ export async function observeExecLogs(
   if (!follow) {
     const response = await nodeProxyTransport.fetch(eventsUrl, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${options.token}` },
+      headers: { Authorization: await bearer(options.token) },
       ...(options.signal && { signal: options.signal }),
     });
     if (!response.ok) {

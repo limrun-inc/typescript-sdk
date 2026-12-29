@@ -87,12 +87,13 @@ import type { Limrun } from '../client';
 import type { Fetch } from '../internal/builtin-types';
 import { loggerFor } from '../internal/utils/log';
 import nodePath from 'path';
+import { bearer, type TokenSource } from '../token-source';
 
 export type { PullResult } from '../internal/file-transfer';
 
 export type MacosCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: MacosInstance }
-  | { apiUrl: string; token: string }
+  | { apiUrl: string; token: string | TokenSource }
 );
 
 /**
@@ -380,7 +381,7 @@ export interface MacosSimulator {
 export interface MacosSimulatorConnection {
   apiUrl: string;
   endpointWebSocketUrl: string;
-  /** The macOS instance's token, which needs full control. */
+  /** The token of the macOS client's latest connection, which needs full control. */
   token: string;
 }
 
@@ -1106,7 +1107,7 @@ class MacosInstancesHelpers extends MacosInstances {
 
       async listSimulators() {
         const response = await nodeProxyTransport.fetch(`${apiUrl}/simulators`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         if (!response.ok) {
           throw new Error(`Listing of simulators failed: ${response.status} ${await response.text()}`);
@@ -1126,7 +1127,7 @@ class MacosInstancesHelpers extends MacosInstances {
         const simulatorApiUrl = `${apiUrl}/simulators/${encodeURIComponent(udid)}`;
         const endpoint = new URL(`${simulatorApiUrl}/signaling`);
         endpoint.protocol = endpoint.protocol === 'http:' ? 'ws:' : 'wss:';
-        return { apiUrl: simulatorApiUrl, endpointWebSocketUrl: endpoint.toString(), token };
+        return { apiUrl: simulatorApiUrl, endpointWebSocketUrl: endpoint.toString(), token: transport.token };
       },
 
       setEgressHeaders(set) {

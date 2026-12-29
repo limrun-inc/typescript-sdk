@@ -32,3 +32,9 @@ export function signedTokenClaims(token: string): Record<string, unknown> | unde
   const jwt = accessTokenJWT(token);
   return jwt === undefined ? undefined : payloadOf(jwt);
 }
+
+/** Whether a Limrun access token's lifetime is over. False for credentials that do not name one. */
+export function tokenExpired(token: string): boolean {
+  const exp = signedTokenClaims(token)?.['exp'];
+  return typeof exp === 'number' && exp * 1000 <= Date.now();
+}

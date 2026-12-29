@@ -39,6 +39,7 @@ import type {
   SessionEvent,
 } from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
+import { bearer, currentToken, type TokenSource } from './token-source';
 
 export { AppProfilingUnavailableError } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
@@ -585,7 +586,7 @@ export type PerformanceStreamOptions = {
   /** The instance's status.apiUrl. */
   apiUrl: string;
   /** The instance token. */
-  token: string;
+  token: string | TokenSource;
   onSample: (sample: PerformanceSample) => void;
   /**
    * Called after each connection's replay of recent samples. Android instances
@@ -699,7 +700,7 @@ export type BatteryStreamOptions = {
   /** The instance's status.apiUrl. */
   apiUrl: string;
   /** The instance token. */
-  token: string;
+  token: string | TokenSource;
   onSample: (sample: BatterySample) => void;
   /**
    * Called at most once, when the stream closes for good: at once with a
@@ -802,9 +803,10 @@ export type InstanceClientOptions = {
    */
   adbUrl?: string;
   /**
-   * The token to use for the WebSocket connections.
+   * The instance token, or a function that returns the current one. A token expires after some
+   * hours, so pass a function when the client outlives it.
    */
-  token: string;
+  token: string | TokenSource;
   /**
    * Path to the ADB executable.
    * @default 'adb'
@@ -1515,7 +1517,6 @@ type PendingRequest<T> = {
  */
 export async function createInstanceClient(options: InstanceClientOptions): Promise<InstanceClient> {
   const endpointWebSocketUrl = deriveEndpointWebSocketUrl(options.apiUrl);
-  const serverAddress = `${endpointWebSocketUrl}?token=${options.token}`;
   const recordingApiUrl = options.apiUrl;
   const logLevel = options.logLevel ?? 'info';
   const maxReconnectAttempts = options.maxReconnectAttempts ?? 6;
@@ -1767,9 +1768,26 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       }, currentDelay);
     };
 
-    const setupWebSocket = (): void => {
+    const setupWebSocket = async (): Promise<void> => {
       cleanup();
       updateConnectionState('connecting');
+
+      let serverAddress: string;
+      try {
+        serverAddress = `${endpointWebSocketUrl}?token=${await currentToken(options.token)}`;
+      } catch (err) {
+        if (intentionalDisconnect) return;
+        lastError = err instanceof Error ? err.message : String(err);
+        logger.error('Failed to get the instance token:', lastError);
+        if (hasResolved) {
+          scheduleReconnect();
+        } else {
+          updateConnectionState('disconnected');
+          rejectConnection(err);
+        }
+        return;
+      }
+      if (intentionalDisconnect) return;
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(serverAddress);
       let opened = false;
@@ -1974,7 +1992,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       ws.on('open', () => {
         clearTimeout(handshakeDeadline);
         opened = true;
-        logger.debug(`Connected to ${serverAddress}`);
+        logger.debug(`Connected to ${endpointWebSocketUrl}`);
         reconnectAttempts = 0;
         lastError = undefined;
         updateConnectionState('connected');
@@ -2236,6 +2254,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         destination === undefined ?
           `${options.apiUrl}/files`
         : `${options.apiUrl}/files?path=${encodeURIComponent(destination)}`;
+      const authorization = await bearer(options.token);
       const fileStream = fs.createReadStream(filePath);
       // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
       // `duplex` and may not accept Node ReadStreams as BodyInit in some configs.
@@ -2244,7 +2263,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         headers: {
           'Content-Type': 'application/octet-stream',
           'Content-Length': fs.statSync(filePath).size.toString(),
-          Authorization: `Bearer ${options.token}`,
+          Authorization: authorization,
         },
         body: fileStream as any,
         duplex: 'half' as any,
@@ -2627,6 +2646,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     };
 
     // Start the initial connection
-    setupWebSocket();
+    setupWebSocket().catch(rejectConnection);
   });
 }

@@ -1,3 +1,4 @@
+import { type TokenSource } from '@limrun/api';
 import { BaseCommand } from './base-command';
 import { ensureDaemonSession, sendSessionCommand } from './lib/instance-client-factory';
 import { saveInstanceCache } from './lib/config';
@@ -50,11 +51,12 @@ test('credentials fetched for a direct connection are kept, so the next command 
   const status = { apiUrl: 'https://node.example/api', token: 'lim_st_token' };
   const macosInstances = {
     get: jest.fn(async () => ({ status })),
-    createClient: jest.fn(async () => ({ disconnect: jest.fn() })),
+    createClient: jest.fn(async (_: { apiUrl: string; token: TokenSource }) => ({ disconnect: jest.fn() })),
   };
   Object.assign(command, { resolveMacosTarget: () => MACOS });
   Object.defineProperty(command, 'client', { value: { macosInstances } });
   await command.drag(async () => 'dragged');
   expect(saveInstanceCache).toHaveBeenCalledWith(MACOS.id, status);
-  expect(macosInstances.createClient).toHaveBeenCalledWith(expect.objectContaining(status));
+  const { apiUrl, token } = macosInstances.createClient.mock.calls[0]![0];
+  expect({ apiUrl, token: await token() }).toEqual(status);
 });

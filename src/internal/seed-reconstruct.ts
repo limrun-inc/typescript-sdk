@@ -4,6 +4,7 @@ import path from 'path';
 import { Readable } from 'stream';
 
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 const SIGNATURE_VERSION = 1;
 const STRONG_HASH_HEX_LENGTH = 32;
@@ -48,7 +49,7 @@ type SourceFile = {
 type ReconstructSeedOptions = {
   signatureUrl: string;
   seedUrl: string;
-  token: string;
+  token: string | TokenSource;
   sourcePaths: string[];
   outputPath: string;
   expectedSha256: string;
@@ -142,12 +143,12 @@ function validateSignature(value: unknown, expectedSha256: string): SeedSignatur
 
 export async function fetchSeedSignature(
   signatureUrl: string,
-  token: string,
+  token: string | TokenSource,
   expectedSha256: string,
 ): Promise<SeedSignature> {
   const response = await nodeProxyTransport.fetch(signatureUrl, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: await bearer(token) },
   });
   if (!response.ok) {
     const body = await response.text();
@@ -439,7 +440,7 @@ async function writeExactly(handle: fs.promises.FileHandle, buffer: Buffer, posi
 
 async function downloadRange(
   seedUrl: string,
-  token: string,
+  token: string | TokenSource,
   range: SeedByteRange,
   fileSize: number,
   output: fs.promises.FileHandle,
@@ -448,7 +449,7 @@ async function downloadRange(
   const response = await nodeProxyTransport.fetch(seedUrl, {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: await bearer(token),
       Range: `bytes=${range.start}-${range.end}`,
     },
   });

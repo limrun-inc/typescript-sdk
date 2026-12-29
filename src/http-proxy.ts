@@ -7,10 +7,13 @@ export type HttpProxy = {
   close: () => Promise<void>;
 };
 
+/** Headers added to every forwarded request, or a function that returns them for each one. */
+export type HttpProxyHeaders = Record<string, string> | (() => Promise<Record<string, string>>);
+
 export type StartHttpProxyOptions = {
   localPort?: number;
   remoteBaseUrl: string;
-  headers?: Record<string, string>;
+  headers?: HttpProxyHeaders;
 };
 
 /**
@@ -23,7 +26,9 @@ export async function startHttpProxy({
   headers = {},
 }: StartHttpProxyOptions): Promise<HttpProxy> {
   const base = trimTrailingSlashes(remoteBaseUrl);
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
+    const added = await headersFor(headers, res);
+    if (!added) return;
     const pathAndQuery = req.url || '/';
     const upstreamUrl = new URL(`${base}${pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`}`);
     const transport = upstreamUrl.protocol === 'https:' ? https : http;
@@ -34,7 +39,7 @@ export async function startHttpProxy({
         headers: {
           ...req.headers,
           host: upstreamUrl.host,
-          ...headers,
+          ...added,
         },
       },
       (upstreamResponse) => {
@@ -67,7 +72,7 @@ export type StartForwardHttpProxyOptions = {
   /** Loopback requests to this port are rewritten to remoteBaseUrl; everything else passes through. */
   matchPort: number;
   remoteBaseUrl: string;
-  headers?: Record<string, string>;
+  headers?: HttpProxyHeaders;
 };
 
 // Hop-by-hop headers must not be forwarded by an HTTP proxy (RFC 9110 §7.6.1).
@@ -104,7 +109,7 @@ export async function startForwardHttpProxy({
     'http:': new http.Agent({ keepAlive: true }),
     'https:': new https.Agent({ keepAlive: true }),
   };
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     let target: URL | undefined;
     try {
       target = new URL(req.url ?? '');
@@ -127,6 +132,8 @@ export async function startForwardHttpProxy({
       return;
     }
 
+    const added = await headersFor(headers, res);
+    if (!added) return;
     const upstreamUrl = new URL(`${base}${target.pathname}${target.search}`);
     const transport = upstreamUrl.protocol === 'https:' ? https : http;
     const upstream = transport.request(
@@ -137,7 +144,7 @@ export async function startForwardHttpProxy({
         headers: {
           ...withoutHopByHop(req.headers),
           host: upstreamUrl.host,
-          ...headers,
+          ...added,
         },
       },
       (upstreamResponse) => {
@@ -187,6 +194,21 @@ export async function startForwardHttpProxy({
       agents['https:'].destroy();
     },
   };
+}
+
+/** The headers to add to one request. Answers it with a 502, and returns nothing, when they fail. */
+async function headersFor(
+  headers: HttpProxyHeaders,
+  res: http.ServerResponse,
+): Promise<Record<string, string> | undefined> {
+  if (typeof headers !== 'function') return headers;
+  try {
+    return await headers();
+  } catch (error) {
+    res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end(error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
 }
 
 function isLoopbackHost(hostname: string): boolean {

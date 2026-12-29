@@ -1,10 +1,11 @@
 import { nodeProxyTransport } from './proxy-transport';
 import { directInstanceErrorReason } from './direct-instance-errors';
+import { bearer, type TokenSource } from '../token-source';
 
 /** Where an instance serves an app's log as server-sent events, one event per line. */
 export interface AppLogEventsSource {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   bundleId: string;
 }
 
@@ -22,7 +23,7 @@ export async function followAppLogEvents(
     bundleId: source.bundleId,
   })}`;
   const response = await nodeProxyTransport.fetch(url, {
-    headers: { Authorization: `Bearer ${source.token}`, Accept: 'text/event-stream' },
+    headers: { Authorization: await bearer(source.token), Accept: 'text/event-stream' },
     signal,
   });
   if (!response.ok || !response.body) {

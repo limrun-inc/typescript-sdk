@@ -57,6 +57,7 @@ import {
   type SignalingMessage,
   type SignalingTransport,
 } from './internal/signaling-transport';
+import { bearer, type TokenSource } from './token-source';
 
 export { AppProfilingUnavailableError, type InstanceAddress } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
@@ -1973,9 +1974,10 @@ export type InstanceClientOptions = {
    */
   apiUrl: string;
   /**
-   * The token to use for authentication.
+   * The instance token, or a function that returns the current one. A token expires after some
+   * hours, so pass a function when the client outlives it.
    */
-  token: string;
+  token: string | TokenSource;
   /**
    * Controls logging verbosity
    * @default 'info'
@@ -2377,7 +2379,7 @@ export type PerformanceStreamOptions = {
   /** The instance's status.apiUrl. */
   apiUrl: string;
   /** The instance token. */
-  token: string;
+  token: string | TokenSource;
   onSample: (sample: PerformanceSample) => void;
   /**
    * Called after each connection's replay of recent samples, the first and every reconnect, so
@@ -3131,7 +3133,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const streamSyslog = (): LogStream => {
       const id = generateId();
       const subscribeMessage = { type: 'streamSyslog', id };
-      return new LogStream(transport.url, subscribeMessage, 'streamSyslogTerminate', id);
+      return new LogStream(transport.url(), subscribeMessage, 'streamSyslogTerminate', id);
     };
 
     const listApps = (): Promise<InstalledApp[]> => {
@@ -3712,6 +3714,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       destination: string,
       opts?: ContainerTargetOptions,
     ): Promise<string> => {
+      const authorization = await bearer(options.token);
       const fileStream = fs.createReadStream(filePath);
       const uploadUrl = buildFilesUrl(destination, opts);
       try {
@@ -3722,7 +3725,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': fs.statSync(filePath).size.toString(),
-            Authorization: `Bearer ${options.token}`,
+            Authorization: authorization,
           },
           body: fileStream as any,
           duplex: 'half' as any,
@@ -3744,7 +3747,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(buildFilesUrl(name, opts), {
         method: 'GET',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3779,7 +3782,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(url, {
         method: 'GET',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3794,7 +3797,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(buildFilesUrl(name, opts), {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3830,7 +3833,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         method: 'PUT',
         headers: {
           'Content-Type': 'application/octet-stream',
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
         body: body as any,
       } as any);
@@ -3854,7 +3857,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(url, {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3878,7 +3881,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
+            Authorization: await bearer(options.token),
           },
           body: JSON.stringify({ timeoutSeconds }),
           signal: controller.signal,
@@ -3915,7 +3918,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
         body: JSON.stringify(body),
       } as any);
@@ -3990,9 +3993,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalHttpProxy({
         localPort: proxyOptions.localPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: {
-          authorization: `Bearer ${options.token}`,
-        },
+        headers: async () => ({ authorization: await bearer(options.token) }),
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;
@@ -4004,9 +4005,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalForwardHttpProxy({
         matchPort: proxyOptions.matchPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: {
-          authorization: `Bearer ${options.token}`,
-        },
+        headers: async () => ({ authorization: await bearer(options.token) }),
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;

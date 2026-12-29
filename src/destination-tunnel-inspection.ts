@@ -12,6 +12,7 @@ import {
   readSafeNonNegativeInteger,
   readString,
 } from './internal/destination-tunnel-wire-reader';
+import { currentToken, type TokenSource } from './token-source';
 
 export { deriveDestinationTunnelInspectionURL } from './internal/destination-tunnel-url';
 
@@ -90,18 +91,19 @@ export interface DestinationTunnelInspectionStream {
 export function startDestinationTunnelInspectionStream(
   remoteURL: string,
   tunnelId: string,
-  token: string,
+  token: string | TokenSource,
   options: DestinationTunnelInspectionStreamOptions = {},
 ): DestinationTunnelInspectionStream {
-  return followInspectionEvents(deriveDestinationTunnelInspectionURL(remoteURL, tunnelId, 0, token), options);
+  return followInspectionEvents(deriveDestinationTunnelInspectionURL(remoteURL, tunnelId), token, options);
 }
 
 /**
- * Follow an inspection SSE feed at `url`, which carries its credentials, such as a Chrome
- * instance's network capture. A reconnect resumes after the last event through Last-Event-ID.
+ * Follow an inspection SSE feed at `url`, such as a Chrome instance's network capture. A reconnect
+ * resumes after the last event through Last-Event-ID.
  */
 export function followInspectionEvents(
   url: string,
+  token: string | TokenSource,
   options: DestinationTunnelInspectionStreamOptions = {},
 ): DestinationTunnelInspectionStream {
   let active = true;
@@ -156,7 +158,11 @@ export function followInspectionEvents(
 
   const source: EventSourceClient = createEventSource({
     url,
-    fetch: nodeProxyTransport.fetch.bind(nodeProxyTransport),
+    fetch: async (input, init) => {
+      const authorized = new URL(input);
+      authorized.searchParams.set('token', await currentToken(token));
+      return nodeProxyTransport.fetch(authorized, init);
+    },
     onMessage: (message) => {
       if (!active) return;
       try {

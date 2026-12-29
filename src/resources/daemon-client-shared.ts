@@ -6,6 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 
@@ -173,11 +174,11 @@ export type EnvApi = {
 };
 
 /** Create the env calls for an instance that serves GET and POST /env. */
-export function createEnvApi({ apiUrl, token }: { apiUrl: string; token: string }): EnvApi {
+export function createEnvApi({ apiUrl, token }: { apiUrl: string; token: string | TokenSource }): EnvApi {
   const call = async (init: RequestInit): Promise<string[]> => {
     const response = await nodeProxyTransport.fetch(`${apiUrl}/env`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: await bearer(token) },
     });
     const text = await response.text();
     if (!response.ok) throw new Error(`env request failed: ${response.status} ${text}`);

@@ -12,6 +12,7 @@ import Limrun, {
   type MemoryReport,
   type MemoryReportOptions,
   type PerformanceStreamHandlers,
+  type TokenSource,
 } from '@limrun/api';
 import { instanceToken } from '@limrun/api/instance-token';
 import { isSessionActive, sendCommand } from './daemon-client';
@@ -22,6 +23,7 @@ import {
   type LastIosInstance,
   type LastMacosInstance,
 } from './config';
+import { tokenExpired } from './signed-token';
 
 export type InstanceType = 'android' | 'ios' | 'xcode' | 'gradle';
 
@@ -111,41 +113,31 @@ export function sendSessionCommand(
   return sendCommand(instanceId, command, args, timeoutMs, sessionAutoStart.silent);
 }
 
+/**
+ * A token for a client that can outlive it: the held one until it expires, then a new one from the
+ * API. A target set by URL and token has no metadata. It keeps its token, because its user may have
+ * no login, or one that cannot see the instance.
+ */
+export function renewingToken(
+  target: { token?: string; metadata?: object },
+  held: string,
+  fetchToken: () => Promise<string>,
+): string | TokenSource {
+  if (target.token && !target.metadata) return held;
+  let token = held;
+  return async () => {
+    if (tokenExpired(token)) token = await fetchToken();
+    return token;
+  };
+}
+
 export async function getAndroidInstanceClient(
   lim: Limrun,
   target: LastAndroidInstance,
   options: { adbPath?: string } = {},
 ): Promise<ResolvedAndroidInstanceClient> {
-  if (target.apiUrl && target.token) {
-    const client = await createInstanceClient({
-      apiUrl: target.apiUrl,
-      adbUrl: target.adbWebSocketUrl,
-      token: target.token,
-      adbPath: options.adbPath,
-      logLevel: sessionAutoStart.silent ? 'warn' : 'info',
-    });
-    return { type: 'android', client, disconnect: () => client.disconnect(), isSession: false };
-  }
-
-  const instance = await lim.androidInstances.get(target.id);
-  const apiUrl = instance.status.apiUrl;
-  const token = instanceToken(instance);
-  if (!apiUrl) {
-    throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
-  }
-  saveInstanceCache(instance.metadata.id, {
-    apiUrl,
-    adbWebSocketUrl: instance.status.adbWebSocketUrl,
-    token,
-    endpointWebSocketUrl: instance.status.endpointWebSocketUrl,
-    mcpUrl: instance.status.mcpUrl,
-    signedStreamUrl: instance.status.signedStreamUrl,
-    targetHttpPortUrlPrefix: instance.status.targetHttpPortUrlPrefix,
-  });
   const client = await createInstanceClient({
-    apiUrl,
-    adbUrl: instance.status.adbWebSocketUrl,
-    token,
+    ...(await resolveAndroidConnection(lim, target)),
     adbPath: options.adbPath,
     logLevel: sessionAutoStart.silent ? 'warn' : 'info',
   });
@@ -190,12 +182,22 @@ export type IosConnection = Ios.InstanceAddress;
 
 /** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
 export async function resolveIosConnection(lim: Limrun, target: LastIosInstance): Promise<IosConnection> {
-  if (target.apiUrl && target.token) return { apiUrl: target.apiUrl, token: target.token };
-  const instance = await lim.iosInstances.get(target.id);
+  const { apiUrl, token } =
+    target.apiUrl && target.token ?
+      { apiUrl: target.apiUrl, token: target.token }
+    : await fetchIosConnection(lim, target.id);
+  return {
+    apiUrl,
+    token: renewingToken(target, token, async () => (await fetchIosConnection(lim, target.id)).token),
+  };
+}
+
+async function fetchIosConnection(lim: Limrun, id: string): Promise<{ apiUrl: string; token: string }> {
+  const instance = await lim.iosInstances.get(id);
   const apiUrl = instance.status.apiUrl;
   const token = instanceToken(instance);
   if (!apiUrl) {
-    throw new Error(`iOS instance ${target.id} does not have an apiUrl. Is it ready?`);
+    throw new Error(`iOS instance ${id} does not have an apiUrl. Is it ready?`);
   }
   saveInstanceCache(instance.metadata.id, {
     apiUrl,
@@ -243,31 +245,45 @@ export function reportIosMemory(
   return Ios.memoryReport({ ...options, ...connection });
 }
 
-/** Where an Android instance's runtime answers, and the token it accepts. */
-export type AndroidConnection = { apiUrl: string; token: string };
+/** Where an Android instance's runtime and adb answer, and the token they accept. */
+export type AndroidConnection = { apiUrl: string; adbUrl?: string; token: string | TokenSource };
 
-/** The instance's apiUrl and token, from the cache or, failing that, the API (which refills the cache). */
+/** The instance's URLs and token, from the cache or, failing that, the API (which refills the cache). */
 export async function resolveAndroidConnection(
   lim: Limrun,
   target: LastAndroidInstance,
 ): Promise<AndroidConnection> {
-  if (target.apiUrl && target.token) return { apiUrl: target.apiUrl, token: target.token };
-  const instance = await lim.androidInstances.get(target.id);
-  const apiUrl = instance.status.apiUrl;
+  const { apiUrl, adbUrl, token } =
+    target.apiUrl && target.token ?
+      { apiUrl: target.apiUrl, adbUrl: target.adbWebSocketUrl, token: target.token }
+    : await fetchAndroidConnection(lim, target.id);
+  return {
+    apiUrl,
+    adbUrl,
+    token: renewingToken(target, token, async () => (await fetchAndroidConnection(lim, target.id)).token),
+  };
+}
+
+async function fetchAndroidConnection(
+  lim: Limrun,
+  id: string,
+): Promise<{ apiUrl: string; adbUrl?: string; token: string }> {
+  const instance = await lim.androidInstances.get(id);
+  const { apiUrl, adbWebSocketUrl } = instance.status;
   const token = instanceToken(instance);
   if (!apiUrl) {
-    throw new Error(`Android instance ${target.id} does not have an apiUrl. Is it ready?`);
+    throw new Error(`Android instance ${id} does not have an apiUrl. Is it ready?`);
   }
   saveInstanceCache(instance.metadata.id, {
     apiUrl,
-    adbWebSocketUrl: instance.status.adbWebSocketUrl,
+    adbWebSocketUrl,
     token,
     endpointWebSocketUrl: instance.status.endpointWebSocketUrl,
     mcpUrl: instance.status.mcpUrl,
     signedStreamUrl: instance.status.signedStreamUrl,
     targetHttpPortUrlPrefix: instance.status.targetHttpPortUrlPrefix,
   });
-  return { apiUrl, token };
+  return { apiUrl, adbUrl: adbWebSocketUrl, token };
 }
 
 /** Tails an Android instance's performance samples over SSE alone; reading them needs no control WebSocket. */
