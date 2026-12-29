@@ -399,8 +399,8 @@ export abstract class BaseCommand extends Command {
   }
 
   /**
-   * Refuses a blank instance ID. A script passes one when its create call failed, and falling back
-   * to the last used instance would then act on, or delete, one that belongs to other work.
+   * Refuses a blank ID, which a script passes when its create call failed. Falling back to the last
+   * used instance would act on, or even delete, one that belongs to other work.
    */
   protected override async parse<
     F extends Record<string, any>,
@@ -414,11 +414,8 @@ export abstract class BaseCommand extends Command {
       (name) => (name === 'id' || name === 'simulator' || name.endsWith('Id')) && isBlank(parsed.args[name]),
     );
     if (blankFlag || blankArg) {
-      this.error(
-        `${
-          blankFlag ? `--${blankFlag}` : 'The ID argument'
-        } is blank. Pass an ID, or leave it out to use the default.`,
-      );
+      const name = blankFlag ? `--${blankFlag}` : `The ${blankArg} argument`;
+      this.error(`${name} is blank. Check the variable or command that should set it.`);
     }
     return parsed;
   }

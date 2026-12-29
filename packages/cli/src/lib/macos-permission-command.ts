@@ -13,6 +13,10 @@ export const MACOS_PERMISSIONS: Record<string, MacosPermission> = {
   'remote-desktop': 'remoteDesktop',
 };
 
+const kebabNames = Object.fromEntries(
+  Object.entries(MACOS_PERMISSIONS).map(([kebab, wire]) => [wire, kebab]),
+);
+
 /** The permissions a running app only sees after a restart, which the instance gives it. */
 const RELAUNCHING_PERMISSIONS = new Set<MacosPermission>([
   'screenRecording',
@@ -20,10 +24,6 @@ const RELAUNCHING_PERMISSIONS = new Set<MacosPermission>([
   'postEvents',
   'fullDiskAccess',
 ]);
-
-const kebabNames = Object.fromEntries(
-  Object.entries(MACOS_PERMISSIONS).map(([kebab, wire]) => [wire, kebab]),
-);
 
 /** Turns the CLI's permission names, or `all`, into the instance's names, without repeats. */
 export function parseMacosPermissions(names: string[]): MacosPermission[] {
@@ -58,9 +58,10 @@ export function macosPermissionCommand(allowed: boolean): typeof BaseCommand {
         'Allow an app the privacy permissions System Settings lists under Privacy & Security, as if you switched them on there. '
       : 'Deny an app privacy permissions, as if you switched them off in System Settings. ') +
       'Name the app by its bundle ID, its name, the path of its .app bundle, or the absolute path of an executable. ' +
-      'All the permissions change together. Changing screen-recording, input-monitoring, post-events or ' +
-      'full-disk-access quits and reopens the app if it is running, so change them before you start a test in it. Camera, microphone and other permissions macOS keeps per user are not ' +
-      'covered: answer their prompts on the screen.';
+      'All the permissions change together. ' +
+      'Changing any of these quits and reopens the app if it is running, so set them before you start a test in it: ' +
+      `${[...RELAUNCHING_PERMISSIONS].map((permission) => kebabNames[permission]).join(', ')}. ` +
+      'Camera, microphone and other permissions macOS keeps per user are not covered: answer their prompts on the screen.';
     static examples =
       allowed ?
         [
