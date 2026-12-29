@@ -1777,8 +1777,9 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         serverAddress = `${endpointWebSocketUrl}?token=${await currentToken(options.token)}`;
       } catch (err) {
         if (intentionalDisconnect) return;
-        lastError = err instanceof Error ? err.message : String(err);
-        logger.error('Failed to get the instance token:', lastError);
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
         if (hasResolved) {
           scheduleReconnect();
         } else {

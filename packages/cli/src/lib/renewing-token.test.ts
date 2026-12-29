@@ -29,7 +29,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test('a connection keeps its token until it expires, then asks the API once and remembers the new one', async () => {
+test('a connection keeps its token until it is about to expire, then asks the API once and remembers the new one', async () => {
   const held = instanceToken(HOUR);
   const fresh = instanceToken(13 * HOUR);
   const { get, lim } = api(fresh);
@@ -39,8 +39,8 @@ test('a connection keeps its token until it expires, then asks the API once and 
   expect(await token()).toBe(held);
   expect(get).not.toHaveBeenCalled();
 
-  jest.useFakeTimers({ now: Date.now() + 2 * HOUR * 1000 });
-  expect(await token()).toBe(fresh);
+  jest.useFakeTimers({ now: Date.now() + (HOUR - 30) * 1000 });
+  expect(await Promise.all([token(), token()])).toEqual([fresh, fresh]);
   expect(await token()).toBe(fresh);
   expect(get).toHaveBeenCalledTimes(1);
   expect(saveInstanceCache).toHaveBeenCalledWith(ID, expect.objectContaining({ token: fresh }));

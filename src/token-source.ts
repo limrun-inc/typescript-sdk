@@ -1,13 +1,35 @@
 /**
  * Returns the current instance token. The SDK calls it for every connection, reconnect and request,
- * so return a token you already hold while it is valid. An error counts as a failed attempt: a
- * reconnect tries again after its delay.
+ * so return a token you already hold while it is valid. An error, or no token within 30 seconds,
+ * counts as a failed attempt: a reconnect tries again after its delay.
  */
 export type TokenSource = () => string | Promise<string>;
 
-/** The token to use now. */
+const SOURCE_TIMEOUT_MS = 30_000;
+
+/**
+ * The token to use now. A source's failure becomes a plain Error, because an event stream takes an
+ * AbortError for its own close and stops reconnecting.
+ */
 export async function currentToken(token: string | TokenSource): Promise<string> {
-  return typeof token === 'function' ? token() : token;
+  if (typeof token !== 'function') return token;
+  let timer: NodeJS.Timeout | undefined;
+  // A source that never answers would otherwise hold a reconnect forever.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`no answer within ${SOURCE_TIMEOUT_MS / 1000} seconds`)),
+      SOURCE_TIMEOUT_MS,
+    );
+  });
+  try {
+    const current = await Promise.race([token(), deadline]);
+    if (!current) throw new Error('the token source returned an empty token');
+    return current;
+  } catch (err) {
+    throw new Error(`Failed to get the instance token: ${err instanceof Error ? err.message : err}`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The Authorization header value to use now. */

@@ -114,9 +114,9 @@ export function sendSessionCommand(
 }
 
 /**
- * A token for a client that can outlive it: the held one until it expires, then a new one from the
- * API. A target set by URL and token has no metadata. It keeps its token, because its user may have
- * no login, or one that cannot see the instance.
+ * A token for a client that can outlive it: the held one until it is about to expire, then a
+ * new one from the API. A target set by URL and token has no metadata. It keeps its token, because
+ * its user may have no login, or one that cannot see the instance.
  */
 export function renewingToken(
   target: { token?: string; metadata?: object },
@@ -125,9 +125,12 @@ export function renewingToken(
 ): string | TokenSource {
   if (target.token && !target.metadata) return held;
   let token = held;
+  let renewal: Promise<string> | undefined;
   return async () => {
-    if (tokenExpired(token)) token = await fetchToken();
-    return token;
+    if (!tokenExpired(token)) return token;
+    // A dropped network reconnects the client and its tunnels at once, and one renewal serves them all.
+    renewal ??= fetchToken().finally(() => (renewal = undefined));
+    return (token = await renewal);
   };
 }
 

@@ -73,7 +73,10 @@ request needs a valid one. When a client or tunnel runs longer than that, pass a
 It runs for every connection and request, so keep a token while it is valid:
 
 ```ts
-let token = instance.status.token!;
+import { createInstanceClient } from '@limrun/api';
+import { instanceToken } from '@limrun/api/instance-token';
+
+let token = instanceToken(instance);
 let renewAt = Date.now() + 60 * 60 * 1000;
 
 const android = await createInstanceClient({
@@ -81,7 +84,7 @@ const android = await createInstanceClient({
   adbUrl: instance.status.adbWebSocketUrl,
   token: async () => {
     if (Date.now() >= renewAt) {
-      token = (await client.androidInstances.get(instance.metadata.id)).status.token!;
+      token = instanceToken(await client.androidInstances.get(instance.metadata.id));
       renewAt = Date.now() + 60 * 60 * 1000;
     }
     return token;

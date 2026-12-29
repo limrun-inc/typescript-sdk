@@ -211,7 +211,7 @@ async function headersFor(
     return { ...headers, authorization: await bearer(token) };
   } catch (error) {
     res.writeHead(502, { 'content-type': 'text/plain' });
-    res.end(error instanceof Error ? error.message : String(error));
+    res.end((error as Error).message);
     return undefined;
   }
 }

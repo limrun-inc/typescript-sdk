@@ -8,7 +8,7 @@ import type { AssetUpload } from './lib/asset-permissions';
 
 import { createEventSource, type EventSourceClient, type EventSourceMessage } from 'eventsource-client';
 import { nodeProxyTransport } from './internal/proxy-transport';
-import { refusesStream, sseFetch } from './internal/sse-fetch';
+import { authorizedFetch, refusesStream, sseFetch } from './internal/sse-fetch';
 import { directInstanceHttpError } from './internal/direct-instance-errors';
 import type { Fetch } from './internal/builtin-types';
 import { bearer, type TokenSource } from './token-source';
@@ -664,6 +664,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         });
     };
 
+    const fetchWithToken = authorizedFetch(options.token);
     // Stream health is judged at the fetch surface, where the response
     // status is visible; the library fires onConnect for error responses
     // too, so an error page held open must not read as a healthy
@@ -673,8 +674,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     // capture it for the give-up message and let the clock decide, so
     // one transient refusal does not kill a live build.
     const fetchWithStreamPolicy: Fetch = async (input, init) => {
-      const headers = { ...init?.headers, Authorization: await bearer(options.token) };
-      const response = await nodeProxyTransport.fetch(input, { ...init, headers });
+      const response = await fetchWithToken(input, init);
       if (response.status === 204) {
         fail(new ExecStreamClosedError(`event stream to ${eventsUrl} was closed by the server (HTTP 204)`));
       } else if (options.failOnClientError && refusesStream(response.status)) {

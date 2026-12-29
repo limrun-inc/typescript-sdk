@@ -742,8 +742,9 @@ async function startSingletonTcpTunnel(
         authorization = await bearer(token);
       } catch (err) {
         if (tcpSocket !== client || client.destroyed) return;
-        lastError = err instanceof Error ? err.message : String(err);
-        logger.error('Failed to get the instance token:', lastError);
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
         scheduleReconnect();
         return;
       }
@@ -1097,8 +1098,9 @@ async function startMultiplexedTcpTunnel(
       try {
         authorization = await bearer(token);
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        logger.error('Failed to get the instance token:', lastError);
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
         if (established) scheduleReconnect();
         throw err;
       }

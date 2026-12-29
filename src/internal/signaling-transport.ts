@@ -58,7 +58,7 @@ export interface SignalingTransportOptions {
 export interface SignalingTransport {
   /** The signaling WebSocket URL with the current token. */
   url(): Promise<string>;
-  /** The token of the latest connection. */
+  /** The token the latest connect used. */
   readonly token: string;
   /**
    * Send `{type, id, ...params}` and resolve with the reply with the same `id`. A `timeoutMs` of
@@ -313,8 +313,9 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
         token = await currentToken(options.token);
       } catch (err) {
         if (intentionalDisconnect) return;
-        lastError = err instanceof Error ? err.message : String(err);
-        logger.error('Failed to get the instance token:', lastError);
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
         if (hasResolved) {
           scheduleReconnect();
         } else {

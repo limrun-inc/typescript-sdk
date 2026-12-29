@@ -159,11 +159,12 @@ export function followInspectionEvents(
   const source: EventSourceClient = createEventSource({
     url,
     fetch: async (input, init) => {
+      // The feed takes its token in the query, as browsers cannot set headers on an EventSource.
       const authorized = new URL(input);
       try {
         authorized.searchParams.set('token', await currentToken(token));
       } catch (error) {
-        if (active) reportError(error instanceof Error ? error : new Error(String(error)));
+        if (active) reportError(error as Error);
         throw error;
       }
       return nodeProxyTransport.fetch(authorized, init);

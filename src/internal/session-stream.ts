@@ -20,10 +20,9 @@
 
 import { createEventSource, type EventSourceMessage } from 'eventsource-client';
 import { sseStreamPolicy } from '../exec-client';
-import { nodeProxyTransport } from './proxy-transport';
-import { refusesStream, sseFetch } from './sse-fetch';
+import { authorizedFetch, refusesStream, sseFetch } from './sse-fetch';
 import type { Fetch } from './builtin-types';
-import { bearer, type TokenSource } from '../token-source';
+import type { TokenSource } from '../token-source';
 
 /** The session stream failed for good and has been closed. */
 export class SessionStreamLostError extends Error {
@@ -89,6 +88,7 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
     options.onError?.(error);
   };
 
+  const fetchWithToken = authorizedFetch(options.token);
   // Stream health is judged at the fetch surface, where the response status
   // is visible; the library fires onConnect for error responses too, so an
   // error page held open must not read as a healthy connection. A rejected
@@ -96,8 +96,7 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
   // capture it for the give-up message and let the clock decide, so one
   // transient refusal does not kill a live stream.
   const fetchWithStreamPolicy: Fetch = async (input, init) => {
-    const headers = { ...init?.headers, Authorization: await bearer(options.token) };
-    const response = await nodeProxyTransport.fetch(input, { ...init, headers });
+    const response = await fetchWithToken(input, init);
     const status = response.status;
     if (refusesStream(status)) {
       const reason =

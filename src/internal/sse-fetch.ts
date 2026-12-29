@@ -1,4 +1,14 @@
 import type { Fetch } from './builtin-types';
+import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
+
+/** A fetch that sends the current instance token, so an event stream reconnects with a valid one. */
+export function authorizedFetch(token: string | TokenSource): Fetch {
+  return async (input, init) => {
+    const headers = { ...init?.headers, Authorization: await bearer(token) };
+    return nodeProxyTransport.fetch(input, { ...init, headers });
+  };
+}
 
 /**
  * Wraps a fetch for use with eventsource-client, which swallows a REJECTED

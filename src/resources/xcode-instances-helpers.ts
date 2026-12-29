@@ -87,7 +87,7 @@ import { LimrunError } from '../core/error';
 import { validateBuildSettings } from '../build-settings';
 import { startTcpTunnel, type Tunnel } from '../tunnel';
 import { isTransientError, retryTransient } from '../rbe-session';
-import { sseFetch } from '../internal/sse-fetch';
+import { authorizedFetch, sseFetch } from '../internal/sse-fetch';
 import { createEventSource } from 'eventsource-client';
 import { bearer, type TokenSource } from '../token-source';
 
@@ -1529,19 +1529,14 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           const onAbort = () => settleReject(new Error(`waiting for build ${invocationId} was aborted`));
           const eventSource = createEventSource({
             url: `${apiUrl}/exec/${invocationId}/events`,
-            fetch: sseFetch(
-              async (input, init) => {
-                const headers = { ...init?.headers, Authorization: await bearer(token) };
-                return nodeProxyTransport.fetch(input, { ...init, headers });
-              },
-              (err) =>
-                settleReject(
-                  new Error(
-                    `build event stream for ${invocationId} is unreachable: ${
-                      err instanceof Error ? err.message : err
-                    }`,
-                  ),
+            fetch: sseFetch(authorizedFetch(token), (err) =>
+              settleReject(
+                new Error(
+                  `build event stream for ${invocationId} is unreachable: ${
+                    err instanceof Error ? err.message : err
+                  }`,
                 ),
+              ),
             ),
             onMessage: (message) => {
               if (message.event !== 'end') {

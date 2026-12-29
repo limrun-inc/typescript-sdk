@@ -5,6 +5,7 @@ import type { AddressInfo } from 'net';
 import { WebSocketServer } from 'ws';
 import { createInstanceClient } from '../src/instance-client';
 import { openSignalingTransport } from '../src/internal/signaling-transport';
+import { currentToken } from '../src/token-source';
 import { startTcpTunnel } from '../src/tunnel';
 
 const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -63,6 +64,26 @@ async function echo(socket: net.Socket, text: string): Promise<string> {
   return String(data);
 }
 
+describe('a token source that gives no token', () => {
+  afterEach(() => jest.useRealTimers());
+
+  test('fails with a plain error when it aborts, so event streams keep reconnecting', async () => {
+    const aborted = Object.assign(new Error('aborted'), { name: 'AbortError' });
+    await expect(currentToken(() => Promise.reject(aborted))).rejects.toMatchObject({ name: 'Error' });
+  });
+
+  test('fails when it returns an empty token', async () => {
+    await expect(currentToken(() => '')).rejects.toThrow('empty token');
+  });
+
+  test('fails when it never answers', async () => {
+    jest.useFakeTimers();
+    const failed = expect(currentToken(() => new Promise(() => {}))).rejects.toThrow('no answer');
+    await jest.advanceTimersByTimeAsync(30_000);
+    await failed;
+  });
+});
+
 describe('a connection that drops after its token expired', () => {
   let instance: Instance;
   let host: string;
@@ -119,6 +140,32 @@ describe('a connection that drops after its token expired', () => {
     expect(instance.refused).toBe(0);
   });
 
+  test.each(['android', 'signaling'] as const)(
+    'recovers on the %s client when its token source fails like a refusal',
+    async (kind) => {
+      let failures = 0;
+      const token = () => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('Unexpected server response: 429');
+        }
+        return instance.token;
+      };
+      const options = { apiUrl: `http://${host}`, token, ...reconnect };
+      const client =
+        kind === 'android' ?
+          await createInstanceClient({ ...options, logLevel: 'none' })
+        : await openSignalingTransport({ ...options, logger: quiet });
+      closers.push(() => client.disconnect());
+
+      failures = 2;
+      const back = reconnected(client);
+      instance.expireToken();
+      await back;
+      expect(failures).toBe(0);
+    },
+  );
+
   test.each(['singleton', 'multiplexed'] as const)(
     'recovers on a %s tunnel whose token source fails at first',
     async (mode) => {
@@ -126,7 +173,8 @@ describe('a connection that drops after its token expired', () => {
       const token = async () => {
         if (failures > 0) {
           failures -= 1;
-          throw new Error('no network');
+          // The text reads like a refused upgrade, which would be final.
+          throw new Error('Unexpected server response: 429');
         }
         return instance.token;
       };
