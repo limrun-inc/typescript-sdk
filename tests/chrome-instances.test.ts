@@ -154,6 +154,8 @@ describe('Chrome client', () => {
   let devtools: import('ws').WebSocketServer;
   let apiUrl: string;
   const requests: Array<{ method: string; path: string; auth?: string }> = [];
+  // The domains the instance blocks.
+  let blocked: string[] = [];
   const signals: Array<Record<string, unknown>> = [];
   // Each DevTools call as [method, sessionId, params], and the Authorization header of each connection.
   const cdpCalls: Array<[string, string | undefined, unknown]> = [];
@@ -170,7 +172,14 @@ describe('Chrome client', () => {
         path: req.url!,
         ...(req.headers.authorization && { auth: req.headers.authorization }),
       });
-      if (req.url === '/files?name=recording_rec-1.mp4') {
+      if (req.url === '/blocked-domains') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk) => chunks.push(chunk));
+        req.on('end', () => {
+          if (req.method === 'PUT') blocked = JSON.parse(Buffer.concat(chunks).toString()).domains;
+          res.end(JSON.stringify({ domains: blocked }));
+        });
+      } else if (req.url === '/files?name=recording_rec-1.mp4') {
         res.setHeader('Content-Type', 'video/mp4');
         res.end('mp4');
       } else if (req.url === '/session/applogs/events' && req.headers.authorization === 'Bearer control') {
@@ -319,6 +328,20 @@ describe('Chrome client', () => {
       ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+      chrome.disconnect();
+    }
+  });
+
+  test('changes the blocked domains of the running browser', async () => {
+    const chrome = await connect();
+    try {
+      await chrome.setBlockedDomains(['facebook.com', '*.facebook.com']);
+      expect(await chrome.getBlockedDomains()).toEqual(['facebook.com', '*.facebook.com']);
+      // An empty list is a change too, not a read.
+      expect(await chrome.setBlockedDomains([])).toEqual([]);
+      expect(await chrome.getBlockedDomains()).toEqual([]);
+      expect(requests[0]).toEqual({ method: 'PUT', path: '/blocked-domains', auth: 'Bearer control' });
+    } finally {
       chrome.disconnect();
     }
   });

@@ -28,6 +28,7 @@ import {
   stopDestinationTunnel,
   type DestinationTunnelStatus,
 } from '../internal/destination-tunnel-management';
+import { requestBlockedDomains } from '../internal/blocked-domains';
 import { deriveDestinationTunnelURL } from '../internal/destination-tunnel-url';
 import { persistFields, type PersistOption } from '../internal/persist-option';
 import { streamSessionEntries } from '../internal/session-stream';
@@ -229,6 +230,18 @@ export interface ChromeClient {
   }): () => void;
 
   /**
+   * Replace the names the browser cannot reach, for pages and everything they load, and return the
+   * list in force. Each entry is an exact name, or a `*.` wildcard that covers every subdomain but
+   * not the name itself: blocking a whole site takes both `example.com` and `*.example.com`. An
+   * empty list unblocks everything. A page load of a blocked name fails with
+   * `net::ERR_BLOCKED_BY_ADMINISTRATOR`. Connections the browser already holds stay open.
+   */
+  setBlockedDomains(domains: string[]): Promise<string[]>;
+
+  /** The names the browser cannot reach. */
+  getBlockedDomains(): Promise<string[]>;
+
+  /**
    * Let the browser reach destinations on this machine through a destination tunnel.
    * `localhost:port` selectors are reached at that address in the browser; domain and `IPv4:port`
    * selectors are dialed from this machine when the browser requests them. One tunnel serves an
@@ -343,6 +356,12 @@ class ChromeInstancesHelpers extends ChromeInstances {
           ...(handlers.onError ? { onError: handlers.onError } : {}),
         });
         return stream.close;
+      },
+      setBlockedDomains(domains) {
+        return requestBlockedDomains(`${apiUrl}/blocked-domains`, token, domains);
+      },
+      getBlockedDomains() {
+        return requestBlockedDomains(`${apiUrl}/blocked-domains`, token);
       },
       startTunnel(tunnelOptions) {
         return startDestinationTcpTunnel(

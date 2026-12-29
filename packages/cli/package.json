@@ -112,7 +112,10 @@
         "description": "List, inspect and delete Windows disk snapshots: list, get, delete"
       },
       "chrome": {
-        "description": "Create, drive and record remote Chrome browsers, which scripts can also drive over the Chrome DevTools Protocol: create, list, get, delete, set-instance, open-url, screenshot, record, recordings, tap, type, press-key, scroll, drag (swipe), tunnel"
+        "description": "Create, drive and record remote Chrome browsers, which scripts can also drive over the Chrome DevTools Protocol: create, list, get, delete, set-instance, open-url, screenshot, record, recordings, tap, type, press-key, scroll, drag (swipe), blocklist, tunnel"
+      },
+      "chrome:blocklist": {
+        "description": "Block domains on a running Chrome instance: add, remove, list, clear"
       },
       "chrome:tunnel": {
         "description": "Let a Chrome instance reach services on this machine: status, stop"
