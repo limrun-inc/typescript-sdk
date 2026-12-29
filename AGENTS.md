@@ -26,6 +26,11 @@ Some files are shared verbatim. Edit both copies and keep them byte-identical:
 The CLI in `packages/cli` exists only here. A CLI-only change needs no Go counterpart, but the SDK
 calls it uses do.
 
+## Where the docs go
+
+`README.md` is the front page of the repository and of `@limrun/api` on npm. It shows what each tool does and links on.
+Document SDK features in `docs/sdk.md`.
+
 ## Keep the CLI README short
 
 `packages/cli/README.md` is the page people see on npm. It covers installing, a first run and where to read
