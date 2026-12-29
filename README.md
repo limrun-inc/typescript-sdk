@@ -6,34 +6,24 @@
 [![@limrun/api on npm](https://img.shields.io/npm/v/@limrun/api.svg?label=@limrun/api)](https://npmjs.org/package/@limrun/api)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black.svg)](LICENSE)
 
-Build, run and test mobile and desktop apps from any computer, by hand or with a coding agent. This repository holds the open source tools for it:
-
-- **[iOS Preview](#ios-preview)** runs a SwiftUI app in your browser and updates it when you save. It is coming to this repository next.
-- **[CLI](#cli)** builds your app and runs it on a cloud simulator, emulator or virtual machine, from the terminal.
-- **[SDKs](#sdks)** do the same from your code, and put a live device in your own product.
-
-[Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
-
-## iOS Preview
-
-Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
-
-![Editing a SwiftUI row while the app updates in the browser](.github/media/ios-preview.webp)
-
-It is early. It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. The code is moving into this repository, so watch it to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
-
-## CLI
+Build, run and test mobile and desktop apps from any computer, by hand or with a coding agent. `lim` is the command line for [Limrun](https://limrun.com), which runs simulators, emulators and build machines in the cloud:
 
 ```bash
 npm install -g lim
 lim run
 ```
 
-`lim run` finds your iOS, Android or macOS project, builds it on a cloud machine, opens it on a cloud device and prints a link where you can watch and control it. You don't need a Mac, Xcode or the Android SDK.
+This repository holds the CLI and the SDKs. [iOS Preview](#ios-preview), which runs SwiftUI in your browser, is coming next.
+
+[Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
+
+## CLI
+
+In your project folder, `lim run` finds your iOS, Android or macOS project, builds it on a cloud machine, opens it on a cloud device and prints a link where you can watch and control it. You don't need a Mac, Xcode or the Android SDK. The first time, it opens your browser so you can sign in, and it adds the Limrun agent skills to your project.
 
 You can also take each step yourself, and use the app by the names on its screen:
 
-![Building an app with lim, starting a simulator and booking a trip in it from the terminal](.github/media/cli.webp)
+![Building an app with lim, starting a simulator and tapping through the app from the terminal](.github/media/cli.webp)
 
 The output is from a real run, with the build log shortened. The [CLI README](packages/cli) shows the same steps for Android, CI and scripts.
 
@@ -70,7 +60,7 @@ ios.disconnect();
 await limrun.iosInstances.delete(instance.metadata.id);
 ```
 
-Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](docs/sdk.md) covers each of them, and [api.md](api.md) lists every method.
+Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](docs/sdk.md) covers each of them, and [api.md](api.md) lists the API's methods.
 
 There are also SDKs for [Go](https://github.com/limrun-inc/go-sdk), [Python](https://github.com/limrun-inc/python-sdk) and [Java](https://github.com/limrun-inc/java-sdk).
 
@@ -87,6 +77,14 @@ const { endpointWebSocketUrl, streamToken } = instance.status;
 ```
 
 The [fullstack example](examples/fullstack) has both the server and the page.
+
+## iOS Preview
+
+**Coming next.** Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
+
+![Editing a SwiftUI row while the app updates in the browser](.github/media/ios-preview.webp)
+
+It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
 
 ## What is in here
 

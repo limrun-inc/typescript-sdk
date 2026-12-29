@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](../api.md) lists every method, and [docs.limrun.com](https://docs.limrun.com) explains the products.
+This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](../api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
 
 ## Installation
 
@@ -74,7 +74,7 @@ const client = new Limrun({
   apiKey: process.env['LIM_API_KEY'], // This is the default and can be omitted
 });
 
-const androidInstance = await client.androidInstances.create();
+const androidInstance = await client.androidInstances.create({ wait: true });
 
 console.log(androidInstance.metadata);
 ```
@@ -91,7 +91,7 @@ const client = new Limrun({
   apiKey: process.env['LIM_API_KEY'], // This is the default and can be omitted
 });
 
-const androidInstance: Limrun.AndroidInstance = await client.androidInstances.create();
+const androidInstance: Limrun.AndroidInstance = await client.androidInstances.create({ wait: true });
 ```
 
 Documentation for each method, request param, and response field are available in docstrings and will appear on hover in most modern editors.
@@ -446,7 +446,7 @@ a subclass of `APIError` will be thrown:
 
 <!-- prettier-ignore -->
 ```ts
-const androidInstance = await client.androidInstances.create().catch(async (err) => {
+const androidInstance = await client.androidInstances.create({ wait: true }).catch(async (err) => {
   if (err instanceof Limrun.APIError) {
     console.log(err.status); // 400
     console.log(err.name); // BadRequestError
@@ -557,12 +557,12 @@ Unlike `.asResponse()` this method consumes the body, returning once it is parse
 ```ts
 const client = new Limrun();
 
-const response = await client.androidInstances.create().asResponse();
+const response = await client.androidInstances.create({ wait: true }).asResponse();
 console.log(response.headers.get('X-My-Header'));
 console.log(response.statusText); // access the underlying Response object
 
 const { data: androidInstance, response: raw } = await client.androidInstances
-  .create()
+  .create({ wait: true })
   .withResponse();
 console.log(raw.headers.get('X-My-Header'));
 console.log(androidInstance.metadata);
