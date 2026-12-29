@@ -66,7 +66,7 @@ export class WindowsInstances extends APIResource {
 
   /**
    * Follow the save of the disk snapshot until it ends. Start before `delete`, and delete once `onOpen`
-   * is called: the instance stops reporting its save as soon as the save ends.
+   * is called, to see every step.
    */
   followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
     return followSnapshotSave(this._client, 'windows_instances', id, options);
@@ -105,8 +105,9 @@ export namespace WindowsInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }

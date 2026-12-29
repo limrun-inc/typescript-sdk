@@ -65,12 +65,13 @@ export const snapshotCompat = {
   chrome: 'Chromium major version',
 } as const satisfies Record<ScreenPlatform, string>;
 
-/** What each platform's snapshot holds, for messages: a VM's disk, or Chrome's browser profile. */
+/** What each platform's snapshot holds, for messages: a VM's disk, Chrome's browser profile or a simulator. */
 export const snapshotNouns = {
+  ios: 'simulator snapshot',
   macos: 'disk snapshot',
   windows: 'disk snapshot',
   chrome: 'browser profile',
-} as const satisfies Record<ScreenPlatform, string>;
+} as const satisfies Record<ScreenPlatform | 'ios', string>;
 
 /**
  * The role permissions a desktop snapshot needs. A snapshot is an asset, so the instance reads the
@@ -205,15 +206,17 @@ function refusedBeforeRestore(err: unknown): boolean {
 /** How long a delete waits for the save's stream to open before going ahead. */
 const SAVE_FOLLOW_OPEN_TIMEOUT_MS = 5_000;
 
+/** The phases an iOS instance reports before a save starts, where the other platforms report none. */
+const BEFORE_SAVE = new Set(['disabled', 'idle']);
+
 /**
  * Deletes an instance through `remove`, which returns false when the instance did not exist, and
  * reports the save the instance runs first. Throws when the save was lost or its outcome is unknown.
  *
- * The follow starts before the delete, because a save can end within seconds and the instance stops
- * reporting it then.
+ * The follow starts before the delete, because a save can end within seconds.
  */
 export async function deleteFollowingSave(
-  platform: ScreenPlatform,
+  platform: ScreenPlatform | 'ios',
   client: Limrun,
   id: string,
   remove: () => Promise<boolean>,
@@ -222,7 +225,8 @@ export async function deleteFollowingSave(
   const noun = snapshotNouns[platform];
   const title = noun.charAt(0).toUpperCase() + noun.slice(1);
   const instances =
-    platform === 'macos' ? client.macosInstances
+    platform === 'ios' ? client.iosInstances
+    : platform === 'macos' ? client.macosInstances
     : platform === 'windows' ? client.windowsInstances
     : client.chromeInstances;
   const stop = new AbortController();
@@ -233,7 +237,8 @@ export async function deleteFollowingSave(
       signal: stop.signal,
       onOpen: () => opened(),
       onUpdate: ({ save }) => {
-        if (save) info(`${title}: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
+        if (save && !BEFORE_SAVE.has(save.phase))
+          info(`${title}: ${save.phase}${save.message ? `: ${save.message}` : ''}`);
       },
     })
     .then(
@@ -272,11 +277,11 @@ export async function deleteFollowingSave(
     );
   }
   const { snapshot, gone } = followed.result;
-  if (!snapshot.save) {
+  if (!snapshot.save || snapshot.save.phase === 'disabled') {
     info(`The instance reported no ${noun} save.`);
   } else if (gone) {
     throw new Error(unknown);
-  } else if (snapshot.save.phase !== 'published' && snapshot.save.phase !== 'skipped') {
-    throw new Error(`The ${noun} was not published.`);
+  } else if (!['published', 'saved', 'skipped'].includes(snapshot.save.phase)) {
+    throw new Error(`The ${noun} was not ${platform === 'ios' ? 'saved' : 'published'}.`);
   }
 }

@@ -78,8 +78,9 @@ export namespace AndroidInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }

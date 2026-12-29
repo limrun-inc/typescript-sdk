@@ -12,12 +12,23 @@ afterEach(() => {
   }
 });
 
-/** A director that streams frames, and answers 404 once the stream ended, as for a gone instance. */
-async function serve(frames: Frame[] | 'gone'): Promise<{ client: Limrun; paths: string[] }> {
+/**
+ * A director that streams frames, and answers 404 once the stream ended, as for a gone instance.
+ * Reading the instance itself answers with `recorded` as its status.
+ */
+async function serve(
+  frames: Frame[] | 'gone',
+  recorded: object = {},
+): Promise<{ client: Limrun; paths: string[] }> {
   const paths: string[] = [];
   let ended = frames === 'gone';
   const server = http.createServer((req, res) => {
     paths.push(`${req.headers.accept} ${req.headers.authorization} ${req.url}`);
+    if (!req.url!.endsWith('/snapshot')) {
+      const body = JSON.stringify({ status: { state: 'terminated', ...recorded } });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(body);
+      return;
+    }
     if (ended || frames === 'gone') {
       res.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"not found"}');
       return;
@@ -33,6 +44,7 @@ async function serve(frames: Frame[] | 'gone'): Promise<{ client: Limrun; paths:
 }
 
 describe.each([
+  ['iosInstances', 'ios_instances'],
   ['macosInstances', 'macos_instances'],
   ['windowsInstances', 'windows_instances'],
   ['chromeInstances', 'chrome_instances'],
@@ -66,7 +78,45 @@ test('an instance that leaves before its save ended resolves as gone, with what 
   expect(await client.chromeInstances.followSnapshot('id_1')).toEqual({ snapshot: uploading, gone: true });
 });
 
+test.each([
+  ['iosInstances', 'deviceState', 'saved'],
+  ['chromeInstances', 'snapshot', 'published'],
+] as const)(
+  '%s.followSnapshot reads the recorded outcome of an instance that is gone',
+  async (resource, field, phase) => {
+    const recorded = { [field]: { save: { phase } } };
+    const want = { snapshot: { save: { phase } }, gone: false };
+
+    const late = await serve('gone', recorded);
+    expect(await late.client[resource].followSnapshot('id_1')).toEqual(want);
+
+    const uploading = { save: { phase: 'uploading' } };
+    const cutShort = await serve([['gone', uploading]], recorded);
+    expect(await cutShort.client[resource].followSnapshot('id_1')).toEqual(want);
+  },
+);
+
+test('an iOS instance carries its snapshot status when read', async () => {
+  const deviceState = { restore: { phase: 'restored' }, save: { phase: 'saved' } };
+  const { client } = await serve('gone', { deviceState });
+  expect((await client.iosInstances.get('id_1')).status.snapshot).toEqual(deviceState);
+});
+
 test('an instance that is already gone rejects instead of retrying to the timeout', async () => {
   const { client } = await serve('gone');
   await expect(client.chromeInstances.followSnapshot('id_1')).rejects.toThrow(SnapshotSaveGoneError);
+});
+
+test('reading the recorded outcome ends at the timeout', async () => {
+  const server = http.createServer((req, res) => {
+    // The instance itself never answers.
+    if (req.url!.endsWith('/snapshot')) res.writeHead(404).end();
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const client = new Limrun({ apiKey: 'key', baseURL: `http://127.0.0.1:${port}` });
+  await expect(client.iosInstances.followSnapshot('id_1', { timeoutMs: 300 })).rejects.toThrow(
+    SnapshotSaveGoneError,
+  );
 });
