@@ -1305,8 +1305,8 @@ export type InstanceClient = {
   restartServices: (services: RestartableService[]) => Promise<void>;
 
   /**
-   * Turn VoiceOver, the iOS screen reader, on or off. While it is on, taps
-   * select elements instead of activating them, as on a device.
+   * Turn VoiceOver, the iOS screen reader, on or off. While it is on, its
+   * cursor frames the current element on the screen. Taps still activate elements.
    */
   setVoiceOver: (enabled: boolean) => Promise<void>;
 
