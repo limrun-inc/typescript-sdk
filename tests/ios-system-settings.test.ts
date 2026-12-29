@@ -67,6 +67,7 @@ describe('iOS permissions, services and keychain', () => {
       await expect(instance.getPermission('com.example.app', 'photos')).resolves.toBe('limited');
       await instance.restartServices(['com.apple.SpringBoard', 'com.apple.tccd']);
       await instance.resetKeychain();
+      await instance.setVoiceOver(true);
       await instance.setOrientation('PortraitUpsideDown');
       await instance.performActions([
         { type: 'usageDown', usagePage: 0x0c, usage: 0x6f },
@@ -87,6 +88,7 @@ describe('iOS permissions, services and keychain', () => {
           services: ['com.apple.SpringBoard', 'com.apple.tccd'],
         },
         { id: expect.any(String), type: 'resetKeychain' },
+        { id: expect.any(String), type: 'setVoiceOver', enabled: true },
         { id: expect.any(String), type: 'setOrientation', orientation: 'PortraitUpsideDown' },
         expect.objectContaining({
           type: 'performActions',

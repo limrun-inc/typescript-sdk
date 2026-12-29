@@ -1305,6 +1305,12 @@ export type InstanceClient = {
   restartServices: (services: RestartableService[]) => Promise<void>;
 
   /**
+   * Turn VoiceOver, the iOS screen reader, on or off. While it is on, taps
+   * select elements instead of activating them, as on a device.
+   */
+  setVoiceOver: (enabled: boolean) => Promise<void>;
+
+  /**
    * Set the device orientation
    * @param orientation The orientation to set
    */
@@ -2688,6 +2694,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       setPermissionResult: () => undefined,
       getPermissionResult: (msg) => (msg as unknown as { status: PermissionStatus }).status,
       restartServicesResult: () => undefined,
+      setVoiceOverResult: () => undefined,
       keychainImportResult: (msg): KeychainRestoreResult => ({
         durationMs: msg.durationMs ?? 0,
       }),
@@ -3220,6 +3227,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
     const restartServices = (services: RestartableService[]): Promise<void> => {
       return sendRequest<void>('restartServices', { services }, undefined, 60_000);
+    };
+
+    const setVoiceOver = (enabled: boolean): Promise<void> => {
+      return sendRequest<void>('setVoiceOver', { enabled }, undefined, 60_000);
     };
 
     const scroll = (
@@ -4124,6 +4135,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       setPermission,
       getPermission,
       restartServices,
+      setVoiceOver,
       setOrientation,
       getFoldState,
       screenshotDisplay,
