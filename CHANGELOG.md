@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.109.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.108.0...v0.109.0) (2026-12-29)
+
+
+### Features
+
+* **chrome:** block domains on Chrome instances ([#1049](https://github.com/limrun-inc/typescript-sdk/issues/1049)) ([2007bbe](https://github.com/limrun-inc/typescript-sdk/commit/2007bbe70edf34dbe2553de13faf55de813114bf))
+
+
+### Chores
+
+* **cli:** release 0.89.2 with SDK 0.108.0 ([#1070](https://github.com/limrun-inc/typescript-sdk/issues/1070)) ([fab311b](https://github.com/limrun-inc/typescript-sdk/commit/fab311bfc635ba55bebf1e242fe4df140308559c))
+* **ui:** release 0.34.0 ([#1072](https://github.com/limrun-inc/typescript-sdk/issues/1072)) ([e7c8fad](https://github.com/limrun-inc/typescript-sdk/commit/e7c8fad97e3580f08f2e90132a28aae689b1e412))
+
 ## [0.108.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.107.0...v0.108.0) (2026-12-29)
 
 
