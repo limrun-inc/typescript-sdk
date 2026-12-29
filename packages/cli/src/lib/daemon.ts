@@ -381,11 +381,20 @@ export function startDaemonServer(): void {
   let lastCommandAt = Date.now();
   let idleCheckInterval: NodeJS.Timeout | undefined;
 
-  async function getClient(): Promise<{ type: SessionInstanceType; client: SessionClient }> {
+  type Session = { type: SessionInstanceType; client: SessionClient };
+  let connecting: Promise<Session> | undefined;
+
+  async function getClient(): Promise<Session> {
+    // It has given up reconnecting, for example after a minute without network.
+    if (instanceClient?.getConnectionState() === 'disconnected') disconnectClient();
     if (instanceClient && instanceType) {
       return { type: instanceType, client: instanceClient };
     }
+    // Commands that arrive together share one connection.
+    return (connecting ??= connect().finally(() => (connecting = undefined)));
+  }
 
+  async function connect(): Promise<Session> {
     const state = loadState(instanceId!);
     if (!state) throw new Error('No active session state found.');
 

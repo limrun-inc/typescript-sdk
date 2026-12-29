@@ -19,7 +19,10 @@ jest.mock('./lib/config', () => ({
   clearLastInstanceId: jest.fn(),
 }));
 jest.mock('./lib/daemon', () => ({ ...jest.requireActual('./lib/daemon'), stopDaemon: jest.fn() }));
-jest.mock('./lib/set-instance', () => ({ envInstanceTarget: jest.fn(() => null) }));
+jest.mock('./lib/set-instance', () => ({
+  ...jest.requireActual('./lib/set-instance'),
+  envInstanceTarget: jest.fn(() => null),
+}));
 
 const readConfigMock = jest.mocked(readConfig);
 const loadLastGradle = jest.mocked(loadLastGradleInstance);

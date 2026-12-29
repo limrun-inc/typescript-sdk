@@ -475,7 +475,7 @@ test('JSON log records escape embedded newlines', () => {
   ).toEqual([{ line: 'one\ntwo' }, { line: 'three' }]);
 });
 
-test.each([0, 7])('remote commands preserve stdout, stderr and exit code %s', async (exitCode) => {
+test.each([0, 7, -1])('remote commands preserve stdout, stderr and exit code %s', async (exitCode) => {
   const out = new EventEmitter();
   const err = new EventEmitter();
   const proc = Object.assign(
@@ -493,7 +493,7 @@ test.each([0, 7])('remote commands preserve stdout, stderr and exit code %s', as
   });
   const result = jest.fn();
   const run = streamBuildCommand(proc as never, 'gradle', reportError, 'Command failed', result);
-  if (exitCode) await expect(run).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: 7 } });
+  if (exitCode) await expect(run).rejects.toMatchObject({ code: 'EEXIT', oclif: { exit: exitCode } });
   else await run;
   expect(result).toHaveBeenCalledWith({
     execId: 'exec_test',
@@ -863,6 +863,8 @@ describe.each(['android', 'ios'])('%s foreground launch lifecycle', (platform) =
     jest.spyOn(process, 'on').mockReturnValue(process);
     const logStream = Object.assign(new EventEmitter(), { stop: jest.fn() });
     client.streamAppLog = jest.fn().mockReturnValue(logStream);
+    client.getConnectionState = jest.fn().mockReturnValue('connected');
+    client.onConnectionStateChange = jest.fn();
     const info = { [platform === 'ios' ? 'bundleId' : 'packageName']: 'com.example.app', reason: 'crash' };
     client.launchApp.mockImplementation(async (_app, options) => {
       if (exitsDuringLaunch) options.onExit(['crashed'], info);
@@ -1078,7 +1080,7 @@ describe('android perf', () => {
     expect(stdout).toBe('');
   });
 
-  test('reports a 404 from a terminated instance as not found', async () => {
+  test('reports a 404 from a terminated instance as ended', async () => {
     const c = command('android/perf');
     // Get serves a deleted instance's record with its final state rather than a 404.
     c.client.androidInstances.get.mockResolvedValue({
@@ -1088,7 +1090,7 @@ describe('android perf', () => {
     const run = c.run();
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
-    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+    await expect(run).rejects.toThrow(`Instance ${target.id} has ended`);
   });
 
   describe('--battery', () => {
@@ -1225,7 +1227,7 @@ describe('ios perf', () => {
     await expect(run).rejects.toBe(gone);
   });
 
-  test('reports a 404 from a terminated instance as not found', async () => {
+  test('reports a 404 from a terminated instance as ended', async () => {
     const c = command('ios/perf');
     c.client.iosInstances.get.mockResolvedValue({
       ...instance,
@@ -1234,7 +1236,7 @@ describe('ios perf', () => {
     const run = c.run();
     await jest.advanceTimersByTimeAsync(0);
     fail(new SessionStreamRejectedError('session stream answered HTTP 404', 404));
-    await expect(run).rejects.toThrow(`Instance ${target.id} was not found`);
+    await expect(run).rejects.toThrow(`Instance ${target.id} has ended`);
   });
 
   // Runtimes without the replayed event keep streaming once a second, so the pause that ends the
@@ -1498,7 +1500,7 @@ describe('ios perf-stacks and perf-memory', () => {
       const cmd = command('ios/perf-stacks', {}, { duration: '5s' });
       // Get serves a deleted instance's record with its final state rather than a 404.
       cmd.client.iosInstances.get.mockResolvedValue({ ...instance, status: { ...instance.status, state } });
-      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} was not found`);
+      await expect(cmd.run()).rejects.toThrow(`Instance ${target.id} has ended`);
     },
   );
 

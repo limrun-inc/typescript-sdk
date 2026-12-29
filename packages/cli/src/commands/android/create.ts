@@ -402,9 +402,12 @@ export default class AndroidCreate extends BaseCommand {
             this.outputJson(createdInstanceOutput(instance, consoleUrl));
             return;
           }
+          if (this.isQuietEnabled()) {
+            this.output(id);
+            return;
+          }
           if (!tunnel) {
-            // Same as --no-connect, so --quiet still prints the instance ID.
-            this.output(this.isQuietEnabled() ? id : `Created instance ${id}`);
+            this.output(`Created instance ${id}`);
             return;
           }
           this.output('');
@@ -438,14 +441,12 @@ export default class AndroidCreate extends BaseCommand {
           this.logToStderr(ADB_NOT_FOUND_NOTE);
         }
         if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
+        else if (this.isQuietEnabled()) this.output(instance.metadata.id);
         else if (tunnel)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
           );
-        else
-          this.output(
-            this.isQuietEnabled() ? instance.metadata.id : `Created instance ${instance.metadata.id}`,
-          );
+        else this.output(`Created instance ${instance.metadata.id}`);
         if (!tunnel) {
           if (!flags.rm) {
             instanceClient.disconnect();

@@ -162,6 +162,14 @@ describe('--connect in the background', () => {
     expect(command.output).toHaveBeenCalledWith('- kill 99');
   });
 
+  test('--quiet prints only the instance ID while the tunnel runs', async () => {
+    jest.mocked(startDetached).mockResolvedValue({ pid: 99, logPath: '/tmp/connect.log', ready: {} });
+    const { command } = setup({ connect: true, daemon: true });
+    command.isQuietEnabled = () => true;
+    await command.run();
+    expect(command.output.mock.calls).toEqual([['android_test']]);
+  });
+
   test('warns instead of failing when the tunnel does not come up, since the instance exists', async () => {
     jest.mocked(startDetached).mockRejectedValue(new Error('exited during startup (code 1)'));
     const { command } = setup({ connect: true, daemon: true });

@@ -6,7 +6,7 @@ import { runTunnelStatus } from '../../../lib/tunnel-command';
 export default class AndroidTunnelStatus extends BaseCommand {
   static summary = 'Show the active destination tunnel';
   static description =
-    'Query the instance-authoritative tunnel state, per-selector bind results, most recent failure, and any local detached owner.';
+    'Query the instance-authoritative tunnel state, per-selector bind results, most recent failure, and any local detached owner. Exits with status 1 when no tunnel is active.';
   static examples = [
     '<%= config.bin %> android tunnel status --id <instance-ID>',
     '<%= config.bin %> android tunnel status --id <instance-ID> --json',
@@ -34,7 +34,7 @@ export default class AndroidTunnelStatus extends BaseCommand {
     }
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
-      await runTunnelStatus({
+      const active = await runTunnelStatus({
         instanceId: resolvedInstance.id,
         connect: async () => {
           const { client, disconnect } = await getAndroidInstanceClient(this.client, resolvedInstance);
@@ -55,6 +55,7 @@ export default class AndroidTunnelStatus extends BaseCommand {
           }
         },
       });
+      if (!active) this.exit(1);
     });
   }
 }
