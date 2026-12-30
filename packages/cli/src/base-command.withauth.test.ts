@@ -89,7 +89,7 @@ describe('withAuth login handling', () => {
   it('guides a never-logged-in user instead of starting a login', async () => {
     const cmd = makeCommand();
     await expect(cmd.runWithAuth(() => Promise.reject(unauthenticated403()))).rejects.toThrow(
-      /Not authenticated\. Run `lim login` first, or provide --api-key\./,
+      /Not authenticated\. Run `lim login`, set LIM_API_KEY, or pass --api-key\./,
     );
     expect(loginMock).not.toHaveBeenCalled();
   });
