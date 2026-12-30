@@ -91,10 +91,8 @@ export default class IosSync extends BaseCommand {
       if (flags.watch && result.stopWatching) {
         if (!flags.json) this.output('Watching for changes. Press Ctrl+C to stop.');
         await watchUntilInterrupted(result.stopWatching, (line) => this.warn(line));
-        disconnect();
-      } else {
-        disconnect();
       }
+      disconnect();
     });
   }
 }
