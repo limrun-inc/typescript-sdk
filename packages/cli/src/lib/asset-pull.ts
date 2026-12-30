@@ -40,9 +40,11 @@ export async function saveDownload(source: Readable, filePath: string): Promise<
     mode = fs.statSync(target).mode & 0o777;
   }
   const temporary = path.join(path.dirname(target), `.lim-pull-${process.pid}-${Date.now()}`);
+  // Opened before the download is read, so a failure always finds a file to remove.
+  const fd = fs.openSync(temporary, 'wx', mode);
   try {
-    await pipeline(source, fs.createWriteStream(temporary, { flags: 'wx' }));
-    if (mode !== undefined) fs.chmodSync(temporary, mode);
+    if (mode !== undefined) fs.fchmodSync(fd, mode);
+    await pipeline(source, fs.createWriteStream(temporary, { fd }));
     fs.renameSync(temporary, target);
   } catch (err) {
     fs.rmSync(temporary, { force: true });
