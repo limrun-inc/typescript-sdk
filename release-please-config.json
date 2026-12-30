@@ -1,10 +1,26 @@
 {
-  "packages": {
-    "packages/api": {}
-  },
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    "packages/api": {
+      "include-component-in-tag": false,
+      "make-latest": true,
+      "extra-files": [
+        "src/version.ts"
+      ]
+    },
+    "packages/cli": {},
+    "packages/ui": {},
+    "packages/ai-sdk": {},
+    "packages/apple-auth": {},
+    "packages/play-auth": {},
+    "packages/device-install": {}
+  },
+  "bootstrap-sha": "d5df3129a1e151766423fd79e372d97706b68a2c",
+  "plugins": [
+    "node-workspace"
+  ],
   "include-v-in-tag": true,
-  "include-component-in-tag": false,
+  "include-component-in-tag": true,
   "versioning": "prerelease",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
@@ -29,7 +45,8 @@
     },
     {
       "type": "chore",
-      "section": "Chores"
+      "section": "Chores",
+      "hidden": true
     },
     {
       "type": "docs",
@@ -37,11 +54,13 @@
     },
     {
       "type": "style",
-      "section": "Styles"
+      "section": "Styles",
+      "hidden": true
     },
     {
       "type": "refactor",
-      "section": "Refactors"
+      "section": "Refactors",
+      "hidden": true
     },
     {
       "type": "test",
@@ -50,7 +69,8 @@
     },
     {
       "type": "build",
-      "section": "Build System"
+      "section": "Build System",
+      "hidden": true
     },
     {
       "type": "ci",
@@ -59,5 +79,6 @@
     }
   ],
   "release-type": "node",
-  "extra-files": ["src/version.ts"]
+  "make-latest": false,
+  "group-pull-request-title-pattern": "release: ${branch}"
 }

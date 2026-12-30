@@ -1,8 +1,8 @@
-# Runs release-please in-repo to version and release the SDK.
-# It opens a versioned release PR for releasable commits on main; merging that
-# PR creates the tag and GitHub release, and publish-npm.yml publishes from the
-# release event. The app token (not GITHUB_TOKEN) is required so the PRs and
-# releases it creates trigger CI and the publish workflow.
+# Keeps one release pull request open with the next version and changelog of every package in
+# release-please-config.json. Merging it creates a tag and a GitHub release for each package, and
+# each release starts the publish workflow of its package. The CLI is the exception: run
+# publish-cli.yaml by hand once the SDK is on npm. The app token (not GITHUB_TOKEN) is required
+# so that the pull requests and releases start other workflows.
 name: Release Please
 on:
   push:

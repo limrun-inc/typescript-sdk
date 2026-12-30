@@ -32,7 +32,7 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@limrun/api": ">=0.88.1 <0.93.0",
+    "@limrun/api": ">=0.88.1 <1",
     "ai": "^7.0.0",
     "zod": "^3.25.76 || ^4.1.8"
   },
@@ -41,7 +41,7 @@
     "@ai-sdk/provider-utils": "^5.0.0"
   },
   "devDependencies": {
-    "@limrun/api": "^0.92.0",
+    "@limrun/api": "workspace:*",
     "@types/node": "^22",
     "ai": "^7.1.0",
     "eslint": "^9.39.1",

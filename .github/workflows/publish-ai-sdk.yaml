@@ -1,12 +1,15 @@
 name: Publish @limrun/ai-sdk
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 permissions:
   id-token: write
   contents: read
 jobs:
   publish:
     name: publish
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'ai-sdk-v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +20,8 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Build the SDK that the tests use
+        run: pnpm --filter @limrun/api build
       - name: Verify package
         working-directory: packages/ai-sdk
         run: |
