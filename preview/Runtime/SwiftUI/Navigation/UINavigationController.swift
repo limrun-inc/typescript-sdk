@@ -39,6 +39,10 @@ extension UINavigationControllerDelegate {
     }
     /// Whether the change that has not been shown yet is animated.
     private var change: Bool?
+    /// Another change waits until the last one has been shown, and its controllers hear nothing before.
+    private var isMoving = false
+    /// Those that know that they are in here.
+    private var told: [UIViewController] = []
 
     public init(rootViewController root: UIViewController) {
         super.init(nibName: nil, bundle: nil)
@@ -60,22 +64,28 @@ extension UINavigationControllerDelegate {
     // MARK: Changes
 
     open func setViewControllers(_ new: [UIViewController], animated: Bool) {
-        for controller in controllers where !new.contains(controller) {
+        controllers = new
+        if !isMoving { tell() }
+        guard isOnScreen else { return shown = controllers }
+        if change == nil, !isMoving { _later(0) { [weak self] in self?.follow() } }
+        change = animated
+    }
+    /// Tells controllers that they come or go.
+    private func tell() {
+        let old = told
+        told = controllers
+        for controller in old where !controllers.contains(controller) {
             controller.willMove(toParent: nil)
             arriving.remove(controller)
             // The one on the screen stays until the next one is there.
             if controller !== top { controller.removeFromParent() }
         }
-        for controller in new where controller.parent !== self {
+        for controller in controllers where controller.parent !== self {
             addChild(controller)
             arriving.insert(controller)
             if controller.hidesBottomBarWhenPushed { withoutTabs.insert(controller) }
         }
-        withoutTabs.formIntersection(new)
-        controllers = new
-        guard isOnScreen else { return shown = controllers }
-        if change == nil { _later(0) { [weak self] in self?.follow() } }
-        change = animated
+        withoutTabs.formIntersection(controllers)
     }
     open func pushViewController(_ controller: UIViewController, animated: Bool) {
         setViewControllers(controllers + [controller], animated: animated)
@@ -111,8 +121,9 @@ extension UINavigationControllerDelegate {
 
     /// Brings to the screen what was changed.
     private func follow() {
-        guard let animated = change else { return }
+        guard !isMoving, let animated = change else { return }
         change = nil
+        tell()
         guard isOnScreen else { return shown = controllers }
         let (old, new) = (top, controllers.last)
         guard old !== new else {
@@ -124,11 +135,16 @@ extension UINavigationControllerDelegate {
         old?.disappear(animated)
         if let new { begin(new, animated) }
         top = new
+        isMoving = true
         withAnimation(animated ? .nav : nil) {
             shown = controllers
             _invalidate()
         }
         let done = { [self] in
+            defer {
+                isMoving = false
+                follow()
+            }
             old?.disappeared(animated)
             if let old, old.isMovingFromParent {
                 old.isMovingFromParent = false
@@ -164,6 +180,7 @@ extension UINavigationControllerDelegate {
             top?.disappeared(false)
             return top = nil
         }
+        tell()
         shown = controllers
         top = controllers.last
         guard let top else { return }

@@ -35,6 +35,18 @@ import Testing
                 try await page.waitFor(heard)
             }
 
+            // A change waits until the last movement is over.
+            try await press(
+                "Push and pop",
+                "H>nav Hload A-~ H+~new will(Page H) A--~ H++~ 116 H>>nav did(Page H) "
+                    + "H>nil H-~gone A+~ will(Page A) H--~ H>>nil A++~ 116 did(Page A)")
+            try await press(
+                "Push twice",
+                "F>nav Fload A-~ F+~new will(Page F) A--~ F++~ 116 F>>nav did(Page F) "
+                    + "G>nav Gload F-~ G+~new will(Page G) F--~ G++~ 116 G>>nav did(Page G)")
+            try await page.tap("Root")
+            try await page.waitFor("Inside A")
+
             let inside = try await page.place(of: "Inside A")
             try await page.tap("Bar")
             try await page.waitForNo("Page A")

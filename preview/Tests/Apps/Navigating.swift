@@ -38,7 +38,21 @@ struct Navigating: View {
                 step("Set") { $0.setViewControllers([$0.viewControllers[0], Page("E")], animated: false) }
                 step("Bar") { $0.setNavigationBarHidden(!$0.isNavigationBarHidden, animated: false) }
             }.buttonStyle(.bordered).font(.caption)
+            HStack {
+                step("Push twice") { navigation in
+                    navigation.pushViewController(Page("F"), animated: true)
+                    soon { navigation.pushViewController(Page("G"), animated: true) }
+                }
+                step("Push and pop") { navigation in
+                    navigation.pushViewController(Page("H"), animated: true)
+                    soon { navigation.popViewController(animated: true) }
+                }
+            }.buttonStyle(.bordered).font(.caption)
         }
+    }
+    /// While the last movement still runs.
+    private func soon(_ act: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: act)
     }
     private func step(_ name: String, _ act: @escaping (UINavigationController) -> Void) -> some View {
         Button(name) {

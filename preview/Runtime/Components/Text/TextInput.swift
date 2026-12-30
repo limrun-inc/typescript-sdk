@@ -100,6 +100,8 @@ import Layers
             SemanticTree.shared.heard(value, layer)
             if let typed {
                 typed(edit(to: value))
+                // The next key must not bring back what was refused.
+                if text != value { SemanticTree.shared.flush() }
             } else {
                 text = value
                 changed(value)
