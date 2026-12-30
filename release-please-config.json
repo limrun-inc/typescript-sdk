@@ -8,7 +8,17 @@
     },
     "packages/cli": {},
     "packages/ui": {},
-    "packages/ai-sdk": {},
+    "packages/ai-sdk": {
+      "release-type": "simple",
+      "component": "ai-sdk",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "package.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    },
     "packages/apple-auth": {},
     "packages/play-auth": {},
     "packages/device-install": {}
