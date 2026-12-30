@@ -66,7 +66,7 @@ describe('installed Limrun skills', () => {
     return output.results.map(({ status }) => status);
   }
   const text = () => fs.readFileSync(path.join(installed, 'SKILL.md'), 'utf8');
-  const notices = (now: number, options: { cwd?: string; fetcher?: typeof fetch } = {}) =>
+  const notices = (now: number, options: { version?: string; fetcher?: typeof fetch } = {}) =>
     dueNotices({
       version: '0.90.0',
       installRoot: '/usr/lib/node_modules/lim',
@@ -84,9 +84,26 @@ describe('installed Limrun skills', () => {
     expect(await sync()).toEqual(['unchanged']);
   });
 
-  it('updates a copy from before skills had versions', async () => {
-    writeSkill(installed, 'ancient');
+  it('stamps a copy from before skills had versions, so that a later edit is kept', async () => {
+    writeSkill(installed, 'version three');
     expect(await sync()).toEqual(['updated']);
+    fs.appendFileSync(path.join(installed, 'references', 'a.md'), 'my own note\n');
+    expect(await sync()).toEqual(['edited']);
+  });
+
+  it('does not take a file that the system added for an edit', async () => {
+    writeSkill(installed, 'version two', 2);
+    fs.writeFileSync(path.join(installed, '.DS_Store'), 'finder');
+    expect(await sync()).toEqual(['updated']);
+  });
+
+  it('does not follow a link out of the project', async () => {
+    const outside = path.join(root, 'outside', NAME);
+    writeSkill(outside, 'mine');
+    fs.mkdirSync(path.dirname(installed), { recursive: true });
+    fs.symlinkSync(outside, installed, 'junction');
+    expect(await sync()).toEqual([]);
+    expect(fs.readFileSync(path.join(outside, 'SKILL.md'), 'utf8')).toContain('mine');
   });
 
   it('keeps an edited skill unless forced', async () => {
@@ -140,7 +157,16 @@ describe('installed Limrun skills', () => {
     const notice = 'Limrun skills are out of date: limrun-xcode. Run: lim skills sync';
     expect(await notices(10 * DAY)).toEqual([notice]);
     expect(await notices(10 * DAY + 1)).toEqual([]);
+    process.chdir(path.join(project, '.claude'));
+    expect(await notices(10 * DAY + 2)).toEqual([]);
     expect(await notices(11 * DAY)).toEqual([notice]);
+  });
+
+  it('checks again as soon as lim is updated', async () => {
+    expect(await notices(10 * DAY)).toEqual([]);
+    writeSkill(installed, 'version two', 2);
+    expect(await notices(10 * DAY + 1)).toEqual([]);
+    expect(await notices(10 * DAY + 2, { version: '0.91.0' })).toHaveLength(1);
   });
 
   it('announces a newer lim with its latest feature once a week, and asks npm once a day', async () => {
@@ -148,20 +174,41 @@ describe('installed Limrun skills', () => {
       ok: true,
       json: async () => ({
         version: '0.92.1',
-        whatsNew: [
-          { version: '0.89.0', text: 'older than this lim' },
-          { version: '0.91.0', text: 'first' },
-          { version: '0.92.0', text: 'second' },
-          { version: '0.93.0', text: 'not released yet' },
-        ],
+        whatsNew: { version: '0.92.0', text: 'faster builds' },
       }),
     });
-    const notice = 'lim 0.92.1 is out, and this is 0.90.0. New: second. Run: npm install -g lim@latest';
+    const notice =
+      'lim 0.92.1 is out, and this is 0.90.0. New: faster builds. Run: npm install -g lim@latest';
     expect(await notices(10 * DAY, { fetcher })).toEqual([notice]);
     expect(await notices(10 * DAY + 1, { fetcher })).toEqual([]);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(await notices(16 * DAY, { fetcher })).toEqual([]);
     expect(await notices(17 * DAY, { fetcher })).toEqual([notice]);
+  });
+
+  it('drops news that is not one plain line, or that this lim already has', async () => {
+    const news = [
+      { version: '0.92.0', text: 'fine\n\u001b[31mnot fine' },
+      { version: '0.89.0', text: 'old' },
+      null,
+    ];
+    for (const [i, whatsNew] of news.entries()) {
+      const fetcher = jest
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => ({ version: '0.92.1', whatsNew }) });
+      expect(await notices((i + 1) * 10 * DAY, { fetcher })).toEqual([
+        'lim 0.92.1 is out, and this is 0.90.0. Run: npm install -g lim@latest',
+      ]);
+    }
+  });
+
+  it('asks npm once a day even when the lock file of npx skills is damaged', async () => {
+    writeSkill(installed, 'version two', 2);
+    fs.writeFileSync(path.join(project, 'skills-lock.json'), '<<<<<<< HEAD');
+    const fetcher = jest.fn().mockRejectedValue(new Error('offline'));
+    await expect(notices(10 * DAY, { fetcher })).rejects.toThrow('skills-lock.json is not valid JSON');
+    expect(await notices(10 * DAY + 1, { fetcher })).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('does not ask npm again for a day after a failed check', async () => {
@@ -187,6 +234,8 @@ describe('noticesAllowed', () => {
     ['ios:list', [], { CI: 'true' }, false],
     ['ios:list', [], { LIM_NOTICES: 'false' }, false],
     ['skills:sync', [], {}, false],
+    ['bazel:credentials:get', [], {}, false],
+    ['ios:tunnel', ['--serve'], {}, false],
     ['--version', [], {}, false],
     [undefined, [], {}, false],
   ])('%s %j %j: %s', (id, argv, env, allowed) => {

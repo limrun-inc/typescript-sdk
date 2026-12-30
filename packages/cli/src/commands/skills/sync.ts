@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { Command, Flags } from '@oclif/core';
-import { findInstalledSkills, type InstalledSkill } from '../../lib/installed-skills';
+import { findInstalledSkills, isReplaceable, type InstalledSkill } from '../../lib/installed-skills';
 import { applySkillDirectoryCopy } from '../../lib/skills';
 import { captureTelemetry } from '../../lib/telemetry';
 
@@ -17,14 +17,14 @@ const NOTES: Record<SyncStatus, string> = {
 function statusOf(skill: InstalledSkill, force: boolean): SyncStatus {
   if (skill.state === 'current') return 'unchanged';
   if (skill.managedByNpx) return 'npx';
-  if (skill.state === 'newer') return 'newer';
-  return skill.state === 'edited' && !force ? 'edited' : 'updated';
+  if (isReplaceable(skill) || (skill.state === 'edited' && force)) return 'updated';
+  return skill.state === 'edited' ? 'edited' : 'newer';
 }
 
 export default class SkillsSync extends Command {
   static summary = 'Update the Limrun skills you installed';
   static description =
-    'Update the Limrun skills in this project, and the global ones, to the versions that come with this lim. Nothing new is installed. Skills you edited are kept unless you pass --force, and so are skills that a newer lim or npx skills installed.';
+    'Update the Limrun skills in this project, and the global ones, to the versions that come with this lim. Nothing new is installed. Skills you edited are kept unless you pass --force, and so are skills that a newer lim or npx skills installed. Other commands print a line on stderr when your skills or lim itself are out of date, except in CI and with --json or --quiet. To turn that line off, set LIM_NOTICES=false.';
   static examples = ['<%= config.bin %> skills sync', '<%= config.bin %> skills sync --force'];
   static flags = {
     force: Flags.boolean({ description: 'Also replace skills you edited.', default: false }),
@@ -50,8 +50,7 @@ export default class SkillsSync extends Command {
         this.log(`${relative.startsWith('..') ? dir : relative}  ${NOTES[status]}`);
       }
     }
-    await captureTelemetry('skills_install_succeeded', {
-      entrypoint: 'skills_sync_command',
+    await captureTelemetry('skills_synced', {
       skill_count: results.length,
       updated_count: results.filter(({ status }) => status === 'updated').length,
     });

@@ -14,13 +14,13 @@ yarn build
 
 `yarn build` in `packages/cli` builds the SDK first. It also copies the agent skills from
 [limrun-inc/skills](https://github.com/limrun-inc/skills) into `bundled-skills/` when that folder is
-missing. Delete the folder to get the current skills.
+missing. Delete the folder to get the latest release of the skills.
 
 ## Announce a feature
 
-When a release adds something people would look for, such as a new command, add it to `whatsNew` in
-`package.json` with the version that ships it. Older versions of `lim` show the newest entry when they
-say that an update is out.
+When a release adds something people would look for, such as a new command, put it in `whatsNew` of
+`package.json` with the version that ships it, in place of the feature before. Older versions of `lim`
+show it when they say that an update is out. Keep it to one line of at most 120 ASCII characters.
 
 ## Run your changes
 

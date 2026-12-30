@@ -186,12 +186,10 @@
       }
     }
   },
-  "whatsNew": [
-    {
-      "version": "0.91.0",
-      "text": "`lim skills sync` updates the Limrun skills in your project"
-    }
-  ],
+  "whatsNew": {
+    "version": "0.91.0",
+    "text": "`lim skills sync` updates the Limrun skills in your project"
+  },
   "engines": {
     "node": ">=20.9.0"
   },

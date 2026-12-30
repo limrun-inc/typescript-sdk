@@ -88,7 +88,7 @@ function normalizeMinor(version: string): string {
 }
 
 /** Numeric, component by component, so "26.10" sorts after "26.4". */
-function compareVersions(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const as = a.split('.').map(Number);
   const bs = b.split('.').map(Number);
   for (let i = 0; i < Math.max(as.length, bs.length); i++) {

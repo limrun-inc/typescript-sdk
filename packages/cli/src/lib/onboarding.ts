@@ -5,14 +5,8 @@ import { promisify } from 'util';
 
 import { parseEnv, usesWorkloadIdentity } from './load-env';
 import { readConfig } from './config';
-import {
-  AGENTS,
-  applySkillDirectoryCopy,
-  planSkillDirectoryCopy,
-  targetSkillDir,
-  type AgentId,
-  type PlanKind,
-} from './skills';
+import { AGENTS, applySkillDirectoryCopy, targetSkillDir, type AgentId } from './skills';
+import { isReplaceable, projectNpxSkills } from './installed-skills';
 import { loadBundledSkills, type LoadedRemoteSkills } from './remote-skills';
 import { compareSkill, readSkill } from './skill-stamp';
 import {
@@ -200,6 +194,7 @@ export async function installProjectSkills({
   });
   try {
     const loaded = source ?? loadBundledSkills();
+    const npxSkills = projectNpxSkills(projectRoot);
     const results: SkillInstallResult[] = [];
     for (const skillName of skillNames) {
       const skill = loaded.skills.find((candidate) => candidate.name === skillName);
@@ -211,8 +206,7 @@ export async function installProjectSkills({
 
       for (const agent of ONBOARDING_AGENTS) {
         const target = targetSkillDir(AGENTS[agent], 'project', skillName, projectRoot);
-        const { kind } = planSkillDirectoryCopy(skill.sourceDir, target);
-        const status = applySkillDecision(kind, skill.sourceDir, target);
+        const status = applySkill(skill.sourceDir, target, npxSkills.has(skillName));
         results.push({
           skill: skillName,
           agent,
@@ -253,21 +247,17 @@ async function emitOnboardingTelemetry(
   }
 }
 
-function applySkillDecision(kind: PlanKind, sourceDir: string, targetDir: string): SkillStatus {
-  if (kind === 'unchanged') {
-    return 'unchanged';
-  }
-  // `lim run` was not asked to change skills, so it replaces only old copies. An edited one, or one
-  // that a teammate's newer lim installed, stays.
+/** `lim run` was not asked to change skills, so it replaces only the copies that `lim skills sync` would. */
+function applySkill(sourceDir: string, targetDir: string, managedByNpx: boolean): SkillStatus {
+  const installed = fs.existsSync(targetDir);
   if (
-    kind === 'conflict' &&
-    fs.existsSync(path.join(targetDir, 'SKILL.md')) &&
-    compareSkill(readSkill(targetDir), readSkill(sourceDir)) !== 'outdated'
+    installed &&
+    !isReplaceable({ state: compareSkill(readSkill(targetDir), readSkill(sourceDir)), managedByNpx })
   ) {
     return 'unchanged';
   }
   applySkillDirectoryCopy(sourceDir, targetDir);
-  return kind === 'conflict' ? 'updated' : 'installed';
+  return installed ? 'updated' : 'installed';
 }
 
 function normalizeGitRemote(remote: string): string {

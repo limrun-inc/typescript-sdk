@@ -40,7 +40,8 @@ export interface LoadedRemoteSkills {
   rootDir: string;
   skillsRoot: string;
   skills: RemoteSkill[];
-  cleanup(): void;
+  /** Removes the clone; the skills bundled with `lim` have none. */
+  cleanup?(): void;
 }
 
 export interface LoadRemoteSkillsOptions {
@@ -234,7 +235,7 @@ function loadSkillsFromCheckout(params: {
   ref: string;
   commit: string;
   rootDir: string;
-}): Omit<LoadedRemoteSkills, 'cleanup'> {
+}): LoadedRemoteSkills {
   const { owner, repo, ref, commit, rootDir } = params;
   const skillsRoot = path.join(rootDir, 'skills');
   const catalogPath = path.join(rootDir, 'catalog.json');
@@ -289,19 +290,18 @@ export function loadBundledSkills(): LoadedRemoteSkills {
     ref: string;
     commit: string;
   };
-  return {
-    ...loadSkillsFromCheckout({
-      owner: DEFAULT_SKILLS_OWNER,
-      repo: DEFAULT_SKILLS_REPO,
-      ref,
-      commit,
-      rootDir,
-    }),
-    cleanup: () => {},
-  };
+  return loadSkillsFromCheckout({
+    owner: DEFAULT_SKILLS_OWNER,
+    repo: DEFAULT_SKILLS_REPO,
+    ref,
+    commit,
+    rootDir,
+  });
 }
 
-export async function loadRemoteSkills(options: LoadRemoteSkillsOptions): Promise<LoadedRemoteSkills> {
+export async function loadRemoteSkills(
+  options: LoadRemoteSkillsOptions,
+): Promise<Required<LoadedRemoteSkills>> {
   const owner = options.owner ?? DEFAULT_SKILLS_OWNER;
   const repo = options.repo ?? DEFAULT_SKILLS_REPO;
   const isCommit = /^[a-fA-F0-9]{40}$/.test(options.ref);

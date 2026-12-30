@@ -14,7 +14,7 @@ jest.mock('../../lib/telemetry', () => ({ captureTelemetry: jest.fn(), telemetry
 describe('skills install --ref', () => {
   let rootDir: string;
   let originalCwd: string;
-  let source: LoadedRemoteSkills;
+  let source: Required<LoadedRemoteSkills>;
   let config: Config;
 
   beforeAll(async () => {

@@ -289,7 +289,7 @@ export default class SkillsInstall extends Command {
       });
       throw err;
     } finally {
-      source?.cleanup();
+      source?.cleanup?.();
     }
   }
 
