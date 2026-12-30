@@ -91,7 +91,7 @@ ios.disconnect();
 await limrun.iosInstances.delete(instance.metadata.id);
 ```
 
-Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](docs/sdk.md) covers each of them, and [api.md](api.md) lists the API's methods.
+Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](packages/api) covers each of them, and [api.md](packages/api/api.md) lists the API's methods.
 
 The package on npm also holds these guides and the main SDK pages of the docs, as they were when your version was released. Point your coding agent at them in your project's `AGENTS.md`:
 
@@ -121,7 +121,7 @@ The [fullstack example](examples/fullstack) has both the server and the page.
 | --------------------------------------------------- | ----------------------------------------------- |
 | [`lim`](packages/cli)                               | The command line                                |
 | [`preview`](preview)                                | Shows SwiftUI apps in the browser               |
-| [`@limrun/api`](docs/sdk.md)                        | The TypeScript SDK                              |
+| [`@limrun/api`](packages/api)                       | The TypeScript SDK                              |
 | [`@limrun/ui`](packages/ui)                         | React components that stream devices            |
 | [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices |
 | [`@limrun/detox`](packages/detox)                   | Detox on cloud simulators                       |

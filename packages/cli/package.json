@@ -18,12 +18,12 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "prebuild": "node scripts/generate-telemetry-config.mjs && yarn --cwd ../.. build",
+    "prebuild": "node scripts/generate-telemetry-config.mjs && yarn --cwd ../api build",
     "build": "rm -rf dist && tsc",
     "dev": "node bin/dev.js",
     "prepublishOnly": "tsc --noEmit -p tsconfig.publish.json && npm run build",
     "lint": "eslint src/",
-    "test": "jest",
+    "test": "tsc -p test && jest",
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
@@ -47,9 +47,12 @@
     "@types/node": "^22",
     "@types/node-forge": "^1.3.14",
     "@types/prompts": "^2.4.9",
+    "@types/ws": "^8.18.1",
     "jest": "^30.4.2",
     "ts-jest": "^29.4.11",
-    "typescript": "^5.8.3"
+    "ts-node": "^10.5.0",
+    "typescript": "^5.8.3",
+    "ws": "^8.21.1"
   },
   "oclif": {
     "bin": "lim",
