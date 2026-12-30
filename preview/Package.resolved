@@ -1,0 +1,15 @@
+{
+  "originHash" : "da96dba3eccce73732fc9744f470c51553e999b05895b449c668f27302d70b86",
+  "pins" : [
+    {
+      "identity" : "xcode-project-format",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/xcode-project-format",
+      "state" : {
+        "revision" : "c132630aabf40f6d6c3f7bb004595d2e5a28ea42",
+        "version" : "0.1.0"
+      }
+    }
+  ],
+  "version" : 3
+}

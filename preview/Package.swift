@@ -15,8 +15,12 @@ let package = Package(
     name: "swiftui-web",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "swiftui-web", targets: ["swiftui-web"])],
+    dependencies: [.package(url: "https://github.com/apple/xcode-project-format", exact: "0.1.0")],
     targets: [
-        .target(name: "PreviewCompiler", swiftSettings: syntax, linkerSettings: syntaxLibraries),
+        .target(
+            name: "PreviewCompiler",
+            dependencies: [.product(name: "XcodeProjectFormat", package: "xcode-project-format")],
+            swiftSettings: syntax, linkerSettings: syntaxLibraries),
         .target(name: "PreviewServer"),
         .target(name: "Scenarios", swiftSettings: [.enableUpcomingFeature("BareSlashRegexLiterals")]),
         // Comparing pictures pixel by pixel takes most of the time of the tests when it is not optimized.

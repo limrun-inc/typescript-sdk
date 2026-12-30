@@ -85,12 +85,11 @@ public struct Project {
         let skip: Set<String> = [
             "build", "DerivedData", "Pods", "node_modules", "Carthage", "dist",
         ]
-        for f
-            in ((try? FileManager.default.contentsOfDirectory(
-                at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles))
-            ?? []).sorted(by: { $0.path < $1.path }) where keep(f)
-        {
-            let n = f.lastPathComponent
+        // By name, because a listing follows links: what is in /tmp would come from /private/tmp.
+        for n in ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        where !n.hasPrefix(".") {
+            let f = dir.appendingPathComponent(n)
+            guard keep(f) else { continue }
             let folder = (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             if folder, f.pathExtension == "xcassets" || Resource.isDataModel(f) {
                 resources.append(Resource(f))

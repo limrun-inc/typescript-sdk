@@ -1,4 +1,5 @@
 import Foundation
+import XcodeProjectFormat
 
 /// A Swift package that a project names.
 enum PackageReference: Hashable {
@@ -27,6 +28,17 @@ enum PackageReference: Hashable {
         case "branch": return text("branch").map { "branch: \($0)" }
         case "revision": return text("revision").map { "revision: \($0)" }
         default: return nil
+        }
+    }
+
+    static func versions(_ versions: XCSchema.SwiftPackageVersionConstraint) -> String {
+        switch versions {
+        case .upToNextMajorVersion(let version): "from: \(quoted(version))"
+        case .upToNextMinorVersion(let version): ".upToNextMinor(from: \(quoted(version)))"
+        case .version(let version): "exact: \(quoted(version))"
+        case .versionRange(let low, let high): "\(quoted(low))..<\(quoted(high))"
+        case .branch(let name): "branch: \(quoted(name))"
+        case .revision(let name): "revision: \(quoted(name))"
         }
     }
 
