@@ -23,8 +23,9 @@ export async function currentToken(token: string | TokenSource): Promise<string>
   });
   try {
     const current = await Promise.race([token(), deadline]);
-    // A stray line break would otherwise make opening the WebSocket throw instead of fail.
-    if (!/^[\x21-\x7e]+$/.test(current)) {
+    // A stray line break would otherwise make opening the WebSocket throw instead of fail, and
+    // undefined would reach the instance as text, whose refusal is final.
+    if (typeof current !== 'string' || !/^[\x21-\x7e]+$/.test(current)) {
       throw new Error('the token source returned an empty or malformed token');
     }
     return current;

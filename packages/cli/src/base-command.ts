@@ -700,7 +700,8 @@ export abstract class BaseCommand extends Command {
         logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
       });
     } catch (err) {
-      if (this.isCachedXcodeClientNotFound(err)) {
+      // After a lookup the instance exists, so a 404 is about something else, such as its simulator.
+      if (target.apiUrl && target.token && this.isCachedXcodeClientNotFound(err)) {
         throw this.notFound(target.id);
       }
       throw err;

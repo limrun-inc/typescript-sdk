@@ -1,6 +1,7 @@
 import { nodeProxyTransport } from './proxy-transport';
 import { directInstanceErrorReason } from './direct-instance-errors';
 import { bearer, type TokenSource } from '../token-source';
+import { stripTrailingSlashes } from '../folder-sync-ignore';
 
 /** Where an instance serves an app's log as server-sent events, one event per line. */
 export interface AppLogEventsSource {
@@ -19,7 +20,7 @@ export async function followAppLogEvents(
   onLine: (line: string) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const url = `${source.apiUrl.replace(/\/+$/, '')}/app-logs/stream?${new URLSearchParams({
+  const url = `${stripTrailingSlashes(source.apiUrl)}/app-logs/stream?${new URLSearchParams({
     bundleId: source.bundleId,
   })}`;
   const response = await nodeProxyTransport.fetch(url, {
