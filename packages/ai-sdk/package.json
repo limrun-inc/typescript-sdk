@@ -21,7 +21,6 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "lint": "eslint .",
     "prepublishOnly": "npm run build",
     "test": "tsc --noEmit && vitest run"
   },
@@ -44,9 +43,7 @@
     "@limrun/api": "^0.92.0",
     "@types/node": "^22",
     "ai": "^7.1.0",
-    "eslint": "^9.39.1",
     "typescript": "5.8.3",
-    "typescript-eslint": "8.31.1",
     "vitest": "^4.1.11",
     "zod": "^4.1.8"
   }

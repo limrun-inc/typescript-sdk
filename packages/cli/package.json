@@ -20,9 +20,7 @@
   "scripts": {
     "prebuild": "node scripts/generate-telemetry-config.mjs",
     "build": "rm -rf dist && tsc",
-    "dev": "node bin/dev.js",
     "prepublishOnly": "echo 'to publish, run the Publish lim CLI workflow' && exit 1",
-    "lint": "eslint src/",
     "test": "tsc -p test && jest",
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
@@ -40,7 +38,6 @@
     "prompts": "^2.4.2"
   },
   "devDependencies": {
-    "@oclif/test": "^4",
     "@types/cli-progress": "^3.11.6",
     "@types/jest": "^30.0.0",
     "@types/js-yaml": "^4.0.9",
@@ -50,7 +47,6 @@
     "@types/ws": "^8.18.1",
     "jest": "^30.4.2",
     "ts-jest": "^29.4.11",
-    "ts-node": "^10.5.0",
     "typescript": "^5.8.3",
     "ws": "^8.21.1"
   },

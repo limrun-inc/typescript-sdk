@@ -16,7 +16,7 @@ export default defineConfig({
       fileName: (format, entryName) => `${entryName}.${format === 'es' ? 'js' : 'cjs'}`,
     },
     rollupOptions: {
-      external: ['react', 'react/jsx-runtime', 'node-forge', 'ws', /^node:/],
+      external: ['react', 'react/jsx-runtime', 'node-forge', /^node:/],
       output: {
         dynamicImportInCjs: false,
         globals: {

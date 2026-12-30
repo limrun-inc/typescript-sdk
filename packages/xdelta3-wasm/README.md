@@ -58,7 +58,7 @@ the source file consumed by the TypeScript package.
 For a TypeScript-only rebuild that uses the already embedded WASM, run:
 
 ```sh
-npm run build
+pnpm exec tsc
 ```
 
 ## xdelta submodule

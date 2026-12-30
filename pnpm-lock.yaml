@@ -224,15 +224,9 @@ importers:
       ai:
         specifier: ^7.1.0
         version: 7.1.0(zod@4.6.7)
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.5(supports-color@8.1.1)
       typescript:
         specifier: 5.8.3
         version: 5.8.3
-      typescript-eslint:
-        specifier: 8.31.1
-        version: 8.31.1(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.3)
       vitest:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.5)(jsdom@29.1.1)
@@ -344,9 +338,6 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^4.0.1
         version: 4.3.3(vite@7.3.8(@types/node@20.19.43))
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.5(supports-color@8.1.1)
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1
@@ -356,9 +347,6 @@ importers:
       typescript:
         specifier: 5.8.3
         version: 5.8.3
-      typescript-eslint:
-        specifier: 8.31.1
-        version: 8.31.1(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.3)
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@20.19.43)
@@ -405,9 +393,6 @@ importers:
         specifier: ^2.4.2
         version: 2.4.2
     devDependencies:
-      '@oclif/test':
-        specifier: ^4
-        version: 4.1.22(@oclif/core@4.13.3)(supports-color@8.1.1)
       '@types/cli-progress':
         specifier: ^3.11.6
         version: 3.11.6
@@ -435,9 +420,6 @@ importers:
       ts-jest:
         specifier: ^29.4.11
         version: 29.4.12(@babel/core@7.29.7(supports-color@8.1.1))(@jest/transform@30.4.1(supports-color@8.1.1))(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(esbuild@0.28.2)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.20.5)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.47)(@types/node@22.20.5)(typescript@5.9.3)))(typescript@5.9.3)
-      ts-node:
-        specifier: ^10.5.0
-        version: 10.9.2(@swc/core@1.15.47)(@types/node@22.20.5)(typescript@5.9.3)
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -471,9 +453,6 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^4.0.1
         version: 4.3.3(vite@7.3.8(@types/node@20.19.43))
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.5(supports-color@8.1.1)
       react:
         specifier: ^19.1.1
         version: 19.2.8
@@ -486,9 +465,6 @@ importers:
       typescript:
         specifier: 5.8.3
         version: 5.8.3
-      typescript-eslint:
-        specifier: 8.31.1
-        version: 8.31.1(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.3)
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@20.19.43)
@@ -514,18 +490,12 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^4.0.1
         version: 4.3.3(vite@7.3.8(@types/node@20.19.43))
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.5(supports-color@8.1.1)
       react:
         specifier: ^19.1.1
         version: 19.2.8
       typescript:
         specifier: 5.8.3
         version: 5.8.3
-      typescript-eslint:
-        specifier: 8.31.1
-        version: 8.31.1(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.3)
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@20.19.43)
@@ -554,9 +524,6 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^4.0.1
         version: 4.3.3(vite@7.3.8(@types/node@20.19.43))
-      eslint:
-        specifier: ^9.39.1
-        version: 9.39.5(supports-color@8.1.1)
       jsdom:
         specifier: ^26.0.0
         version: 26.1.0(supports-color@8.1.1)
@@ -569,9 +536,6 @@ importers:
       typescript:
         specifier: 5.8.3
         version: 5.8.3
-      typescript-eslint:
-        specifier: 8.31.1
-        version: 8.31.1(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.3)
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@20.19.43)
@@ -1417,12 +1381,6 @@ packages:
   '@oclif/core@4.13.3':
     resolution: {integrity: sha512-wBp2igI2KVwq2ZmpnfmGtOROo7aXZIr3OEtAS16g1wHFBqyEuswL+9K50NJWJvlpAmxd+4dVj/ycawXESU3wQQ==}
     engines: {node: '>=18.0.0'}
-
-  '@oclif/test@4.1.22':
-    resolution: {integrity: sha512-szaFr78p60axV6ECky9U2SMABE0g1JQpV3qyRjuPCt0pyAlgEzXodLnk99coqE1mny2qYlOU440dd37Xd/AQUA==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      '@oclif/core': '>= 3.0.0'
 
   '@pkgr/core@0.3.6':
     resolution: {integrity: sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==}
@@ -5376,14 +5334,6 @@ snapshots:
       wordwrap: 1.0.0
       wrap-ansi: 7.0.0
 
-  '@oclif/test@4.1.22(@oclif/core@4.13.3)(supports-color@8.1.1)':
-    dependencies:
-      '@oclif/core': 4.13.3
-      ansis: 3.17.0
-      debug: 4.4.3(supports-color@8.1.1)
-    transitivePeerDependencies:
-      - supports-color
-
   '@pkgr/core@0.3.6': {}
 
   '@rolldown/pluginutils@1.0.1': {}
@@ -8355,6 +8305,7 @@ snapshots:
       yn: 3.1.1
     optionalDependencies:
       '@swc/core': 1.15.47
+    optional: true
 
   tsc-multi@https://github.com/limrun-inc/tsc-multi/releases/download/v1.1.11/tsc-multi.tgz(supports-color@8.1.1)(typescript@5.8.3):
     dependencies:

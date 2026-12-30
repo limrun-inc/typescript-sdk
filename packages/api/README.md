@@ -17,7 +17,7 @@ Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/RE
 ## Workload identity federation
 
 Authenticate with a JWT from your identity provider after an organization admin
-creates a [federation binding](https://docs.limrun.com/docs/platform/workload-identity-federation).
+creates a [federation binding](https://docs.limrun.com/access/workload-identity-federation).
 Point the client at a file your runtime keeps current, such as a Kubernetes projected token:
 
 ```ts
@@ -66,7 +66,7 @@ operations and reading the instance record, but cannot create, update, or delete
 instance records. Use your configured API key or federated client for those calls,
 with the corresponding `create`, `update`, or `delete` permission. Existing `all`
 grants include both runtime control and lifecycle management. See the
-[permissions reference](https://docs.limrun.com/docs/reference/permissions).
+[permissions reference](https://docs.limrun.com/access/permissions).
 
 An instance token expires after some hours. An open connection outlives it, but a reconnect or a new
 request needs a valid one. When a client or tunnel runs longer than that, pass a function as `token`.
@@ -208,7 +208,7 @@ Check `snapshot.restore.phase` before syncing and building. Use `getSnapshot` to
 read the current state and `bindSnapshotKey` to set a publication key once on an
 instance already prepared for snapshots. A save watcher uses `followSnapshot`
 with `side: 'save'`; subscribe before deleting the instance. See the
-[disk snapshot guide](https://docs.limrun.com/docs/ios/snapshots) for the full lifecycle.
+[disk snapshot guide](https://docs.limrun.com/ios/snapshots) for the full lifecycle.
 
 Existing `spec.cache`, `getCache`, `bindCacheKey`, `followCache`, and cache-named
 types remain supported. Snapshot methods expose the saved key as
