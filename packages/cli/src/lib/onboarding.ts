@@ -194,7 +194,12 @@ export async function installProjectSkills({
   });
   try {
     const loaded = source ?? loadBundledSkills();
-    const npxSkills = projectNpxSkills(projectRoot);
+    let npxSkills: Set<string> | undefined;
+    try {
+      npxSkills = projectNpxSkills(projectRoot);
+    } catch {
+      // With a damaged lock file, any installed skill may belong to npx skills. Only missing ones are added.
+    }
     const results: SkillInstallResult[] = [];
     for (const skillName of skillNames) {
       const skill = loaded.skills.find((candidate) => candidate.name === skillName);
@@ -206,7 +211,7 @@ export async function installProjectSkills({
 
       for (const agent of ONBOARDING_AGENTS) {
         const target = targetSkillDir(AGENTS[agent], 'project', skillName, projectRoot);
-        const status = applySkill(skill.sourceDir, target, npxSkills.has(skillName));
+        const status = applySkill(skill.sourceDir, target, npxSkills?.has(skillName) ?? true);
         results.push({
           skill: skillName,
           agent,
@@ -249,7 +254,7 @@ async function emitOnboardingTelemetry(
 
 /** `lim run` was not asked to change skills, so it replaces only the copies that `lim skills sync` would. */
 function applySkill(sourceDir: string, targetDir: string, managedByNpx: boolean): SkillStatus {
-  const installed = fs.existsSync(targetDir);
+  const installed = fs.existsSync(path.join(targetDir, 'SKILL.md'));
   if (
     installed &&
     !isReplaceable({ state: compareSkill(readSkill(targetDir), readSkill(sourceDir)), managedByNpx })

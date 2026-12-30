@@ -39,6 +39,8 @@ if (!fs.existsSync(source)) {
       { stdio: 'inherit' },
     );
     const commit = execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    // A copy that stopped halfway can hold files of another release.
+    fs.rmSync(target, { recursive: true, force: true });
     fs.cpSync(path.join(checkout, 'skills'), path.join(target, 'skills'), { recursive: true });
     fs.copyFileSync(path.join(checkout, 'catalog.json'), path.join(target, 'catalog.json'));
     // Written last: it marks the copy as complete.

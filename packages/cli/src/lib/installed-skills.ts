@@ -24,11 +24,17 @@ export function isReplaceable({
   return state === 'outdated' && !managedByNpx;
 }
 
+/** Without links and in the letter case on disk. HOME can hold either, and cwd does not. */
+function realPath(dir: string): string {
+  return fs.existsSync(dir) ? fs.realpathSync.native(dir) : dir;
+}
+
 /** The closest folder from cwd up to the repository root that holds Limrun skills, else undefined. */
 function findProjectRoot(cwd: string, names: string[]): string | undefined {
-  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+  const home = realPath(os.homedir());
+  for (let dir = realPath(cwd); ; dir = path.dirname(dir)) {
     // The home folder's skills are the global ones.
-    if (dir === os.homedir()) return undefined;
+    if (dir === home) return undefined;
     if (
       skillDirs('project', dir).some((root) => names.some((name) => fs.existsSync(path.join(root, name))))
     ) {

@@ -39,6 +39,7 @@ describe('installed Limrun skills', () => {
   });
 
   beforeEach(() => {
+    delete process.env['XDG_STATE_HOME'];
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lim-installed-skills-')));
     project = path.join(root, 'project');
     installed = path.join(project, '.claude', 'skills', NAME);
@@ -104,6 +105,19 @@ describe('installed Limrun skills', () => {
     fs.symlinkSync(outside, installed, 'junction');
     expect(await sync()).toEqual([]);
     expect(fs.readFileSync(path.join(outside, 'SKILL.md'), 'utf8')).toContain('mine');
+  });
+
+  it('takes the skills of the home folder for global ones when HOME is a link', async () => {
+    const home = path.join(root, 'home');
+    fs.symlinkSync(project, home, 'junction');
+    writeSkill(installed, 'version two', 2);
+    // Only the global lock file counts there.
+    fs.mkdirSync(path.join(project, '.agents'));
+    fs.writeFileSync(
+      path.join(project, '.agents', '.skill-lock.json'),
+      JSON.stringify({ skills: { [NAME]: { source: 'limrun-inc/skills' } } }),
+    );
+    expect(await sync()).toEqual(['npx']);
   });
 
   it('keeps an edited skill unless forced', async () => {
