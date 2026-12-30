@@ -197,13 +197,18 @@ import Graphics
     // MARK: Layers
 
     private func draw(_ layer: Layer, _ around: Place, on s: Surface) {
+        if let rest = layer.rest, !isVisible(rest, around) {
+            // Wherever it shows up next, it has come from somewhere else.
+            layer.spot = Layer.Spot(matrix: around.matrix, size: .zero, textScale: 0)
+            return
+        }
         let p = layer.presentation
         guard !p.isHidden, p.opacity > 0.001 else { return }
         var place = around
         place.matrix = around.matrix.after(p.matrix)
         let box = CGRect(origin: .zero, size: p.frame.size)
         let spot = Layer.Spot(matrix: place.matrix, size: box.size, textScale: p.contents.textScale)
-        place.isStill = isSettled || layer.spot?.isClose(to: spot) != false
+        place.isStill = isSettled || layer.spot?.isClose(to: spot) ?? around.isStill
         layer.spot = spot
         if p.clip != nil, !place.matrix(box).insetBy(dx: -1, dy: -1).intersects(place.bounds) { return }
 
@@ -672,15 +677,7 @@ import Graphics
     /// Everything a layer and its sublayers could touch, in pixels.
     private func extent(_ layer: Layer, _ matrix: Matrix, _ p: LayerProperties) -> CGRect {
         let box = CGRect(origin: .zero, size: p.frame.size)
-        var r = matrix(box)
-        if case .stroke(_, _, let stroke) = p.contents { r = matrix(box.insetBy(dx: -stroke.width, dy: -stroke.width)) }
-        if case .fill(.outline(let o, _), _) = p.contents {
-            for c in o.flattened(tolerance: 1) {
-                for q in c.points { r = r.union(CGRect(origin: matrix(q), size: .zero)) }
-            }
-        }
-        if case .text = p.contents { r = matrix(box.insetBy(dx: -6, dy: -4)) }
-        if case .material(_, .glass(let g)) = p.contents { r = matrix(g.extent(box)) }
+        var r = matrix(p.contents.extent(in: box))
         if p.clip == nil {
             let inner = matrix.after(.move(-p.scroll.x, -p.scroll.y))
             for l in layer.shown {

@@ -2,7 +2,7 @@
 @MainActor final class NavInfo {
     var title: Text?, subtitle: Text?, inline: Bool?, hidden = false, barHidden = false, backHidden = false,
         titleMenu = false, tabHidden = false
-    var items: [(ToolbarItemPlacement, _BuildContext, (_BuildContext) -> [LayoutElement])] = []
+    var items: [BarItem] = []
     var search: Search?, searchScopes: SearchScopes?, searchSuggestions: AnyView?,
         searchSubmitted: [() -> Void] = []
     /// Whether the search field is part of the large title.

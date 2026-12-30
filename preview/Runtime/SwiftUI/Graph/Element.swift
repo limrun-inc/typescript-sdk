@@ -9,7 +9,9 @@
 /// Values a view passes up to its container.
 struct Traits {
     var priority = 0.0, z = 0.0
-    var tag: AnyHashable?, implicitTag = false, anchor = false
+    var tag: AnyHashable?, implicitTag = false
+    /// The names in `Session.scrollTargets` that lead to this view.
+    var anchors: [AnyHashable] = []
     var tab: ((_BuildContext) -> [LayoutElement])?, badge: String?, tabRole = false
     var rowInsets: EdgeInsets?, rowBackground: ((_BuildContext) -> [LayoutElement])?, hideSeparator = false,
         separatorTint: Color?,
@@ -54,7 +56,7 @@ struct Traits {
         traits = e.traits
         traits.hGuides = []
         traits.vGuides = []
-        traits.anchor = false
+        traits.anchors = []
     }
 
     final func measure(_ p: Proposal) -> CGSize {
@@ -86,7 +88,7 @@ struct Traits {
     }
     /// Views reachable by ScrollViewReader get an element of their own.
     final func emitAnchored(_ d: LayerSpec, _ o: CGPoint) {
-        if traits.anchor { emit(box(d, o, slot: 31), frame.origin) } else { emit(d, o) }
+        if !traits.anchors.isEmpty { emit(box(d, o, slot: 31), frame.origin) } else { emit(d, o) }
     }
     /// IDs for extra layers beyond an element's own 32.
     final func extra(_ i: Int) -> Int {

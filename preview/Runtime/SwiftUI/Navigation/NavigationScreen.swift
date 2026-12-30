@@ -42,7 +42,7 @@ final class NavScreen: LayoutElement {
         }
         if let bottom {
             s.insets.bottom = max(s.insets.bottom, 34)
-            let side = max(20, s.insets.leading - 24)
+            let side = max(28, s.insets.leading - 24)
             let z = bottom.measure(Proposal(width: frame.width - 2 * side, height: nil))
             bottom.layout(
                 CGRect(
@@ -217,14 +217,6 @@ final class NavElement: LayoutElement {
     }
 }
 
-/// The piece of glass around neighbours in a toolbar.
-@MainActor private func bar(_ c: _BuildContext, _ e: LayoutElement, slot: Int) -> LayoutElement {
-    ComponentElement(c, [e], slot: slot) {
-        GlassPanel()
-    } _: { _ in
-    }
-}
-
 @MainActor func screen(_ x: _BuildContext, _ stack: NavStack, depth: Int, _ make: (_BuildContext) -> [LayoutElement])
     -> NavScreen
 {
@@ -242,7 +234,7 @@ final class NavElement: LayoutElement {
     let device = Session.shared.device
     let isBelow =
         info.search?.placement.isInTitle == false && !x.env.f.isInTab && !device.isPad && !device.isLow
-        && !info.items.contains { $0.0.k == .bottom }
+        && !info.items.contains { $0.placement.k == .bottom }
     info.followSearch()
     s.place = isBelow ? .bottom : info.isSearching && !device.isPad ? .bar : .title
     let isSearching = info.isSearching && info.search != nil
@@ -260,6 +252,7 @@ final class NavElement: LayoutElement {
     func tool(_ e: inout EnvironmentValues) {
         limitText(&e)
         e.f.toolbar = true
+        e.f.imageScale = .large
         e.f.nav = info
         e.f.stack = stack
         e.f.font = .system(.body, weight: .medium)
@@ -270,53 +263,9 @@ final class NavElement: LayoutElement {
         e.f.lineLimit = 1
         if let scheme = info.barScheme { e.f.scheme = scheme }
     }
-    func group(_ i: Int, _ v: [(ToolbarItemPlacement, _BuildContext, (_BuildContext) -> [LayoutElement])])
-        -> LayoutElement?
-    {
-        var out: [LayoutElement] = []
-        for (_, ctx, f) in v {
-            var y = ctx
-            tool(&y.env)
-            out += f(y)
-        }
-        out = out.filter { !($0 is SpacerElement) }
-        guard !out.isEmpty else { return nil }
-        var z = x.child(.at(10 + i), NavInfo.self)
-        tool(&z.env)
-        // Icons sit in circles, text in capsules, neighbours share one piece of glass.
-        let cells = out.enumerated().map { n, e -> LayoutElement in
-            @MainActor func buttons(_ e: LayoutElement) -> [ButtonElement] {
-                if let e = e as? ButtonElement { [e] } else { e.kids.flatMap(buttons) }
-            }
-            // Text that is no button has no space beside it.
-            let side: CGFloat = holdsText(e) && !buttons(e).isEmpty ? 12 : 0
-            let f = FlexFrameElement(z, slot: 10 + n)
-            f.minW = out.count > 1 ? 34 : 36
-            f.minH = 36
-            f.adopt(
-                PaddingElement(
-                    z, EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side),
-                    e, slot: 20 + n))
-            @MainActor func padded(_ e: LayoutElement) -> LayoutElement {
-                PaddingElement(z, EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4), e, slot: 15 + n)
-            }
-            // The whole cell is the button, not only the icon in it. iOS leaves a rim of 4 points around it.
-            guard let button = buttons(e).first, buttons(e).count == 1 else { return padded(f) }
-            button.isPressedOutside = true
-            let cell = EffectElement(z, f, slot: 5 + n)
-            cell.setup = { d, _ in
-                button.makeButton(d)
-                d.dimTint(z.env)
-            }
-            return padded(cell)
-        }
-        let row = StackElement(z, .horizontal, spacing: 0, cells, slot: 1)
-        return bar(z, row, slot: 2)
-    }
-    func pick(_ k: Set<ToolbarItemPlacement.K>) -> [(
-        ToolbarItemPlacement, _BuildContext, (_BuildContext) -> [LayoutElement]
-    )] {
-        info.items.filter { k.contains($0.0.k) }
+    func pick(_ k: ToolbarItemPlacement.K) -> [BarItem] { info.items.filter { $0.placement.k == k } }
+    func group(_ slot: Int, _ items: [BarItem], _ measures: ToolbarGroups.Measures = .top) -> LayoutElement? {
+        ToolbarGroups(context: x.child(.at(slot), ToolbarGroups.self), measures: measures, look: tool).row(items)
     }
     if !root, !info.backHidden {
         var z = x.child(.at(9), NavStack.self)
@@ -330,7 +279,7 @@ final class NavElement: LayoutElement {
                     }.accessibilityLabel("Back")), -1
             ))
     }
-    if let g = group(0, pick([.leading, .cancel])) {
+    if let g = group(10, pick(.leading) + pick(.cancel)) {
         s.bar.append((g, -1))
         if s.bar.count > 1 {
             let a = s.bar[0].0
@@ -348,15 +297,15 @@ final class NavElement: LayoutElement {
             }.accessibilityLabel("Toggle Sidebar"))
         s.bar.append((button, isSidebar ? 1 : -1))
     }
-    if let g = group(1, pick([.trailing, .confirm])) { s.bar.append((g, 1)) }
-    let principal = pick([.principal])
+    if let g = group(11, pick(.trailing) + pick(.confirm)) { s.bar.append((g, 1)) }
+    let principal = pick(.principal)
     if !principal.isEmpty {
         var out: [LayoutElement] = []
-        for (_, ctx, f) in principal {
-            var y = ctx
+        for item in principal {
+            var y = item.context
             tool(&y.env)
             y.env.f.toolbar = false
-            out += f(y)
+            out += item.make(y)
         }
         s.bar.append((StackElement(x, .horizontal, spacing: 8, out, slot: 22), 0))
     } else if let t = info.title {
@@ -372,42 +321,12 @@ final class NavElement: LayoutElement {
             if let scheme = info.barScheme { $0.f.scheme = scheme }
         }
     }
-    let bottom = pick([.bottom])
-    if !bottom.isEmpty {
-        var y = x.child(.at(12), NavElement.self)
-        tool(&y.env)
-        var out: [LayoutElement] = []
-        for (_, ctx, f) in bottom {
-            var q = ctx
-            tool(&q.env)
-            out += f(q)
-        }
-        s.bottom = StackElement(
-            y, .horizontal, spacing: 8,
-            out.enumerated().map { n, e in
-                e.traits.spacer
-                    ? e
-                    : bar(
-                        y,
-                        {
-                            let f = FlexFrameElement(y, slot: 10 + n)
-                            f.minW = 44
-                            f.minH = 44
-                            f.adopt(
-                                PaddingElement(
-                                    y, EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12), e, slot: 20 + n))
-                            return f
-                        }(), slot: n
-                    )
-            }, slot: 9)
-        if out.count == 1 {
-            s.bottom = {
-                let f = FlexFrameElement(y, slot: 8)
-                f.maxW = .infinity
-                f.adopt(s.bottom!)
-                return f
-            }()
-        }
+    if let row = group(12, pick(.bottom), .bottom) {
+        // Without a spacer, everything is in the middle.
+        let across = FlexFrameElement(x, slot: 8)
+        across.maxW = .infinity
+        across.adopt(row)
+        s.bottom = across
     }
     var titleViews: [LayoutElement] = []
     if large, let t = info.title {

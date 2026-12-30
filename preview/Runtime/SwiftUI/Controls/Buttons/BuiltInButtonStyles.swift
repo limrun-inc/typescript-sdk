@@ -5,6 +5,9 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
         Built { x in
             let disabled = !x.env.isEnabled
             let tool = x.env.f.toolbar
+            if tool, c.role == .confirm {
+                return x.build(BorderedProminentButtonStyle().makeBody(configuration: c), 1)
+            }
             // A list row keeps its own colour for custom labels, but tints plain text buttons.
             return x.build(
                 Tappable(fillsRow: fillsRow, c.action) {
@@ -13,7 +16,7 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle {
                             e.f.foreground = .color(Color.placeholder.rgba(e))
                         } else if e.f.foreground == nil || e.f.inRow {
                             e.f.foreground =
-                                c.role == .destructive
+                                c.role == .destructive && !tool
                                 ? .color(Color.red.rgba(e))
                                 : tool
                                     ? e.f.foreground ?? .color((e.f.tint ?? .primary).rgba(e))
@@ -55,6 +58,17 @@ public struct BorderedButtonStyle: PrimitiveButtonStyle {
             let red = c.role == .destructive
             let off = !e.isEnabled
             let tint = red ? Color.red : Color.accentColor
+            if e.f.toolbar, me.prominent {
+                // The bar puts the glass around it.
+                var button = Tappable(c.action) {
+                    c.label.env {
+                        if !off { $0.f.font = .system(.body, weight: .semibold) }
+                        $0.f.foreground = .color((off ? .placeholder : Color.white).rgba($0))
+                    }
+                }
+                if !off { button.barFill = tint.rgba(e) }
+                return x.build(button, 2)
+            }
             var pad: (CGFloat, CGFloat) =
                 switch e.controlSize {
                 case .mini, .small: (10, 5)

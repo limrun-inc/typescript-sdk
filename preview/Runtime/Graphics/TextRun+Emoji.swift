@@ -8,7 +8,10 @@ extension Unicode.Scalar {
 }
 
 extension TextRun {
-    package var isPicture: Bool { text.unicodeScalars.contains(where: \.isDrawnInColor) }
+    package var isPicture: Bool {
+        // Most texts have none, and their bytes say so at once.
+        text.utf8.contains { $0 >= 0x80 } && text.unicodeScalars.contains(where: \.isDrawnInColor)
+    }
 
     /// The run in parts that are all pictures or all letters, because only letters take the text's color.
     package var split: [TextRun] {

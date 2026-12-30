@@ -102,6 +102,12 @@ import Layers
     private func walk(_ layer: Layer, _ matrix: Matrix, _ visible: CGRect, _ outer: Semantics, isInside: Bool) -> (
         texts: [String], isTaken: Bool
     ) {
+        // Nothing around it says more about what is somewhere else, or asks for its texts.
+        if let rest = layer.rest, !isInside, outer.label == nil, outer.identifier == nil,
+            !matrix(rest).intersects(visible)
+        {
+            return ([], false)
+        }
         let p = layer.properties
         guard !p.isHidden, p.opacity > 0.01 else { return ([], false) }
         let place = matrix.after(p.matrix)

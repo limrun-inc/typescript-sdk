@@ -15,9 +15,9 @@ button "Finish Water the plants" 16.0 351.7 23.0 23.0
 text "Water the plants" 47.0 353.0 125.0 20.3
 button "Finish Book flights" 16.0 404.7 23.0 23.0
 text "Book flights" 47.0 406.0 90.3 20.3
-button "Save" 315.6 434.4 59.2 34.6
+button "Save" 314.6 434.4 60.2 34.6
 text "Edit Task" 166.4 441.9 69.1 19.5
-text "Save" 327.1 441.9 36.2 19.5
+text "Save" 326.2 441.9 37.1 19.5
 text "Priority" 38.7 592.5 56.0 19.5
 button "Low" 23.4 621.7 355.3 49.9
 text "Low" 38.7 636.9 29.8 19.5

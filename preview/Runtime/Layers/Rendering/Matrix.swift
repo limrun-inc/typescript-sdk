@@ -33,6 +33,11 @@ package struct Matrix: Equatable, Sendable {
     }
     /// The smallest upright rectangle around a mapped one.
     package func callAsFunction(_ r: CGRect) -> CGRect {
+        if isPlain {
+            return CGRect(
+                x: a * Double(r.minX) + x, y: d * Double(r.minY) + y, width: a * Double(r.width),
+                height: d * Double(r.height))
+        }
         let p = [
             self(r.origin), self(CGPoint(x: r.maxX, y: r.minY)), self(CGPoint(x: r.minX, y: r.maxY)),
             self(CGPoint(x: r.maxX, y: r.maxY)),

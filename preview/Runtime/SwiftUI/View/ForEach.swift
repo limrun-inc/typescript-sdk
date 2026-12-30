@@ -45,7 +45,7 @@ extension ForEach: View where Content: View {
                 e.traits.insertion = insertion.map { ($0, i) } ?? e.traits.insertion
                 if Session.shared.scrollTargets[AnyHashable(k)] == nil {
                     Session.shared.scrollTargets[AnyHashable(k)] = e.domID
-                    e.traits.anchor = true
+                    e.traits.anchors.append(AnyHashable(k))
                 }
             }
             r += kids

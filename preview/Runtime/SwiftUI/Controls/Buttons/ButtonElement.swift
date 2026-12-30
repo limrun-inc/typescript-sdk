@@ -3,6 +3,8 @@ final class ButtonElement: LayoutElement {
     var action: () -> Void = {}, press: Binding<Bool>?, dim = true, fillsRow = false, label: String?
     /// Whether a finger between the parts of its label misses it.
     var hasGaps = false
+    /// The color of the glass that a toolbar puts around it.
+    var barFill: RGBA?
     init(_ c: _BuildContext, _ e: LayoutElement) {
         super.init(c, 9)
         adopt(e)
@@ -35,6 +37,7 @@ struct Tappable<L: View>: _Primitive {
     /// Whether a finger between the parts of the label misses it.
     let hasGaps: Bool
     var press: Binding<Bool>?
+    var barFill: RGBA?
     init(
         dim: Bool = true, fillsRow: Bool = false, hasGaps: Bool = false, press: Binding<Bool>? = nil,
         _ a: @escaping () -> Void,
@@ -55,6 +58,7 @@ struct Tappable<L: View>: _Primitive {
         e.hasGaps = hasGaps
         e.press = press
         e.env = c.env
+        e.barFill = barFill
         if fillsRow, let r = c.env.f.row, c.env.isEnabled { r.buttons.append((action, e)) }
         return [e]
     }

@@ -128,7 +128,8 @@ public final class Bundle: @unchecked Sendable, Hashable, CustomStringConvertibl
             let list = full.split(separator: "-").map(String.init)
             return (list.first ?? name, list.count > 1 ? list[1] : "", list.count > 2 ? list[2] : "")
         }
-        if available.contains(wanted) { return wanted }
+        let written = wanted.replacingOccurrences(of: "_", with: "-")
+        if available.contains(written) { return written }
         let want = parts(wanted)
         let close = available.filter { parts($0).language == want.language && parts($0).script == want.script }
         return close.first { parts($0).region == want.region } ?? close.first { !$0.contains("-") } ?? close.first
@@ -170,8 +171,7 @@ public final class Bundle: @unchecked Sendable, Hashable, CustomStringConvertibl
             let language = bundlePath.split(separator: "/").last!.dropLast(6)
             return texts(table, nil)[key].map { ($0, String(language)) }
         }
-        let wanted =
-            locale.map { [$0.identifier.replacingOccurrences(of: "_", with: "-")] } ?? Locale.preferredLanguages
+        let wanted = locale.map { [$0.identifier] } ?? Locale.preferredLanguages
         guard let language = languages(for: wanted).first else { return nil }
         return texts(table, language)[key].map { ($0, language) }
     }

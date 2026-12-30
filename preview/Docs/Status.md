@@ -57,7 +57,7 @@ On 30 December 2026, 51 open source apps were built without changing their code.
 - After an edit, `@State` and the models in `@State` and `@StateObject` keep numbers, texts and structs with their arrays, and open sheets stay open. `info` names what could not be kept, such as an enum with a value inside. Objects inside models, shared ones (`static let shared`) and running timers start again.
 - No app windows or two apps side by side on an iPad.
 - Every app is at least 33 MB of wasm, 10 MB with gzip and 7 MB with brotli: see [Benchmarks.md](Benchmarks.md). Dates, numbers and names in languages other than English load when the app first needs them.
-- The whole view tree is rebuilt for every change, so a change in a list of 1,000 rows takes about 86 ms.
+- The whole view tree is rebuilt for every change, so a change in a list of 1,000 rows takes about 65 ms.
 
 ## How close it is to iOS
 

@@ -23,11 +23,11 @@ A release build (`swiftui-web build`), read from a server on the same Mac, in As
 | | |
 | --- | --- |
 | The app of 11,700 lines, from opening the page to its first screen | 0.25 s (first time 0.30 s) |
-| A list of 100 rows with switches, while scrolling | 2 ms of work for most frames, at most 1 of 120 late |
-| The same, when the large title folds away | 19 ms once |
-| A list of 1,000 rows, after a change | 86 ms |
+| A list of 100 or 1,000 rows with switches, while scrolling | under 1 ms of work for most frames, at most 2 of 120 late |
+| When the large title folds away, once | 15 ms with 100 rows, 90 to 103 ms with 1,000 |
+| A list of 1,000 rows, after a change | 65 ms (62 to 72) |
 
-Every change builds the whole view tree again, so long lists take longer: about 0.09 ms for each row.
+Every change builds the whole view tree again, so long lists take longer: about 0.07 ms for each row. Scrolling only moves what is there.
 
 ## Size
 

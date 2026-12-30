@@ -17,6 +17,7 @@ extension Layer {
     /// The layers at a point, from this one to the frontmost, or nil if nothing is there. `point` is in the coordinates
     /// of the layer around this one.
     package func hit(_ point: CGPoint) -> [Layer]? {
+        if let rest, !rest.contains(point) { return nil }
         let p = presentation
         if case .off = touchability { return nil }
         guard !p.isHidden, p.opacity > 0, let back = p.matrix.inverse else { return nil }
@@ -49,6 +50,25 @@ extension Layer {
 }
 
 extension Contents {
+    /// Everything that is drawn for a layer with this box, without its shadow.
+    func extent(in box: CGRect) -> CGRect {
+        func points(_ o: Outline) -> CGRect {
+            o.flattened(tolerance: 1).flatMap(\.points).reduce(box) { $0.union(CGRect(origin: $1, size: .zero)) }
+        }
+        switch self {
+        case .stroke(let shape, _, let stroke):
+            var area = box
+            if case .outline(let o, _) = shape { area = points(o) }
+            return area.insetBy(dx: -stroke.width, dy: -stroke.width)
+        case .fill(.outline(let o, _), _): return points(o)
+        case .text(let text):
+            // Text that does not fit goes past its frame.
+            let (width, height) = (text.layout.size.width * text.scale, text.layout.size.height * text.scale)
+            return box.insetBy(dx: -6 - max(0, width - box.width), dy: -4 - max(0, height - box.height) / 2)
+        case .material(_, .glass(let glass)): return glass.extent(box)
+        default: return box
+        }
+    }
     /// Whether something is drawn at a point of a layer, however faint. Texts, images and symbols fill their frame.
     fileprivate func covers(_ point: CGPoint, in size: CGSize) -> Bool {
         let isInBox = CGRect(origin: .zero, size: size).contains(point)

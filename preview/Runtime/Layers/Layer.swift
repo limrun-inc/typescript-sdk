@@ -3,18 +3,29 @@ import Graphics
 
 /// A piece of the screen that lives for as long as it is shown. Setting its properties can animate them.
 @MainActor package final class Layer {
-    package private(set) var properties = LayerProperties()
-    package private(set) var sublayers: [Layer] = []
+    package private(set) var properties = LayerProperties() { didSet { stir() } }
+    package private(set) var sublayers: [Layer] = [] { didSet { stir() } }
     package private(set) weak var superlayer: Layer?
     /// Shows only the parts of the layer where this one is opaque. Its frame is in the layer's own coordinates.
-    package var mask: Layer? { didSet { LayerClock.needsDisplay = true } }
+    package var mask: Layer? {
+        didSet {
+            stir()
+            LayerClock.needsDisplay = true
+        }
+    }
     /// Called for every frame while the layer is on the screen. Return whether more is to come.
-    package var onFrame: ((Double) -> Motion)? { didSet { if onFrame != nil { LayerClock.needsDisplay = true } } }
+    package var onFrame: ((Double) -> Motion)? {
+        didSet {
+            guard onFrame != nil else { return }
+            stir()
+            LayerClock.needsDisplay = true
+        }
+    }
     /// What people call this layer, for tests and debugging.
     package var name = ""
     /// What handles touches here.
     package var responder: AnyObject?
-    package var touchability = Touchability.normal
+    package var touchability = Touchability.normal { didSet { stir() } }
 
     /// Where the renderer last drew this layer.
     struct Spot {
@@ -37,7 +48,46 @@ import Graphics
     }
     private enum Kind: CaseIterable { case frame, opacity, transform, contents, clip, shadow, filters, scroll }
     private var changes: [Change] = []
-    private var leaving: [Layer] = []
+    private var leaving: [Layer] = [] { didSet { stir() } }
+
+    /// Everything that this layer and those in it could touch, in the coordinates of the layer around it. Known only
+    /// while nothing in it moves, and then every walk over the layers can pass by what is somewhere else.
+    package private(set) var rest: CGRect?
+    /// Forgets `rest`, here and in every layer around. Where it is forgotten already, it is so further out too.
+    private func stir() {
+        var layer: Layer? = self
+        while let l = layer, l.rest != nil {
+            l.rest = nil
+            layer = l.superlayer
+        }
+    }
+    private func settle() {
+        guard mask == nil else { return }
+        let box = CGRect(origin: .zero, size: properties.frame.size)
+        var area = properties.contents.extent(in: box)
+        if case .within(_, let touched) = touchability { area = area.union(touched) }
+        if properties.clip == nil {
+            var inner: CGRect?
+            for l in sublayers {
+                guard let rest = l.rest else { return }
+                inner = inner.map { $0.union(rest) } ?? rest
+            }
+            if let inner { area = area.union(inner.offsetBy(dx: -properties.scroll.x, dy: -properties.scroll.y)) }
+        } else if sublayers.contains(where: { $0.rest == nil }) {
+            return
+        }
+        area = area.union(box)
+        if let shadow = properties.shadow {
+            area = area.union(
+                area.offsetBy(dx: shadow.offset.width, dy: shadow.offset.height)
+                    .insetBy(dx: -shadow.blur * 3, dy: -shadow.blur * 3))
+        }
+        for f in properties.filters { area = area.insetBy(dx: -f.reach.width, dy: -f.reach.height) }
+        let matrix = properties.matrix
+        // What is turned towards the viewer can reach anywhere.
+        rest =
+            matrix.gx == 0 && matrix.gy == 0 ? matrix(area) : CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
+    }
 
     package init() {}
 
@@ -129,6 +179,7 @@ import Graphics
 
     /// Ends what has run its time and calls `onFrame`. Returns how much here still moves.
     func tick() -> Motion {
+        if rest != nil { return .still }
         var moves = Motion.still
         if let onFrame {
             moves = onFrame(LayerClock.now)
@@ -147,6 +198,7 @@ import Graphics
             moves = .moves
         }
         if let mask { moves = max(moves, mask.tick()) }
+        if moves == .still { settle() }
         return moves
     }
 

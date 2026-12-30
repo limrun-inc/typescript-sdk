@@ -11,7 +11,20 @@ extension ToolbarContent {
         connect(self, c)
         body._items(c.child(.at(0), Body.self), n)
     }
-    public func sharedBackgroundVisibility(_ v: Visibility) -> some ToolbarContent { self }
+    /// Without the background, its neighbours do not share their glass with it either.
+    public func sharedBackgroundVisibility(_ v: Visibility) -> some ToolbarContent {
+        _ToolbarGlass(content: self, isShown: v != .hidden)
+    }
+}
+
+struct _ToolbarGlass<Content: ToolbarContent>: ToolbarContent {
+    let content: Content, isShown: Bool
+    var body: Never { fatalError() }
+    func _items(_ c: _BuildContext, _ n: NavInfoBox) {
+        let first = n.n.items.count
+        content._items(c, n)
+        for i in first..<n.n.items.count { n.n.items[i].hasGlass = isShown }
+    }
 }
 
 public struct _ToolbarTuple: ToolbarContent {
@@ -35,7 +48,7 @@ struct _ToolbarView<V: View>: ToolbarContent {
     var body: Never { fatalError() }
     func _items(_ x: _BuildContext, _ n: NavInfoBox) {
         let v = v
-        n.n.items.append((.automatic, x, { $0.build(v) }))
+        n.n.items.append(BarItem(placement: .automatic, context: x) { $0.build(v) })
     }
 }
 

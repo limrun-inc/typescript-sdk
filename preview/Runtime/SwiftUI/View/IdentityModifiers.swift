@@ -5,7 +5,7 @@ extension View {
             let e = me._build(c.child(.id(AnyHashable(i)), Self.self))
             if let f = e.first {
                 Session.shared.scrollTargets[AnyHashable(i)] = f.domID
-                f.traits.anchor = true
+                f.traits.anchors.append(AnyHashable(i))
                 f.traits.scrollID = AnyHashable(i)
             }
             return e

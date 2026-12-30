@@ -23,7 +23,7 @@ public struct ToolbarItem<Content: View>: ToolbarContent {
     public var body: Never { fatalError() }
     public func _items(_ x: _BuildContext, _ n: NavInfoBox) {
         let c = c
-        n.n.items.append((p, x, { $0.build(c) }))
+        n.n.items.append(BarItem(placement: p, context: x) { $0.build(c) })
     }
 }
 
@@ -36,16 +36,21 @@ public struct ToolbarItemGroup<Content: View>: ToolbarContent {
     public var body: Never { fatalError() }
     public func _items(_ x: _BuildContext, _ n: NavInfoBox) {
         let c = c
-        n.n.items.append((p, x, { $0.build(c) }))
+        n.n.items.append(BarItem(placement: p, context: x) { $0.build(c) })
     }
 }
 
+/// Parts the glass of its neighbours. A flexible one also pushes them apart, in the bar at the bottom.
 public struct ToolbarSpacer: ToolbarContent {
-    let p: ToolbarItemPlacement
-    public init(_ s: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) { p = placement }
+    let p: ToolbarItemPlacement, sizing: SpacerSizing
+    public init(_ s: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {
+        p = placement
+        sizing = s
+    }
     public var body: Never { fatalError() }
     public func _items(_ x: _BuildContext, _ n: NavInfoBox) {
-        if p.k == .bottom { n.n.items.append((p, x, { $0.build(Spacer()) })) }
+        let pushes = p.k == .bottom && sizing == .flexible
+        n.n.items.append(BarItem(placement: p, context: x, make: { pushes ? $0.build(Spacer()) : [] }, isSpacer: true))
     }
 }
 

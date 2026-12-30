@@ -7,7 +7,7 @@ final class ZElement: LayoutElement {
         self.kids = kids
         if kids.count == 1 {
             traits = kids[0].traits
-            traits.anchor = false
+            traits.anchors = []
             traits.hGuides = []
             traits.vGuides = []
         }

@@ -46,7 +46,7 @@ videos next to each other.
 | Gallery/alert asking | 97.9% | 4 of 4 |
 | Phrasebook/languages french | 97.9% | 14 of 14 |
 | Tasks/empty empty | 99.2% | 7 of 8 |
-| Shop/buy in-cart | 98.0% | 16 of 16 |
+| Shop/buy in-cart | 98.1% | 16 of 16 |
 | Phrasebook/languages english | 98.2% | 12 of 12 |
 | Shop/buy catalog | 98.2% | 15 of 15 |
 | Shop/sort by-price | 98.2% | 15 of 15 |
@@ -57,9 +57,9 @@ videos next to each other.
 | Onboarding/pages second | 98.8% | 3 of 3 |
 | Signup/sign-up filled | 98.8% | 9 of 9 |
 | Signup/sign-up welcome | 98.8% | 3 of 3 |
-| Darkroom/looks faded | 98.9% | 8 of 8 |
-| Darkroom/looks original | 98.9% | 8 of 8 |
-| Darkroom/looks sepia | 98.9% | 8 of 8 |
+| Darkroom/looks faded | 99.0% | 8 of 8 |
+| Darkroom/looks original | 99.0% | 8 of 8 |
+| Darkroom/looks sepia | 99.0% | 8 of 8 |
 | Signup/plan team | 99.1% | 11 of 11 |
 | Onboarding/pages first | 99.3% | 3 of 3 |
 | Onboarding/pages third | 99.4% | 3 of 3 |
@@ -91,9 +91,9 @@ videos next to each other.
 | Onboarding/pages next | 95.5% | 358 ms | 300 ms |
 | Phrasebook/languages french | 95.5% | 133 ms | 975 ms |
 | Glass/join split | 95.7% | 483 ms | 566 ms |
+| Shop/buy open | 95.8% | 591 ms | 408 ms |
 | Signup/plan team | 95.8% | 691 ms | 975 ms |
 | Onboarding/goals finish | 95.9% | 791 ms | 608 ms |
-| Shop/buy open | 95.9% | 591 ms | 408 ms |
 | Shop/buy details | 96.5% | 358 ms | 591 ms |
 | Weather/week units | 97.0% | 516 ms | 658 ms |
 | Shop/buy cart | 97.2% | 608 ms | 516 ms |

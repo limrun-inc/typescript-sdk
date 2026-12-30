@@ -36,6 +36,7 @@ A spec never mentions our own code, and never explains how Apple might have buil
 | [Navigation/Search.md](Navigation/Search.md) | Measured on iOS 27.2, one phone |
 | [Navigation/SplitView.md](Navigation/SplitView.md) | Measured on iOS 27.2 |
 | [Navigation/TabBar.md](Navigation/TabBar.md) | One phone, one tablet |
+| [Navigation/Toolbars.md](Navigation/Toolbars.md) | Measured on iOS 27.2 |
 | [Platform/CoreData.md](Platform/CoreData.md) | Measured on macOS 27.2 |
 | [Platform/CoreGraphics.md](Platform/CoreGraphics.md) | Measured on iOS 26.4 |
 | [Platform/CoreImage.md](Platform/CoreImage.md) | Six filters |

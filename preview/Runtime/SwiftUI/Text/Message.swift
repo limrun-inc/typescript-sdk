@@ -43,7 +43,9 @@ struct Message {
         let hasValues = parts.contains { if case .value = $0 { true } else { false } }
         return parts.map {
             switch $0 {
-            case .text(let text): hasValues ? text.replacingOccurrences(of: "%", with: "%%") : text
+            case .text(let text):
+                hasValues && text.utf8.contains(UInt8(ascii: "%"))
+                    ? text.replacingOccurrences(of: "%", with: "%%") : text
             case .value(let value): value.specifier
             }
         }.joined()

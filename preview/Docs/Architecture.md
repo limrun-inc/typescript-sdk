@@ -49,7 +49,7 @@ The whole tree is rebuilt each time. That keeps the code simple. [Benchmarks.md]
 
 Views of UIKit are kept between renders. `UIViewElement` turns them into layers, after `LayoutSolver` has placed them by their constraints. What `updateUIView` changes belongs to the render that called it, so it must not ask for another. Such code runs inside `_updatingViews`, and views report changes with `_viewChanged()` instead of `_invalidate()`.
 
-Animations do not need a render. For every frame, `Renderer` works out where the layers are at that moment and draws them. It stops when nothing moves. The exception is a view, modifier or shape with an `animatableData` of its own: `_BuildContext.animated` gives it the value of the moment, and the views are built again for every frame until it is there.
+Animations do not need a render. For every frame, `Renderer` works out where the layers are at that moment and draws them. It stops when nothing moves. A layer in which nothing moves remembers the area it covers (`Layer.rest`), so drawing, touches and screen readers pass by what is off the screen without looking inside. The exception is a view, modifier or shape with an `animatableData` of its own: `_BuildContext.animated` gives it the value of the moment, and the views are built again for every frame until it is there.
 
 ## After an edit
 

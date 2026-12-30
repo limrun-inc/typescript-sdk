@@ -206,12 +206,10 @@ struct ListCore<C: View>: _Primitive {
                     rc, e, sc, rc.env.defaultMinListRowHeight,
                     EdgeInsets(top: 15, leading: inset, bottom: 15, trailing: inset))
                 r.style = style
-                if e.traits.anchor {
-                    e.traits.anchor = false
-                    r.traits.anchor = true
-                    for (k, v) in Session.shared.scrollTargets where v == e.domID {
-                        Session.shared.scrollTargets[k] = r.domID
-                    }
+                r.traits.anchors = e.traits.anchors
+                e.traits.anchors = []
+                for name in r.traits.anchors where Session.shared.scrollTargets[name] == e.domID {
+                    Session.shared.scrollTargets[name] = r.domID
                 }
                 if let b = e.traits.rowBackground { r.bg = b(rc.child(.at(1), RowElement.self)) }
                 let badge = e.traits.badge
