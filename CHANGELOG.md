@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.110.1](https://github.com/limrun-inc/lim/compare/v0.110.0...v0.110.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **apple-auth:** send the first sign-in step once more when Apple refuses it with -900007 ([#1078](https://github.com/limrun-inc/lim/issues/1078)) ([ae2abcc](https://github.com/limrun-inc/lim/commit/ae2abcc5cfae26c768189edc821781c671749878))
+
+
+### Chores
+
+* **cli:** release 0.90.4 with SDK 0.110.0 ([#1086](https://github.com/limrun-inc/lim/issues/1086)) ([99d77ea](https://github.com/limrun-inc/lim/commit/99d77ea6703cc8f8faed24353c44ae544fadd004))
+* **cli:** release 0.90.5 with apple-auth 0.6.4 ([#1088](https://github.com/limrun-inc/lim/issues/1088)) ([3296c07](https://github.com/limrun-inc/lim/commit/3296c07c41e2f0dd9191be5294b47fcd0c4e92c9))
+
 ## [0.110.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.109.1...v0.110.0) (2026-12-30)
 
 
