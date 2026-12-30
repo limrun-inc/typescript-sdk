@@ -1,6 +1,7 @@
 import { directInstanceErrorReason } from './direct-instance-errors';
 import { deriveAdbHttpURL } from './destination-tunnel-url';
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 /** The `blocked-domains` endpoint of an Android instance, served by websocket-proxy on its ADB URL. */
 export function androidBlockedDomainsUrl(adbUrl: string): string {
@@ -9,18 +10,18 @@ export function androidBlockedDomainsUrl(adbUrl: string): string {
 
 /**
  * Reads an instance's blocked domains, or replaces them when `domains` is set.
- * Both platforms serve the same document, `{ "domains": [...] }`, and answer
+ * Every platform serves the same document, `{ "domains": [...] }`, and answers
  * with the list in force in canonical form.
  */
 export async function requestBlockedDomains(
   url: string,
-  token: string,
+  token: string | TokenSource,
   domains?: string[],
 ): Promise<string[]> {
   const response = await nodeProxyTransport.fetch(url, {
     method: domains ? 'PUT' : 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: await bearer(token),
       ...(domains ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(domains ? { body: JSON.stringify({ domains }) } : {}),

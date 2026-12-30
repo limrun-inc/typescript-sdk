@@ -4,6 +4,13 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import { withResidentialProxy } from '../internal/residential-proxy';
+import {
+  followSnapshotSave,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 /** A Windows virtual machine, streamed to the browser like a simulator. */
 export class WindowsInstances extends APIResource {
@@ -11,7 +18,7 @@ export class WindowsInstances extends APIResource {
    * Create a Windows instance
    */
   create(params: WindowsInstanceCreateParams, options?: RequestOptions): APIPromise<WindowsInstance> {
-    const { reuseIfExists, wait, ...body } = params;
+    const { reuseIfExists, wait, ...body } = withResidentialProxy(params);
     return this._client.post('/v1/windows_instances', { query: { reuseIfExists, wait }, body, ...options });
   }
 
@@ -51,6 +58,19 @@ export class WindowsInstances extends APIResource {
   get(id: string, options?: RequestOptions): APIPromise<WindowsInstance> {
     return this._client.get(path`/v1/windows_instances/${id}`, options);
   }
+
+  /** How far the save of the disk snapshot got. Empty until the instance is deleted. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<InstanceSnapshotSave> {
+    return this._client.get(path`/v1/windows_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Follow the save of the disk snapshot until it ends. Start before `delete`, and delete once `onOpen`
+   * is called, to see every step.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'windows_instances', id, options);
+  }
 }
 
 export type WindowsInstancesItems = Items<WindowsInstance>;
@@ -85,14 +105,34 @@ export namespace WindowsInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }
 
   export interface Spec {
     inactivityTimeout: string;
+
+    /**
+     * The proxy the instance named at create, as recorded then. The instance sends
+     * these domains through this proxy for its whole life.
+     */
+    proxy?: { id: string; name: string; domains: Array<string> };
+
+    /**
+     * The instance sends its traffic through the residential proxy Limrun runs. It
+     * then reports no `proxy`: that proxy is not one of the organization's.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in for this instance: the one its
+     * create named, or the one chosen for the site it runs on. Absent on any other
+     * instance, before the instance is placed, and where no choice is offered.
+     */
+    proxyCountry?: string;
 
     region: string;
 
@@ -137,6 +177,7 @@ export namespace WindowsInstance {
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
      * - "CapacityTimeout": no instance was free when it was created, and none freed
      *   up before its wait for capacity ended.
+     * - "ProxyFailed": the proxy failed to start. See errorMessage.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
@@ -147,22 +188,7 @@ export namespace WindowsInstance {
      * The disk snapshot save the instance runs when it terminates, under the key a client gave
      * `restoreSnapshot`. Absent until the instance is deleted.
      */
-    snapshot?: {
-      save?: {
-        phase:
-          | 'requested'
-          | 'quiescing'
-          | 'archiving'
-          | 'uploading'
-          | 'published'
-          | 'skipped'
-          | 'failed'
-          | 'timed_out'
-          | string;
-        reason?: string;
-        message?: string;
-      };
-    };
+    snapshot?: InstanceSnapshotSave;
   }
 }
 
@@ -236,6 +262,39 @@ export namespace WindowsInstanceCreateParams {
      * a non-positive duration, uses the organization's Windows default.
      */
     inactivityTimeout?: string;
+
+    /**
+     * Name of one of the organization's proxies, created in the console (Network),
+     * with `client.proxies.create` or with `lim proxy create`. The instance sends the
+     * proxy's domains through it for its whole life and everything else as usual, or
+     * everything through a proxy that takes all traffic. A connection the proxy
+     * should carry fails if it cannot, and never falls back to a direct one. Domains
+     * added to the proxy later apply to new instances only.
+     */
+    proxy?: string;
+
+    /**
+     * Send the guest's traffic through a residential proxy that Limrun runs, so sites
+     * see a residential address instead of a datacenter one. Every TCP connection it
+     * opens to a public IPv4 address goes through the proxy for the instance's whole
+     * life. DNS lookups still leave from Limrun, other UDP is dropped and there is no
+     * IPv6. If the proxy cannot carry a connection it fails, and never falls back to
+     * a direct one. Limrun enables this per organization; elsewhere the create is
+     * refused. It cannot be combined with `proxy`.
+     *
+     * The request carries it as `proxy: 'limrun/residential'`, which an API that
+     * predates the residential proxy refuses instead of ignoring.
+     */
+    residentialProxy?: boolean;
+
+    /**
+     * The country the residential proxy exits in, as an uppercase ISO 3166-1
+     * alpha-2 code such as `DE`. Only with `residentialProxy`. Leave it out for the
+     * country closest to the hardware the instance is placed on. A country that is
+     * not offered where the instance runs is refused, never replaced by another;
+     * the instance reports the effective one as `spec.proxyCountry`.
+     */
+    proxyCountry?: string;
 
     /**
      * Restricts scheduling to regions in the given jurisdiction. Unlike region, this

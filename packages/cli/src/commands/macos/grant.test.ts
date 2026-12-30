@@ -5,6 +5,7 @@ import { parseMacosPermissions } from '../../lib/macos-permission-command';
 function setup(Cmd: { prototype: object }, argv: string[], results: unknown[]) {
   const client = { setPermissions: jest.fn().mockResolvedValue(results) };
   const outputResult = jest.fn();
+  const warn = jest.fn();
   const error = jest.fn((message: string) => {
     throw new Error(message);
   });
@@ -14,9 +15,10 @@ function setup(Cmd: { prototype: object }, argv: string[], results: unknown[]) {
     withAuth: async (run: () => Promise<void>) => run(),
     resolveMacosClient: jest.fn(async () => ({ id: 'macos_test', client })),
     outputResult,
+    warn,
     error,
   }) as { run(): Promise<void> };
-  return { command, client, outputResult };
+  return { command, client, outputResult, warn };
 }
 
 test('grants each permission to the app in one call', async () => {
@@ -38,6 +40,19 @@ test('grants each permission to the app in one call', async () => {
     results,
     'granted accessibility to Terminal (com.apple.Terminal)\ngranted screen-recording to Terminal (com.apple.Terminal)',
   );
+});
+
+test('warns before a change that restarts the app, and only then', async () => {
+  const restarting = setup(MacosGrant, ['Terminal', 'accessibility', 'screen-recording'], []);
+  await restarting.command.run();
+  expect(restarting.warn).toHaveBeenCalledTimes(1);
+  expect(restarting.warn).toHaveBeenCalledWith(
+    expect.stringContaining('Changing screen-recording quits and reopens Terminal'),
+  );
+
+  const live = setup(MacosGrant, ['Terminal', 'accessibility', 'developer-tools'], []);
+  await live.command.run();
+  expect(live.warn).not.toHaveBeenCalled();
 });
 
 test('revokes with allowed false', async () => {

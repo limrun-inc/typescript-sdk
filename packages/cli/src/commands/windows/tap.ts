@@ -1,5 +1,6 @@
-import { Args, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { tapCoordinateArgs } from '../../lib/tap-coordinate-args';
 
 export default class WindowsTap extends BaseCommand {
   static summary = 'Click at a point on a Windows instance';
@@ -10,10 +11,7 @@ export default class WindowsTap extends BaseCommand {
     '<%= config.bin %> windows tap 640 360 --right',
   ];
 
-  static args = {
-    x: Args.integer({ description: 'X coordinate in screenshot pixels', required: true }),
-    y: Args.integer({ description: 'Y coordinate in screenshot pixels', required: true }),
-  };
+  static args = tapCoordinateArgs('screenshot pixels', 'lim windows ax tap --name');
 
   static flags = {
     ...BaseCommand.baseFlags,

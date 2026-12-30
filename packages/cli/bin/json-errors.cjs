@@ -14,6 +14,9 @@ async function handleJsonError(error, argv = process.argv.slice(2)) {
         error: {
           code: typeof error?.code === 'string' ? error.code : 'CLI_ERROR',
           message: error instanceof Error ? error.message : String(error),
+          ...(error?.status === 422 && error?.error?.reason === 'ProxyFailed' ?
+            { reason: 'ProxyFailed' }
+          : {}),
           ...(typeof error?.status === 'number' ? { status: error.status } : {}),
           ...(typeof error?.written === 'string' ? { written: error.written } : {}),
         },

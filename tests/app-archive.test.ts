@@ -135,6 +135,73 @@ describe('app archive preparation', () => {
     await expect(extractAppArchiveToStablePath(zipPath)).rejects.toThrow(/symlink escapes app bundle/);
   });
 
+  // d/up points at the bundle root, so out leaves the bundle only through it.
+  function writeChainedLinks(work: string, zipPath: string, outTarget = 'd/up/..'): void {
+    const appDir = path.join(work, 'Payload', 'Evil.app');
+    fs.mkdirSync(path.join(appDir, 'd'), { recursive: true });
+    fs.writeFileSync(path.join(appDir, 'Info.plist'), 'plist');
+    fs.symlinkSync('..', path.join(appDir, 'd', 'up'));
+    fs.symlinkSync(outTarget, path.join(appDir, 'out'));
+    fs.rmSync(zipPath, { force: true });
+    execFileSync('zip', ['-qry', zipPath, 'Payload'], { cwd: work });
+  }
+
+  test('refuses a file written through chained symlinks and leaves nothing behind', async () => {
+    const work = tempDir();
+    const zipPath = path.join(work, 'shared.ipa');
+    writeIpa(zipPath, 'Good.app', { 'Info.plist': 'plist' });
+    const { appPath } = await extractAppArchiveToStablePath(zipPath);
+    writeChainedLinks(work, zipPath);
+    // On disk this lands in Payload/; in the archive it is an entry below the out link.
+    fs.writeFileSync(path.join(work, 'Payload', 'Evil.app', 'out', 'planted.txt'), 'planted');
+    execFileSync('zip', ['-qy', zipPath, 'Payload/Evil.app/out/planted.txt'], { cwd: work });
+
+    await expect(extractAppArchiveToStablePath(zipPath)).rejects.toThrow();
+
+    expect(fs.existsSync(path.join(path.dirname(appPath), 'planted.txt'))).toBe(false);
+    expect(fs.existsSync(appPath)).toBe(false);
+  });
+
+  test.each(['d/up/..', 'd/up/../missing'])(
+    'rejects a symlink to %s, which escapes the app bundle only through another symlink',
+    async (outTarget) => {
+      const work = tempDir();
+      const zipPath = path.join(work, 'evil.ipa');
+      writeChainedLinks(work, zipPath, outTarget);
+
+      await expect(extractAppArchiveToStablePath(zipPath)).rejects.toThrow(/symlink escapes app bundle/);
+    },
+  );
+
+  test('keeps symlinks that stay inside the app bundle', async () => {
+    const work = tempDir();
+    const framework = path.join(work, 'Payload', 'Linked.app', 'Frameworks', 'Lib.framework');
+    fs.mkdirSync(path.join(framework, 'Versions', 'A'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'Payload', 'Linked.app', 'Info.plist'), 'plist');
+    fs.writeFileSync(path.join(framework, 'Versions', 'A', 'Lib'), 'binary');
+    fs.symlinkSync('A', path.join(framework, 'Versions', 'Current'));
+    fs.symlinkSync('Versions/Current/Lib', path.join(framework, 'Lib'));
+    fs.symlinkSync('missing', path.join(framework, 'Dangling'));
+    const locked = path.join(work, 'Payload', 'Linked.app', 'Locked');
+    fs.mkdirSync(locked);
+    fs.writeFileSync(path.join(locked, 'data'), 'locked');
+    fs.symlinkSync('Locked/data', path.join(work, 'Payload', 'Linked.app', 'IntoLocked'));
+    const zipPath = path.join(work, 'linked.ipa');
+    execFileSync('zip', ['-qry', zipPath, 'Payload'], { cwd: work });
+    // Store the directory entry again with a mode that keeps its owner out.
+    fs.chmodSync(locked, 0o600);
+    execFileSync('zip', ['-qy', zipPath, 'Payload/Linked.app/Locked/'], { cwd: work });
+    fs.chmodSync(locked, 0o700);
+
+    const { appPath } = await extractAppArchiveToStablePath(zipPath);
+
+    const extracted = path.join(appPath, 'Frameworks', 'Lib.framework');
+    expect(fs.readlinkSync(path.join(extracted, 'Lib'))).toBe('Versions/Current/Lib');
+    expect(fs.readFileSync(path.join(extracted, 'Lib'), 'utf8')).toBe('binary');
+    expect(fs.readlinkSync(path.join(extracted, 'Dangling'))).toBe('missing');
+    expect(fs.readFileSync(path.join(appPath, 'IntoLocked'), 'utf8')).toBe('locked');
+  });
+
   test('archive watcher can be closed', () => {
     const close = jest.fn();
     const watchSpy = jest.spyOn(fs, 'watch').mockImplementation(() => ({ close }) as unknown as fs.FSWatcher);

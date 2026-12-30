@@ -57,6 +57,12 @@ export interface DeviceStreamLiveOptions {
    */
   onClipboardChange?: (text: string) => void;
   /**
+   * The guest's pointer took this shape, given as a value for CSS `cursor`, or null once the stream
+   * ends. `RemoteControl` shows it over the stream. An instance that does not report its pointer never
+   * calls it.
+   */
+  onCursorChange?: (cursor: string | null) => void;
+  /**
    * False asks the device to send its speaker output, which
    * elements passed to `attachAudio` play in sync with the screen. Defaults to
    * true, so a stream nobody listens to carries no sound. Muting those

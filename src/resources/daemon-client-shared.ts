@@ -6,6 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { exec, type ExecOptions, type RunExecRequest } from '../exec-client';
 import { nodeProxyTransport } from '../internal/proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 export type LogLevel = 'none' | 'error' | 'warn' | 'info' | 'debug';
 
@@ -101,6 +102,30 @@ export type BuildRunOptions = {
   timeoutSeconds?: number;
 };
 
+/** Keeps the lookup short, so a slow API neither delays the next one nor outlives the command. */
+export const instanceLookupOptions = { timeout: 10_000, maxRetries: 0 };
+
+type InstanceStatus = { state: string; terminationReason?: string; errorMessage?: string };
+
+/**
+ * Builds the ExecOptions.instanceEnded answer for one instance from its API
+ * record, so a build cut short says the instance ran out of memory or timed
+ * out instead of only that its stream died. Only a record that says the
+ * instance ended counts: the API also answers 404 for a running instance the
+ * caller's key cannot see.
+ */
+export function instanceEndedProbe(
+  id: string,
+  get: (id: string) => Promise<{ status: InstanceStatus }>,
+): NonNullable<ExecOptions['instanceEnded']> {
+  return async () => {
+    const { status } = await get(id);
+    if (status.state !== 'terminating' && status.state !== 'terminated') return undefined;
+    const why = [status.terminationReason, status.errorMessage].filter(Boolean).join(': ');
+    return `instance ${id} was terminated while the command was running${why ? ` (${why})` : ''}`;
+  };
+}
+
 /** Create the shared shell command runner for build sandboxes. */
 export function createBuildRun(execOptions: ExecOptions) {
   return (commandLine: string, options?: BuildRunOptions) => {
@@ -149,11 +174,11 @@ export type EnvApi = {
 };
 
 /** Create the env calls for an instance that serves GET and POST /env. */
-export function createEnvApi({ apiUrl, token }: { apiUrl: string; token: string }): EnvApi {
+export function createEnvApi({ apiUrl, token }: { apiUrl: string; token: string | TokenSource }): EnvApi {
   const call = async (init: RequestInit): Promise<string[]> => {
     const response = await nodeProxyTransport.fetch(`${apiUrl}/env`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: await bearer(token) },
     });
     const text = await response.text();
     if (!response.ok) throw new Error(`env request failed: ${response.status} ${text}`);

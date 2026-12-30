@@ -28,7 +28,7 @@ The output is a plain VCDIFF stream accepted by `xdelta3 -d`.
 
 ## Build
 
-From a fresh checkout of `typescript-sdk`, install JavaScript dependencies and
+From a fresh checkout of `lim`, install JavaScript dependencies and
 initialize the upstream xdelta submodule:
 
 ```sh

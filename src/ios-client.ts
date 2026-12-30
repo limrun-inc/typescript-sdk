@@ -38,7 +38,6 @@ import {
   type DestinationTunnelStatus,
 } from './internal/destination-tunnel-management';
 import { deriveDestinationTunnelURL } from './internal/destination-tunnel-url';
-import { LimrunError } from './core/error';
 import {
   startHttpProxy as startLocalHttpProxy,
   startForwardHttpProxy as startLocalForwardHttpProxy,
@@ -47,6 +46,7 @@ import {
 import { startXcrunShim as startClientXcrunShim } from './ios-shim';
 import { deriveTargetHttpPortUrlPrefix } from './target-http-port';
 import { persistFields, ttlFields, type PersistOption } from './internal/persist-option';
+import { profileApp, type InstanceAddress } from './internal/app-profiling';
 import { streamSessionEntries } from './internal/session-stream';
 import type { SessionLogLine, SessionEvent, PerformanceSample } from './resources/session-artifacts';
 import { LogStream } from './log-stream';
@@ -57,7 +57,9 @@ import {
   type SignalingMessage,
   type SignalingTransport,
 } from './internal/signaling-transport';
+import { bearer, type TokenSource } from './token-source';
 
+export { AppProfilingUnavailableError, type InstanceAddress } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
 export { LogStream, type LogStreamEvents } from './log-stream';
 
@@ -419,7 +421,11 @@ export type InstalledApp = {
   pid?: number;
   /** App icon as a base64-encoded 64px PNG; absent when the runtime could not extract one. */
   icon?: string;
-  /** Install time as epoch milliseconds; absent when the runtime cannot tell (e.g. iOS system apps). */
+  /**
+   * When the current build was installed, as epoch milliseconds, from the simulator's own install record.
+   * Installing an update or restoring a snapshot resets it. Absent for system apps and when the simulator
+   * recorded no install.
+   */
   installedAt?: number;
 };
 
@@ -472,19 +478,6 @@ export type MemoryReport = {
   /** The memory regions, from `vmmap --summary`. */
   regions: string;
 };
-
-/**
- * The instance answered 404 to a stack sample or memory report: its runtime
- * predates them, or the instance no longer exists.
- */
-export class AppProfilingUnavailableError extends LimrunError {
-  constructor() {
-    super(
-      'This instance cannot profile apps: its runtime predates stack samples and memory reports, or the instance no longer exists.',
-    );
-    this.name = 'AppProfilingUnavailableError';
-  }
-}
 
 export type DuoDisplay = 'outer' | 'inner';
 
@@ -548,7 +541,7 @@ export type HttpProxyOptions = {
   localPort: number;
 };
 
-export type ForwardHttpProxyOptions = Omit<StartForwardHttpProxyOptions, 'headers'>;
+export type ForwardHttpProxyOptions = Omit<StartForwardHttpProxyOptions, 'headers' | 'token'>;
 
 /**
  * Targets a file operation at an installed app's container instead of the
@@ -1313,6 +1306,12 @@ export type InstanceClient = {
   restartServices: (services: RestartableService[]) => Promise<void>;
 
   /**
+   * Turn VoiceOver, the iOS screen reader, on or off. While it is on, its
+   * cursor frames the current element on the screen. Taps still activate elements.
+   */
+  setVoiceOver: (enabled: boolean) => Promise<void>;
+
+  /**
    * Set the device orientation
    * @param orientation The orientation to set
    */
@@ -1981,9 +1980,10 @@ export type InstanceClientOptions = {
    */
   apiUrl: string;
   /**
-   * The token to use for authentication.
+   * The instance token, or a function that returns the current one. A token expires after some
+   * hours, so pass a function when the client outlives it.
    */
-  token: string;
+  token: string | TokenSource;
   /**
    * Controls logging verbosity
    * @default 'info'
@@ -2385,7 +2385,7 @@ export type PerformanceStreamOptions = {
   /** The instance's status.apiUrl. */
   apiUrl: string;
   /** The instance token. */
-  token: string;
+  token: string | TokenSource;
   onSample: (sample: PerformanceSample) => void;
   /**
    * Called after each connection's replay of recent samples, the first and every reconnect, so
@@ -2418,59 +2418,6 @@ export function streamPerformance(options: PerformanceStreamOptions): () => void
   });
 }
 
-/** Where an instance's runtime answers, and the token it accepts. */
-export type InstanceAddress = {
-  /** The instance's status.apiUrl. */
-  apiUrl: string;
-  /** The instance token. */
-  token: string;
-};
-
-// The instance ends a profiling tool that overruns `serverSeconds`; the extra ten seconds
-// let its own answer arrive before this side gives up.
-async function profileApp<T>(
-  address: InstanceAddress,
-  operation: string,
-  path: string,
-  body: object,
-  serverSeconds: number,
-): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), (serverSeconds + 10) * 1000);
-  try {
-    const response = await nodeProxyTransport.fetch(`${address.apiUrl}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${address.token}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    } as any);
-    if (response.status === 404) {
-      throw new AppProfilingUnavailableError();
-    }
-    if (!response.ok) {
-      const text = await response.text();
-      // The instance answers JSON with a message; a proxy in between may answer anything.
-      let message: string | undefined;
-      try {
-        message = (JSON.parse(text) as { message?: string }).message;
-      } catch {}
-      message ||= `${operation} failed: ${response.status} ${text.trim().slice(0, 200)}`.trim();
-      throw Object.assign(new Error(message), { status: response.status, body: text });
-    }
-    return (await response.json()) as T;
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`${operation} got no answer from the instance within ${serverSeconds + 10} seconds`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Samples a running app's call stacks with only the instance's apiUrl and token, without the
  * WebSocket an {@link InstanceClient} opens. It behaves as {@link InstanceClient.sampleStacks}.
@@ -2486,6 +2433,7 @@ export async function sampleStacks(options: SampleStacksOptions & InstanceAddres
     '/performance/stacks',
     { bundleId: options.bundleId, durationSeconds },
     durationSeconds + 30,
+    (response) => response.json() as Promise<StackSample>,
   );
 }
 
@@ -2495,7 +2443,14 @@ export async function sampleStacks(options: SampleStacksOptions & InstanceAddres
  */
 export async function memoryReport(options: MemoryReportOptions & InstanceAddress): Promise<MemoryReport> {
   // The instance runs three tools, each with a minute to finish.
-  return profileApp(options, 'memoryReport', '/performance/memory', { bundleId: options.bundleId }, 180);
+  return profileApp(
+    options,
+    'memoryReport',
+    '/performance/memory',
+    { bundleId: options.bundleId },
+    180,
+    (response) => response.json() as Promise<MemoryReport>,
+  );
 }
 
 /**
@@ -2741,6 +2696,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       setPermissionResult: () => undefined,
       getPermissionResult: (msg) => (msg as unknown as { status: PermissionStatus }).status,
       restartServicesResult: () => undefined,
+      setVoiceOverResult: () => undefined,
       keychainImportResult: (msg): KeychainRestoreResult => ({
         durationMs: msg.durationMs ?? 0,
       }),
@@ -3184,7 +3140,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
     const streamSyslog = (): LogStream => {
       const id = generateId();
       const subscribeMessage = { type: 'streamSyslog', id };
-      return new LogStream(transport.url, subscribeMessage, 'streamSyslogTerminate', id);
+      return new LogStream(transport.url(), subscribeMessage, 'streamSyslogTerminate', id);
     };
 
     const listApps = (): Promise<InstalledApp[]> => {
@@ -3273,6 +3229,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
     const restartServices = (services: RestartableService[]): Promise<void> => {
       return sendRequest<void>('restartServices', { services }, undefined, 60_000);
+    };
+
+    const setVoiceOver = (enabled: boolean): Promise<void> => {
+      return sendRequest<void>('setVoiceOver', { enabled }, undefined, 60_000);
     };
 
     const scroll = (
@@ -3745,6 +3705,10 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       return startExecution(id, execution, request, opts.disconnectOnExit);
     };
 
+    // The simulator's file server decodes %20 as a space but reads `+` literally. URLSearchParams
+    // writes a space as `+` and a real plus as %2B, so every `+` here stands for a space.
+    const filesQuery = (params: URLSearchParams): string => params.toString().replace(/\+/g, '%20');
+
     const buildFilesUrl = (name: string, opts?: ContainerTargetOptions): string => {
       const params = new URLSearchParams({ name });
       if (opts?.bundleId) {
@@ -3753,7 +3717,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           params.set('containerType', opts.containerType);
         }
       }
-      return `${options.apiUrl}/files?${params.toString()}`;
+      return `${options.apiUrl}/files?${filesQuery(params)}`;
     };
 
     const pushFile = async (
@@ -3761,6 +3725,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       destination: string,
       opts?: ContainerTargetOptions,
     ): Promise<string> => {
+      const authorization = await bearer(options.token);
       const fileStream = fs.createReadStream(filePath);
       const uploadUrl = buildFilesUrl(destination, opts);
       try {
@@ -3771,7 +3736,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': fs.statSync(filePath).size.toString(),
-            Authorization: `Bearer ${options.token}`,
+            Authorization: authorization,
           },
           body: fileStream as any,
           duplex: 'half' as any,
@@ -3793,7 +3758,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(buildFilesUrl(name, opts), {
         method: 'GET',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3823,12 +3788,12 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           params.set('containerType', opts.containerType);
         }
       }
-      const query = params.toString();
+      const query = filesQuery(params);
       const url = `${options.apiUrl}/files/list${query ? `?${query}` : ''}`;
       const response = await nodeProxyTransport.fetch(url, {
         method: 'GET',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3843,7 +3808,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(buildFilesUrl(name, opts), {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3879,7 +3844,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         method: 'PUT',
         headers: {
           'Content-Type': 'application/octet-stream',
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
         body: body as any,
       } as any);
@@ -3903,7 +3868,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const response = await nodeProxyTransport.fetch(url, {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
       });
       if (!response.ok) {
@@ -3927,7 +3892,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${options.token}`,
+            Authorization: await bearer(options.token),
           },
           body: JSON.stringify({ timeoutSeconds }),
           signal: controller.signal,
@@ -3964,7 +3929,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${options.token}`,
+          Authorization: await bearer(options.token),
         },
         body: JSON.stringify(body),
       } as any);
@@ -4039,9 +4004,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalHttpProxy({
         localPort: proxyOptions.localPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: {
-          authorization: `Bearer ${options.token}`,
-        },
+        token: options.token,
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;
@@ -4053,9 +4016,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const proxy = await startLocalForwardHttpProxy({
         matchPort: proxyOptions.matchPort,
         remoteBaseUrl: proxyOptions.remoteBaseUrl,
-        headers: {
-          authorization: `Bearer ${options.token}`,
-        },
+        token: options.token,
       });
       httpProxyCleanups.push(proxy.close);
       return proxy.port;
@@ -4177,6 +4138,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       setPermission,
       getPermission,
       restartServices,
+      setVoiceOver,
       setOrientation,
       getFoldState,
       screenshotDisplay,

@@ -17,6 +17,7 @@ import type {
   RemoteControlConnectionState,
   MicrophoneState,
   CameraStreamStats,
+  FramedIOSModel,
 } from '../core/stream-types';
 export type { RemoteControlConnectionState, MicrophoneState, CameraStreamStats } from '../core/stream-types';
 export { withAuthenticationToken } from '../core/stream-utils';
@@ -41,7 +42,7 @@ const MacbookFrame = lazy(() => import('./macbook-frame'));
 
 import { ANDROID_KEYS, AMOTION_EVENT, MAC_INPUT_ACTION, codeMap } from '../core/constants';
 import { macKeyCodeFor } from '../core/mac-keys';
-import { typedTextFor } from '../core/typed-text';
+import { typedTextFor, usKeyCodeFor } from '../core/typed-text';
 import { MacPointer, type MacTouchScreen, type MacTouchType } from '../core/mac-pointer';
 import { DeviceModeToggle, useDeviceView } from './device-view';
 import type { PlaybackStats } from '../core/playback-stats';
@@ -392,10 +393,7 @@ const ANDROID_FOLD_TURNS: Record<DuoOrientation, number> = {
   'landscape-right': 3,
 };
 
-export type RemoteControlDeviceModel = 'iphone-se' | 'iphone-17e' | 'iphone-duo' | 'ipad' | 'watch';
-
-/** iOS models that are drawn in a frame of their own instead of the default iPhone frame. */
-type FramedIOSModel = Exclude<RemoteControlDeviceModel, 'iphone-duo'>;
+export type RemoteControlDeviceModel = FramedIOSModel | 'iphone-duo';
 
 export type RemoteControlPlatformAssets = {
   frame?: string;
@@ -457,18 +455,32 @@ const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')
 // Left and right Control, which a Chrome instance pastes with as it does with Command.
 const MAC_CONTROL_KEYS = [macKeyCodeFor('ControlLeft')!, macKeyCodeFor('ControlRight')!];
 
+const MAC_CAPS_LOCK_KEY = macKeyCodeFor('CapsLock')!;
+
+// The keys that Option moves or deletes a whole word with on Apple computers.
+const WORD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete']);
+
+const isModifierCode = (code: string) => /^(Meta|Control|Alt|Shift)(Left|Right)$|^(CapsLock|Fn)$/.test(code);
+
+const isApple = () => /^(Mac|iP)/.test(navigator.platform);
+
+// An iPad names its platform as a Mac does, but has a touch screen.
+const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
+
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
   (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
   (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
 
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
-// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.69 to 0.77 on an iPad, and over
-// 0.8 on a Watch.
+// about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.65 on an iPad mini, 0.69 on an 11-inch
+// iPad, 0.75 on a 13-inch one, and over 0.8 on a Watch.
 const detectIOSModel = (width: number, height: number): FramedIOSModel | undefined => {
   const ratio = Math.min(width, height) / Math.max(width, height);
   if (ratio < 0.5) return undefined;
   if (ratio < 0.6) return 'iphone-se';
-  return ratio < 0.8 ? 'ipad' : 'watch';
+  if (ratio < 0.67) return 'ipad-mini';
+  if (ratio < 0.72) return 'ipad';
+  return ratio < 0.8 ? 'ipad-pro-13' : 'watch';
 };
 
 // Device-specific configuration for frame sizing and video positioning
@@ -511,48 +523,42 @@ const deviceConfig: Record<DevicePlatform, DeviceConfig> = {
   chrome: desktopConfig,
 };
 
+// Places a portrait screen in its frame image. Both sides are set, so a screen of a slightly different
+// shape, such as an iPad Air's in the iPad Pro frame, gets black bars instead of covering the bezel.
+const screenInFrame = (
+  [width, height]: [number, number],
+  [frameWidth, frameHeight]: [number, number],
+  radius: number,
+): DeviceConfig => ({
+  videoBorderRadiusMultiplier: radius / frameWidth,
+  loadingLogoSize: '20%',
+  videoPosition: {
+    portrait: { widthMultiplier: width / frameWidth, heightMultiplier: height / frameHeight },
+    landscape: { widthMultiplier: height / frameHeight, heightMultiplier: width / frameWidth },
+  },
+});
+
 // Each model's artwork is drawn around its exact screen opening. The iPhones' come from
-// scripts/draw-iphone-frames.swift: 375 × 667 points in a 429 × 889 frame, and 390 × 844 in a 452 × 888 one.
-// The SE screen has square corners; the 17e's have a radius of about 47 points.
+// scripts/draw-iphone-frames.swift.
 const iosModelConfig: Record<FramedIOSModel, DeviceConfig> = {
+  // The SE has no home indicator, so its frame's home button is the way home: 64 points across,
+  // centered in the bottom bezel 389 points below the frame's center.
   'iphone-se': {
-    videoBorderRadiusMultiplier: 0,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { heightMultiplier: 667 / 889 },
-      landscape: { widthMultiplier: 667 / 889 },
-    },
-    // The SE has no home indicator, so its frame's home button is the way home: 64 points across,
-    // centered in the bottom bezel 389 points below the frame's center.
+    ...screenInFrame([375, 667], [429, 889], 0),
     homeButton: { offset: 389 / 889, diameter: 64 / 889 },
   },
-  'iphone-17e': {
-    videoBorderRadiusMultiplier: 47.33 / 452,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { heightMultiplier: 844 / 888 },
-      landscape: { widthMultiplier: 844 / 888 },
-    },
+  'iphone-17e': screenInFrame([390, 844], [452, 888], 47.33),
+  ipad: screenInFrame([834, 1210], [930, 1306], 30),
+  'ipad-pro-13': screenInFrame([1032, 1376], [1128, 1472], 30),
+  'ipad-mini': screenInFrame([756, 1158], [860, 1262], 49),
+  // Its home button is 58 points across, 596 below the frame's center.
+  'ipad-home-button': {
+    ...screenInFrame([810, 1080], [914, 1310], 0),
+    homeButton: { offset: 596 / 1310, diameter: 58 / 1310 },
   },
-  // The 11-inch iPad Pro's 834 × 1210 point screen in a 930 × 1306 frame. Both sides are set so that
-  // an iPad of another shape, such as the 13-inch, gets black bars instead of covering the bezel.
-  ipad: {
-    videoBorderRadiusMultiplier: 30 / 930,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { widthMultiplier: 834 / 930, heightMultiplier: 1210 / 1306 },
-      landscape: { widthMultiplier: 1210 / 1306, heightMultiplier: 834 / 930 },
-    },
-  },
-  // The 46 mm Watch's 416 × 496 pixel screen in a 552 × 592 frame.
-  watch: {
-    videoBorderRadiusMultiplier: 104 / 552,
-    loadingLogoSize: '20%',
-    videoPosition: {
-      portrait: { widthMultiplier: 416 / 552, heightMultiplier: 496 / 592 },
-      landscape: {},
-    },
-  },
+  watch: screenInFrame([416, 496], [552, 592], 104),
+  'watch-se': screenInFrame([368, 448], [540, 568], 71),
+  'watch-ultra': screenInFrame([422, 514], [602, 634], 118),
 };
 
 // A guest that has not sent video yet is laid out at this shape.
@@ -658,6 +664,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const [duoState, setDuoState] = useState<DuoState | null>(null);
     const [duoError, setDuoError] = useState<string>();
     const [videoLoaded, setVideoLoaded] = useState(false);
+    // The shape of the guest's pointer, as a CSS cursor.
+    const [guestCursor, setGuestCursor] = useState<string | null>(null);
     const [retryExhausted, setRetryExhausted] = useState(false);
     // Set once we've concluded the instance is permanently gone (its
     // endpoint 404s after a drop), as opposed to a recoverable blip. When
@@ -820,12 +828,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // Keys a desktop guest holds down. A key whose up the browser never delivers
     // (focus moved away, Cmd+Tab, the tab hidden) is released here, or the
     // guest keeps it held and later clicks and keys run as a shortcut.
-    const heldMacKeysRef = useRef(new Set<number>());
+    // Each is kept by its physical key, whose up then releases what its press sent.
+    const heldMacKeysRef = useRef(new Map<string, number>());
     // Keys whose press went out as text; their release has nothing to send.
     const textKeysRef = useRef(new Set<string>());
-    // Whether a desktop guest's V is part of its paste shortcut, whose keys go out as a paste.
-    const pasteKeyRef = useRef(false);
     const [guestClipboard] = useState(() => new GuestClipboard());
+    // The stream whose guest's clipboard holds what the viewer last pasted there. It is none again once
+    // the guest reports a copy of its own.
+    const pastedIntoRef = useRef<DeviceStream | null>(null);
     // A desktop guest's pointer, which the 2D view and the 3D MacBook both send through. Select mode
     // blocks it, as it blocks every device's input.
     const inputBlockedRef = useRef(false);
@@ -840,7 +850,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const macPointer = macPointerRef.current;
     useEffect(() => () => macPointer.release(), [macPointer]);
     const releaseHeldMacKeys = useCallback(() => {
-      for (const keyCode of heldMacKeysRef.current) {
+      for (const keyCode of heldMacKeysRef.current.values()) {
         clientRef.current?.sendControl(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
       }
       heldMacKeysRef.current.clear();
@@ -1887,84 +1897,133 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         return;
       }
 
-      // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
-      // some browsers let the page write the viewer's clipboard only inside this key press. Only a
-      // Chrome instance reports its clipboard.
-      if (
-        platform === 'chrome' &&
-        event.type === 'keydown' &&
-        !event.repeat &&
-        (event.code === 'KeyC' || event.code === 'KeyX') &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey
-      ) {
-        guestClipboard.expectCopy();
-      }
-
-      // A desktop guest gets every key as pressed, modifiers included, so its own
-      // shortcuts work. The guest repeats a held key itself, so the browser's repeats
-      // are dropped.
+      // A desktop guest gets keys down and up, modifiers included, so its own shortcuts work.
       if (desktop) {
-        if (event.type === 'keydown' && event.repeat) return;
-        const keyCode = macKeyCodeFor(event.code);
+        const held = heldMacKeysRef.current;
+        const press = (keyCode: number) =>
+          sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, keyCode));
+        const release = (keyCode: number) =>
+          sendBinaryControlMessage(createMacKeyMessage(MAC_INPUT_ACTION.UP, keyCode));
+        // Presses the keys in order and lets go in reverse, as one keystroke.
+        const tap = (...keyCodes: number[]) => {
+          keyCodes.forEach(press);
+          keyCodes.reverse().forEach(release);
+        };
+        // Lets go of the held keys whose physical key matches.
+        const releaseHeld = (matches: (code: string) => boolean) => {
+          for (const [code, keyCode] of held) {
+            if (!matches(code)) continue;
+            held.delete(code);
+            release(keyCode);
+          }
+        };
+
+        // A Mac's browser reports one event per Caps Lock tap: a press when the lock turns on and,
+        // outside Firefox, a release when it turns off. The guest switches its lock on a press, so
+        // both send one. The press that turns it on stays down, because a macOS guest ignores a
+        // short one.
+        if (event.code === 'CapsLock' && isMac()) {
+          releaseHeld((code) => code === 'CapsLock');
+          press(MAC_CAPS_LOCK_KEY);
+          if (event.getModifierState('CapsLock')) held.set('CapsLock', MAC_CAPS_LOCK_KEY);
+          else release(MAC_CAPS_LOCK_KEY);
+          return;
+        }
+
+        if (event.type === 'keyup') {
+          releaseHeld((code) => code === event.code);
+          // A Mac's browser reports no release for a key let go while Command is down.
+          if (event.key === 'Meta' && isApple()) releaseHeld((code) => !isModifierCode(code));
+          return;
+        }
+
+        let code = event.code;
+        // A Chrome instance's keyboard is always a US one.
+        if (platform === 'chrome') {
+          // A dead key types nothing yet: the next press reports the accented character.
+          if (event.key === 'Dead') return;
+          const text = typedTextFor(event.nativeEvent);
+          if (text !== null) {
+            sendBinaryControlMessage(createInjectTextMessage(text));
+            return;
+          }
+          code = usKeyCodeFor(event.nativeEvent);
+          // Option moves and deletes by word on a Mac and an iPad, as Control does on Linux, where Alt
+          // with an arrow leaves the page.
+          if (isApple() && event.altKey && !event.metaKey && !event.ctrlKey && WORD_KEYS.has(code)) {
+            releaseHeld((code) => code === 'AltLeft' || code === 'AltRight');
+            tap(MAC_CONTROL_KEYS[0], macKeyCodeFor(code)!);
+            return;
+          }
+        }
+        const keyCode = macKeyCodeFor(code);
         if (keyCode === undefined) {
           debugLog(`Ignoring unmapped key for a desktop guest: code=${event.code}`);
           return;
         }
+        // A Chrome instance takes Command as Control, so either makes its copy and paste shortcuts.
+        const shortcut =
+          !event.altKey &&
+          (platform === 'macos' ?
+            event.metaKey && !event.ctrlKey
+          : platform === 'chrome' && (event.metaKey || event.ctrlKey));
+        // A copy or cut shortcut makes a guest that reports its clipboard send the text it copied, and
+        // some browsers let the page write the viewer's clipboard only inside this key press. Only a
+        // Chrome instance reports its clipboard.
+        if (platform === 'chrome' && shortcut && !event.repeat && (code === 'KeyC' || code === 'KeyX')) {
+          guestClipboard.expectCopy();
+        }
         // The paste shortcut pastes what the viewer copied on their own computer: the browser's
-        // text goes to the guest's clipboard first, then the shortcut goes as typed. That is
-        // Command-V on a macOS guest, and Control-V or Command-V, which it takes as Control, on a
-        // Chrome instance. limacvm leaves the clipboard alone for text it has already set, so a
-        // copy made inside a macOS guest since still pastes there.
-        if (event.code === 'KeyV' && event.type === 'keyup' && pasteKeyRef.current) {
-          pasteKeyRef.current = false;
+        // text goes to the guest's clipboard first, then the shortcut goes as typed. limacvm leaves
+        // the clipboard alone for text it has already set, so a copy made inside a macOS guest since
+        // still pastes there.
+        if (shortcut && code === 'KeyV') {
+          if (event.repeat) return;
+          const client = clientRef.current;
+          const paste = async () => {
+            let text = '';
+            let readable = true;
+            try {
+              text = await navigator.clipboard.readText();
+            } catch (err) {
+              readable = false;
+              debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err);
+            }
+            // The browser may take a while to hand over its clipboard, as when it asks first. The
+            // paste goes only to the stream it was typed into.
+            if (clientRef.current !== client) return;
+            if (text) {
+              // limacvm and limchrome take at most 1 MiB of UTF-8. Some browsers refuse a message well
+              // under that, and throw.
+              if (new TextEncoder().encode(text).length > 1 << 20) throw new Error('the text is over 1 MiB');
+              sendBinaryControlMessage(createSetClipboardMessage(text, false));
+              pastedIntoRef.current = client;
+            } else if (platform === 'chrome' && readable && pastedIntoRef.current === client) {
+              // The clipboard holds an image or a file. The guest would paste what the viewer pasted
+              // before, not a copy of its own. A macOS guest does not report its copies, so there V
+              // always pastes what it has.
+              throw new Error('it holds no text');
+            }
+            // The viewer may have let go of the modifier by now, so it goes down again.
+            const modifiers =
+              platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
+            const modifierHeld = [...held.values()].some((keyCode) => modifiers.includes(keyCode));
+            tap(...(modifierHeld ? [] : [MAC_COMMAND_KEYS[0]]), keyCode);
+          };
+          paste().catch((err) => console.warn('Nothing pasted from the clipboard:', err));
           return;
         }
-        if (event.code === 'KeyV' && event.type === 'keydown') {
-          pasteKeyRef.current =
-            !event.altKey &&
-            (platform === 'macos' ?
-              event.metaKey && !event.ctrlKey
-            : platform === 'chrome' && (event.metaKey || event.ctrlKey));
-          if (pasteKeyRef.current) {
-            // The browser may take a while to hand over its clipboard, as when it asks first.
-            // The paste goes only to the stream it was typed into, and Command, which may be up
-            // by then, is pressed again when it is. A Chrome instance's held Control serves too.
-            const client = clientRef.current;
-            const send = (data: ArrayBuffer) => {
-              if (client && clientRef.current === client) client.sendControl(data);
-            };
-            const pressV = () => {
-              const shortcutKeys =
-                platform === 'chrome' ? [...MAC_COMMAND_KEYS, ...MAC_CONTROL_KEYS] : MAC_COMMAND_KEYS;
-              const modifierHeld = shortcutKeys.some((code) => heldMacKeysRef.current.has(code));
-              const keys = modifierHeld ? [keyCode] : [MAC_COMMAND_KEYS[0], keyCode];
-              for (const code of keys) send(createMacKeyMessage(MAC_INPUT_ACTION.DOWN, code));
-              for (const code of keys.reverse()) send(createMacKeyMessage(MAC_INPUT_ACTION.UP, code));
-            };
-            Promise.resolve()
-              .then(() => navigator.clipboard.readText())
-              .then((text) => {
-                // limacvm and limchrome take at most 1 MiB of UTF-8.
-                if (text && new TextEncoder().encode(text).length <= 1 << 20) {
-                  send(createSetClipboardMessage(text, false));
-                }
-              })
-              .catch((err) =>
-                debugWarn('The browser clipboard is unreadable; pasting the guest clipboard:', err),
-              )
-              .finally(pressV);
-            return;
-          }
+        // The guest repeats a key it holds.
+        if (event.repeat && held.has(event.code)) return;
+        // With no release to wait for, a key pressed under Command goes as a whole press, and so does
+        // each of its repeats.
+        if (event.metaKey && isApple() && !isModifierCode(code)) {
+          tap(keyCode);
+          return;
         }
-        if (event.type === 'keydown') heldMacKeysRef.current.add(keyCode);
-        else heldMacKeysRef.current.delete(keyCode);
-        sendBinaryControlMessage(
-          createMacKeyMessage(
-            event.type === 'keydown' ? MAC_INPUT_ACTION.DOWN : MAC_INPUT_ACTION.UP,
-            keyCode,
-          ),
-        );
+        if (event.repeat) return;
+        held.set(event.code, keyCode);
+        press(keyCode);
         return;
       }
 
@@ -2149,8 +2208,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         onMicrophoneStateChange: (...args) => callbacksRef.current.onMicrophoneStateChange?.(...args),
         onSpeakerBlocked: () => callbacksRef.current.onSpeakerBlocked?.(),
         onClipboardChange: (text) => {
-          if (active) guestClipboard.receive(text);
+          if (!active) return;
+          pastedIntoRef.current = null;
+          guestClipboard.receive(text);
         },
+        onCursorChange: setGuestCursor,
         onTrace: latencyTraceRequested ? (...args) => callbacksRef.current.onTrace?.(...args) : undefined,
         onTerminated: () => callbacksRef.current.onTerminated?.(),
         onConnectionStateChange: (...args) => callbacksRef.current.onConnectionStateChange?.(...args),
@@ -2168,6 +2230,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         detach?.();
         detachAudio?.();
         clientRef.current = null;
+        pastedIntoRef.current = null;
       };
       // Token rotation must not restart a healthy stream: the server checks
       // the token only when a connection starts, so updateOptions carries it.
@@ -2677,6 +2740,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
             .join(' ')}
           style={{
             ...videoStyle,
+            // A browser shows the pointer shape of the element that takes the mouse, which the video otherwise
+            // leaves to the container. The container still gets the video's mouse events.
+            ...(guestCursor !== null ? { cursor: guestCursor, pointerEvents: 'auto' as const } : {}),
             ...(isDuo || macbook3dShown ?
               { opacity: 0, width: 1, height: 1, pointerEvents: 'none' as const }
             : {}),

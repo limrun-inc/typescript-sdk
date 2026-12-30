@@ -15,7 +15,12 @@ jest.mock('@limrun/api', () => ({
 
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
-  registerCreatedInstance: jest.fn(),
+  registerCreatedInstance: jest.fn(({ metadata, status }) => ({
+    id: metadata.id,
+    type: 'android',
+    metadata,
+    ...status,
+  })),
 }));
 
 const captureClient = {
@@ -160,6 +165,14 @@ describe('--connect in the background', () => {
       args: ['android', 'connect', '--id', 'android_test', '--adb-path', '/opt/adb', '--api-key', 'k'],
     });
     expect(command.output).toHaveBeenCalledWith('- kill 99');
+  });
+
+  test('--quiet prints only the instance ID while the tunnel runs', async () => {
+    jest.mocked(startDetached).mockResolvedValue({ pid: 99, logPath: '/tmp/connect.log', ready: {} });
+    const { command } = setup({ connect: true, daemon: true });
+    command.isQuietEnabled = () => true;
+    await command.run();
+    expect(command.output.mock.calls).toEqual([['android_test']]);
   });
 
   test('warns instead of failing when the tunnel does not come up, since the instance exists', async () => {

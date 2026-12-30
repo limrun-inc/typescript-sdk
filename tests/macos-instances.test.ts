@@ -943,7 +943,7 @@ test('a macOS tunnel dials the instance with its token and inspects as iOS and A
       token: 'control',
       logLevel: 'none',
     });
-    const tunnel = await mac.startTunnel({ selectors: ['localhost:3000'], resetsInactivityTimeout: false });
+    const tunnel = await mac.startTunnel({ selectors: ['localhost:3000'], resetsInactivityTimeout: true });
     expect(tunnel.tunnelId).toBe('tun-1');
     tunnel.close();
     mac.disconnect();
@@ -953,7 +953,7 @@ test('a macOS tunnel dials the instance with its token and inspects as iOS and A
     expect(seen[0]!.start).toMatchObject({
       type: 'start',
       selectors: ['localhost:3000'],
-      resetsInactivityTimeout: false,
+      resetsInactivityTimeout: true,
       inspection: { enabled: true, captureBodies: false },
     });
   } finally {

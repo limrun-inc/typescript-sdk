@@ -62,7 +62,7 @@ function normalizeRelativePath(relativePath: string): string {
 
 // Linear-time replacement for `.replace(/\/+$/, '')`: that regex backtracks
 // quadratically on long runs of '/' (flagged by CodeQL as polynomial ReDoS).
-function stripTrailingSlashes(s: string): string {
+export function stripTrailingSlashes(s: string): string {
   let end = s.length;
   while (end > 0 && s[end - 1] === '/') end--;
   return end === s.length ? s : s.slice(0, end);

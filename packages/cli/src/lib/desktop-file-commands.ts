@@ -2,7 +2,7 @@ import path from 'path';
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../base-command';
 import { formatBytes } from './bytes';
-import { desktopIdFlag, desktopLabels, guestPaths, type DesktopPlatform } from './desktop-platform';
+import { desktopIdFlag, desktopLabels, guestPaths, type ScreenPlatform } from './desktop-platform';
 
 const fileExamples = {
   macos: {
@@ -37,24 +37,58 @@ const fileExamples = {
       "<%= config.bin %> windows delete-file 'C:\\work\\MyApp'",
     ],
   },
+  chrome: {
+    pushFile: [
+      '<%= config.bin %> chrome push-file ./invoice.pdf uploads/invoice.pdf',
+      '<%= config.bin %> chrome push-file ./avatar.png uploads/avatar.png --json',
+    ],
+    pull: [
+      '<%= config.bin %> chrome pull downloads/report.csv',
+      '<%= config.bin %> chrome pull downloads ./downloads',
+    ],
+    ls: ['<%= config.bin %> chrome ls downloads', '<%= config.bin %> chrome ls --json'],
+    deleteFile: [
+      '<%= config.bin %> chrome delete-file downloads/report.csv',
+      '<%= config.bin %> chrome delete-file uploads/old',
+    ],
+  },
 } as const;
 
+/**
+ * How a platform's file help names a path: a VM's are guest paths, while Chrome's are paths in the
+ * browser's folder, which `guestPaths` describes.
+ */
+function guest(platform: ScreenPlatform, noun: string): string {
+  return platform === 'chrome' ? noun : `guest ${noun}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** `lim <platform> push-file`: one local file written to a guest path. */
-export function desktopPushFileCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopPushFileCommand(platform: ScreenPlatform): typeof BaseCommand {
   const paths = guestPaths[platform];
   return class DesktopPushFile extends BaseCommand {
     static summary = `Push a local file to a ${desktopLabels[platform]} instance`;
     static description =
-      `Upload a local file to a guest path, ${paths.form}. Parent folders are created and a file already there is replaced. ` +
-      (platform === 'macos' ?
-        'The file belongs to the guest user. '
-      : 'The file inherits the permissions of the folder it lands in. ') +
-      `To upload a folder, use \`${platform} sync\`.`;
+      `Upload a local file to a ${guest(platform, 'path')}, ${
+        paths.form
+      }. Parent folders are created and a file already there is replaced. ` +
+      (platform === 'chrome' ?
+        "The command prints the file's absolute path, which a page's file input takes through DevTools' DOM.setFileInputFiles."
+      : (platform === 'macos' ?
+          'The file belongs to the guest user. '
+        : 'The file inherits the permissions of the folder it lands in. ') +
+        `To upload a folder, use \`${platform} sync\`.`);
     static examples = [...fileExamples[platform].pushFile];
 
     static args = {
       path: Args.string({ description: 'Local file to upload.', required: true }),
-      destination: Args.string({ description: `Guest path to write, ${paths.form}.`, required: true }),
+      destination: Args.string({
+        description: `${capitalize(guest(platform, 'path'))} to write, ${paths.form}.`,
+        required: true,
+      }),
     };
 
     static flags = {
@@ -79,15 +113,22 @@ export function desktopPushFileCommand(platform: DesktopPlatform): typeof BaseCo
 }
 
 /** `lim <platform> pull`: a guest file or folder downloaded to a local path. */
-export function desktopPullCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopPullCommand(platform: ScreenPlatform): typeof BaseCommand {
   const paths = guestPaths[platform];
   return class DesktopPull extends BaseCommand {
     static summary = `Pull a file or folder from a ${desktopLabels[platform]} instance`;
-    static description = `Download a guest file or folder, ${paths.form}. A folder is unpacked locally, merging with what is already there. When the local path is an existing folder, the file or folder lands inside it under its own name.`;
+    static description =
+      `Download a ${guest(platform, 'file')} or folder, ${
+        paths.form
+      }. A folder is unpacked locally, merging with what is already there. When the local path is an existing folder, the file or folder lands inside it under its own name.` +
+      (platform === 'chrome' ? ' The browser saves its downloads in downloads.' : '');
     static examples = [...fileExamples[platform].pull];
 
     static args = {
-      remote: Args.string({ description: `Guest file or folder, ${paths.form}.`, required: true }),
+      remote: Args.string({
+        description: `${capitalize(guest(platform, 'file'))} or folder, ${paths.form}.`,
+        required: true,
+      }),
       path: Args.string({
         description: "Local path to write. Defaults to the remote's name in the current directory.",
         required: false,
@@ -116,16 +157,18 @@ export function desktopPullCommand(platform: DesktopPlatform): typeof BaseComman
 }
 
 /** `lim <platform> ls`: a guest folder's entries. */
-export function desktopLsCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopLsCommand(platform: ScreenPlatform): typeof BaseCommand {
   const paths = guestPaths[platform];
   return class DesktopLs extends BaseCommand {
     static summary = `List a folder in a ${desktopLabels[platform]} instance`;
-    static description = `List a guest folder, ${paths.form}; ${paths.home} when omitted. Links are listed as themselves.`;
+    static description = `List a ${guest(platform, 'folder')}, ${paths.form}; ${
+      paths.home
+    } when omitted. Links are listed as themselves.`;
     static examples = [...fileExamples[platform].ls];
 
     static args = {
       path: Args.string({
-        description: `Guest folder to list. Defaults to ${paths.home}.`,
+        description: `${capitalize(guest(platform, 'folder'))} to list. Defaults to ${paths.home}.`,
         required: false,
       }),
     };
@@ -163,15 +206,22 @@ export function desktopLsCommand(platform: DesktopPlatform): typeof BaseCommand 
 }
 
 /** `lim <platform> delete-file`: a guest file, or a folder with everything in it, removed. */
-export function desktopDeleteFileCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopDeleteFileCommand(platform: ScreenPlatform): typeof BaseCommand {
   const paths = guestPaths[platform];
   return class DesktopDeleteFile extends BaseCommand {
     static summary = `Delete a file or folder in a ${desktopLabels[platform]} instance`;
-    static description = `Delete a guest file, or a folder with everything in it, ${paths.form}. Deleting a synced folder makes the next sync into it send every file.`;
+    static description =
+      `Delete a ${guest(platform, 'file')}, or a folder with everything in it, ${paths.form}. ` +
+      (platform === 'chrome' ?
+        'The uploads and downloads folders themselves stay.'
+      : 'Deleting a synced folder makes the next sync into it send every file.');
     static examples = [...fileExamples[platform].deleteFile];
 
     static args = {
-      path: Args.string({ description: `Guest file or folder, ${paths.form}.`, required: true }),
+      path: Args.string({
+        description: `${capitalize(guest(platform, 'file'))} or folder, ${paths.form}.`,
+        required: true,
+      }),
     };
 
     static flags = {

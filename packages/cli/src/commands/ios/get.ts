@@ -41,6 +41,9 @@ export default class IosGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
+        if (instance.status.terminationReason === 'ProxyFailed') {
+          this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+        }
         // A simulator's system proxy carries the proxy, so "all traffic" would claim too much.
         if (instance.spec.proxy) {
           this.output(
@@ -53,8 +56,7 @@ export default class IosGet extends BaseCommand {
             `Proxy: managed, run by Limrun (system proxy)${country ? `, exits in ${country}` : ''}`,
           );
         }
-        if (instance.status.terminationReason)
-          this.output(`Termination Reason: ${instance.status.terminationReason}`);
+        this.outputTerminationReason(instance.status);
         this.output(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);
         if (instance.status.apiUrl) this.output(`API URL: ${instance.status.apiUrl}`);
         if (signedStreamUrl) this.output(`Signed Stream URL: ${signedStreamUrl}`);

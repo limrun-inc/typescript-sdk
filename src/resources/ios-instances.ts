@@ -5,12 +5,18 @@ import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { withResidentialProxy } from '../internal/residential-proxy';
+import type { InstanceAdapters, InstanceSidecar, InstanceSidecarStatus } from '../instance-sidecar';
 import type {
   IosInstanceSnapshot,
   IosSnapshotConfig,
   IosSnapshotRestoreStatus,
   IosSnapshotSaveStatus,
 } from '../ios-snapshot';
+import {
+  followSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 export class IosInstances extends APIResource {
   /**
@@ -29,11 +35,7 @@ export class IosInstances extends APIResource {
     }
     return this._client
       .post<IosInstance>('/v1/ios_instances', { query: { reuseIfExists, wait }, body: request, ...options })
-      ._thenUnwrap((instance) =>
-        instance.status?.deviceState ?
-          { ...instance, status: { ...instance.status, snapshot: instance.status.deviceState } }
-        : instance,
-      );
+      ._thenUnwrap(withSnapshotStatus);
   }
 
   /**
@@ -70,8 +72,25 @@ export class IosInstances extends APIResource {
    * Get iOS instance with given ID
    */
   get(id: string, options?: RequestOptions): APIPromise<IosInstance> {
-    return this._client.get(path`/v1/ios_instances/${id}`, options);
+    return this._client
+      .get<IosInstance>(path`/v1/ios_instances/${id}`, options)
+      ._thenUnwrap(withSnapshotStatus);
   }
+
+  /**
+   * Follow the save of the simulator snapshot until it ends. Start before `delete`, and delete once
+   * `onOpen` is called, to see every step.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'ios_instances', id, options);
+  }
+}
+
+/** Adds `status.snapshot`, which the wire calls `deviceState`. */
+function withSnapshotStatus(instance: IosInstance): IosInstance {
+  return instance.status?.deviceState ?
+      { ...instance, status: { ...instance.status, snapshot: instance.status.deviceState } }
+    : instance;
 }
 
 export type IosInstancesItems = Items<IosInstance>;
@@ -99,8 +118,9 @@ export namespace IosInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }
@@ -183,6 +203,8 @@ export namespace IosInstance {
 
     state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
+    adapters?: InstanceAdapters;
+
     apiUrl?: string;
 
     endpointWebSocketUrl?: string;
@@ -191,21 +213,25 @@ export namespace IosInstance {
 
     mcpUrl?: string;
 
+    sidecar?: InstanceSidecarStatus;
+
     signedStreamUrl?: string;
 
     /**
      * A signed token that grants only streaming on this instance: it opens the
-     * screen-streaming WebSocket and nothing else, so a browser can hold it while
-     * `token` stays on your backend. Create, get and list return it to callers with
-     * full control of the instance; get and list only while the instance runs.
+     * screen-streaming WebSocket and `adapters.t3code.url`, nothing else, so a browser
+     * can hold it while `token` stays on your backend. Create, get and list return it
+     * to callers with full control of the instance; get and list only while the
+     * instance runs.
      */
     streamToken?: string;
 
     targetHttpPortUrlPrefix?: string;
 
     /**
-     * How the restore of `spec.snapshot` went and what the save will do. Present only
-     * on the create response; get and list do not carry it.
+     * How the restore of `spec.snapshot` went, and what the save will do or how it
+     * ended. Create and get return it. A terminated instance keeps the outcome of its
+     * save; absent then means no save ran or its outcome is unknown.
      */
     snapshot?: IosInstanceSnapshot;
 
@@ -222,6 +248,7 @@ export namespace IosInstance {
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
      * - "CapacityTimeout": no instance was free when it was created, and none freed
      *   up before its wait for capacity ended.
+     * - "ProxyFailed": the proxy failed to start. See errorMessage.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
@@ -451,6 +478,9 @@ export namespace IosInstanceCreateParams {
      * receive it. Together with `tunnelHeaders`, at most 16.
      */
     tunnelHeadersFromSecret?: { [name: string]: string };
+
+    /** Servers to run next to the instance. */
+    sidecar?: InstanceSidecar;
   }
 
   export namespace Spec {

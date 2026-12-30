@@ -6,7 +6,7 @@ import path from 'node:path';
 import Run from './run';
 import { CONFIG_KEYS, readConfig, registerCreatedInstance, writeConfig } from '../lib/config';
 import { loadEnvFile } from '../lib/load-env';
-import { SAMPLE_APPS, ensureLoggedIn } from '../lib/onboarding';
+import { SAMPLE_APPS, ensureLoggedIn, installProjectSkills } from '../lib/onboarding';
 
 jest.mock('../lib/onboarding', () => ({
   ...jest.requireActual('../lib/onboarding'),
@@ -644,5 +644,38 @@ describe('lim run windows', () => {
     await expect(run('https://example.com/app.exe', id)).rejects.toThrow('installer failed');
     expect(windowsInstances.delete).toHaveBeenCalledTimes(id ? 0 : 1);
     expect(guest.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe('lim run skills', () => {
+  it('builds the project when the skills cannot be installed', async () => {
+    const eperm = Object.assign(new Error("EPERM: operation not permitted, rename '.agents/skills/x.tmp'"), {
+      code: 'EPERM',
+    });
+    jest.mocked(installProjectSkills).mockRejectedValueOnce(eperm);
+    const cmd = new Run([], {} as never);
+    const buildAndLaunchProject = jest.fn().mockResolvedValue('https://console.example/stream/ios_test');
+    const warn = jest.fn();
+    Object.assign(cmd, {
+      platform: 'ios',
+      _parsedFlags: {},
+      reporter: {
+        success: jest.fn(),
+        withProgress: (_label: string, fn: () => Promise<unknown>) => fn(),
+      },
+      buildAndLaunchProject,
+      warn,
+      info: jest.fn(),
+      output: jest.fn(),
+      outputNextSteps: jest.fn(),
+    });
+    const setup = cmd as unknown as {
+      setupExistingProject(detection: object, skillNames: string[]): Promise<void>;
+    };
+
+    await setup.setupExistingProject({ kind: 'expo', projectDir: '/repo' }, ['limrun-xcode']);
+
+    expect(buildAndLaunchProject).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('EPERM'));
   });
 });

@@ -126,3 +126,16 @@ export class UnprocessableEntityError extends APIError<422, Headers> {}
 export class RateLimitError extends APIError<429, Headers> {}
 
 export class InternalServerError extends APIError<number, Headers> {}
+
+/**
+ * The API's explanation when an instance could not start its proxy.
+ * With wait: false, check status.terminationReason for "ProxyFailed"
+ * and read status.errorMessage on the instance instead.
+ */
+export function proxyFailureMessage(error: unknown): string | undefined {
+  if (!(error instanceof APIError) || error.status !== 422) return undefined;
+  const body: unknown = error.error;
+  if (!body || typeof body !== 'object' || !('reason' in body) || body.reason !== 'ProxyFailed')
+    return undefined;
+  return 'message' in body && typeof body.message === 'string' && body.message ? body.message : undefined;
+}

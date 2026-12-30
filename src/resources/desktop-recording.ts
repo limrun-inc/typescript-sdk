@@ -1,6 +1,7 @@
 import { downloadFileToLocalPath } from '../internal/download-file';
 import { persistFields, type PersistOption } from '../internal/persist-option';
 import { type DesktopSend } from './desktop-client-shared';
+import { type TokenSource } from '../token-source';
 
 /** Options of a desktop client's `startRecording`. */
 export interface DesktopRecordingOptions {
@@ -26,8 +27,8 @@ export interface DesktopRecordingDestination {
 const recordingStopTimeoutMs = 180_000;
 
 /**
- * desktopRecording implements screen recordings for a macOS or Windows instance, which take the
- * same commands and serve the finished MP4 at `GET /files?name=`.
+ * desktopRecording implements screen recordings for a macOS, Windows or Chrome instance, which take
+ * the same commands and serve the finished MP4 at `GET /files?name=`.
  */
 export function desktopRecording({
   apiUrl,
@@ -35,7 +36,7 @@ export function desktopRecording({
   send,
 }: {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   send: DesktopSend;
 }) {
   return {
