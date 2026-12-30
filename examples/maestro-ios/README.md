@@ -32,8 +32,8 @@ npm install --save-dev @expo/ngrok
 While Expo is running, clone this example to your local in another terminal:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/maestro-ios
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/maestro-ios
 ```
 
 Export the API key and Expo URL:

@@ -56,8 +56,7 @@ export default class IosGet extends BaseCommand {
             `Proxy: managed, run by Limrun (system proxy)${country ? `, exits in ${country}` : ''}`,
           );
         }
-        if (instance.status.terminationReason)
-          this.output(`Termination Reason: ${instance.status.terminationReason}`);
+        this.outputTerminationReason(instance.status);
         this.output(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);
         if (instance.status.apiUrl) this.output(`API URL: ${instance.status.apiUrl}`);
         if (signedStreamUrl) this.output(`Signed Stream URL: ${signedStreamUrl}`);

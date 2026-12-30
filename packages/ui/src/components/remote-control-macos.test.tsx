@@ -1,8 +1,10 @@
 import React, { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RemoteControl } from './remote-control';
 import { CONTROL_MSG_TYPE, MAC_INPUT_ACTION } from '../core/constants';
+import { macKeyCodeFor } from '../core/mac-keys';
 
 const { createDeviceStream, sendControl } = vi.hoisted(() => {
   const sendControl = vi.fn();
@@ -26,6 +28,7 @@ vi.mock('../core/device-stream', () => ({ createDeviceStream }));
 afterEach(() => {
   sendControl.mockClear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function macKeys() {
@@ -212,21 +215,146 @@ it("pastes a macOS guest's own clipboard when the browser's is unreadable", asyn
   }
 });
 
-it('keeps a clipboard over 1 MiB of UTF-8 to the browser', async () => {
-  // Fewer characters than 1 MiB, but three bytes each in UTF-8.
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: async () => '日'.repeat(400_000) } });
-  const { host, root, video } = await renderMacOS();
+const CHROME_URL = 'wss://example.com/v1/chrome_eu_test/endpointWebSocket';
+const MACOS_URL = 'wss://example.com/v1/macos_eu_test/endpointWebSocket';
+
+type Key = [type: 'down' | 'up', code: string, key: string, init?: KeyboardEventInit];
+
+// Plays the events a viewer's browser reports, and returns what the guest gets: keys as "+KeyCode"
+// down and "-KeyCode" up, and text as typed.
+async function play(url: string, platform: string, events: Key[]) {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+  const { host, root, video } = await renderInstance(url);
   try {
     await act(async () => video.focus());
     sendControl.mockClear();
-    await act(async () => {
-      video.dispatchEvent(
-        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
-      );
+    for (const [type, code, key, init] of events) {
+      await act(async () => {
+        video.dispatchEvent(new KeyboardEvent(`key${type}`, { code, key, bubbles: true, ...init }));
+      });
+    }
+    return sendControl.mock.calls.map(([data]) => {
+      const view = new DataView(data as ArrayBuffer);
+      if (view.getUint8(0) === CONTROL_MSG_TYPE.INJECT_TEXT) {
+        return new TextDecoder().decode(new Uint8Array(view.buffer, 5));
+      }
+      if (view.getUint8(0) === CONTROL_MSG_TYPE.SET_CLIPBOARD) return 'clipboard';
+      const code = ['KeyA', 'KeyV', 'KeyZ', 'MetaLeft', 'ControlLeft', 'AltLeft', 'ShiftLeft', 'ArrowLeft']
+        .concat('Home', 'Numpad7')
+        .find((code) => macKeyCodeFor(code) === view.getUint16(2, true));
+      return `${view.getUint8(1) === MAC_INPUT_ACTION.DOWN ? '+' : '-'}${code}`;
     });
-    expect(clipboardTexts()).toEqual([]);
-    expect(macKeys()).toHaveLength(4);
   } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+}
+
+const META = { metaKey: true };
+const ALT = { altKey: true };
+
+it.each([
+  ['Chrome', CHROME_URL],
+  ['macOS', MACOS_URL],
+])('leaves no key down in a %s guest after a shortcut typed on a Mac', async (_name, url) => {
+  // The browser never reports that A went up, whether it went down before Command or after.
+  expect(
+    await play(url, 'MacIntel', [
+      ['down', 'KeyZ', 'z'],
+      ['down', 'MetaLeft', 'Meta', META],
+      ['down', 'KeyA', 'a', META],
+      ['up', 'MetaLeft', 'Meta'],
+    ]),
+  ).toEqual(['+KeyZ', '+MetaLeft', '+KeyA', '-KeyA', '-MetaLeft', '-KeyZ']);
+});
+
+it('keeps a key down through a Windows key press, whose browser reports every release', async () => {
+  expect(
+    await play(CHROME_URL, 'Win32', [
+      ['down', 'KeyZ', 'z'],
+      ['down', 'MetaLeft', 'Meta', META],
+      ['down', 'KeyZ', 'z', { ...META, repeat: true }],
+      ['up', 'MetaLeft', 'Meta'],
+      ['up', 'KeyZ', 'z'],
+    ]),
+  ).toEqual(['+KeyZ', '+MetaLeft', '-MetaLeft', '-KeyZ']);
+});
+
+it('moves by word for Option with an arrow on a Mac and an iPad, and leaves Alt to other computers', async () => {
+  const events: Key[] = [
+    ['down', 'AltLeft', 'Alt', ALT],
+    ['down', 'ArrowLeft', 'ArrowLeft', ALT],
+    ['up', 'ArrowLeft', 'ArrowLeft', ALT],
+    ['up', 'AltLeft', 'Alt'],
+  ];
+  const byWord = ['+AltLeft', '-AltLeft', '+ControlLeft', '+ArrowLeft', '-ArrowLeft', '-ControlLeft'];
+  expect(await play(CHROME_URL, 'MacIntel', events)).toEqual(byWord);
+  expect(await play(CHROME_URL, 'iPad', events)).toEqual(byWord);
+  const asPressed = ['+AltLeft', '+ArrowLeft', '-ArrowLeft', '-AltLeft'];
+  expect(await play(CHROME_URL, 'Win32', events)).toEqual(asPressed);
+  expect(await play(MACOS_URL, 'MacIntel', events)).toEqual(asPressed);
+});
+
+it("types what the viewer's own keyboard types in a Chrome instance", async () => {
+  expect(
+    await play(CHROME_URL, 'MacIntel', [
+      ['down', 'Semicolon', 'ş'],
+      ['down', 'Semicolon', 'ş', { repeat: true }],
+      ['up', 'Semicolon', 'ş'],
+      // A dead accent, then the letter it goes on.
+      ['down', 'Equal', 'Dead'],
+      ['up', 'Equal', 'Dead'],
+      ['down', 'KeyE', 'é'],
+      ['up', 'KeyE', 'é'],
+      ['down', 'KeyA', 'a'],
+      ['up', 'KeyA', 'a'],
+    ]),
+  ).toEqual(['ş', 'ş', 'é', '+KeyA', '-KeyA']);
+});
+
+it('takes a shortcut by its letter, not by where the key is', async () => {
+  // A German keyboard's Z is where a US one has Y.
+  expect(await play(CHROME_URL, 'MacIntel', [['down', 'KeyY', 'z', META]])).toEqual(['+KeyZ', '-KeyZ']);
+});
+
+it("sends a number pad's key for what it does on the viewer's computer", async () => {
+  expect(
+    await play(CHROME_URL, 'Win32', [
+      ['down', 'Numpad7', '7'],
+      ['up', 'Numpad7', '7'],
+      ['down', 'Numpad7', 'Home'],
+      ['up', 'Numpad7', 'Home'],
+    ]),
+  ).toEqual(['+Numpad7', '-Numpad7', '+Home', '-Home']);
+});
+
+// The guest still has what was pasted before, which V alone would paste again.
+it.each([
+  // Fewer characters than 1 MiB, but three bytes each in UTF-8.
+  ['text over 1 MiB', MACOS_URL, '日'.repeat(400_000), 0],
+  ['text the connection refuses', CHROME_URL, 'long', 1],
+])('pastes nothing for a clipboard with %s', async (_name, url, text, sends) => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    platform: 'MacIntel',
+    clipboard: { readText: async () => text },
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { host, root, video } = await renderInstance(url);
+  try {
+    await act(async () => video.focus());
+    sendControl.mockClear();
+    sendControl.mockImplementationOnce(() => {
+      throw new TypeError('message too large');
+    });
+    await act(async () => {
+      video.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', bubbles: true, ...META }));
+    });
+    expect(sendControl).toHaveBeenCalledTimes(sends);
+    expect(macKeys()).toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    sendControl.mockReset();
     await act(async () => root.unmount());
     host.remove();
   }
@@ -549,12 +677,13 @@ it('frames a Chrome instance in the browser window its assets carry', async () =
     expect(image.style.width).toBe('1000px');
     expect(image.style.transform).toBe('');
     expect(video.style.width).toBe('500px');
-    // showFrame={false} streams it bare.
-    await act(async () =>
-      root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />),
-    );
-    expect(host.querySelector('img.rc-macbook-image')).toBeNull();
-    expect(host.querySelector('video')!.classList).toContain('rc-video-frameless');
+    // A stale translate would move the frameless video halfway offscreen for one paint.
+    await act(async () => {
+      flushSync(() => root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />));
+      expect(host.querySelector('img.rc-macbook-image')).toBeNull();
+      expect(video.classList).toContain('rc-video-frameless');
+      expect(video.style.transform).toBe('');
+    });
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -926,5 +1055,38 @@ it("keeps the page's pointer over a macOS guest's screen", async () => {
     await act(async () => root.unmount());
     host.remove();
     vi.restoreAllMocks();
+  }
+});
+
+// What each browser reports for Caps Lock tapped on, then off.
+it.each([
+  ['Safari and Chrome on a Mac', 'MacIntel', ['keydown'], ['keyup']],
+  ['Firefox on a Mac', 'MacIntel', ['keydown'], ['keydown']],
+  ['a browser on Windows', 'Win32', ['keydown', 'keyup'], ['keydown', 'keyup']],
+])('presses Caps Lock in a desktop guest once per tap in %s', async (_, platform, on, off) => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+  const { host, root, video } = await renderMacOS();
+  const tap = async (types: string[], modifierCapsLock: boolean) => {
+    sendControl.mockClear();
+    for (const type of types) {
+      await act(async () => {
+        video.dispatchEvent(
+          new KeyboardEvent(type, { code: 'CapsLock', key: 'CapsLock', modifierCapsLock, bubbles: true }),
+        );
+      });
+    }
+    return macKeys();
+  };
+  const down = [MAC_INPUT_ACTION.DOWN, 0x39];
+  const up = [MAC_INPUT_ACTION.UP, 0x39];
+  try {
+    await act(async () => video.focus());
+    // On a Mac the press that turns the lock on is held until the next tap.
+    const mac = platform === 'MacIntel';
+    expect(await tap(on, true)).toEqual(mac ? [down] : [down, up]);
+    expect(await tap(off, false)).toEqual(mac ? [up, down, up] : [down, up]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });

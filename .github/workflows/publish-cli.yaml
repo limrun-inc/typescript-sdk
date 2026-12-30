@@ -30,11 +30,11 @@ jobs:
       - name: Update npm
         run: npm install -g npm@11
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK
+        run: yarn --cwd packages/api build
 
       - name: Install dependencies
         working-directory: packages/cli

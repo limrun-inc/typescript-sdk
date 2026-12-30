@@ -1,0 +1,28 @@
+button "Add" 346.0 66.0 36.0 36.0
+text "Trips" 16.0 119.7 78.7 40.7
+text "Planned" 32.0 242.5 61.7 20.3
+text "5 trips" 321.3 242.5 48.7 20.3
+text "Budget" 32.0 294.5 55.3 20.3
+text "$8,410.50" 293.7 294.5 76.3 20.3
+text "Upcoming" 32.0 358.4 81.7 20.3
+button "Istanbul, 4 nights in Türkiye" 16.0 388.7 370.0 70.3
+text "Istanbul" 80.0 403.7 64.3 20.3
+text "4 nights in Türkiye" 80.0 426.0 125.3 18.0
+button "Kyoto, 7 nights in Japan" 16.0 459.0 370.0 70.3
+text "Kyoto" 80.0 474.0 45.7 20.3
+text "7 nights in Japan" 80.0 496.4 116.0 18.0
+button "Lisbon, 3 nights in Portugal" 16.0 529.4 370.0 70.3
+text "Lisbon" 80.0 544.4 53.3 20.3
+text "3 nights in Portugal" 80.0 566.7 133.0 18.0
+button "Reykjavik, 5 nights in Iceland" 16.0 599.7 370.0 70.3
+text "Reykjavik" 80.0 614.7 75.7 20.3
+text "5 nights in Iceland" 80.0 637.0 124.7 18.0
+button "Oslo, 14 nights in Somewhere" 16.0 670.0 370.0 70.3
+text "Oslo" 80.0 685.0 36.3 20.3
+text "14 nights in Somewhere" 80.0 707.4 163.3 18.0
+button "Trips" 68.0 795.0 94.0 54.0
+button "Motion" 154.0 795.0 94.0 54.0
+button "Settings" 240.0 795.0 94.0 54.0
+text "Trips" 102.3 830.0 25.3 12.0
+text "Motion" 184.0 830.0 34.0 12.0
+text "Settings" 266.3 830.0 41.3 12.0

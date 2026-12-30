@@ -263,7 +263,7 @@ describe('deleteFollowingSave', () => {
     deleted = new Promise((resolve) => (markDeleted = resolve));
   });
 
-  async function run(follow: Follow, { platform = 'chrome' as ScreenPlatform, existed = true } = {}) {
+  async function run(follow: Follow, { platform = 'chrome' as ScreenPlatform | 'ios', existed = true } = {}) {
     const lines: string[] = [];
     const followSnapshot = jest.fn((_id: string, options: SnapshotSaveFollowOptions) => follow(options));
     const client = { [`${platform}Instances`]: { followSnapshot } } as unknown as Limrun;
@@ -292,6 +292,29 @@ describe('deleteFollowingSave', () => {
       error: undefined,
       lines: ['(deleted)', `${title}: uploading`, `${title}: published`],
     });
+  });
+
+  it('reports an iOS save, which ends as saved, without the phases that precede it', async () => {
+    const states = ['idle', 'requested', 'saved'].map((phase) => ({ save: { phase } }));
+    expect(await run(streaming(states, false), { platform: 'ios' })).toEqual({
+      error: undefined,
+      lines: ['(deleted)', 'Simulator snapshot: requested', 'Simulator snapshot: saved'],
+    });
+  });
+
+  it('succeeds when an iOS instance had nothing to save', async () => {
+    const { error, lines } = await run(streaming([{ save: { phase: 'disabled' } }], true), {
+      platform: 'ios',
+    });
+    expect(error).toBeUndefined();
+    expect(lines).toEqual(['(deleted)', 'The instance reported no simulator snapshot save.']);
+  });
+
+  it('fails when an iOS instance was to save and left without reporting it', async () => {
+    const { error } = await run(streaming([{ save: { phase: 'idle' } }], true), { platform: 'ios' });
+    expect(error).toBe(
+      'The instance is gone, and the outcome of its simulator snapshot save could not be read.',
+    );
   });
 
   it('deletes only once the stream is open', async () => {

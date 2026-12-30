@@ -36,6 +36,12 @@ const ID_PREFIXES: Record<ManualInstanceType, string[]> = {
   chrome: ['chrome'],
 };
 
+/** The type an instance ID's prefix names, if any. */
+export function instanceTypeFromId(id: string): ManualInstanceType | undefined {
+  const types = Object.keys(ID_PREFIXES) as ManualInstanceType[];
+  return types.find((type) => ID_PREFIXES[type].some((prefix) => id.startsWith(`${prefix}_`)));
+}
+
 /**
  * The instance id named by a signed token's scopes, if any. Signed tokens are
  * JWTs whose payload carries scopes shaped <resource>:<instance-tid>:<action>,
@@ -54,7 +60,7 @@ export function instanceIdFromToken(token: string, type: ManualInstanceType): st
     if (segments.length !== 3) continue;
     const [resource, id] = segments;
     if (resource !== type || !id || id === '*') continue;
-    if (ID_PREFIXES[type].some((prefix) => id.startsWith(`${prefix}_`))) return id;
+    if (instanceTypeFromId(id) === type) return id;
   }
   return undefined;
 }

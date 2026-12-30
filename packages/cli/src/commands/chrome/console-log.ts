@@ -2,7 +2,7 @@ import { Flags } from '@oclif/core';
 import type { SessionLogLine } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { desktopIdFlag } from '../../lib/desktop-platform';
-import { interruption, stopBeforeQuitting } from '../../lib/interrupted';
+import { interruption, quitStopWaitMs, stopBeforeQuitting, waitAtMost } from '../../lib/interrupted';
 
 export default class ChromeConsoleLog extends BaseCommand {
   static summary = "Print or follow the browser's console on a Chrome instance";
@@ -75,19 +75,23 @@ export default class ChromeConsoleLog extends BaseCommand {
           else for (const line of recent) process.stdout.write(formatConsoleLine(line) + '\n');
           return;
         }
-        const close = client.streamAppLogCapture({
-          onLine: (line) => {
-            if (flags.json) this.outputEvent(line);
-            else process.stdout.write(formatConsoleLine(line) + '\n');
-          },
-          onError: (err) => this.warn(`Console stream error: ${err.message}`),
+        await new Promise<void>((resolve, reject) => {
+          const close = client.streamAppLogCapture({
+            onLine: (line) => {
+              if (flags.json) this.outputEvent(line);
+              else process.stdout.write(formatConsoleLine(line) + '\n');
+            },
+            // Called once, when the stream has closed for good.
+            onError: reject,
+          });
+          void interrupt.signalled.then(() => {
+            close();
+            resolve();
+          });
         });
-        await interrupt.signalled;
-        close();
       } finally {
-        await stop().catch(() => {
-          // The instance may already be gone; nothing to clean up then.
-        });
+        // An instance that is gone never answers.
+        await waitAtMost(stop(), quitStopWaitMs);
         interrupt.release();
       }
     });

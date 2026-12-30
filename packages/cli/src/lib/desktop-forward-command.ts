@@ -2,6 +2,7 @@ import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../base-command';
 import { inheritedFlags, startDetached } from './detached';
 import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
+import { InstanceConnectionLostError } from './instance-connection-lost';
 import { parsePortMapping } from './port-mapping';
 
 /** `lim <platform> forward`: a local port forwarded to a server in the guest. */
@@ -81,7 +82,9 @@ export function desktopForwardCommand(platform: DesktopPlatform): typeof BaseCom
               const disconnected = () => {
                 cleanup();
                 reject(
-                  new Error(`Port forward disconnected. Run lim ${platform} forward again to reconnect.`),
+                  new InstanceConnectionLostError(
+                    `Port forward disconnected. Run lim ${platform} forward again to reconnect.`,
+                  ),
                 );
               };
               const unsubscribe = tunnel.onConnectionStateChange((state) => {

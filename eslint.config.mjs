@@ -4,7 +4,7 @@ import unusedImports from 'eslint-plugin-unused-imports';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/', '**/node_modules/', 'packages/xdelta3-wasm/native/xdelta/**'],
+    ignores: ['**/dist/', '**/node_modules/', 'packages/xdelta3-wasm/native/xdelta/**', 'preview/**'],
   },
   {
     languageOptions: {
@@ -19,6 +19,11 @@ export default tseslint.config(
     rules: {
       'no-unused-vars': 'off',
       'unused-imports/no-unused-imports': 'error',
+    },
+  },
+  {
+    files: ['packages/api/src/**'],
+    rules: {
       'no-restricted-imports': [
         'error',
         {
@@ -30,12 +35,6 @@ export default tseslint.config(
           ],
         },
       ],
-    },
-  },
-  {
-    files: ['tests/**', 'examples/**', 'packages/**'],
-    rules: {
-      'no-restricted-imports': 'off',
     },
   },
 );

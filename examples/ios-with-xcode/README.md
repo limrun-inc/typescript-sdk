@@ -9,8 +9,8 @@ installs the app on the simulator.
 Clone this repo and get started!
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/ios-with-xcode
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/ios-with-xcode
 ```
 
 ### Run

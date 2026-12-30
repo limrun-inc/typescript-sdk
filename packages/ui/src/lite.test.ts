@@ -15,8 +15,9 @@ describeDist('@limrun/ui/lite bundle', () => {
   };
 
   test('lite entry and its chunks carry no inlined images', () => {
+    // Image data follows the comma. The cursor code has `data:image/png;base64,${...}`, which bundles nothing.
     for (const code of chunksOf('lite.js')) {
-      expect(code).not.toMatch(/data:image\//);
+      expect(code).not.toMatch(/data:image\/[^,]+,[\w%]/);
     }
   });
 
