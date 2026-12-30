@@ -133,4 +133,56 @@ describe('asset pull', () => {
     await expect(command.run()).rejects.toThrow('cannot be saved as a local file');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  test('keeps the earlier file when the download breaks off', async () => {
+    const client = {
+      assets: {
+        get: jest.fn().mockResolvedValue({
+          id: assetId,
+          name: 'app.ipa',
+          signedDownloadUrl: 'https://download.example/app',
+        }),
+      },
+    };
+    fs.writeFileSync(path.join(directory, 'app.ipa'), 'earlier build');
+    let sent = false;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (sent) return controller.error(new Error('connection lost'));
+        sent = true;
+        controller.enqueue(Buffer.from('half'));
+      },
+    });
+    fetchSpy.mockResolvedValue(new Response(body));
+    const { command, output } = setup({ id_or_name: assetId }, { output: directory }, client);
+
+    await expect(command.run()).rejects.toThrow('connection lost');
+
+    expect(fs.readdirSync(directory)).toEqual(['app.ipa']);
+    expect(fs.readFileSync(path.join(directory, 'app.ipa'), 'utf8')).toBe('earlier build');
+    expect(output).not.toHaveBeenCalled();
+  });
+
+  test('replaces the file behind a symlink and keeps its permissions', async () => {
+    const client = {
+      assets: {
+        get: jest.fn().mockResolvedValue({
+          id: assetId,
+          name: 'tool',
+          signedDownloadUrl: 'https://download.example/tool',
+        }),
+      },
+    };
+    const target = path.join(directory, 'tool-1.0');
+    fs.writeFileSync(target, 'earlier build');
+    fs.chmodSync(target, 0o755);
+    fs.symlinkSync(target, path.join(directory, 'tool'));
+    const { command } = setup({ id_or_name: assetId }, { output: directory }, client);
+
+    await command.run();
+
+    expect(fs.lstatSync(path.join(directory, 'tool')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(target, 'utf8')).toBe('asset bytes');
+    expect(fs.statSync(target).mode & 0o777).toBe(0o755);
+  });
 });

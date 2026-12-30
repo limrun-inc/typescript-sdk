@@ -1,10 +1,9 @@
 import path from 'path';
 import fs from 'fs';
 import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { isAssetId, localAssetFileName } from '../../lib/asset-pull';
+import { isAssetId, localAssetFileName, saveDownload } from '../../lib/asset-pull';
 import { ByteProgressBar } from '../../lib/byte-progress';
 
 export default class AssetPull extends BaseCommand {
@@ -106,7 +105,7 @@ export default class AssetPull extends BaseCommand {
             transferredBytes += chunk.length;
             bar.update(transferredBytes, totalBytes);
           });
-          await pipeline(source, fs.createWriteStream(fullPath));
+          await saveDownload(source, fullPath);
         }
       } finally {
         bar.stop();

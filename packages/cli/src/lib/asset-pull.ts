@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 const assetIdPattern = /^asset_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
 
@@ -21,4 +24,28 @@ export function localAssetFileName(assetName: string): string {
     throw new Error(`Asset name ${JSON.stringify(assetName)} cannot be saved as a local file.`);
   }
   return fileName;
+}
+
+/**
+ * Saves a download through a temporary file renamed into place, so an earlier file stays as it was
+ * when the download fails. Follows a symlink and keeps the permissions of the file it replaces.
+ */
+export async function saveDownload(source: Readable, filePath: string): Promise<void> {
+  let target = filePath;
+  let mode: number | undefined;
+  if (fs.existsSync(filePath)) {
+    // A rename would replace even a read-only file.
+    fs.accessSync(filePath, fs.constants.W_OK);
+    target = fs.realpathSync(filePath);
+    mode = fs.statSync(target).mode & 0o777;
+  }
+  const temporary = path.join(path.dirname(target), `.lim-pull-${process.pid}-${Date.now()}`);
+  try {
+    await pipeline(source, fs.createWriteStream(temporary, { flags: 'wx' }));
+    if (mode !== undefined) fs.chmodSync(temporary, mode);
+    fs.renameSync(temporary, target);
+  } catch (err) {
+    fs.rmSync(temporary, { force: true });
+    throw err;
+  }
 }
