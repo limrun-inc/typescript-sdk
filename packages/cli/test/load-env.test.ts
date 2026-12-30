@@ -3,14 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseEnv as nodeParseEnv } from 'node:util';
-import { transformFileSync } from '@swc/core';
+import ts from 'typescript';
 
-import { parseEnv } from '../packages/cli/src/lib/load-env';
+import { parseEnv } from '../src/lib/load-env';
 
-const loader = transformFileSync(path.join(__dirname, '../packages/cli/src/lib/load-env.ts'), {
-  jsc: { parser: { syntax: 'typescript' }, target: 'es2020' },
-  module: { type: 'commonjs' },
-}).code;
+const loader = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/load-env.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+}).outputText;
 
 function loadEnv(contents?: string, existingValue?: string, customPath = false): Record<string, string> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'limrun-cli-env-test-'));

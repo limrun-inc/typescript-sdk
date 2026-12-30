@@ -1,4 +1,4 @@
-import { startAutoUploadWatcher } from '../packages/cli/src/lib/rbe-auto-upload';
+import { startAutoUploadWatcher } from '../src/lib/rbe-auto-upload';
 import type { RbeBuildSummary, RbeUploadResult, XcodeClient } from '@limrun/api';
 
 /** Yield until pending microtasks and short timers have run. */

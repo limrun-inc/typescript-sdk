@@ -1,7 +1,7 @@
 import Limrun from '@limrun/api';
 import { VERSION } from '../src/version';
 
-const CLI_VERSION = require('../packages/cli/package.json').version;
+const CLI_VERSION = require('../../cli/package.json').version;
 
 describe('client User-Agent', () => {
   test.each([

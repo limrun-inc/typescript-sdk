@@ -38,7 +38,7 @@ describe('lim login rendezvous session', () => {
     const configWrites: Array<Partial<Record<string, string>>> = [];
     const openedUrls: string[] = [];
     const requests: Array<{ body: string | undefined; method: string; url: string }> = [];
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
 
     const fetcher: typeof fetch = async (input, init) => {
       const url = requestUrl(input);
@@ -97,7 +97,7 @@ describe('lim login rendezvous session', () => {
 
   test('falls back to console endpoint when the backend omits verificationUrl', async () => {
     const openedUrls: string[] = [];
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
 
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
@@ -124,7 +124,7 @@ describe('lim login rendezvous session', () => {
   });
 
   test('rejects when the browser never approves the session', async () => {
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
 
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
@@ -149,7 +149,7 @@ describe('lim login rendezvous session', () => {
   });
 
   test('rejects cleanly when saving the api key fails', async () => {
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
 
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
@@ -177,7 +177,7 @@ describe('lim login rendezvous session', () => {
 
   test('sends phrase and URL through the provided logger only', async () => {
     const logs: string[] = [];
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
 
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
@@ -207,7 +207,7 @@ describe('lim login rendezvous session', () => {
 
   test('waits for browser opening before completing login', async () => {
     const configWrites: Array<Partial<Record<string, string>>> = [];
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
     let finishOpen!: () => void;
     const openerFinished = new Promise<void>((resolve) => {
       finishOpen = resolve;
@@ -245,7 +245,7 @@ describe('lim login rendezvous session', () => {
   });
 
   test('gives up on a hung session creation and names the server', async () => {
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
     const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
     const fetcher: typeof fetch = async (_input, init) => {
       init?.signal?.throwIfAborted();
@@ -270,7 +270,7 @@ describe('lim login rendezvous session', () => {
   });
 
   test('retries transient polling failures until approval', async () => {
-    const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
+    const { loginWithOptions } = await import('../src/lib/auth');
     const configWrites: Array<Partial<Record<string, string>>> = [];
     let pollCount = 0;
 

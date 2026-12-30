@@ -1,18 +1,15 @@
 CHANGELOG.md
-/ecosystem-tests/*/**
-/node_modules
-/deno
 
 # don't format tsc output, will break source maps
-/dist
+dist
 
 # a Swift project with its own formatting: see preview/Scripts/check.sh
 /preview
 
 # vendored upstream source, kept as copied
 /packages/xdelta3-wasm/native/xdelta
-/tests/destination-tunnel-binary.fixture.json
-/tests/destination-tunnel-protocol.fixture.json
+/packages/api/tests/destination-tunnel-binary.fixture.json
+/packages/api/tests/destination-tunnel-protocol.fixture.json
 
 # gitignored example secret stores; local signing material, not source
 /examples/*/backend/.secrets

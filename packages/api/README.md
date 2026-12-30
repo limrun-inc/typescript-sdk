@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](../api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
+This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
 
 ## Installation
 
@@ -88,7 +88,7 @@ const android = await createInstanceClient({
 
 ## Usage
 
-The full API of this library can be found in [api.md](../api.md).
+The full API of this library can be found in [api.md](api.md).
 
 <!-- prettier-ignore -->
 ```js
@@ -183,7 +183,7 @@ An existing signed URL still works with
 `upload: { signedUploadUrl: 'https://storage.example/upload' }` and needs no asset
 grants on the workload. Fetch download URLs through `client.assets` with the
 caller's read permission after the upload completes. See the
-[Xcode example](../examples/xcode-sandbox) for a complete build and download flow.
+[Xcode example](../../examples/xcode-sandbox) for a complete build and download flow.
 
 ## Disk snapshots
 
@@ -276,7 +276,7 @@ const mac = await client.macosInstances.create({
 ```
 
 To show and control its desktop in a React app, pass the instance's stream URL and
-token to `RemoteControl` from [`@limrun/ui`](../packages/ui):
+token to `RemoteControl` from [`@limrun/ui`](../ui):
 
 ```tsx
 import { RemoteControl } from '@limrun/ui';
@@ -373,7 +373,7 @@ const win = await client.windowsInstances.create({
 });
 ```
 
-Its stream works with `RemoteControl` from [`@limrun/ui`](../packages/ui) as a macOS instance's does.
+Its stream works with `RemoteControl` from [`@limrun/ui`](../ui) as a macOS instance's does.
 To work inside the guest, create a client for the instance. It runs PowerShell as the logged-on user,
 moves files and folders in and out, turns on SSH for a public key and forwards local ports into the
 guest, and drives the screen:
@@ -432,7 +432,7 @@ const page = browser.contexts()[0]!.pages()[0]!;
 await page.goto('https://example.com');
 ```
 
-People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](../packages/ui),
+People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](../ui),
 given `status.endpointWebSocketUrl` and `status.streamToken`.
 
 To drive the screen as a person would, create a client for the instance. It takes the mouse and
@@ -800,4 +800,4 @@ If you are interested in other runtime environments, please open or upvote an is
 
 ## Contributing
 
-See [the contributing documentation](../CONTRIBUTING.md).
+See [the contributing documentation](../../CONTRIBUTING.md).

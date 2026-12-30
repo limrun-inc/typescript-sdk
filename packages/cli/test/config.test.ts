@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
-import { GLOBAL_SCOPE_KEY } from '../packages/cli/src/lib/scope';
+import { GLOBAL_SCOPE_KEY } from '../src/lib/scope';
 
 interface ConfigTestContext {
   homeDir: string;
@@ -15,7 +15,7 @@ interface ConfigTestContext {
 const DEFAULT_TEST_SCOPE = '/limrun-test-scope-default';
 
 async function withConfigModule<T>(
-  fn: (config: typeof import('../packages/cli/src/lib/config'), ctx: ConfigTestContext) => T,
+  fn: (config: typeof import('../src/lib/config'), ctx: ConfigTestContext) => T,
 ): Promise<T> {
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'limrun-cli-config-test-'));
   const homedir = () => homeDir;
@@ -28,7 +28,7 @@ async function withConfigModule<T>(
   });
 
   try {
-    const config = await import('../packages/cli/src/lib/config');
+    const config = await import('../src/lib/config');
     const ctx: ConfigTestContext = {
       homeDir,
       configFile: path.join(homeDir, '.lim', 'last-instances.json'),

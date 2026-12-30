@@ -2,14 +2,14 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { detectProject } from '../packages/cli/src/lib/project-detection';
+import { detectProject } from '../src/lib/project-detection';
 import {
   applyProjectEnvApiKey,
   ensureSampleRepo,
   installProjectSkills,
   SAMPLE_APPS,
-} from '../packages/cli/src/lib/onboarding';
-import type { LoadedRemoteSkills } from '../packages/cli/src/lib/remote-skills';
+} from '../src/lib/onboarding';
+import type { LoadedRemoteSkills } from '../src/lib/remote-skills';
 
 function makeTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'limrun-cli-onboarding-test-'));

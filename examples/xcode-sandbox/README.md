@@ -29,7 +29,6 @@ export LIM_API_KEY=<lim token from Console>
 Build the SDK from this checkout, then install the example dependencies:
 
 ```bash
-(cd ../.. && yarn install --ignore-scripts && yarn build)
 yarn install
 ```
 

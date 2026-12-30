@@ -19,9 +19,7 @@ rm -rf dist; mkdir dist
 # Copy src to dist/src and build from dist/src into dist, so that
 # the source map for index.js.map will refer to ./src/index.ts etc
 cp -rp src README.md dist
-for file in LICENSE CHANGELOG.md; do
-  if [ -e "${file}" ]; then cp "${file}" dist; fi
-done
+cp ../../LICENSE CHANGELOG.md dist
 if [ -e "bin/cli" ]; then
   mkdir -p dist/bin
   cp -p "bin/cli" dist/bin/;
@@ -48,8 +46,3 @@ node scripts/utils/postprocess-files.cjs
 # import the output ESM
 (cd dist && node -e 'require("@limrun/api")')
 (cd dist && node -e 'import("@limrun/api")' --input-type=module)
-
-if [ -e ./scripts/build-deno ]
-then
-  ./scripts/build-deno
-fi

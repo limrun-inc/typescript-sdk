@@ -2,8 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { resolveLocalDetoxVersion } from '../packages/cli/src/lib/detox-version';
-import { buildLaunchAppArgument } from '../packages/cli/src/lib/launch-app-runtime';
+import { resolveLocalDetoxVersion } from '../src/lib/detox-version';
+import { buildLaunchAppArgument } from '../src/lib/launch-app-runtime';
 
 describe('buildLaunchAppArgument', () => {
   test('keeps standard launch mode unchanged without runtime flags', () => {
