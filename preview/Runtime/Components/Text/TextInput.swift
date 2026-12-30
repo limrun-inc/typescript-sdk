@@ -14,6 +14,8 @@ import Layers
         }
     }
     package var prompt = "", lineHeight: CGFloat = 22, color = RGBA.black
+    /// A prompt with looks of its own, and how high it is.
+    package var hint: ((CGFloat) -> (contents: TextContents, height: CGFloat))?
     /// The color of a prompt that is not a placeholder like in other fields.
     package var promptColor: RGBA?
     package var input = Semantics.Input(face: FontFace(size: 17))
@@ -165,6 +167,9 @@ import Layers
     /// How tall the field is with everything in it.
     override package func sizeThatFits(width: CGFloat?, height: CGFloat?) -> CGSize {
         let w = width ?? 120
+        if text.isEmpty, let hint {
+            return CGSize(width: w, height: max(lineHeight, hint(w - 2 * inset.width).height) + 2 * inset.height)
+        }
         guard input.isMultiline else { return CGSize(width: w, height: lineHeight) }
         let lines = max(1, lay(text.isEmpty ? prompt : shown, w - 2 * inset.width).lines.count)
         return CGSize(width: w, height: CGFloat(lines) * lineHeight + 2 * inset.height)
@@ -183,7 +188,10 @@ import Layers
         words.update {
             $0.frame = place
             $0.opacity = appearance.isEnabled ? 1 : 0.5
-            if text.isEmpty {
+            if text.isEmpty, let hint = hint?(place.width) {
+                $0.frame.size.height = hint.height
+                $0.contents = .text(hint.contents)
+            } else if text.isEmpty {
                 var hint = lay(prompt, place.width)
                 if !input.isMultiline {
                     hint = TextLayout(

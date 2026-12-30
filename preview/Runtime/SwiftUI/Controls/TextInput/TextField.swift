@@ -7,11 +7,11 @@ public struct TextField<Label: View>: _Primitive {
         self.multi = multi
         self.commit = commit
     }
-    public func _build(_ c: _BuildContext) -> [LayoutElement] { field(c, t, p.plain, "text", multi, commit) }
+    public func _build(_ c: _BuildContext) -> [LayoutElement] { field(c, t, p, "text", multi, commit) }
 }
 
 @MainActor func field(
-    _ c: _BuildContext, _ t: Binding<String>, _ p: String, _ kind: String, _ multi: Bool, _ commit: (() -> Void)? = nil
+    _ c: _BuildContext, _ t: Binding<String>, _ p: Text, _ kind: String, _ multi: Bool, _ commit: (() -> Void)? = nil
 ) -> [LayoutElement] {
     let rounded = c.env.f.fieldStyle == .rounded || c.env.f.menu != nil
     let core = Built { x in [InputElement(x, t, p, kind: kind, multi: multi)] }.env {
@@ -101,7 +101,7 @@ where F.FormatOutput == String {
 public struct SecureField<Label: View>: _Primitive {
     let t: Binding<String>, p: Text
     var commit: (() -> Void)?
-    public func _build(_ c: _BuildContext) -> [LayoutElement] { field(c, t, p.plain, "password", false, commit) }
+    public func _build(_ c: _BuildContext) -> [LayoutElement] { field(c, t, p, "password", false, commit) }
 }
 
 extension SecureField where Label == Text {
@@ -123,7 +123,7 @@ public struct TextEditor: _Primitive {
     public init(text: Binding<String>) { t = text }
     public func _build(_ c: _BuildContext) -> [LayoutElement] {
         c.build(
-            Built { x in [InputElement(x, t, "", fill: true)] }.background(
+            Built { x in [InputElement(x, t, Text(""), fill: true)] }.background(
                 c.env.f.scrollBackgroundHidden ? Color.clear : Color.systemBackground))
     }
 }

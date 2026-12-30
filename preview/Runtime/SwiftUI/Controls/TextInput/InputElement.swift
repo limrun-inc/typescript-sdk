@@ -1,8 +1,8 @@
 final class InputElement: LayoutElement {
-    let text: Binding<String>, prompt: String, kind: String, multi: Bool, fill: Bool
-    private let f: Font, field: TextInput
+    let text: Binding<String>, prompt: Text, kind: String, multi: Bool, fill: Bool
+    private let f: Font, field: TextInput, hint: TextElement
     init(
-        _ c: _BuildContext, _ t: Binding<String>, _ prompt: String, kind: String = "text", multi: Bool = false,
+        _ c: _BuildContext, _ t: Binding<String>, _ prompt: Text, kind: String = "text", multi: Bool = false,
         fill: Bool = false
     ) {
         text = t
@@ -12,6 +12,10 @@ final class InputElement: LayoutElement {
         self.fill = fill
         f = c.env.resolvedFont
         field = c.slot(100, TextInput()).v
+        // What the prompt says about its own looks counts, and what the field says does not.
+        var quiet = c
+        quiet.env.f.foreground = .color(c.env.f.promptColor ?? Appearance(c.env).pick(.placeholder))
+        hint = TextElement(quiet, prompt)
         super.init(c)
         guard let focus = c.env.f.focus else { return }
         // Focus moves when the app asks for something else than what it asked for, or was told, last.
@@ -27,10 +31,10 @@ final class InputElement: LayoutElement {
         let e = env
         field.appearance = Appearance(e)
         field.text = text.wrappedValue
-        field.prompt = prompt
+        field.prompt = hint.plain
+        field.hint = { [hint, multi] in hint.asHint(width: $0, lines: multi ? nil : 1) }
         field.lineHeight = f.line
         field.color = ForegroundStyle().paint(e).solid ?? field.appearance.pick(.label)
-        field.promptColor = e.f.promptColor
         field.inset = fill ? CGSize(width: 5, height: 8) : .zero
         var input = Semantics.Input(face: f.face)
         input.isMultiline = multi || fill
