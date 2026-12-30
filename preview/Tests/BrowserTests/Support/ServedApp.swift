@@ -26,15 +26,19 @@ struct ServedApp {
         func output(for path: String) async throws -> URL {
             if let build = running[path] { return try await build.value }
             let build = Task {
-                let project = try Project(ServedApp.home.appendingPathComponent(path).path, target: nil)
-                let output = ServedApp.home.appendingPathComponent(".build/browser-tests/\(project.name)")
-                let toolchain = Toolchain(home: ServedApp.home)
-                let result = try PreviewBuild(project, toolchain: toolchain, output: output, optimize: false).run()
-                if let error = result.error { throw Browser.Problem(description: error) }
-                return output
+                try await Turns.forBuilds.run { try Self.build(path) }
             }
             running[path] = build
             return try await build.value
+        }
+
+        private static func build(_ path: String) throws -> URL {
+            let project = try Project(ServedApp.home.appendingPathComponent(path).path, target: nil)
+            let output = ServedApp.home.appendingPathComponent(".build/browser-tests/\(project.name)")
+            let toolchain = Toolchain(home: ServedApp.home)
+            let result = try PreviewBuild(project, toolchain: toolchain, output: output, optimize: false).run()
+            if let error = result.error { throw Browser.Problem(description: error) }
+            return output
         }
     }
 
@@ -49,11 +53,11 @@ struct ServedApp {
 
 /// Serves an app, opens it, runs the test and checks that the app did not crash.
 func withApp(_ path: String, _ test: (Browser) async throws -> Void) async throws {
-    try await Turns.forBrowsers.run { try await useApp(path, test) }
+    let app = try await ServedApp(path)
+    try await Turns.forBrowsers.run { try await use(app, test) }
 }
 
-private func useApp(_ path: String, _ test: (Browser) async throws -> Void) async throws {
-    let app = try await ServedApp(path)
+private func use(_ app: ServedApp, _ test: (Browser) async throws -> Void) async throws {
     let browser = try await Browser(url: app.url)
     do {
         try await test(browser)

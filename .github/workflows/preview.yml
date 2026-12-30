@@ -42,8 +42,8 @@ jobs:
         run: Scripts/check-recordings.py origin/${{ github.base_ref }}
         env:
           ALLOW_WORSE: ${{ contains(github.event.pull_request.labels.*.name, 'allow-worse') && '1' || '' }}
-      - run: Scripts/build.sh
-      - run: .toolchain/usr/bin/swift test ${{ matrix.tests }}
+      - run: Scripts/build.sh --tests
+      - run: .toolchain/usr/bin/swift test --skip-build ${{ matrix.tests }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

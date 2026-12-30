@@ -12,11 +12,9 @@ import Testing
               .catch((error) => ({ error: error.message })).then((reply) => (window.reply = reply))
             0
             """)
-        for _ in 0..<400 {
-            if let reply = try await page.evaluate("window.reply") as? [String: String] { return reply }
-            try await page.advance(milliseconds: 25)
-        }
-        throw Browser.Problem(description: "\(words) did not end")
+        // The server looks up where an app crashed, which takes real time.
+        try await page.waitUntil("\(words) ends") { try await page.isTrue("window.reply !== null") }
+        return try await page.evaluate("window.reply") as? [String: String] ?? [:]
     }
 
     @Test func commandsUseTheApp() async throws {

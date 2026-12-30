@@ -5,6 +5,6 @@
 set -e
 cd "${0:A:h:h}"
 mode=better; if [[ $1 == --worse ]]; then mode=worse; shift; fi
-Scripts/build.sh
-EXAMPLES="$*" ACCEPT=$mode .toolchain/usr/bin/swift test --filter ScenarioTests
+Scripts/build.sh --tests
+EXAMPLES="$*" ACCEPT=$mode .toolchain/usr/bin/swift test --skip-build --filter ScenarioTests
 git status --short Examples | grep Recordings || echo "No recording changed."
