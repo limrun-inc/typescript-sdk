@@ -166,13 +166,22 @@ export class LimrunSigningSecretStore {
   /**
    * Save only when no value exists yet. Returns the stored secret, which is another client's
    * when it got there first, so concurrent first builds sign with one upload key.
+   *
+   * ownField names a metadata field unique to this value, such as an Apple key ID. An empty
+   * secret whose field matches was made by an interrupted attempt of this same save, for
+   * example one a login retry repeats, so the value is written into it.
    */
   async create(
     type: string,
     name: string,
     data: SigningSecretData,
+    options: { ownField?: string } = {},
   ): Promise<{ secret: SigningSecret; created: boolean }> {
     const { metadata, created } = await this.container(type, name, data);
+    const own =
+      !!options.ownField &&
+      !!data[options.ownField] &&
+      metadata.metadata?.[options.ownField] === data[options.ownField];
     if (created) {
       await this.client.secrets.write(metadata.id, JSON.stringify(data), this.valueOptions());
       return { secret: { type, name, data }, created: true };
@@ -183,6 +192,10 @@ export class LimrunSigningSecretStore {
     for (;;) {
       const existing = await this.readValue(metadata);
       if (existing) return { secret: { type, name, data: existing }, created: false };
+      if (own) {
+        await this.client.secrets.write(metadata.id, JSON.stringify(data), this.valueOptions());
+        return { secret: { type, name, data }, created: true };
+      }
       if (Date.now() >= deadline) {
         throw new Error(
           `The secret ${name} exists but has no value. If no other build is saving it, delete it with lim secret delete ${name} and retry.`,
@@ -293,7 +306,7 @@ function checkType(metadata: SecretMetadata, type: string): void {
   }
 }
 
-type StoreMethods = Pick<LimrunSigningSecretStore, 'get' | 'put' | 'list' | 'delete'>;
+type StoreMethods = Pick<LimrunSigningSecretStore, 'get' | 'put' | 'create' | 'list' | 'delete'>;
 
 /**
  * Run each secret call through the command's login retry. Store writes happen after an Apple or
@@ -307,6 +320,7 @@ export function withAuthRetries(
   return {
     get: (type, name) => withAuth(() => store().get(type, name)),
     put: (type, name, data) => withAuth(() => store().put(type, name, data)),
+    create: (type, name, data, options) => withAuth(() => store().create(type, name, data, options)),
     list: () => withAuth(() => store().list()),
     delete: (type, name) => withAuth(() => store().delete(type, name)),
   };

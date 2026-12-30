@@ -15,8 +15,9 @@ describeDist('@limrun/ui/lite bundle', () => {
   };
 
   test('lite entry and its chunks carry no inlined images', () => {
+    // Image data follows the comma. The cursor code has `data:image/png;base64,${...}`, which bundles nothing.
     for (const code of chunksOf('lite.js')) {
-      expect(code).not.toMatch(/data:image\//);
+      expect(code).not.toMatch(/data:image\/[^,]+,[\w%]/);
     }
   });
 
@@ -39,8 +40,8 @@ describeDist('@limrun/ui/lite bundle', () => {
 
   test('the default entry loads its 3D models only through dynamic imports', () => {
     expect(chunksOf('index.js').some((code) => code.includes('data:model/gltf-binary'))).toBe(false);
-    // The iPhone Duo's and the MacBook's.
-    expect(reachable('index.js').filter((code) => code.includes('data:model/gltf-binary'))).toHaveLength(2);
+    // The iPhone Duo's, the MacBook's and the Windows laptop's.
+    expect(reachable('index.js').filter((code) => code.includes('data:model/gltf-binary'))).toHaveLength(3);
   });
 
   test('lite entry reaches no bundled models', () => {

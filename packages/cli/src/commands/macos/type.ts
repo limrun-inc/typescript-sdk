@@ -24,8 +24,8 @@ export default class MacosType extends BaseCommand {
     const { args, flags } = await this.parse(MacosType);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
-      await client.typeText(flags.enter ? `${args.text}\n` : args.text);
+      const text = flags.enter ? `${args.text}\n` : args.text;
+      const { id } = await this.runMacosCommand(flags.id, 'type', [text], (client) => client.typeText(text));
       this.outputResult(
         { ok: true, instanceId: id, characters: args.text.length, enter: flags.enter },
         `Typed ${args.text.length} characters`,

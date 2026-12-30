@@ -17,8 +17,8 @@ for watching changes.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/ios-hot-reload
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/ios-hot-reload
 ```
 
 ## Build your app
@@ -53,13 +53,13 @@ Every time you run `xcodebuild`, it will calculate the byte diff, send patches a
 similar to hot reload.
 
 ```bash
-yarn install
+npm install
 
 # One-time sync (no watching)
-yarn run start
+npm start
 
 # Continuous sync on changes
-yarn run start --watch ${APP_DIR}
+npm start -- --watch ${APP_DIR}
 
 # Click on the instance link to connect!
 ```

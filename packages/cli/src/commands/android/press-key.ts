@@ -16,7 +16,10 @@ export default class AndroidPressKey extends BaseCommand {
   ];
 
   static args = {
-    key: Args.string({ description: 'Key to press (e.g. enter, backspace, a, f1)', required: true }),
+    key: Args.string({
+      description: 'Key to press (e.g. enter, backspace, left, back, a, 4, @, f1)',
+      required: true,
+    }),
   };
 
   static flags = {

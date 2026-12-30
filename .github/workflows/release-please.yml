@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   release-please:
-    if: github.repository == 'limrun-inc/typescript-sdk'
+    if: github.repository == 'limrun-inc/lim'
     runs-on: ubuntu-latest
 
     steps:

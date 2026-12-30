@@ -1,4 +1,4 @@
-import './load-env';
+import { usesWorkloadIdentity } from './load-env';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -8,7 +8,10 @@ import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { type XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type GradleInstance } from '@limrun/api/resources/gradle-instances';
 import { type MacosInstance } from '@limrun/api/resources/macos-instances';
+import { type WindowsInstance } from '@limrun/api/resources/windows-instances';
+import { type ChromeInstance } from '@limrun/api/resources/chrome-instances';
 import { getScopeKey, GLOBAL_SCOPE_KEY } from './scope';
+import { tokenExpired } from './signed-token';
 
 const CONFIG_DIR = path.join(os.homedir(), '.lim');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.yaml');
@@ -57,7 +60,7 @@ function writeRawConfig(config: Record<string, string>): void {
 export function readConfig(): LimConfig {
   const raw = readRawConfig();
   return {
-    apiKey: process.env['LIM_API_KEY'] || raw[CONFIG_KEYS.apiKey] || '',
+    apiKey: usesWorkloadIdentity() ? '' : process.env['LIM_API_KEY'] || raw[CONFIG_KEYS.apiKey] || '',
     apiEndpoint:
       process.env['LIM_API_ENDPOINT'] || raw[CONFIG_KEYS.apiEndpoint] || DEFAULTS[CONFIG_KEYS.apiEndpoint]!,
     consoleEndpoint:
@@ -153,6 +156,28 @@ export interface LastMacosInstance {
   endpointWebSocketUrl?: MacosInstance.Status['endpointWebSocketUrl'];
 }
 
+export interface LastWindowsInstance {
+  id: string;
+  type: 'windows';
+  metadata?: WindowsInstance.Metadata;
+  spec?: WindowsInstance.Spec;
+  status?: WindowsInstance.Status;
+  apiUrl?: WindowsInstance.Status['apiUrl'];
+  token?: WindowsInstance.Status['token'];
+  endpointWebSocketUrl?: WindowsInstance.Status['endpointWebSocketUrl'];
+}
+
+export interface LastChromeInstance {
+  id: string;
+  type: 'chrome';
+  metadata?: ChromeInstance.Metadata;
+  spec?: ChromeInstance.Spec;
+  status?: ChromeInstance.Status;
+  apiUrl?: ChromeInstance.Status['apiUrl'];
+  token?: ChromeInstance.Status['token'];
+  endpointWebSocketUrl?: ChromeInstance.Status['endpointWebSocketUrl'];
+}
+
 /**
  * The set of last-used instances bound to a single directory scope, plus the workspace's Xcode
  * preference: the version `lim xcode version set` chose (a major or a major.minor), which
@@ -167,6 +192,8 @@ interface ScopeInstances {
   xcode?: LastXcodeInstance;
   gradle?: LastGradleInstance;
   macos?: LastMacosInstance;
+  windows?: LastWindowsInstance;
+  chrome?: LastChromeInstance;
 }
 
 /** On-disk schema: a map of directory scope key -> its last-used instances. */
@@ -187,6 +214,26 @@ function readParsedLastInstances(): unknown {
   return null;
 }
 
+const INSTANCE_TYPES = ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'] as const;
+
+/**
+ * Whether the record is a target set by URL and token. Only a record that came from the API has
+ * metadata. These targets keep the credentials they were given, because their user may have no
+ * login, or one that cannot see the instance.
+ */
+export function isSetByHand(record: LastInstance): boolean {
+  return !record.metadata && !!record.token;
+}
+
+/**
+ * Instance tokens last hours and an instance can outlive them. Commands ask the API for the
+ * credentials a record lacks, so dropping an expired token renews it.
+ */
+function withoutExpiredToken<T extends LastInstance>(record: T): T {
+  if (isSetByHand(record) || !record.token || !tokenExpired(record.token)) return record;
+  return { ...record, token: undefined };
+}
+
 function sanitizeScope(value: unknown): ScopeInstances {
   const scope: ScopeInstances = {};
   if (!isRecord(value)) return scope;
@@ -195,18 +242,27 @@ function sanitizeScope(value: unknown): ScopeInstances {
   if (typeof value['xcodeVersion'] === 'string' && /^\d+(\.\d+)?$/.test(value['xcodeVersion'])) {
     scope.xcodeVersion = value['xcodeVersion'];
   }
-  if (isLastAndroidInstance(value['android'])) scope.android = value['android'];
-  if (isLastIosInstance(value['ios'])) scope.ios = value['ios'];
+  if (isLastAndroidInstance(value['android'])) scope.android = withoutExpiredToken(value['android']);
+  if (isLastIosInstance(value['ios'])) scope.ios = withoutExpiredToken(value['ios']);
   // An iOS record here is a paired simulator from an older CLI; its embedded sandbox is no longer driven.
-  if (isLastXcodeInstance(value['xcode'])) scope.xcode = value['xcode'];
-  if (isLastGradleInstance(value['gradle'])) scope.gradle = value['gradle'];
-  if (isLastMacosInstance(value['macos'])) scope.macos = value['macos'];
+  if (isLastXcodeInstance(value['xcode'])) scope.xcode = withoutExpiredToken(value['xcode']);
+  if (isLastGradleInstance(value['gradle'])) scope.gradle = withoutExpiredToken(value['gradle']);
+  if (isLastMacosInstance(value['macos'])) scope.macos = withoutExpiredToken(value['macos']);
+  if (isLastWindowsInstance(value['windows'])) scope.windows = withoutExpiredToken(value['windows']);
+  if (isLastChromeInstance(value['chrome'])) scope.chrome = withoutExpiredToken(value['chrome']);
   return scope;
 }
 
 function scopeHasInstance(scope: ScopeInstances): boolean {
   return Boolean(
-    scope.ios || scope.android || scope.xcode || scope.gradle || scope.macos || scope.xcodeVersion,
+    scope.ios ||
+      scope.android ||
+      scope.xcode ||
+      scope.gradle ||
+      scope.macos ||
+      scope.windows ||
+      scope.chrome ||
+      scope.xcodeVersion,
   );
 }
 
@@ -218,6 +274,8 @@ function fillMissingScope(primary: ScopeInstances, fallback: ScopeInstances): Sc
   if (!out.xcode && fallback.xcode) out.xcode = fallback.xcode;
   if (!out.gradle && fallback.gradle) out.gradle = fallback.gradle;
   if (!out.macos && fallback.macos) out.macos = fallback.macos;
+  if (!out.windows && fallback.windows) out.windows = fallback.windows;
+  if (!out.chrome && fallback.chrome) out.chrome = fallback.chrome;
   if (!out.xcodeVersion && fallback.xcodeVersion) out.xcodeVersion = fallback.xcodeVersion;
   if (!out.lastUsedAt && fallback.lastUsedAt) out.lastUsedAt = fallback.lastUsedAt;
   return out;
@@ -439,9 +497,21 @@ function isLastMacosInstance(value: unknown): value is LastMacosInstance {
   return isRecord(value) && value['type'] === 'macos' && typeof value['id'] === 'string';
 }
 
-function detectLastInstanceType(instanceId: string): 'ios' | 'android' | 'xcode' | 'gradle' | 'macos' {
+function isLastWindowsInstance(value: unknown): value is LastWindowsInstance {
+  return isRecord(value) && value['type'] === 'windows' && typeof value['id'] === 'string';
+}
+
+function isLastChromeInstance(value: unknown): value is LastChromeInstance {
+  return isRecord(value) && value['type'] === 'chrome' && typeof value['id'] === 'string';
+}
+
+function detectLastInstanceType(
+  instanceId: string,
+): 'ios' | 'android' | 'xcode' | 'gradle' | 'macos' | 'windows' | 'chrome' {
   const rawPrefix = instanceId.split('_')[0];
   if (rawPrefix === 'macos') return 'macos';
+  if (rawPrefix === 'windows') return 'windows';
+  if (rawPrefix === 'chrome') return 'chrome';
   if (rawPrefix === 'android') return 'android';
   if (rawPrefix === 'ios') return 'ios';
   if (rawPrefix === 'gradle') return 'gradle';
@@ -472,14 +542,33 @@ function isMacosInstance(instance: InstanceInput): boolean {
   return detectLastInstanceType(instance.metadata.id) === 'macos';
 }
 
-export type InstanceInput = AndroidInstance | IosInstance | XcodeInstance | GradleInstance | MacosInstance;
+// Not a type predicate, for the same reason as isGradleInstance.
+function isWindowsInstance(instance: InstanceInput): boolean {
+  return detectLastInstanceType(instance.metadata.id) === 'windows';
+}
 
-type LastInstance =
+// Not a type predicate, for the same reason as isGradleInstance.
+function isChromeInstance(instance: InstanceInput): boolean {
+  return detectLastInstanceType(instance.metadata.id) === 'chrome';
+}
+
+export type InstanceInput =
+  | AndroidInstance
+  | IosInstance
+  | XcodeInstance
+  | GradleInstance
+  | MacosInstance
+  | WindowsInstance
+  | ChromeInstance;
+
+export type LastInstance =
   | LastAndroidInstance
   | LastIosInstance
   | LastXcodeInstance
   | LastGradleInstance
-  | LastMacosInstance;
+  | LastMacosInstance
+  | LastWindowsInstance
+  | LastChromeInstance;
 
 function buildLastInstanceRecord(instanceOrId: InstanceInput): LastInstance {
   const id = instanceOrId.metadata.id;
@@ -494,6 +583,32 @@ function buildLastInstanceRecord(instanceOrId: InstanceInput): LastInstance {
       apiUrl: macos.status.apiUrl,
       token: macos.status.token,
       endpointWebSocketUrl: macos.status.endpointWebSocketUrl,
+    };
+  }
+  if (isWindowsInstance(instanceOrId)) {
+    const windows = instanceOrId as WindowsInstance;
+    return {
+      id,
+      type: 'windows',
+      metadata: windows.metadata,
+      spec: windows.spec,
+      status: windows.status,
+      apiUrl: windows.status.apiUrl,
+      token: windows.status.token,
+      endpointWebSocketUrl: windows.status.endpointWebSocketUrl,
+    };
+  }
+  if (isChromeInstance(instanceOrId)) {
+    const chrome = instanceOrId as ChromeInstance;
+    return {
+      id,
+      type: 'chrome',
+      metadata: chrome.metadata,
+      spec: chrome.spec,
+      status: chrome.status,
+      apiUrl: chrome.status.apiUrl,
+      token: chrome.status.token,
+      endpointWebSocketUrl: chrome.status.endpointWebSocketUrl,
     };
   }
   if (isGradleInstance(instanceOrId)) {
@@ -570,6 +685,10 @@ export function registerCreatedInstance(instanceOrId: InstanceInput): LastInstan
       scope.gradle = record;
     } else if (record.type === 'macos') {
       scope.macos = record;
+    } else if (record.type === 'windows') {
+      scope.windows = record;
+    } else if (record.type === 'chrome') {
+      scope.chrome = record;
     } else {
       scope.xcode = record;
     }
@@ -594,6 +713,10 @@ export function setLastInstance(record: LastInstance): void {
       scope.gradle = record;
     } else if (record.type === 'macos') {
       scope.macos = record;
+    } else if (record.type === 'windows') {
+      scope.windows = record;
+    } else if (record.type === 'chrome') {
+      scope.chrome = record;
     } else {
       scope.xcode = record;
     }
@@ -619,6 +742,14 @@ export function loadLastGradleInstance(): LastGradleInstance | null {
 
 export function loadLastMacosInstance(): LastMacosInstance | null {
   return readScope(getScopeKey()).macos ?? null;
+}
+
+export function loadLastWindowsInstance(): LastWindowsInstance | null {
+  return readScope(getScopeKey()).windows ?? null;
+}
+
+export function loadLastChromeInstance(): LastChromeInstance | null {
+  return readScope(getScopeKey()).chrome ?? null;
 }
 
 /** The Xcode version this workspace prefers (`lim xcode version set`), or null when none. */
@@ -648,7 +779,7 @@ export function clearLastInstanceId(instanceId: string): void {
   mutate((file) => {
     let changed = false;
     for (const scope of Object.values(file.scopes)) {
-      for (const key of ['ios', 'android', 'xcode', 'gradle', 'macos'] as const) {
+      for (const key of INSTANCE_TYPES) {
         if (scope[key]?.id === instanceId) {
           delete scope[key];
           changed = true;
@@ -659,52 +790,43 @@ export function clearLastInstanceId(instanceId: string): void {
   });
 }
 
+/**
+ * Saves an instance fetched for its credentials. One that any folder remembers is renewed where it
+ * is, so that using it does not make it this folder's default.
+ */
+export function saveFetchedInstance(instance: InstanceInput): void {
+  const record = buildLastInstanceRecord(instance);
+  if (!saveInstanceCache(record.id, record)) registerCreatedInstance(instance);
+}
+
+/**
+ * Adds what the API returned to every record of the instance, except targets set by hand. Returns
+ * whether there was one.
+ */
 export function saveInstanceCache(
   instanceId: string,
   data:
     | Partial<LastAndroidInstance>
     | Partial<LastIosInstance>
     | Partial<LastXcodeInstance>
-    | Partial<LastGradleInstance>,
-): void {
+    | Partial<LastGradleInstance>
+    | Partial<LastMacosInstance>
+    | Partial<LastWindowsInstance>
+    | Partial<LastChromeInstance>,
+): boolean {
+  let changed = false;
   mutate((file) => {
-    let changed = false;
     for (const scope of Object.values(file.scopes)) {
-      if (scope.android?.id === instanceId) {
-        scope.android = {
-          ...scope.android,
-          ...(data as Partial<LastAndroidInstance>),
-          type: 'android',
-        };
-        changed = true;
-      }
-      if (scope.ios?.id === instanceId) {
-        scope.ios = {
-          ...scope.ios,
-          ...(data as Partial<LastIosInstance>),
-          type: 'ios',
-        };
-        changed = true;
-      }
-      if (scope.xcode?.id === instanceId) {
-        scope.xcode = {
-          ...scope.xcode,
-          ...(data as Partial<LastXcodeInstance>),
-          type: 'xcode',
-        };
-        changed = true;
-      }
-      if (scope.gradle?.id === instanceId) {
-        scope.gradle = {
-          ...scope.gradle,
-          ...(data as Partial<LastGradleInstance>),
-          type: 'gradle',
-        };
+      for (const key of INSTANCE_TYPES) {
+        const record = scope[key];
+        if (record?.id !== instanceId || isSetByHand(record)) continue;
+        Object.assign(record, data, { type: key });
         changed = true;
       }
     }
     return changed;
   });
+  return changed;
 }
 
 export function loadAndroidInstanceCache(instanceId: string): LastAndroidInstance | null {

@@ -1,18 +1,11 @@
 import { SingleBar } from 'cli-progress';
 import { formatBytes } from './bytes';
 
-/**
- * Byte-transfer progress reporting on stderr, shared by commands that move
- * files (asset push/pull, sync basis download). On a TTY it renders a live
- * progress bar; on non-interactive output (CI, pipes) it prints at most four
- * milestone lines (25/50/75/100%) so logs stay short. Everything is a no-op
- * when the owning command is in --json/--quiet mode, so callers don't need to
- * branch. Output starts lazily on the first update so commands that end up
- * transferring nothing (e.g. push short-circuits on an md5 match) stay silent.
- */
+// Start lazily so a matching asset never shows a transfer. Pipes and limited
+// terminals get plain updates at most every five seconds plus completion.
 export class ByteProgressBar {
   private bar?: SingleBar;
-  private milestonesPrinted = 0;
+  private nextUpdate = 0;
 
   constructor(
     private readonly label: string,
@@ -20,43 +13,42 @@ export class ByteProgressBar {
   ) {}
 
   update(transferredBytes: number, totalBytes: number): void {
-    if (this.suppressed || totalBytes <= 0) {
+    if (this.suppressed || totalBytes <= 0 || transferredBytes > totalBytes) {
       return;
     }
-    if (!process.stderr.isTTY) {
-      const milestone = Math.min(4, Math.floor((transferredBytes / totalBytes) * 4));
-      if (milestone > this.milestonesPrinted) {
-        this.milestonesPrinted = milestone;
-        process.stderr.write(
-          `${this.label} ${milestone * 25}% (${formatBytes(transferredBytes)} / ${formatBytes(
-            totalBytes,
-          )})\n`,
-        );
-      }
+    if (!process.stderr.isTTY || process.env['TERM'] === 'dumb') {
+      const now = Date.now();
+      if (now < this.nextUpdate && transferredBytes < totalBytes) return;
+      this.nextUpdate = now + 5000;
+      const percent = Math.floor((transferredBytes / totalBytes) * 100);
+      process.stderr.write(
+        `${this.label} ${percent}% (${formatBytes(transferredBytes)} / ${formatBytes(totalBytes)})\n`,
+      );
       return;
     }
+    const payload = { transferred: formatBytes(transferredBytes), size: formatBytes(totalBytes) };
     if (!this.bar) {
       this.bar = new SingleBar({
-        format: `${this.label} [{bar}] {percentage}% | {transferred} / {size}`,
+        format:
+          process.stderr.columns < 64 ?
+            `${this.label} {percentage}% {transferred}/{size}`
+          : `${this.label} {percentage}% [{bar}] {transferred} / {size}`,
+        barsize: 24,
         stream: process.stderr,
-        hideCursor: true,
+        // Ctrl-C can exit before stop() runs. Leave cursor visibility and wrapping alone.
+        linewrap: true,
         barCompleteChar: '\u2588',
         barIncompleteChar: '\u2591',
       });
-      this.bar.start(totalBytes, 0, {
-        transferred: formatBytes(0),
-        size: formatBytes(totalBytes),
-      });
+      this.bar.start(totalBytes, transferredBytes, payload);
+    } else {
+      this.bar.update(transferredBytes, payload);
     }
-    this.bar.update(transferredBytes, {
-      transferred: formatBytes(transferredBytes),
-      size: formatBytes(totalBytes),
-    });
   }
 
   stop(): void {
     this.bar?.stop();
     this.bar = undefined;
-    this.milestonesPrinted = 0;
+    this.nextUpdate = 0;
   }
 }

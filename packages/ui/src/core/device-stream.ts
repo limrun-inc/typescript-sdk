@@ -26,6 +26,7 @@ import {
   debugWarn,
   safeInvoke,
   detectPlatform,
+  isDesktopPlatform,
   cancelSpeakerRetry,
   playSpeaker,
   withAuthenticationToken,
@@ -211,6 +212,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
 
   let currentAxFetcher: AxFetcher | null = null;
   let currentAxSnapshot: AxSnapshot | null = null;
+  let currentCursor: string | null = null;
   let axSnapshotRevision = 0;
   const publishAxSnapshot = (snapshot: AxSnapshot | null) => {
     if (snapshot === null && currentAxSnapshot === null) return;
@@ -834,6 +836,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
     });
   };
 
+  const reportCursor = (cursor: string | null) => {
+    currentCursor = cursor;
+    safeInvoke('onCursorChange', options.onCursorChange, cursor);
+  };
+
   const teardownConnection = () => {
     for (const cancel of pendingWaits) cancel();
     pendingWaits.clear();
@@ -867,6 +874,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       currentAxFetcher = null;
     }
     if (currentAxSnapshot !== null) publishAxSnapshot(null);
+    // A page may hide its pointer, and the viewer needs theirs back while there is no stream.
+    if (currentCursor !== null) reportCursor(null);
     // Drop any active outbound camera before the PC dies so the
     // browser doesn't leave the camera indicator lit between
     // reconnects.
@@ -1234,6 +1243,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       }
 
       const isDuo = deviceModel === 'iphone-duo' || foldSupported;
+      // An Android foldable shows one display at a time on the primary track.
+      const displayStreams = isDuo && platform === 'ios';
       setDetectedDuo(isDuo);
       // Keep browser LAN and VPN addresses out of signaling and connectivity checks.
       const peerConnection = new RTCPeerConnection({ ...rtcConfig, iceTransportPolicy: 'relay' });
@@ -1244,7 +1255,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
       // Carries the device's speaker output, which flows only while `speakerMuted` is false.
       peerConnection.addTransceiver('audio', { direction: 'recvonly' });
       const videoTransceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
-      const duoTransceiver = isDuo ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
+      const duoTransceiver =
+        displayStreams ? peerConnection.addTransceiver('video', { direction: 'recvonly' }) : null;
 
       // iOS always supports camera/mic injection; Android servers
       // advertise it through `cameraSupported` (Android 15 and newer).
@@ -1382,8 +1394,8 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         // channel. The fetcher's send function reuses this WS; it stops
         // sending if the WS dies. start() is called lazily based on the
         // inspectMode option or updateOptions().
-        // No accessibility tree is served for a macOS guest yet.
-        if (!currentAxFetcher && platform !== 'macos') {
+        // No accessibility tree is served for a desktop guest yet.
+        if (!currentAxFetcher && !isDesktopPlatform(platform)) {
           currentAxFetcher = new AxFetcher({
             platform,
             baseIntervalMs: axPollIntervalMs,
@@ -1601,6 +1613,16 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         }
         updateStatus('Received: ' + message.type);
         switch (message.type) {
+          case 'clipboardChanged':
+            if (typeof message.text === 'string') {
+              safeInvoke('onClipboardChange', options.onClipboardChange, message.text);
+            }
+            break;
+          case 'cursorChanged': {
+            const cursor = guestCursor(message);
+            if (cursor) reportCursor(cursor);
+            break;
+          }
           case 'performActionsResult':
           case 'foldStateResult':
           case 'foldStateChanged': {
@@ -1609,7 +1631,12 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
               setDuoState(message.state);
               setDuoError(undefined);
             } else if (message.id === 'duo-capabilities')
-              setDuoError(message.error || 'This instance does not support native iPhone Duo displays.');
+              setDuoError(
+                message.error ||
+                  (platform === 'ios' ?
+                    'This instance does not support native iPhone Duo displays.'
+                  : 'This instance does not support fold control.'),
+              );
             const request = currentDuoRequests.get(message.id);
             if (request) {
               clearTimeout(request.timer);
@@ -1836,7 +1863,7 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
           ws.send(
             JSON.stringify({
               type: 'offer',
-              ...(isDuo ? { displayStreams: true } : {}),
+              ...(displayStreams ? { displayStreams: true } : {}),
               speakerAudio: true,
               ...(latencyTrace ? { latencyTraceVersion: 1 } : {}),
               sdp: offer.sdp,
@@ -2091,11 +2118,11 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
         return;
       }
 
-      // A macOS guest takes keys by macOS virtual key code, and a modifier is a
+      // A desktop guest takes keys by macOS virtual key code, and a modifier is a
       // key of its own: the event's modifier flags are pressed before the key
       // goes down and released after it comes up, so { code: 'KeyC', metaKey }
       // is Cmd+C.
-      if (platform === 'macos') {
+      if (isDesktopPlatform(platform)) {
         const keyCode = macKeyCodeFor(event.code);
         if (keyCode === undefined) {
           debugWarn(`Unknown event.code for imperative command: ${event.code}`);
@@ -2255,6 +2282,21 @@ export function createDeviceStream(initialOptions: DeviceStreamOptions) {
   };
 }
 export type DeviceStream = ReturnType<typeof createDeviceStream>;
+
+// The CSS cursor of a cursorChanged message: a named one, or an image and the pixel that points. Only
+// these forms pass, because a cursor may also be an address that the viewer's browser would load.
+const guestCursor = (message: any): string | null => {
+  const { name, image, x = 0, y = 0 } = message;
+  if (typeof name === 'string' && /^[a-z-]+$/.test(name)) return name;
+  if (
+    typeof image === 'string' &&
+    /^[A-Za-z0-9+/=]+$/.test(image) &&
+    Number.isInteger(x) &&
+    Number.isInteger(y)
+  )
+    return `url(data:image/png;base64,${image}) ${x} ${y}, default`;
+  return null;
+};
 
 const getScreenshotError = (message: any): string | null => {
   if (typeof message.message === 'string') {

@@ -8,8 +8,8 @@ and builds it remotely for either the iOS simulator or a real device.
 Clone this repo and get started!
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/xcode-sandbox
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/xcode-sandbox
 ```
 
 ### Run
@@ -26,18 +26,17 @@ Get an API key from [Limrun Console](https://console.limrun.com)
 export LIM_API_KEY=<lim token from Console>
 ```
 
-Build the SDK from this checkout, then install the example dependencies:
+Install the dependencies:
 
 ```bash
-(cd ../.. && yarn install --ignore-scripts && yarn build)
-yarn install
+npm install
 ```
 
 Start the sandbox. This creates the Xcode instance, syncs your code, runs an
 initial simulator build, and starts an HTTP server on port 3000:
 
 ```bash
-yarn run start sample-native-app/
+npm start -- sample-native-app/
 ```
 
 As you make changes on source files, we automatically sync them so by the time

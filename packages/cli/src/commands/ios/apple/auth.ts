@@ -1,37 +1,43 @@
-import { appStoreConnectApiKeySecretName, ensureAppStoreConnectApiKeySecret } from '@limrun/apple-auth';
 import { LimrunSigningSecretStore, withAuthRetries } from '../../../lib/limrun-signing-store';
 import { BaseCommand } from '../../../base-command';
 import { appleSessionFlags, withAppleSession } from '../../../lib/apple-session';
 
 export default class AppleAuth extends BaseCommand {
-  static summary = "Sign in to Apple and save an App Store Connect key in your organization's Limrun secrets";
+  static summary = 'Sign in to Apple for 15 minutes';
   static description =
-    'Creates or reuses an ADMIN API key for cloud signing and uploads, and saves it as the secret <team>/APP_STORE_CONNECT_API_KEY. Builds read it themselves, so the key does not stay on this computer. Never saves your Apple password. Requires an interactive terminal, an Apple team administrator and secret write permission.';
-  static flags = { ...BaseCommand.baseFlags, ...appleSessionFlags };
+    'Signs in with your Apple Account password and verification code, or reports the sign-in from the last 15 minutes. A background lim process keeps the session in memory until then, so other lim ios apple commands run without asking again from any shell your user opens on this computer. Never saves your password or the session, and changes nothing in your Apple account. Signing in requires an interactive terminal.';
+  static examples = [
+    '<%= config.bin %> ios apple auth',
+    '<%= config.bin %> ios apple auth --account you@example.com',
+  ];
+  static flags = {
+    ...BaseCommand.baseFlags,
+    account: appleSessionFlags.account,
+    'registry-endpoint': appleSessionFlags['registry-endpoint'],
+  };
   async run(): Promise<void> {
     const { flags } = await this.parse(AppleAuth);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { token } = await this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] });
       const store = withAuthRetries(
         () => new LimrunSigningSecretStore(this.client),
         (fn) => this.withAuth(fn),
       );
-      await withAppleSession(token, store, flags, async ({ relay, team }) => {
-        const result = await ensureAppStoreConnectApiKeySecret({
-          relay,
-          teamId: team!.teamId,
-          providerId: team!.providerId,
-          secretStore: store,
-          nickname: 'Lim CLI',
-          roles: ['ADMIN'],
-        });
-        const secret = appStoreConnectApiKeySecretName(team!.teamId);
-        this.outputResult(
-          { teamId: team!.teamId, keyId: result.keyId, secret },
-          `Saved the App Store Connect key for team ${team!.teamId} as the secret ${secret}.`,
-        );
-      });
+      const relayToken = async () =>
+        (await this.client.accessTokens.create({ scopes: ['applerelay:*:connect'] })).token;
+      await withAppleSession(
+        relayToken,
+        store,
+        flags,
+        async ({ session }) => {
+          const expiresAt = new Date(session.expiresAt);
+          this.outputResult(
+            { account: session.account, expiresAt: expiresAt.toISOString() },
+            `Signed in to Apple as ${session.account} until ${expiresAt.toLocaleTimeString()}.`,
+          );
+        },
+        false,
+      );
     });
   }
 }

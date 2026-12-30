@@ -32,8 +32,8 @@ npm install --save-dev @expo/ngrok
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/detox-ios
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/detox-ios
 ```
 
 Export the API key and your Expo URL:
@@ -46,8 +46,8 @@ export EXPO_URL='exp://...'
 Start the test!
 
 ```bash
-yarn install
-yarn start
+npm install
+npm start
 ```
 
 ## What The Example Does

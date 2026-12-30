@@ -16,6 +16,9 @@ export type {
   MicrophoneState,
   CameraStreamStats,
 } from './components/remote-control';
+export type { GuestSimulator } from './core/stream-types';
+export { watchGuestSimulators, type WatchGuestSimulatorsOptions } from './core/guest-simulators';
+export { useGuestSimulators } from './core/use-guest-simulators';
 export type { CameraCaptureInfo, CameraFacingMode, CameraRequest, CameraResult } from './core/camera';
 
 // Accessibility / inspect-mode types and helpers. Exported so customers can

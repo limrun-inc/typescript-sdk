@@ -33,6 +33,7 @@ export default class XcodeSync extends BaseCommand {
   static flags = {
     ...BaseCommand.permissionFlags,
     ...BaseCommand.baseFlags,
+    ...BaseCommand.tunnelFlags,
     ...syncFlags,
     ...snapshotFlags,
     id: Flags.string({

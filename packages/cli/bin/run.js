@@ -38,6 +38,9 @@ async function inferCommandArgv(argv) {
 }
 
 async function handleError(error) {
+  // A killed remote process reports -1. Windows keeps the sign, and `if errorlevel 1` in a script there
+  // takes a negative code for success.
+  if (error?.oclif?.exit === -1) error.oclif.exit = 255;
   if (await handleJsonError(error)) return;
   if (!isUsageError(error)) {
     await handle(error);

@@ -16,7 +16,9 @@ import {
   type RbeWorkspaceFiles,
 } from '@limrun/api';
 import { BaseCommand } from '../../../base-command';
+import { creationPermissionFlag } from '../../../lib/delegated-permissions';
 import { clearLastInstanceId } from '../../../lib/config';
+import { InstanceConnectionLostError } from '../../../lib/instance-connection-lost';
 import { ProgressReporter } from '../../../lib/progress';
 import { resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../../lib/xcode-version';
 import { startAutoUploadWatcher } from '../../../lib/rbe-auto-upload';
@@ -98,6 +100,7 @@ export default class XcodeRbe extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(XcodeRbe);
     this.setParsedFlags(flags);
+    const roleFlag = creationPermissionFlag(flags);
     const requestedXcode = resolveRequestedXcodeVersion(flags['xcode-version']);
     // Empty string would be treated as "off" by every truthiness check below,
     // silently starting a tunnel without the uploads the user asked for.
@@ -113,9 +116,9 @@ export default class XcodeRbe extends BaseCommand {
     // generated the workspace config; this process only holds the tunnel and
     // tears the stack down on exit. Requires --id (the parent always passes it).
     if (flags.serve) {
-      if (flags.permission) {
+      if (roleFlag) {
         this.error(
-          '--permission applies at instance creation; an existing instance keeps its delegated permissions.',
+          `${roleFlag} applies at instance creation. An existing instance keeps its delegated permissions.`,
         );
       }
       if (!flags.id) {
@@ -174,9 +177,9 @@ export default class XcodeRbe extends BaseCommand {
             'Stop it with `lim xcode rbe --stop` and re-run.',
         );
       }
-      if (flags.permission) {
+      if (roleFlag) {
         this.error(
-          `${running} The requested --permission values were not applied. ` +
+          `${running} The requested ${roleFlag} flag had no effect. ` +
             'Stop it with `lim xcode rbe --stop` and re-run to create an instance with those permissions.',
         );
       }
@@ -228,13 +231,9 @@ export default class XcodeRbe extends BaseCommand {
         // resolveXcodeClient trusts a cached Xcode target without a round-trip.
         // Validate it so a stale "last instance" pointer or a deleted instance throws
         // NotFoundError here (→ withAuth clears the cache and recreates) rather than a
-        // misleading /rbe 404. Skip an instance we created this run: create({wait:true})
-        // already proved it exists, and get() reads the central read-model that the region
-        // populates asynchronously, so validating it here would race that lag and tear down
-        // a live session for nothing.
-        if (!this.wasCreatedThisRun(instanceId)) {
-          await this.client.xcodeInstances.get(instanceId);
-        }
+        // misleading /rbe 404. goneError takes an instance created this run at its word.
+        const gone = await this.goneError(target);
+        if (gone) throw gone;
         if (autoUpload) await this.ensureUploadPermissions(instanceId, autoUpload.assetName);
         await this.applyXcodeVersionToClient(target, client, requestedXcode);
 
@@ -694,7 +693,7 @@ export default class XcodeRbe extends BaseCommand {
           if (state === 'disconnected') {
             cleanup();
             reject(
-              new Error(
+              new InstanceConnectionLostError(
                 'Remote-execution tunnel could not be re-established after repeated attempts ' +
                   '(the instance may have been torn down or lost connectivity). ' +
                   'Re-run `lim xcode rbe` to start a fresh tunnel.',

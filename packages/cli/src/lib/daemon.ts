@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { spawn } from 'child_process';
-import { createInstanceClient, Ios, type InstanceClient } from '@limrun/api';
+import Limrun, { createInstanceClient, Ios, type InstanceClient, type MacosClient } from '@limrun/api';
 import { type InstanceType } from './instance-client-factory';
 
 // Unix sockets have a 104-108 byte path limit depending on OS.
@@ -44,9 +44,12 @@ export function stateFile(instanceId: string): string {
 
 // ---------- State ----------
 
+/** The instances a daemon serves: the device types and macOS. */
+export type SessionInstanceType = InstanceType | 'macos';
+
 export interface SessionState {
   instanceId: string;
-  instanceType: InstanceType;
+  instanceType: SessionInstanceType;
   apiUrl: string;
   adbUrl?: string;
   token: string;
@@ -60,7 +63,10 @@ function ensureDir(dir: string): void {
 
 export function saveState(instanceId: string, state: SessionState): void {
   ensureDir(sessionDir(instanceId));
-  fs.writeFileSync(stateFile(instanceId), JSON.stringify(state, null, 2), { mode: 0o600 });
+  // Renamed into place, because a running daemon can read the file at any time.
+  const tmp = `${stateFile(instanceId)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, stateFile(instanceId));
 }
 
 export function loadState(instanceId: string): SessionState | null {
@@ -76,7 +82,10 @@ export function loadState(instanceId: string): SessionState | null {
 export function clearSession(instanceId: string): void {
   const dir = sessionDir(instanceId);
   try {
-    fs.unlinkSync(path.join(dir, 'state.json'));
+    // A process that died in saveState can leave a temporary copy, which also holds the token.
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith('state.json')) fs.unlinkSync(path.join(dir, name));
+    }
   } catch {}
   try {
     fs.unlinkSync(path.join(dir, 's.sock'));
@@ -87,6 +96,15 @@ export function clearSession(instanceId: string): void {
   try {
     fs.rmdirSync(dir);
   } catch {}
+}
+
+/**
+ * The token for a client opened with this state: the one a later command saved, or its own when
+ * the session has moved to another URL, because a token goes only to the URL it came with.
+ */
+export function sessionToken(instanceId: string, opened: SessionState): string {
+  const current = loadState(instanceId);
+  return current?.apiUrl === opened.apiUrl ? current.token : opened.token;
 }
 
 // ---------- Daemon lifecycle helpers ----------
@@ -297,6 +315,52 @@ export interface DaemonResponse {
   written?: string;
 }
 
+// ---------- macOS commands ----------
+
+/**
+ * Runs one macOS command. Each takes its MacosClient method's arguments in order, and the names
+ * match the iOS and Android commands that do the same thing.
+ */
+export async function macosCommand(client: MacosClient, command: string, args: unknown[]): Promise<unknown> {
+  switch (command) {
+    case 'screenshot':
+      // Responses are JSON lines, so the JPEG travels as base64, as iOS screenshots do.
+      return { base64: (await client.screenshot()).toString('base64') };
+    case 'tap':
+      return client.tap(...(args as Parameters<MacosClient['tap']>));
+    case 'type':
+      return client.typeText(...(args as Parameters<MacosClient['typeText']>));
+    case 'press-key':
+      return client.pressKey(...(args as Parameters<MacosClient['pressKey']>));
+    case 'scroll':
+      return client.scroll(...(args as Parameters<MacosClient['scroll']>));
+    case 'drag':
+      return client.drag(...(args as Parameters<MacosClient['drag']>));
+    case 'launch-app':
+      return client.launchApp(...(args as Parameters<MacosClient['launchApp']>));
+    case 'terminate-app':
+      return client.terminateApp(...(args as Parameters<MacosClient['terminateApp']>));
+    case 'list-apps':
+      return client.listApps();
+    case 'list-simulators':
+      return client.listSimulators();
+    case 'install-app':
+      return client.installApp(...(args as Parameters<MacosClient['installApp']>));
+    case 'app-log-tail':
+      return client.appLogTail(...(args as Parameters<MacosClient['appLogTail']>));
+    case 'read-element-tree':
+      return client.readElementTree(...(args as Parameters<MacosClient['readElementTree']>));
+    case 'focused-element':
+      return client.focusedElement();
+    case 'tap-element':
+      return client.tapElement(...(args as Parameters<MacosClient['tapElement']>));
+    case 'set-text':
+      return client.setElementValue(...(args as Parameters<MacosClient['setElementValue']>));
+    default:
+      throw new Error(`Unknown command: ${command}`);
+  }
+}
+
 // ---------- Daemon server ----------
 
 /**
@@ -326,31 +390,49 @@ export function startDaemonServer(): void {
     fs.unlinkSync(sock);
   } catch {}
 
-  let instanceClient: (InstanceClient | Ios.InstanceClient) | null = null;
-  let instanceType: InstanceType | null = null;
+  type SessionClient = InstanceClient | Ios.InstanceClient | MacosClient;
+  let instanceClient: SessionClient | null = null;
+  let instanceType: SessionInstanceType | null = null;
   let lastCommandAt = Date.now();
   let idleCheckInterval: NodeJS.Timeout | undefined;
 
-  async function getClient(): Promise<{ type: InstanceType; client: InstanceClient | Ios.InstanceClient }> {
+  type Session = { type: SessionInstanceType; client: SessionClient };
+  let connecting: Promise<Session> | undefined;
+
+  async function getClient(): Promise<Session> {
+    // It has given up reconnecting, for example after a minute without network.
+    if (instanceClient?.getConnectionState() === 'disconnected') disconnectClient();
     if (instanceClient && instanceType) {
       return { type: instanceType, client: instanceClient };
     }
+    // Commands that arrive together share one connection.
+    return (connecting ??= connect().finally(() => (connecting = undefined)));
+  }
 
+  async function connect(): Promise<Session> {
     const state = loadState(instanceId!);
     if (!state) throw new Error('No active session state found.');
 
-    instanceType = state.instanceType as InstanceType;
+    instanceType = state.instanceType;
+    const token = () => sessionToken(instanceId!, state);
 
-    if (state.instanceType === 'android') {
+    if (state.instanceType === 'macos') {
+      // createClient authenticates with the instance token alone, so the placeholder key is never sent.
+      instanceClient = await new Limrun({ apiKey: 'unauthenticated' }).macosInstances.createClient({
+        apiUrl: state.apiUrl,
+        token,
+        logLevel: 'warn',
+      });
+    } else if (state.instanceType === 'android') {
       instanceClient = await createInstanceClient({
         apiUrl: state.apiUrl,
         adbUrl: state.adbUrl,
-        token: state.token,
+        token,
       });
     } else {
       instanceClient = await Ios.createInstanceClient({
         apiUrl: state.apiUrl,
-        token: state.token,
+        token,
       });
     }
 
@@ -414,7 +496,11 @@ export function startDaemonServer(): void {
           type: 'result',
           data:
             state ?
-              { ...state, daemonPid: process.pid, connected: !!instanceClient }
+              {
+                ...state,
+                daemonPid: process.pid,
+                connected: instanceClient?.getConnectionState() === 'connected',
+              }
             : { daemonPid: process.pid, connected: false },
         });
         send(socket, { type: 'done', exitCode: 0 });
@@ -423,6 +509,12 @@ export function startDaemonServer(): void {
 
       // All other commands need an instance client
       const { type, client } = await getClient();
+      if (type === 'macos') {
+        const result = await macosCommand(client as MacosClient, command, args);
+        send(socket, { type: 'result', data: result });
+        send(socket, { type: 'done', exitCode: 0 });
+        return;
+      }
 
       let result: unknown;
 
@@ -509,7 +601,6 @@ export function startDaemonServer(): void {
           break;
 
         case 'perform-actions': {
-          if (type !== 'ios') throw new Error('perform-actions is only supported on iOS instances');
           const timeoutMs = typeof args[1] === 'number' ? args[1] : undefined;
           result = await (client as any).performActions(
             args[0],

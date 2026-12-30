@@ -8,7 +8,8 @@ import { TELEMETRY_REQUEST_ENV, type TelemetryRequest } from './telemetry-send';
 
 const CLI_VERSION = require('../../package.json').version as string;
 const TELEMETRY_SCHEMA_VERSION = 1;
-const INSTALLATION_FILE_VERSION = 1;
+// Version 1 never recorded a user, so its ID may be linked to an account the file cannot name.
+const INSTALLATION_FILE_VERSION = 2;
 
 export type TelemetryEvent =
   | 'skills_install_started'
@@ -36,7 +37,14 @@ interface CaptureOptions extends InstallationIdOptions {
   installationId?: string;
 }
 
-const installationIdCache = new Map<string, string>();
+interface InstallationState {
+  installationId: string;
+  // Set once a login completes. Its events then count toward that user, and the installation ID
+  // has been linked to them, so it is never sent to another login.
+  userTid?: string;
+}
+
+const installationStateCache = new Map<string, InstallationState>();
 const blockedPropertyName =
   /(?:api.?key|token|secret|password|hostname|email|repo|path|directory|command|arguments?|url)/i;
 
@@ -51,39 +59,98 @@ function isInstallationId(value: unknown): value is string {
   );
 }
 
-export function getOrCreateInstallationId(options: InstallationIdOptions = {}): string {
-  const filePath = options.filePath ?? installationFilePath();
-  const cached = installationIdCache.get(filePath);
+function isTid(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+}
+
+function readInstallationState(filePath: string): InstallationState | undefined {
+  const cached = installationStateCache.get(filePath);
   if (cached) {
     return cached;
   }
-
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
       version?: unknown;
       installationId?: unknown;
+      userTid?: unknown;
     };
     if (parsed.version === INSTALLATION_FILE_VERSION && isInstallationId(parsed.installationId)) {
-      installationIdCache.set(filePath, parsed.installationId);
-      return parsed.installationId;
+      const state: InstallationState = {
+        installationId: parsed.installationId,
+        ...(isTid(parsed.userTid) ? { userTid: parsed.userTid } : {}),
+      };
+      installationStateCache.set(filePath, state);
+      return state;
     }
   } catch {
-    // Missing, unreadable, or malformed state is replaced best-effort below.
+    // Missing, unreadable, or malformed state is replaced best-effort by the caller.
   }
+  return undefined;
+}
 
-  const installationId = (options.uuid ?? randomUUID)();
-  installationIdCache.set(filePath, installationId);
+function writeInstallationState(filePath: string, state: InstallationState): void {
+  installationStateCache.set(filePath, state);
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
     const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify({ version: INSTALLATION_FILE_VERSION, installationId }), {
+    fs.writeFileSync(temporaryPath, JSON.stringify({ version: INSTALLATION_FILE_VERSION, ...state }), {
       mode: 0o600,
     });
     fs.renameSync(temporaryPath, filePath);
   } catch {
     // Telemetry state must never affect the CLI command.
   }
-  return installationId;
+}
+
+function getOrCreateInstallationState(options: InstallationIdOptions): InstallationState {
+  const filePath = options.filePath ?? installationFilePath();
+  const existing = readInstallationState(filePath);
+  if (existing) {
+    return existing;
+  }
+  const state = { installationId: (options.uuid ?? randomUUID)() };
+  writeInstallationState(filePath, state);
+  return state;
+}
+
+// Events count toward the user of the last completed login, and toward the installation before one.
+export function telemetryDistinctId(options: InstallationIdOptions = {}): string {
+  const state = getOrCreateInstallationState(options);
+  return state.userTid ?? state.installationId;
+}
+
+// Returns the ID a login sends so the backend links the events made before it to the account.
+// PostHog links an anonymous ID to one account only, so an ID that a login already used is not sent.
+export function loginAnonymousId(options: InstallationIdOptions = {}): string | undefined {
+  if (telemetryDisabled()) {
+    return undefined;
+  }
+  const state = getOrCreateInstallationState(options);
+  return state.userTid ? undefined : state.installationId;
+}
+
+// Records whose login just completed. That login has linked the installation ID to its account, so
+// a login that names no user forgets the ID instead of leaving it to count toward someone else.
+export function setTelemetryUser(userTid: string | undefined, options: InstallationIdOptions = {}): void {
+  const filePath = options.filePath ?? installationFilePath();
+  if (isTid(userTid)) {
+    const installationId = readInstallationState(filePath)?.installationId ?? (options.uuid ?? randomUUID)();
+    writeInstallationState(filePath, { installationId, userTid });
+  } else {
+    resetTelemetryIdentity({ filePath });
+  }
+}
+
+// Forgets the user and the installation ID linked to them, as PostHog's reset() does, so later
+// events are not counted toward an account that no longer uses this machine.
+export function resetTelemetryIdentity(options: Pick<InstallationIdOptions, 'filePath'> = {}): void {
+  const filePath = options.filePath ?? installationFilePath();
+  installationStateCache.delete(filePath);
+  try {
+    fs.rmSync(filePath, { force: true });
+  } catch {
+    // Telemetry state must never affect the CLI command.
+  }
 }
 
 /** True for an env var set to anything but empty, "0" or "false", as DO_NOT_TRACK and CI are read. */
@@ -95,13 +162,6 @@ export function envFlagSet(value: string | undefined): boolean {
 export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
   // DO_NOT_TRACK is the cross-tool opt-out that many developer tools honor.
   return envFlagSet(env['LIM_DISABLE_TELEMETRY']) || envFlagSet(env['DO_NOT_TRACK']);
-}
-
-export function getTelemetryInstallationId(): string | undefined {
-  if (telemetryDisabled()) {
-    return undefined;
-  }
-  return getOrCreateInstallationId();
 }
 
 function looksSensitive(value: string): boolean {
@@ -186,7 +246,7 @@ export function buildTelemetryRequest(
 
   let distinctId: string;
   try {
-    distinctId = options.installationId ?? getOrCreateInstallationId(options);
+    distinctId = options.installationId ?? telemetryDistinctId(options);
   } catch {
     return undefined;
   }
@@ -203,7 +263,7 @@ export function buildTelemetryRequest(
     $process_person_profile: false,
     ...sanitized,
   };
-  if (organizationTid && /^[a-zA-Z0-9_-]{1,128}$/.test(organizationTid)) {
+  if (isTid(organizationTid)) {
     payloadProperties['$groups'] = { organization: organizationTid };
   }
   return {

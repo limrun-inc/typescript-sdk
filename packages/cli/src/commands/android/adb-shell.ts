@@ -35,7 +35,7 @@ export default class AndroidAdbShell extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const { argv, flags } = await this.parse(AndroidAdbShell);
+    const { argv, flags } = await this.parsePassthrough(AndroidAdbShell);
     this.setParsedFlags(flags);
 
     const tokens = argv as string[];

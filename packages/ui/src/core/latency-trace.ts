@@ -38,8 +38,9 @@ export function createLatencyTrace(
       if (!accepted || data.byteLength === 0) return data;
       const original = new DataView(data);
       const type = original.getUint8(0);
-      // macOS pointer, key and scroll messages are traced whole; only macOS
-      // daemons receive them, and they decode the envelope for every type.
+      // Desktop pointer, key and scroll messages are traced whole; only desktop
+      // daemons receive them, and those that accept a trace decode the envelope
+      // for every type.
       const macInput =
         type === CONTROL_MSG_TYPE.INJECT_MOUSE_EVENT ||
         type === CONTROL_MSG_TYPE.INJECT_MAC_KEY ||
