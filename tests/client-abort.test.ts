@@ -1,4 +1,5 @@
 import { getEventListeners } from 'events';
+import http from 'http';
 import Limrun from '../src';
 
 describe('client AbortSignal handling', () => {
@@ -14,6 +15,28 @@ describe('client AbortSignal handling', () => {
       await client.get('/v1/test', { signal: controller.signal });
     }
     expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+  });
+
+  test('cancels a body that is still being read', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('[');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const controller = new AbortController();
+      const client = new Limrun({
+        apiKey: 'test-key',
+        baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+      });
+      const response = await client.get('/v1/test', { signal: controller.signal }).asResponse();
+      const body = response.text();
+      controller.abort();
+      await expect(body).rejects.toThrow(/abort/i);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   test('rejects promptly when aborted during retry backoff', async () => {

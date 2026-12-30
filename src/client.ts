@@ -723,14 +723,6 @@ export class Limrun {
   ): Promise<Response> {
     const { signal, method, ...options } = init || {};
     const abort = this._makeAbort(controller);
-    if (signal) {
-      if (signal.aborted) {
-        abort();
-      } else {
-        signal.addEventListener('abort', abort, { once: true });
-      }
-    }
-
     const timeout = setTimeout(abort, ms);
 
     const isReadableBody =
@@ -738,7 +730,9 @@ export class Limrun {
       (typeof options.body === 'object' && options.body !== null && Symbol.asyncIterator in options.body);
 
     const fetchOptions: RequestInit = {
-      signal: controller.signal as any,
+      // Unlike a listener on the caller's signal, this does not pile up on a signal that outlives
+      // many requests, and it still cancels a body that is being read after this returns.
+      signal: (signal ? AbortSignal.any([signal, controller.signal]) : controller.signal) as any,
       ...(isReadableBody ? { duplex: 'half' } : {}),
       method: 'GET',
       ...options,
@@ -754,7 +748,6 @@ export class Limrun {
       return await this.fetch.call(undefined, url, fetchOptions);
     } finally {
       clearTimeout(timeout);
-      if (signal) signal.removeEventListener('abort', abort);
     }
   }
 
@@ -830,7 +823,6 @@ export class Limrun {
     return new Promise<void>((resolve, reject) => {
       const onAbort = () => {
         clearTimeout(timer);
-        signal.removeEventListener('abort', onAbort);
         reject(new Errors.APIUserAbortError());
       };
       const timer = setTimeout(() => {
@@ -838,7 +830,6 @@ export class Limrun {
         resolve();
       }, ms);
       signal.addEventListener('abort', onAbort, { once: true });
-      if (signal.aborted) onAbort();
     });
   }
 
