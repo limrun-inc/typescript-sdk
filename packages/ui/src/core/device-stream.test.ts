@@ -1321,6 +1321,17 @@ describe('RemoteControl compatibility', () => {
     expect(host.querySelector('video')!.classList.contains('rc-video-loading')).toBe(true);
   });
 
+  it('selects a tablet frame on the first stream even if the embed supplies no phone artwork', async () => {
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(800);
+    await render({
+      url: 'wss://host/android_test',
+      assets: { android: { tabletFrameLandscape: '/tablet.svg' } },
+    });
+    await connect();
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+  });
+
   it.each([true, false])(
     'clears cached dimensions when switching instances with frames=%s',
     async (framed) => {

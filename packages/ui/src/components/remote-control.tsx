@@ -445,11 +445,6 @@ type DeviceConfig = {
   homeButton?: { offset: number; diameter: number };
 };
 
-const ANDROID_TABLET_VIDEO_WIDTH = 1920;
-const ANDROID_TABLET_VIDEO_HEIGHT = 1200;
-// Upper bound for the one-shot HTTP probe that disambiguates a terminated
-// instance (endpoint 404s) from a transient connection drop.
-
 // Left and right Command on a Mac keyboard.
 const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')!];
 // Left and right Control, which a Chrome instance pastes with as it does with Command.
@@ -467,9 +462,9 @@ const isApple = () => /^(Mac|iP)/.test(navigator.platform);
 // An iPad names its platform as a Mac does, but has a touch screen.
 const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
 
+// The tablet keeps its 16:10 shape when WebRTC scales the stream. Allow for rounding to even pixels.
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
-  (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
-  (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
+  Math.abs(Math.min(width, height) - (Math.max(width, height) * 10) / 16) <= 2;
 
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
 // about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.65 on an iPad mini, 0.69 on an 11-inch
@@ -2435,6 +2430,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const landscape = size ? size.width > size.height : false;
         setIsLandscape(landscape);
         setDetectedIOSModel(platform === 'ios' && size ? detectIOSModel(size.width, size.height) : undefined);
+        setUseAndroidTabletFrame(
+          platform === 'android' && !!size && isAndroidTabletVideo(size.width, size.height),
+        );
 
         // If no frame, just refresh overlay geometry; no inset/letterbox math
         // is needed since the video element is its own size.
@@ -2458,10 +2456,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const frameHeight = frame.clientHeight;
 
         if (frameWidth === 0 || frameHeight === 0) return;
-
-        setUseAndroidTabletFrame(
-          platform === 'android' && !!size && isAndroidTabletVideo(size.width, size.height),
-        );
 
         const pos = landscape ? config.videoPosition.landscape : config.videoPosition.portrait;
         const newStyle: React.CSSProperties = {
