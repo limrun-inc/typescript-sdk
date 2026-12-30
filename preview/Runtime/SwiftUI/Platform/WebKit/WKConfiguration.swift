@@ -1,6 +1,7 @@
 @MainActor public final class WKWebViewConfiguration: NSObject {
     public var userContentController = WKUserContentController()
     public var websiteDataStore = WKWebsiteDataStore.default()
+    public var mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = []
     public var allowsInlineMediaPlayback = false, suppressesIncrementalRendering = false
     private(set) var handlers: [String: any WKURLSchemeHandler] = [:]
     public override init() {}
@@ -8,6 +9,15 @@
         handlers[scheme] = handler
     }
     public func urlSchemeHandler(forURLScheme scheme: String) -> (any WKURLSchemeHandler)? { handlers[scheme] }
+}
+public struct WKAudiovisualMediaTypes: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let audio = Self(rawValue: 1), video = Self(rawValue: 2), all = Self(rawValue: .max)
+}
+@MainActor public final class WKSnapshotConfiguration: NSObject {
+    public var rect = CGRect.null, snapshotWidth: NSNumber?, afterScreenUpdates = true
+    public override init() {}
 }
 /// Pages here have no storage at all, so there is nothing to keep.
 @MainActor public final class WKWebsiteDataStore: NSObject {

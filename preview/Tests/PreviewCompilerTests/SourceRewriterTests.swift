@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import PreviewCompiler
@@ -69,6 +70,33 @@ import Testing
         #expect(result.contains(#"selector: Selector("tick(_:)", Self.tick(_:))"#))
         #expect(result.contains(#"let other = Selector("stop", Clock.stop)"#))
         #expect(!result.contains("@objc"))
+    }
+
+    @Test func anAppsOwnTypeMayHaveTheNameOfAFramework() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (own, user) = (folder.appendingPathComponent("a.swift"), folder.appendingPathComponent("b.swift"))
+        try "final class Speech { static let shared = Speech() }".write(to: own, atomically: true, encoding: .utf8)
+        try "struct Settings { enum Photos {} }; let all = (Speech.shared, Photos.PHAsset.self)".write(
+            to: user, atomically: true, encoding: .utf8)
+        let sources = try PreparedSources([own, user], in: folder)
+        #expect(sources.text.values.contains { $0.hasSuffix("let all = (Speech.shared, SwiftUI.PHAsset.self)") })
+    }
+
+    @Test func functionsOfCStayThat() {
+        let source = "typealias Two = (@convention(block) () -> Void, @convention(c) () -> Void)"
+        #expect(
+            SourceRewriter(file: 0, source: source).rewritten()
+                == "typealias Two = ( () -> Void, @convention(c) () -> Void)")
+    }
+
+    @Test(arguments: [
+        ("import CryptoKit\nlet key = SymmetricKey(size: .bits256)", true),
+        ("import struct CryptoKit.SymmetricKey", true),
+        ("import CryptoKit\nlet hash = SHA256.hash(data: data)", false),
+    ]) func onlyKeysAndCiphersNeedAPackage(source: String, encrypts: Bool) {
+        #expect(SourceRewriter(file: 0, source: source).found.encrypts == encrypts)
     }
 
     @Test func classesOverrideMethodsOfExtensions() {

@@ -57,6 +57,9 @@ export async function pushFile(
   } else {
     headers['Content-Length'] = String(size);
   }
+  // fetch rejects when the file cannot be read, but it may not be listening yet when the stream
+  // fails, and a stream error nobody listens for ends the process.
+  body.on('error', () => {});
   try {
     const response = await nodeProxyTransport.fetch(url, {
       method: 'PUT',
@@ -172,10 +175,14 @@ export async function savePrivateFile(response: Response, localPath: string): Pr
   await writeFileAtomically(Readable.fromWeb(response.body as any), localPath, 0o600);
 }
 
-async function writeFileAtomically(
+/**
+ * Streams `source` to `target` through a temporary file renamed into place, so an earlier file
+ * stays as it was when the transfer fails.
+ */
+export async function writeFileAtomically(
   source: AsyncIterable<Buffer>,
   target: string,
-  mode = 0o644,
+  mode?: number,
 ): Promise<void> {
   const dir = path.dirname(target);
   await fs.promises.mkdir(dir, { recursive: true });
@@ -183,9 +190,11 @@ async function writeFileAtomically(
     dir,
     `.lim-pull-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
-  const handle = await fs.promises.open(temporary, 'wx', mode);
+  const handle = await fs.promises.open(temporary, 'wx', mode ?? 0o666);
   try {
     try {
+      // The umask narrows the mode a file is created with.
+      if (mode !== undefined) await handle.chmod(mode);
       // Unlike write, writeFile goes on until the whole chunk is written.
       for await (const chunk of source) await handle.writeFile(chunk);
     } finally {

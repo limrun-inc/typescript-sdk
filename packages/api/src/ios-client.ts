@@ -28,7 +28,13 @@ import {
 } from './ios-snapshot';
 import { sleep } from './internal/utils/sleep';
 import { nodeProxyTransport } from './internal/proxy-transport';
-import { pullQuery, pullTarget, pullToLocalPath, type PullResult } from './internal/file-transfer';
+import {
+  pullQuery,
+  pullTarget,
+  pullToLocalPath,
+  pushFile as uploadFile,
+  type PullResult,
+} from './internal/file-transfer';
 export type { PullResult } from './internal/file-transfer';
 import { requestBlockedDomains } from './internal/blocked-domains';
 import { postTrustedCaCertificate } from './internal/trusted-ca';
@@ -3724,35 +3730,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       filePath: string,
       destination: string,
       opts?: ContainerTargetOptions,
-    ): Promise<string> => {
-      const authorization = await bearer(options.token);
-      const fileStream = fs.createReadStream(filePath);
-      const uploadUrl = buildFilesUrl(destination, opts);
-      try {
-        // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
-        // `duplex` and may not accept Node ReadStreams as BodyInit in some configs.
-        const response = await nodeProxyTransport.fetch(uploadUrl, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'Content-Length': fs.statSync(filePath).size.toString(),
-            Authorization: authorization,
-          },
-          body: fileStream as any,
-          duplex: 'half' as any,
-        } as any);
-        if (!response.ok) {
-          const errorBody = await response.text();
-          logger.debug(`Upload failed: ${response.status} ${errorBody}`);
-          throw new Error(`Upload failed: ${response.status} ${errorBody}`);
-        }
-        const result = (await response.json()) as { path: string };
-        return result.path;
-      } catch (err) {
-        logger.debug(`Failed to upload file ${filePath}:`, err);
-        throw err;
-      }
-    };
+    ): Promise<string> => uploadFile(buildFilesUrl(destination, opts), options.token, filePath, false);
 
     const pullFile = async (name: string, opts?: ContainerTargetOptions): Promise<Buffer> => {
       const response = await nodeProxyTransport.fetch(buildFilesUrl(name, opts), {

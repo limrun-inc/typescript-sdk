@@ -16,25 +16,10 @@ public struct PHPickerFilter: Equatable, Hashable, Sendable {
     }
 }
 
-/// A photo that was picked. Its data stays in the page until the app asks for it.
-struct PickedPhoto {
-    let number: Int, type: UTType, name: String
-
-    /// Browsers open the picker only just after a click or a key.
-    /// - Parameter limit: How many can be picked. 0 is any number.
-    static func pick(_ filter: PHPickerFilter?, limit: Int) async -> [PickedPhoto] {
-        let types = (filter?.types ?? ["image/*", "video/*"]).sorted().joined(separator: ",")
-        let answer = try? await BrowserFetch.fetch("PHOTOS", "\(types)\n\(limit)")
-        return (answer?.1 ?? "").split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 3, let number = Int(parts[0]) else { return nil }
-            let ending = (parts[2] as NSString).pathExtension
-            let kinds = [UTType(mimeType: parts[1]), UTType(filenameExtension: ending)].compactMap { $0 }
-            let type = kinds.first(where: \.isDeclared) ?? .data
-            return PickedPhoto(number: number, type: type, name: parts[2])
-        }
+extension PickedFile {
+    static func pick(_ filter: PHPickerFilter?, limit: Int) async -> [PickedFile] {
+        await pick((filter?.types ?? ["image/*", "video/*"]).sorted().joined(separator: ","), limit: limit)
     }
-    func data() async throws -> Data { try await BrowserFetch.fetch("PHOTO", String(number)).2 }
 }
 
 public enum PHAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized, limited }

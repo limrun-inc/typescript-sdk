@@ -55,6 +55,17 @@ public struct UTType: Hashable, Sendable, Codable, CustomStringConvertible {
     public func isSupertype(of other: UTType) -> Bool { self != other && other.conforms(to: self) }
     public func isSubtype(of other: UTType) -> Bool { self != other && conforms(to: other) }
 
+    /// What an input in HTML has to know to accept these types. Nothing is anything.
+    static func accepted(_ types: [UTType]) -> String {
+        if types.contains(where: { [.item, .data, .content].contains($0) }) { return "" }
+        let all =
+            types + table.keys.map { UTType(known: $0) }.filter { one in types.contains { one.isSubtype(of: $0) } }
+        let tags = all.flatMap { type in
+            (type.entry?.extensions ?? []).map { "." + $0 } + (type.entry?.mimes ?? [])
+        }
+        return Set(tags).sorted().joined(separator: ",")
+    }
+
     private static func entry(_ parents: String, _ extensions: String = "", _ mimes: String = "") -> Entry {
         Entry(
             parents: parents.split(separator: " ").map(String.init),

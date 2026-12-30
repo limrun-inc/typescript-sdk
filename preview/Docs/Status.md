@@ -4,7 +4,7 @@ As of 30 December 2026. This is an early project: it began in December 2026 and 
 
 ## What works
 
-- **SwiftUI**: 101 views and 247 modifiers, with state, navigation, search with suggestions and scopes, scrolling that snaps and reports what it does, lists, forms, sheets, gestures, drag and drop, animations, numbers that roll, symbol effects, canvases with text, images, layers and filters, materials and Liquid Glass. [Support.md](Support.md) has the list. It also names 43 modifiers that are accepted but ignored, each with a warning.
+- **SwiftUI**: 101 views and 250 modifiers, with state, navigation, search with suggestions and scopes, scrolling that snaps and reports what it does, lists, forms, sheets, gestures, drag and drop, animations, numbers that roll, symbol effects, opening and saving files, canvases with text, images, layers and filters, materials and Liquid Glass. [Support.md](Support.md) has the list. It also names 43 modifiers that are accepted but ignored, each with a warning.
 - **Swift packages, files and strings** in several languages: see [Packages.md](Packages.md). [Nuke](https://github.com/kean/Nuke), [Kingfisher](https://github.com/onevcat/Kingfisher) and [MarkdownUI](https://github.com/gonzalezreal/swift-markdown-ui) were tried by hand and work. No test covers them.
 - **Metal** and SwiftUI's shader effects, with shaders translated to WebGPU's language: see [Metal.md](Metal.md).
 - **Other frameworks**, as far as this table says:
@@ -12,7 +12,7 @@ As of 30 December 2026. This is an early project: it began in December 2026 and 
 | Framework | What works | What does not |
 | --- | --- | --- |
 | Foundation, Combine, Observation | Most of what apps use, with `URLSession` and its web sockets, `URLProtocol` for sample answers, `UserDefaults` that stay after a reload, `XMLParser` and `Timer`. Schedulers, subscribers and publishers of an app's own | What an app writes to files is gone after a reload |
-| UIKit | `UIView`, labels, images, buttons, text views, text fields, switches, sliders, segments, page dots, stack views, scroll views that scroll and zoom, tables with their cells, swipe actions, editing and snapshots, collections with flow, compositional, list and own layouts, gestures and constraints inside `UIViewRepresentable`; SwiftUI in `UIHostingController` between UIKit's views, view controllers in others, safe areas and margins; tab bar and page view controllers; `present`, alerts and action sheets; blur effects; `UIImage` and drawing | `UINavigationController` and bar buttons, most other view controllers, outlines and moving items by hand in collections |
+| UIKit | `UIView`, labels, images, buttons, text views with styled text, text fields, switches, sliders, segments, page dots, stack views, scroll views that scroll and zoom, tables with their cells, swipe actions, editing and snapshots, collections with flow, compositional, list and own layouts, gestures and constraints inside `UIViewRepresentable`; SwiftUI in `UIHostingController` between UIKit's views, view controllers in others, safe areas and margins; navigation controllers with their bar buttons, menus, large titles and searches, tab bar and page view controllers; `present`, alerts and action sheets; blur effects; `UIImage` and drawing | Pickers for dates and choices, most other view controllers, outlines and moving items by hand in collections |
 | SwiftData | Models, relations, queries, predicates, unique values, cascades and rollback: see [Specs/Platform/SwiftData.md](../Specs/Platform/SwiftData.md) | What an app stores is gone after a reload. No migrations or history |
 | Core Data | Model files with the classes that Xcode generates, relations, `@FetchRequest`, sections, predicates, background and child contexts, batch requests, `NSFetchedResultsController`: see [Specs/Platform/CoreData.md](../Specs/Platform/CoreData.md) | What an app stores is gone after a reload. No migrations, and nothing goes to iCloud. |
 | WebKit | `WKWebView` with pages an app brings along, messages between the page and the app, and its scripts | Custom URL schemes for images and files, blocking rules, proxies |
@@ -22,9 +22,10 @@ As of 30 December 2026. This is an early project: it began in December 2026 and 
 | Core Graphics | Bitmaps, paths, gradients and images | PDFs. Display P3 is treated as sRGB |
 | Core Image | Blur, sepia, color controls, exposure, gamma, invert, edges, vignette, unsharp mask, pixellate, crystallize, the photo effects mono, noir and tonal, compositing, QR codes | All other filters. They return nil, with a warning |
 | Core Animation | Layers inside layers, masks, `CAGradientLayer`, `CAShapeLayer`, particles, `CADisplayLink`; animations of opacity, corners and how much of a line shows | Other animations of layers, particles that give off particles |
-| CryptoKit | Hashes | Keys and encryption |
+| CryptoKit | Hashes, and keys, ciphers and signatures from Apple's open source [swift-crypto](https://github.com/apple/swift-crypto) | The Secure Enclave |
 | AVKit, AVFoundation | `VideoPlayer`, `AVPlayer`, `AVPlayerLayer` and `AVAudioPlayer`, for films and sounds that the browser can play; speech with the browser's voices | The camera and code scanners: an app hears that there is none. The microphone, editing, sound engines. A film has the browser's controls |
 | Charts | `Chart` with bars, lines, areas, points, rules, rectangles and sectors, stacks, legends, axes, annotations and selection: see [Specs/Drawing/Charts.md](../Specs/Drawing/Charts.md) | Charts that scroll, logarithmic scales, functions, 3D |
+| Speech, VideoToolbox | Apps with these compile, and hear that speech is not recognized and that no decoder is there | All of the work itself |
 | MapKit | `Map` and `MKMapView` with markers, annotations, lines, circles and a camera: see [Specs/Platform/Maps.md](../Specs/Platform/Maps.md) | Streets and names: places show on a plain grid. A search finds nothing and throws. No directions |
 | AuthenticationServices | `SignInWithAppleButton` and the requests behind it, which answer as if the person closed the sheet | Apple's logo on the button, web sign-in sessions |
 | LinkPresentation | A card with a link's title and site | Pictures of the page, and titles of sites that do not let other pages read them |
@@ -44,6 +45,10 @@ On 30 December 2026, 51 open source apps were built without changing their code.
 - They build but stop at once: [Pow](https://github.com/EmergeTools/Pow)'s example, because `Int` has 32 bits here, and one app that casts a view controller to a type it does not have.
 - The other 23 need a framework that is missing (such as PencilKit, WeatherKit or Family Controls), libraries that do not build for the web (Firebase, SQLite), more of UIKit, or do not build with Xcode either.
 - Tried by hand before that: [MovieSwiftUI](https://github.com/Dimillian/MovieSwiftUI), [SwiftUI-Animations](https://github.com/Shubham0812/SwiftUI-Animations), [SwiftUI-2048](https://github.com/unixzii/SwiftUI-2048), [PopupView](https://github.com/exyte/PopupView)'s example, [ChartView](https://github.com/AppPear/ChartView)'s showcase and two chats from [SwiftUI-Architectures](https://github.com/QuickBirdEng/SwiftUI-Architectures). [reddit-swiftui](https://github.com/carson-katri/reddit-swiftui) and [clean-architecture-swiftui](https://github.com/nalexn/clean-architecture-swiftui) start, but the browser blocks the servers they read from. [Jinxiansen/SwiftUI](https://github.com/Jinxiansen/SwiftUI) does not build.
+
+## meh
+
+[meh](https://github.com/dcramer/meh)'s iPhone app, as of 30 December 2026 (`92b913d`), builds and runs without a change to its code: 113 files with SwiftUI and much of UIKit. Its core is written in Rust and does not run here, so `--stand-ins` replaces it and the speech package, and it shows its demo data. The list, a conversation, its menu, selecting text and writing an answer were tried by hand. No test covers it.
 
 ## What does not work
 
@@ -67,6 +72,6 @@ On 30 December 2026, 51 open source apps were built without changing their code.
 ## What comes next
 
 1. The worst scores in [Parity.md](Parity.md): the Weather app, and Liquid Glass in dark mode.
-2. More of UIKit: `UINavigationController`, which many packages need.
+2. More of UIKit: date and other pickers, `UISheetPresentationController`.
 3. `Compression`, for Lottie, and more Core Image filters.
 4. The open questions at the end of every spec.

@@ -214,7 +214,8 @@
     }
     open var clipsToBounds = false { didSet { _viewChanged(from: oldValue, to: clipsToBounds) } }
     open var contentMode = ContentMode.scaleToFill { didSet { _viewChanged(from: oldValue, to: contentMode) } }
-    private var ownTint: UIColor?
+    /// Nil where it has that of the view around it.
+    private(set) var ownTint: UIColor?
     open var tintColor: UIColor! {
         get { ownTint ?? superview?.tintColor ?? .tintColor }
         set {
@@ -236,6 +237,27 @@
     open var isAccessibilityElement = false, accessibilityTraits: UIAccessibilityTraits = []
     open var accessibilityLabel: String?, accessibilityHint: String?, accessibilityValue: String?,
         accessibilityIgnoresInvertColors = false, accessibilityIdentifier: String?
+    /// On the screen.
+    open var accessibilityFrame: CGRect {
+        get { ownAccessibilityFrame ?? convert(bounds, to: nil) }
+        set { ownAccessibilityFrame = newValue }
+    }
+    private var ownAccessibilityFrame: CGRect?
+    /// What it holds for screen readers, instead of the views inside.
+    open var accessibilityElements: [Any]?
+    open func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
+    open func accessibilityElement(at index: Int) -> Any? { accessibilityElements?[index] }
+    open var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        didSet { Host.warn("Screen readers do not hear of accessibilityCustomActions yet") }
+    }
+    /// What a double tap of a screen reader does. False means a tap in the middle.
+    open func accessibilityActivate() -> Bool { false }
+    open func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { true }
+    /// A picture of the view to move around in its place, which nothing here can take yet.
+    open func snapshotView(afterScreenUpdates: Bool) -> UIView? {
+        Host.warn("Views cannot be drawn into pictures yet")
+        return nil
+    }
     open var traitCollection: UITraitCollection { .current }
     open class var layerClass: AnyClass { CALayer.self }
     public private(set) lazy var layer: CALayer = {

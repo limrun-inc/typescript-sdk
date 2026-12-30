@@ -38,6 +38,6 @@ done
 cd $root
 Scripts/list-ignored-modifiers.sh > $out/ignored-modifiers.txt
 # Packages have types with the same names, which then come first.
-grep -rhoE '^(@[A-Za-z]+(\([^)]*\))? )*(public|open) ((final|indirect) )*(class|struct|enum|protocol|typealias|actor) +[A-Za-z_]+' \
+grep -rhoE '^(@[A-Za-z]+(\([^)]*\))? )*(public|open) ((final|indirect) )*(class|struct|enum|protocol|typealias|actor) +[A-Za-z0-9_]+' \
   Runtime/SwiftUI --include='*.swift' | awk '{print $NF}' | sort -u > $out/public-types.txt
 touch $out/stamp

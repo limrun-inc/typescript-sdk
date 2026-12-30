@@ -19,7 +19,7 @@ Declared in `Runtime/CHost/chost.h`, in the import module `host`.
 | `slept()` | Whether Swift's executor tried to sleep since the last call. A page cannot block, so sleeping schedules a wake-up |
 | `call(name, argument)` | A service with no answer: `warn`, `open`, `save`, `share`, `copy`, `previews`, `appearance`, `statusBar`, `focus`, `blur`, `pick`, `inspected`, `keep` |
 | `ask(name, argument)`, `take(out)` | A service with an answer: `load`, `languages`, `region`, `plural`, `assets`, `symbols`, `symbolSize`, `reduceMotion`, `pixels` of a picture, `systemFonts`, `ownFont`, `inkBox`, `kept`, and `symbol`, where a C variable is in memory |
-| `fetch(id, request, body)` | What takes time: a network request, the size of an image (`IMAGE`), the photo picker (`PHOTOS`), a picked photo (`PHOTO`) and web sockets (`SOCKET`, `SOCKET-SEND`, `SOCKET-RECEIVE`, `SOCKET-CLOSE`). The answer arrives through `ui_fetched` |
+| `fetch(id, request, body)` | What takes time: a network request, the size of an image (`IMAGE`), the photo picker (`PHOTOS`), a picked photo or file (`PHOTO`), saving a file (`SAVE`) and web sockets (`SOCKET`, `SOCKET-SEND`, `SOCKET-RECEIVE`, `SOCKET-CLOSE`). The answer arrives through `ui_fetched` |
 
 It also uses WASI functions for output, clocks, random numbers and the time zone, in `Web/loader/wasi.js`, and for files, in `files.js`: see [Packages.md](Packages.md).
 
