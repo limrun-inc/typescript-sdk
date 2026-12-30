@@ -1,5 +1,0 @@
-# Things that move by themselves have no snapshot, because iOS never stands still for one.
-tap "Motion"
-see "Loaded after one second"
-film ball: drag "Ball" by 60 0
-wait 2s

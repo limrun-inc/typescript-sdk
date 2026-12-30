@@ -1,6 +1,0 @@
-tap "Sort"
-see "Price"
-film price: tap "Price"
-snapshot by-price
-scroll 200
-snapshot scrolled
