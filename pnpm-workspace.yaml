@@ -6,7 +6,6 @@ overrides:
   'minimatch@>=9': 11.0.28
   'glob@>=10': 14.0.8
   vite: ^7.3.8
-  '@vitest/mocker': 4.1.12
 
 # A package sees only the dependencies it lists. Without this, Jest 30 in the CLI loads parts of the SDK's Jest 29.
 hoist: false
@@ -16,7 +15,6 @@ autoInstallPeers: false
 
 # These work without their install scripts.
 allowBuilds:
-  '@parcel/watcher': false
   '@swc/core': false
   esbuild: false
   unrs-resolver: false

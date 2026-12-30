@@ -46,7 +46,6 @@ Then build the package:
 
 ```sh
 cd packages/xdelta3-wasm
-pnpm install
 pnpm build
 ```
 

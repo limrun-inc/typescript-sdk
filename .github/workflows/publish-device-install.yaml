@@ -22,7 +22,6 @@ jobs:
         run: |
           pnpm lint
           pnpm test
-          pnpm build
       - name: Publish to NPM
         working-directory: packages/device-install
         run: npm publish --provenance

@@ -22,10 +22,5 @@
   "devDependencies": {
     "tsx": "^4.20.5",
     "typescript": "^5.9.2"
-  },
-  "overrides": {
-    "@limrun/api": {
-      "undici": "7.30.1"
-    }
   }
 }

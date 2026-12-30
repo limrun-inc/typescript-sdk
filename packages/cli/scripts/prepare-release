@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 rm -rf release
 pnpm pack --out release/lim.tgz
 tar -xzf release/lim.tgz -C release
-pnpm --filter lim deploy --prod --config.node-linker=hoisted --config.inject-workspace-packages=true release/deploy
+pnpm --filter lim deploy --prod --config.node-linker=hoisted release/deploy
 
 mv release/deploy/node_modules release/package/
 node scripts/lock-release.mjs
