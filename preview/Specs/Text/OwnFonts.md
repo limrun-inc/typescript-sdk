@@ -14,6 +14,7 @@ Measured on iOS 27.2.
 ## Evidence
 
 - Nine weights, `bold()` and `italic()` of Geist (regular, medium, semibold), Geist Mono (regular, semibold), Besley (extra bold), and the weights of Avenir Next, Avenir, Helvetica Neue, Georgia and Kohinoor Devanagari, each compared pixel by pixel with every font of the family. The program and the fonts are not in this repository.
+- `Tests/Apps/Branding` has three fonts made for it, whose letters differ only in width, and gives the same widths on iOS.
 
 ## Open questions
 
