@@ -6,10 +6,10 @@
   "types": "dist/index.d.ts",
   "main": "dist/index.js",
   "type": "commonjs",
-  "repository": "github:limrun-inc/typescript-sdk",
+  "repository": "github:limrun-inc/lim",
   "homepage": "https://limrun.com",
   "bugs": {
-    "url": "https://github.com/limrun-inc/typescript-sdk/issues"
+    "url": "https://github.com/limrun-inc/lim/issues"
   },
   "license": "Apache-2.0",
   "packageManager": "yarn@1.22.22",
