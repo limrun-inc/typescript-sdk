@@ -25,7 +25,7 @@ You can also take each step yourself, and use the app by the names on its screen
 
 ![Building an app with lim, starting a simulator and tapping through the app from the terminal](.github/media/cli.webp)
 
-The output is from a real run, with the build log shortened. The [CLI README](packages/cli) shows the same steps for Android, CI and scripts.
+The output is from a real run, with the log and the waits shortened. The [CLI README](packages/cli) shows the same steps for Android, CI and scripts.
 
 ### With a coding agent
 
