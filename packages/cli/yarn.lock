@@ -587,10 +587,10 @@
     ws "^8.21.1"
     yauzl "^3.4.0"
 
-"@limrun/apple-auth@^0.6.2":
-  version "0.6.2"
-  resolved "https://registry.npmjs.org/@limrun/apple-auth/-/apple-auth-0.6.2.tgz#780077cb0ac6c61b4bec42bcddfae7cd7e8227b1"
-  integrity sha512-O+YFG4WxYUz9Rq7ddICQzogBTKDAf4HqtiEzlyPTvw70apzTRsPgPbKMn+gTDWpZWm2ESTUfCo00KPSyx8QIvA==
+"@limrun/apple-auth@^0.6.4":
+  version "0.6.4"
+  resolved "https://registry.npmjs.org/@limrun/apple-auth/-/apple-auth-0.6.4.tgz#07111b080a0ff4b732ed13e458a80d04118baa2c"
+  integrity sha512-HILO9KYa4gRXtt3BAbVTI5n8IseN4lTHPm68hAxiZDt8EkBBCgqCK61+o0XWgzsEMCE4VQojk8bvIkR9BGY7Mg==
   dependencies:
     node-forge "^1.4.0"
     ws "^8.21.1"
