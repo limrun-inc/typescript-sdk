@@ -1,9 +1,0 @@
-text "This is Home" 139.3 387.3 123.3 26.3
-button "Tabs: 5, Decrement" 268.0 433.7 47.0 32.0
-button "Tabs: 5, Increment" 315.0 433.7 47.0 32.0
-text "Tabs: 5" 40.0 439.5 55.3 20.3
-button "Home" 25.0 795.0 74.0 54.0
-button "Browse" 89.2 795.0 74.0 54.0
-button "Notifications" 153.3 795.0 95.3 54.0
-button "Me" 238.8 795.0 74.0 54.0
-button "More" 303.0 795.0 74.0 54.0

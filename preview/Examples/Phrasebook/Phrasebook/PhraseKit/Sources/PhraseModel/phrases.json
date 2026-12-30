@@ -1,5 +1,0 @@
-[
-    { "id": "phrase.hello", "symbol": "person", "place": "street" },
-    { "id": "phrase.bill", "symbol": "creditcard", "place": "restaurant" },
-    { "id": "phrase.station", "symbol": "map", "place": "street" }
-]

@@ -27,11 +27,6 @@ Some files are shared verbatim. Edit both copies and keep them byte-identical:
 The CLI in `packages/cli` exists only here. A CLI-only change needs no Go counterpart, but the SDK
 calls it uses do.
 
-## The preview is a Swift project
-
-`preview/` has its own rules, tools and tests: read [preview/AGENTS.md](preview/AGENTS.md) before you change it.
-`./scripts/lint` and the other root scripts leave it out.
-
 ## Where the docs go
 
 `README.md` is the front page of the repository. It shows what each tool does and links on.
