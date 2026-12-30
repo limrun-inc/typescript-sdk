@@ -29,14 +29,14 @@ export LIM_API_KEY=<lim token from Console>
 Install the dependencies:
 
 ```bash
-yarn install
+npm install
 ```
 
 Start the sandbox. This creates the Xcode instance, syncs your code, runs an
 initial simulator build, and starts an HTTP server on port 3000:
 
 ```bash
-yarn run start sample-native-app/
+npm start -- sample-native-app/
 ```
 
 As you make changes on source files, we automatically sync them so by the time

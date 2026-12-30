@@ -46,8 +46,8 @@ Then build the package:
 
 ```sh
 cd packages/xdelta3-wasm
-yarn install
-yarn run build:wasm
+pnpm install
+pnpm build:wasm
 ```
 
 `build:wasm` compiles `native/xdelta/xdelta3/xdelta3.c` and `native/xd3w.c`

@@ -13,3 +13,6 @@ dist
 
 # gitignored example secret stores; local signing material, not source
 /examples/*/backend/.secrets
+
+# written by pnpm
+pnpm-lock.yaml

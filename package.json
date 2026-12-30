@@ -1,7 +1,7 @@
 {
   "name": "lim-repository",
   "private": true,
-  "packageManager": "yarn@1.22.22",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "lint": "./scripts/lint",
     "format": "./scripts/format"
@@ -12,8 +12,5 @@
     "prettier": "^3.0.0",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1"
-  },
-  "resolutions": {
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10"
   }
 }

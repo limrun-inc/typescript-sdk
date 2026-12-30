@@ -10,4 +10,4 @@ echo "==> Running prettier --check"
 echo "==> Running eslint"
 ./node_modules/.bin/eslint .
 
-yarn --cwd packages/api lint
+pnpm --filter @limrun/api lint

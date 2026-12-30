@@ -1,5 +1,5 @@
 // Renders the 2D laptop frame, src/assets/laptop_frame.webp, from the prepared model that
-// prepare-laptop-model.mjs makes. Serve this package with `yarn vite` and open
+// prepare-laptop-model.mjs makes. Serve this package with `pnpm exec vite` and open
 // /scripts/render-laptop-frame.html?model=<url of the prepared GLB>. The page shows the frame, a
 // PNG to download, and the screen's place in it for `windows.screen` in src/frame-assets.ts. With
 // &save=<url> it also POSTs the PNG there. Convert the PNG to WebP:

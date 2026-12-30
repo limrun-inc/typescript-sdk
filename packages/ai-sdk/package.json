@@ -22,7 +22,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "eslint .",
-    "prepublishOnly": "yarn build",
+    "prepublishOnly": "npm run build",
     "test": "tsc --noEmit && vitest run"
   },
   "repository": {
@@ -36,6 +36,10 @@
     "ai": "^7.0.0",
     "zod": "^3.25.76 || ^4.1.8"
   },
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.0",
+    "@ai-sdk/provider-utils": "^5.0.0"
+  },
   "devDependencies": {
     "@limrun/api": "^0.92.0",
     "@types/node": "^22",
@@ -45,9 +49,5 @@
     "typescript-eslint": "8.31.1",
     "vitest": "^4.1.11",
     "zod": "^4.1.8"
-  },
-  "resolutions": {
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
-    "vite": "^8.3.7"
   }
 }

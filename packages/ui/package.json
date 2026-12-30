@@ -36,8 +36,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "prepare": "npm run build"
+    "test:watch": "vitest"
   },
   "repository": {
     "type": "git",
@@ -67,13 +66,5 @@
   },
   "dependencies": {
     "three": "0.183.2"
-  },
-  "resolutions": {
-    "vite": "^7.3.8",
-    "@vitest/mocker": "4.1.12",
-    "**/@microsoft/api-extractor/minimatch": "11.0.10",
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
-    "**/@vue/language-core/minimatch": "11.0.10"
-  },
-  "packageManager": "yarn@1.22.22"
+  }
 }

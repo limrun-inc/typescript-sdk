@@ -21,7 +21,9 @@
   "dependencies": {
     "@limrun/api": "^0.80.0"
   },
-  "resolutions": {
-    "@limrun/api/undici": "7.30.1"
+  "overrides": {
+    "@limrun/api": {
+      "undici": "7.30.1"
+    }
   }
 }

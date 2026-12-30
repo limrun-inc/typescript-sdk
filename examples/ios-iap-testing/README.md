@@ -45,13 +45,13 @@ Set your API key and install dependencies:
 
 ```bash
 export LIM_API_KEY=<lim token from Console>
-yarn install
+npm install
 ```
 
 ### Explicit flow (with a `.storekit`)
 
 ```bash
-yarn run start "storekit-views-demo-app/StoreKit Views Demo" \
+npm start -- "storekit-views-demo-app/StoreKit Views Demo" \
   --bundle-id com.revenuecat.storekit-views-demo.StoreKit-Views-Demo \
   --storekit "storekit-views-demo-app/StoreKit Views Demo/StoreKit Views Demo/StoreKitConfiguration.storekit"
 ```
@@ -73,7 +73,7 @@ local test environment (no Apple Account dialog, no sandbox).
 ### Discover flow (no `.storekit`)
 
 ```bash
-yarn run start "storekit-views-demo-app/StoreKit Views Demo" \
+npm start -- "storekit-views-demo-app/StoreKit Views Demo" \
   --bundle-id com.revenuecat.storekit-views-demo.StoreKit-Views-Demo
 ```
 

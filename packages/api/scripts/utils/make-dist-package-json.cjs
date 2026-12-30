@@ -14,6 +14,8 @@ for (const key of ['types', 'main', 'module']) {
 }
 
 delete pkgJson.devDependencies;
+delete pkgJson.publishConfig.directory;
+delete pkgJson.publishConfig.linkDirectory;
 delete pkgJson.scripts.prepack;
 delete pkgJson.scripts.prepublishOnly;
 

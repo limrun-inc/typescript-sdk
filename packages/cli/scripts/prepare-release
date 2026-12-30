@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+#
+# Prepares what a release ships, in packages/cli/release:
+#   lim.tgz    the npm package, with real versions in place of `workspace:`
+#   package/   the same files with their dependencies at the versions this repository locks,
+#              for `oclif pack tarballs`
+#
+# Build the CLI first. The dependencies come from npm, so this fails when the SDK version
+# that the CLI needs is not published, or when the CLI uses something that version lacks.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+rm -rf release
+pnpm pack --out release/lim.tgz
+tar -xzf release/lim.tgz -C release
+pnpm --filter lim deploy --prod --config.node-linker=hoisted --config.inject-workspace-packages=true release/deploy
+
+# npm writes the versions it finds in node_modules to package-lock.json, which oclif installs from.
+mv release/deploy/node_modules release/package/
+(
+  cd release/package
+  npm pkg delete devDependencies
+  npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+  npm ci --ignore-scripts --no-audit --no-fund
+)
+
+pnpm exec tsc -p tsconfig.publish.json
+node release/package/bin/run.js --version
