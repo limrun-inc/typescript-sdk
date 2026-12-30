@@ -29,12 +29,14 @@ struct PreparedSources {
             found.messages.formUnion(rewriter.found.messages)
         }
         let overrides = found.messages.needed
+        // An app may have a type `Speech`, and means that one with `Speech.start`.
+        let ownTypes = rewriters.reduce(into: Set()) { $0.formUnion($1.found.types) }.intersection(SourceRewriter.ours)
         for (index, file) in files.enumerated() {
             var rewriter = rewriters[index]
-            if !overrides.isDisjoint(with: rewriter.found.messages.all) {
+            if !overrides.isDisjoint(with: rewriter.found.messages.all) || !ownTypes.isEmpty {
                 rewriter = SourceRewriter(
                     file: index, source: rewriter.source, isIOS: isIOS, overrides: overrides, clashes: clashes,
-                    generated: generated)
+                    generated: generated, ownTypes: ownTypes)
             }
             // Two files may share a name in different folders, so the index keeps paths apart.
             let path = folder.appendingPathComponent("\(index)_\(file.lastPathComponent)").path
@@ -55,6 +57,7 @@ struct PreparedSources {
             found.publicTypes.merge(rewriter.found.publicTypes) { a, _ in a }
             found.symbols.formUnion(rewriter.found.symbols)
             found.extensionOverrides.merge(rewriter.found.extensionOverrides, uniquingKeysWith: +)
+            found.encrypts = found.encrypts || rewriter.found.encrypts
             found.functions.formUnion(rewriter.found.functions)
             found.modifierUses += rewriter.found.modifierUses.map { use in
                 Findings.ModifierUse(name: use.name, line: use.line, file: file.path)

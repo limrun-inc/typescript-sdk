@@ -55,7 +55,7 @@ struct PackageManifest {
                 return (resource["path"] as? String).map { ($0, rule["copy"] != nil) }
             },
             settings: SwiftSettings(version: version, conditions: ["SWIFT_PACKAGE"]))
-        for setting in entry["settings"] as? [[String: Any]] ?? [] where isForIOS(setting["condition"]) {
+        for setting in entry["settings"] as? [[String: Any]] ?? [] where isForUs(setting["condition"]) {
             guard let kind = setting["kind"] as? [String: [String: Any]], let (name, content) = kind.first else {
                 continue
             }
@@ -77,16 +77,18 @@ struct PackageManifest {
 
     /// The name in `{"product": ["Name", "package", aliases, condition]}` and its shorter relatives.
     private static func dependency(_ entry: [String: [Any]]) -> String? {
-        guard let parts = entry.values.first, let name = parts.first as? String, isForIOS(parts.last) else {
+        guard let parts = entry.values.first, let name = parts.first as? String, isForUs(parts.last) else {
             return nil
         }
         return name
     }
 
-    private static func isForIOS(_ condition: Any?) -> Bool {
+    /// An app believes that it runs on iOS, and what a package does for WebAssembly is needed here too.
+    private static func isForUs(_ condition: Any?) -> Bool {
         guard let condition = condition as? [String: Any] else { return true }
         let platforms = condition["platformNames"] as? [String] ?? []
         let configuration = condition["config"] as? String ?? "debug"
-        return (platforms.isEmpty || platforms.contains("ios")) && configuration == "debug"
+        return (platforms.isEmpty || platforms.contains("ios") || platforms.contains("wasi"))
+            && configuration == "debug"
     }
 }

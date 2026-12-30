@@ -23,6 +23,10 @@ struct PackageTarget {
 
     var bundleName: String? { resources.isEmpty ? nil : "\(package)_\(name)" }
     var isC: Bool { sources.isEmpty }
+    /// It uses keys or ciphers of CryptoKit.
+    var encrypts: Bool {
+        sources.contains { (try? String(contentsOf: $0, encoding: .utf8)).map(Encryption.isUsed) ?? false }
+    }
 
     init?(_ target: PackageManifest.Target, of manifest: PackageManifest, at root: URL, identity: String, isLocal: Bool)
     {

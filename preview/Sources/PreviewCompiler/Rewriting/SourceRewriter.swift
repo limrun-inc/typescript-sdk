@@ -47,6 +47,8 @@ struct Findings {
     var functions = Set<String>()
     /// Every method called on another expression, outside code that is off on iOS.
     var modifierUses: [ModifierUse] = []
+    /// It uses keys or ciphers of CryptoKit.
+    var encrypts = false
     var messages = MessageFindings()
 }
 
@@ -84,7 +86,7 @@ final class SourceRewriter: SyntaxVisitor {
     private let isIOS: Bool
     private let overrides: MessageOverrides
     private let clashes: [String: [String: String]]
-    private let generated: Set<String>
+    private let generated: Set<String>, ownTypes: Set<String>
     let source: String
     private let tree: SourceFileSyntax
     private let locations: SourceLocationConverter
@@ -93,15 +95,17 @@ final class SourceRewriter: SyntaxVisitor {
     /// - Parameter isIOS: Whether to answer questions about the platform as iOS does.
     /// - Parameter overrides: Methods that classes of this module override from an extension.
     /// - Parameter clashes: Public types of packages, by module, that share their name with one of Apple's.
+    /// - Parameter ownTypes: Types of this module that share their name with one of Apple's modules.
     init(
         file: Int, source: String, isIOS: Bool = true, overrides: Set<String> = [],
-        clashes: [String: [String: String]] = [:], generated: Set<String> = []
+        clashes: [String: [String: String]] = [:], generated: Set<String> = [], ownTypes: Set<String> = []
     ) {
         self.file = file
         self.isIOS = isIOS
         self.overrides = MessageOverrides(names: overrides)
         self.clashes = clashes
         self.generated = generated
+        self.ownTypes = ownTypes
         self.source = source
         tree = Parser.parse(source: source)
         locations = SourceLocationConverter(fileName: "", tree: tree)
@@ -109,6 +113,7 @@ final class SourceRewriter: SyntaxVisitor {
         walk(tree)
         // The linker has to know which names to keep, and any word in the file may be one.
         if looksUpSymbols { found.symbols = words }
+        found.encrypts = Encryption.isUsed(in: source)
     }
 
     func rewritten() -> String { apply(edits, to: source) }
@@ -127,20 +132,31 @@ final class SourceRewriter: SyntaxVisitor {
             // What comes before `import`, such as `@_exported` or `public`, still holds. But many modules are one here,
             // and Swift refuses one that some files import as `internal` and others say nothing about.
             for modifier in n.modifiers where modifier.name.text != "public" { put(modifier, "") }
-            put(n.importKeyword.positionAfterSkippingLeadingTrivia, n.endPositionBeforeTrailingTrivia, "import SwiftUI")
+            var imports = "import SwiftUI"
+            if module == "CryptoKit", let types = clashes[Encryption.module] {
+                imports += "; import \(Encryption.module)" + Self.imports(of: types, from: Encryption.module)
+            }
+            put(n.importKeyword.positionAfterSkippingLeadingTrivia, n.endPositionBeforeTrailingTrivia, imports)
         } else if n.path.count == 1, n.importKindSpecifier == nil, let types = clashes[module] {
             // Apple's frameworks are many modules and ours is one, so a package's `Logger` would meet that of `os` in
             // files that never import `os`. Importing a type by its name puts it first.
             let end = n.endPositionBeforeTrailingTrivia
-            put(end, end, types.sorted { $0.key < $1.key }.map { "; import \($0.value) \(module).\($0.key)" }.joined())
+            put(end, end, Self.imports(of: types, from: module))
         }
         return .skipChildren
     }
+    private static func imports(of types: [String: String], from module: String) -> String {
+        types.sorted { $0.key < $1.key }.map { "; import \($0.value) \(module).\($0.key)" }.joined()
+    }
+    /// The module that has what the app calls by the name of one of Apple's.
+    private func ownName(of module: String) -> String {
+        module == "CryptoKit" && clashes[Encryption.module] != nil ? Encryption.module : "SwiftUI"
+    }
     override func visit(_ n: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
         if let b = n.base?.as(DeclReferenceExprSyntax.self), Self.ours.contains(b.baseName.text),
-            b.baseName.text != "os"
+            b.baseName.text != "os", !ownTypes.contains(b.baseName.text)
         {
-            put(b, "SwiftUI")
+            put(b, ownName(of: b.baseName.text))
         }
         let name = n.declName.baseName.text
         if n.base?.is(SuperExprSyntax.self) == true, overrides.names.contains(where: { $0.hasPrefix(name + "(") }) {
@@ -159,7 +175,11 @@ final class SourceRewriter: SyntaxVisitor {
         return .visitChildren
     }
     override func visit(_ n: MemberTypeSyntax) -> SyntaxVisitorContinueKind {
-        if let b = n.baseType.as(IdentifierTypeSyntax.self), Self.ours.contains(b.name.text) { put(b, "SwiftUI") }
+        if let b = n.baseType.as(IdentifierTypeSyntax.self), Self.ours.contains(b.name.text),
+            !ownTypes.contains(b.name.text)
+        {
+            put(b, ownName(of: b.name.text))
+        }
         return .visitChildren
     }
 
@@ -167,7 +187,7 @@ final class SourceRewriter: SyntaxVisitor {
 
     /// What only says something to Objective-C or to Interface Builder.
     private static let objectiveC: Set<String> = [
-        "objc", "objcMembers", "nonobjc", "IBAction", "IBOutlet", "IBInspectable", "IBDesignable",
+        "convention", "objc", "objcMembers", "nonobjc", "IBAction", "IBOutlet", "IBInspectable", "IBDesignable",
     ]
     override func visit(_ n: AttributeSyntax) -> SyntaxVisitorContinueKind {
         if Self.objectiveC.contains(n.attributeName.trimmedDescription) { put(n, "") }
@@ -199,7 +219,17 @@ final class SourceRewriter: SyntaxVisitor {
     }
     /// `#selector(tick)` becomes `Selector("tick", Self.tick)`, because no method can be found by its name.
     private func selector(_ n: some SyntaxProtocol, _ macro: String, _ args: LabeledExprListSyntax) -> Bool {
-        guard macro == "selector", let argument = args.first, argument.label == nil else { return false }
+        guard macro == "selector", let argument = args.first else { return false }
+        if let label = argument.label {
+            // A property, which nothing here asks for by its name.
+            let property =
+                argument.expression.as(MemberAccessExprSyntax.self)?.declName
+                ?? argument.expression
+                .as(DeclReferenceExprSyntax.self)
+            guard ["getter", "setter"].contains(label.text), let property else { return false }
+            put(n, "Selector(\"\(property.trimmedDescription)\")")
+            return true
+        }
         var method = argument.expression.trimmedDescription
         if argument.expression.is(DeclReferenceExprSyntax.self) {
             method = "Self." + method
