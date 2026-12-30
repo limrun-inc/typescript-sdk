@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceStream, type DeviceStream } from './device-stream';
 import { attachVideoStream } from './video-playback';
-import { act, createElement, createRef } from 'react';
+import { act, createElement, createRef, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   RemoteControl,
@@ -1321,15 +1321,57 @@ describe('RemoteControl compatibility', () => {
     expect(host.querySelector('video')!.classList.contains('rc-video-loading')).toBe(true);
   });
 
-  it('selects a tablet frame on the first stream even if the embed supplies no phone artwork', async () => {
-    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1280);
-    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(800);
-    await render({
-      url: 'wss://host/android_test',
-      assets: { android: { tabletFrameLandscape: '/tablet.svg' } },
+  it('keeps a running tablet framed when Suspense reveals it after a rotation', async () => {
+    const width = vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1280);
+    const height = vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(800);
+    const control = createElement(RemoteControl, {
+      url: 'wss://host/android_tablet',
+      token: 'secret',
+      assets: { android: { tabletFrame: '/portrait.svg', tabletFrameLandscape: '/landscape.svg' } },
     });
+    const pending = new Promise(() => {});
+    function Sibling({ hidden }: { hidden: boolean }) {
+      if (hidden) throw pending;
+      return null;
+    }
+    const renderBoundary = async (hidden: boolean) => {
+      await act(async () => {
+        mountedRoot!.render(
+          createElement(Suspense, { fallback: null }, control, createElement(Sibling, { hidden })),
+        );
+      });
+    };
+    await renderBoundary(false);
+    await connect();
+    const video = host.querySelector('video')!;
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/landscape.svg');
+    await renderBoundary(true);
+    width.mockReturnValue(800);
+    height.mockReturnValue(1280);
+    video.dispatchEvent(new Event('resize'));
+    await renderBoundary(false);
+    expect(host.querySelector('video')).toBe(video);
+    expect(video.classList.contains('rc-video-loading')).toBe(false);
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/portrait.svg');
+  });
+
+  it('shows tablet-only artwork on first playback and drops it when switching to a phone', async () => {
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockImplementation(function (
+      this: HTMLVideoElement,
+    ) {
+      return this.srcObject ? 1280 : 0;
+    });
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockImplementation(function (
+      this: HTMLVideoElement,
+    ) {
+      return this.srcObject ? 800 : 0;
+    });
+    const assets = { android: { tabletFrameLandscape: '/tablet.svg' } };
+    await render({ url: 'wss://host/android_tablet', assets });
     await connect();
     expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+    await render({ url: 'wss://host/android_phone', assets });
+    expect(host.querySelector('img')).toBeNull();
   });
 
   it.each([true, false])(

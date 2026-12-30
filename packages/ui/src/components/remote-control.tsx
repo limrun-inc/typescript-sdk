@@ -681,6 +681,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // pointer, since it stops taking input.
     const macbookView = useDeviceView(() => macPointerRef.current?.release());
     const macbook3dRef = useRef(false);
+    const attachedSource = useRef<{ url: string; model?: string } | null>(null);
+    const hasCurrentVideo = useCallback(
+      () => attachedSource.current?.url === url && attachedSource.current.model === streamDeviceModel,
+      [url, streamDeviceModel],
+    );
     const lastVideoSize = useRef<{ width: number; height: number } | null>(null);
     // Map to track active pointers for real touch/mouse single-finger events.
     // Key: pointerId (-1 for mouse, touch.identifier for touch), Value: { x: number, y: number }
@@ -2146,14 +2151,17 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onPlaybackStats,
     };
     const latencyTraceRequested = !!onTrace;
-    useEffect(() => {
+    useLayoutEffect(() => {
+      // Suspense replays layout effects on reveal while the same stream keeps playing.
+      if (hasCurrentVideo()) return;
       lastVideoSize.current = null;
+      setVideoLoaded(false);
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
-    }, [url, streamDeviceModel]);
+    }, [hasCurrentVideo]);
 
     useEffect(() => {
       let active = true;
@@ -2215,6 +2223,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           onPlaybackStats ? (...args) => callbacksRef.current.onPlaybackStats?.(...args) : undefined,
       });
       clientRef.current = client;
+      attachedSource.current = { url, model: streamDeviceModel };
       const detach = videoRef.current ? client.attachVideo(videoRef.current) : undefined;
       const detachAudio = audioRef.current ? client.attachAudio(audioRef.current) : undefined;
       client.start();
@@ -2225,6 +2234,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         detach?.();
         detachAudio?.();
         clientRef.current = null;
+        attachedSource.current = null;
         pastedIntoRef.current = null;
       };
       // Token rotation must not restart a healthy stream: the server checks
@@ -2310,8 +2320,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       );
     };
 
-    // Calculate video position and border-radius based on frame dimensions
-    useEffect(() => {
+    // Clear the old video offset before a frameless layout can paint.
+    useLayoutEffect(() => {
       const video = videoRef.current;
       const frame = frameRef.current;
       const container = containerRef.current;
@@ -2328,7 +2338,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         setMacbookStyle((current) => (current && next && sameStyle(current, next) ? current : next));
 
       const updateVideoPosition = () => {
-        const hasVideoSize = video.videoWidth > 0 && video.videoHeight > 0;
+        // Layout runs before the stream effect detaches the previous track.
+        const hasVideoSize = hasCurrentVideo() && video.videoWidth > 0 && video.videoHeight > 0;
         if (hasVideoSize) lastVideoSize.current = { width: video.videoWidth, height: video.videoHeight };
         const size = lastVideoSize.current;
         const aspectRatio = size ? `${size.width} / ${size.height}` : undefined;
@@ -2533,7 +2544,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       macbookSwitch,
       macbookImage?.src,
       macbook3dShown,
-      url,
+      hasCurrentVideo,
       deviceModel,
     ]);
 
