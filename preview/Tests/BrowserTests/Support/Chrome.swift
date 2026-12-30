@@ -26,7 +26,7 @@ final class Chrome: Sendable {
     static func openTab(isForFilms: Bool) async throws -> (Chrome, Tab) {
         let chrome = try await (isForFilms ? idleForFilms : idle).take() ?? Chrome(isForFilms: isForFilms)
         do { return (chrome, try await chrome.openTab()) } catch {
-            chrome.quit()
+            await chrome.quit()
             throw error
         }
     }
@@ -76,7 +76,7 @@ final class Chrome: Sendable {
 
     func close(_ tab: Tab, isReusable: Bool) async {
         guard isReusable, let port = tab.socket.port, (try? await ask(port: "\(port)", "close/" + tab.id)) != nil else {
-            return quit()
+            return await quit()
         }
         await (isForFilms ? Self.idleForFilms : Self.idle).add(self)
     }
@@ -87,7 +87,13 @@ final class Chrome: Sendable {
         return try await URLSession.shared.data(for: request).0
     }
 
-    private func quit() { try? lifeline.fileHandleForWriting.close() }
+    /// Returns once Chrome is gone, so that no more of them run than there are tests with a browser.
+    private func quit() async {
+        try? lifeline.fileHandleForWriting.close()
+        // Process.waitUntilExit sometimes misses the end and waits forever.
+        for _ in 0..<300 where process.isRunning { try? await Task.sleep(for: .milliseconds(20)) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
 
     private actor Idle {
         private var all: [Chrome] = []
