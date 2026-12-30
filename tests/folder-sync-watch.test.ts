@@ -107,6 +107,88 @@ describe('folder sync watch mode', () => {
     }
   });
 
+  test('does not send the same files again for a change made before the watch began', async () => {
+    const file = path.join(tmpDir, 'app.txt');
+    fs.writeFileSync(file, 'one');
+    let requests = 0;
+    const server = http.createServer((req, res) => {
+      requests++;
+      req.resume();
+      req.on('end', () => {
+        // The event macOS reports late, made certain on every platform.
+        fs.utimesSync(file, new Date(), new Date());
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const log = jest.fn();
+    const result = await syncFolder(file, {
+      apiUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+      token: 'test-token',
+      udid: 'test',
+      basisCacheDir: path.join(tmpDir, 'cache'),
+      install: false,
+      launchMode: 'None',
+      watch: true,
+      log,
+      ignoreFn: () => false,
+    });
+    try {
+      const deadline = Date.now() + 4000;
+      while (!log.mock.calls.some(([, message]) => message.includes('sync skipped'))) {
+        if (Date.now() > deadline) throw new Error('the repeated sync was not skipped');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(requests).toBe(1);
+    } finally {
+      await result.stopWatching?.();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('stops watching when the initial sync fails', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'app.txt'), 'one');
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.statusCode = 500;
+        res.end('disk full');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const watch = jest.spyOn(fs, 'watch');
+    try {
+      const syncing = syncFolder(tmpDir, {
+        apiUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+        token: 'test-token',
+        udid: 'test',
+        basisCacheDir: path.join(os.tmpdir(), `${path.basename(tmpDir)}-cache`),
+        install: false,
+        launchMode: 'None',
+        watch: true,
+        log: () => {},
+        ignoreFn: () => false,
+      });
+      const closed = new Promise<void>((resolve) => {
+        const timer = setInterval(() => {
+          const watcher = watch.mock.results[0]?.value as fs.FSWatcher | undefined;
+          if (!watcher) return;
+          clearInterval(timer);
+          watcher.once('close', () => resolve());
+        }, 1);
+      });
+      await expect(syncing).rejects.toThrow('disk full');
+      await closed;
+    } finally {
+      watch.mockRestore();
+      fs.rmSync(path.join(os.tmpdir(), `${path.basename(tmpDir)}-cache`), { recursive: true, force: true });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   test('logs a watcher error instead of ending the process', async () => {
     fs.writeFileSync(path.join(tmpDir, 'app.txt'), 'one');
     const watch = jest.spyOn(fs, 'watch');

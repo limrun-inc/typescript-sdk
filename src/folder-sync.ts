@@ -613,9 +613,18 @@ export async function syncFolder(
     (opts.log ?? noopLogger)(level, `syncFolder: ${msg}`);
   };
   log('debug', `setup ${localFolderPath} watch=${opts.watch} basisCacheDir=${opts.basisCacheDir}`);
+  let runs = 0;
+  let sentFiles: string | undefined;
   const syncOnce = async (reason?: string): Promise<SyncFolderResult> => {
     const start = nowMs();
-    const result = await syncFolderOnce(localFolderPath, opts, reason);
+    // macOS also reports changes made just before the watch began, which the first sync already
+    // sent. Sending the same files again would reinstall the app.
+    const alreadySent = ++runs === 2 ? sentFiles : undefined;
+    const result = await syncFolderOnce(localFolderPath, opts, reason, (files) => {
+      sentFiles = files;
+      return files !== alreadySent;
+    });
+    if (!result) return {};
     opts.onSyncComplete?.({
       bytesSent: result.bytesSent ?? 0,
       durationMs: nowMs() - start,
@@ -627,8 +636,7 @@ export async function syncFolder(
   if (!opts.watch) {
     return await syncOnce();
   }
-  // Start watching before the initial sync so changes made while it uploads
-  // are queued instead of being missed until the next edit.
+  // Start watching before the initial sync, so a change made while it uploads is queued.
   let inFlight = true;
   let queued = false;
   let closed = false;
@@ -686,7 +694,7 @@ export async function syncFolder(
       if (!filename || filename.toString() !== watchedFile) return;
       schedule(`change:${watchedFile}`);
     });
-    fsWatcher.on('error', (err) => log('error', `stopped watching ${localFolderPath}: ${err.message}`));
+    fsWatcher.on('error', (err) => log('error', `watch error for ${localFolderPath}: ${err.message}`));
     watcher = { close: () => fsWatcher.close() };
   } else {
     watcher = await watchFolderTree({
@@ -734,12 +742,13 @@ export async function syncFolder(
 async function syncFolderOnce(
   localFolderPath: string,
   opts: FolderSyncOptions,
-  reason?: string,
-): Promise<SyncFolderResult> {
+  reason: string | undefined,
+  shouldSend: (files: string) => boolean,
+): Promise<SyncFolderResult | undefined> {
   for (let attempt = 0; ; attempt++) {
     const stagingDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'limrun-sync-'));
     try {
-      return await syncStagedFolder(localFolderPath, opts, stagingDir, reason);
+      return await syncStagedFolder(localFolderPath, opts, stagingDir, reason, shouldSend);
     } catch (err) {
       if (attempt !== 0 || !isENOENT(err)) throw err;
     } finally {
@@ -752,8 +761,9 @@ async function syncStagedFolder(
   localFolderPath: string,
   opts: FolderSyncOptions,
   stagingDir: string,
-  reason?: string,
-): Promise<SyncFolderResult> {
+  reason: string | undefined,
+  shouldSend: (files: string) => boolean,
+): Promise<SyncFolderResult | undefined> {
   const totalStart = nowMs();
   const log = opts.log ?? noopLogger;
   const slog = (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => log(level, `syncFolder: ${msg}`);
@@ -904,6 +914,10 @@ async function syncStagedFolder(
     })),
     payloads: encodedPayloads.map((p) => p.payload),
   };
+  if (!shouldSend(JSON.stringify(meta.files))) {
+    slog('debug', 'sync skipped: these files were just sent');
+    return undefined;
+  }
   const hasDelta = encodedPayloads.some((p) => p.payload.kind === 'delta');
   const compression: 'zstd' | 'gzip' | 'identity' =
     opts.compression ?? (hasDelta ? 'identity' : preferredCompression);
