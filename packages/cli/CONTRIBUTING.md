@@ -1,12 +1,12 @@
 # Contributing to the CLI
 
-The CLI lives in `packages/cli` and builds on the SDK at the root of this repository. Both use Yarn 1.
+The CLI lives in `packages/cli` and builds on the SDK in `packages/api`. Both use Yarn 1.
 
 ## Set up
 
 ```bash
 # From the repository root
-yarn install --frozen-lockfile
+./scripts/bootstrap
 cd packages/cli
 yarn install --frozen-lockfile
 yarn build
@@ -33,7 +33,7 @@ and the CLI from a checkout, links the locally built SDK into the CLI, and insta
 
 ```bash
 # From the repo root (first run also installs the global `limx-from`)
-./hack/limx-from
+./scripts/limx-from
 
 # limx now runs the local SDK + CLI build
 limx ios list
@@ -48,7 +48,7 @@ limx-from --unlink
 
 Iterating after the initial link:
 
-- SDK change: `yarn build` (the link tracks `dist/`, no relink needed)
+- SDK change: `yarn --cwd packages/api build` (the link tracks `dist/`, no relink needed)
 - CLI change: `yarn --cwd packages/cli build`
 
 Note: any `yarn install` inside `packages/cli` restores the published copy of `@limrun/api`.

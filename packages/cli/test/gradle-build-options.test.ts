@@ -1,4 +1,4 @@
-import { gradleBuildOptionsFromFlags } from '../packages/cli/src/lib/gradle-build-options';
+import { gradleBuildOptionsFromFlags } from '../src/lib/gradle-build-options';
 
 /**
  * Pins the flag-to-exec-options mapping that runs BEFORE instance resolution:

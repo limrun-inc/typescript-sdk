@@ -1,11 +1,17 @@
 # TypeScript SDK
 
-This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](../api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
+This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
 
 ## Installation
 
 ```sh
 npm install @limrun/api
+```
+
+The package also holds the main SDK pages of the docs, as they were when your version was released. Point your coding agent at them in your project's `AGENTS.md`:
+
+```md
+Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/README.md` and the guide it lists for the task.
 ```
 
 ## Workload identity federation
@@ -88,7 +94,7 @@ const android = await createInstanceClient({
 
 ## Usage
 
-The full API of this library can be found in [api.md](../api.md).
+The full API of this library can be found in [api.md](api.md).
 
 <!-- prettier-ignore -->
 ```js

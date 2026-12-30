@@ -1,99 +1,44 @@
-## Setting up the environment
+# Contributing
 
-This repository uses [`yarn@v1`](https://classic.yarnpkg.com/lang/en/docs/install).
-Other package managers may work but are not officially supported for development.
+Propose changes through a pull request. This repository uses [`yarn@v1`](https://classic.yarnpkg.com/lang/en/docs/install).
 
-To set up the repository, run:
+| Folder                         | What it holds                                                 |
+| ------------------------------ | ------------------------------------------------------------- |
+| [`packages/api`](packages/api) | The TypeScript SDK                                            |
+| [`packages/cli`](packages/cli) | The CLI. See [its guide](packages/cli/CONTRIBUTING.md)        |
+| `packages/*`                   | The other npm packages                                        |
+| [`preview`](preview)           | The SwiftUI preview. See [its guide](preview/CONTRIBUTING.md) |
+| [`examples`](examples)         | Projects that use the published packages                      |
 
-```sh
-$ yarn
-$ yarn build
-```
-
-This will install all the required dependencies and build output files to `dist/`.
-
-## Modifying/Adding code
-
-The SDK is maintained by hand. Propose changes through a pull request.
-
-## Adding and running examples
-
-All files in the `examples/` directory can be freely edited or added to.
-
-```ts
-// add an example to examples/<your-example>.ts
-
-#!/usr/bin/env -S npm run tsn -T
-…
-```
+## Set up
 
 ```sh
-$ chmod +x examples/<your-example>.ts
-# run the example against your api
-$ yarn tsn -T examples/<your-example>.ts
+./scripts/bootstrap
 ```
 
-## Using the repository from source
+This installs the tools for the whole repository and the dependencies of the SDK. Every other package has its own
+dependencies: run `yarn install` in its folder.
 
-If you’d like to use the repository from source, you can either install from git or link to a cloned repository:
-
-To install via git:
+## Work on the SDK
 
 ```sh
-$ npm install git+ssh://git@github.com:limrun-inc/lim.git
+cd packages/api
+yarn build
+yarn test
 ```
 
-Alternatively, to link a local copy of the repo:
+To use your build in another project, run `yarn link` in `packages/api/dist`, then `yarn link @limrun/api` in the project.
+
+## Before you push
+
+From the repository root:
 
 ```sh
-# Clone
-$ git clone https://www.github.com/limrun-inc/lim
-$ cd lim
-
-# With yarn
-$ yarn link
-$ cd ../my-package
-$ yarn link @limrun/api
-
-# With pnpm
-$ pnpm link --global
-$ cd ../my-package
-$ pnpm link --global @limrun/api
+yarn format
+yarn lint
 ```
 
-## Running tests
+## Releases
 
-```sh
-$ yarn run test
-```
-
-## Linting and formatting
-
-This repository uses [prettier](https://www.npmjs.com/package/prettier) and
-[eslint](https://www.npmjs.com/package/eslint) to format the code in the repository.
-
-To lint:
-
-```sh
-$ yarn lint
-```
-
-To format and fix all lint issues automatically:
-
-```sh
-$ yarn fix
-```
-
-## Publishing and releases
-
-Changes made to this repository via the automated release PR pipeline should publish to npm automatically. If
-the changes aren't made through the automated pipeline, you may want to make releases manually.
-
-### Publish with a GitHub workflow
-
-You can release to package managers by using [the `Publish NPM` GitHub action](https://www.github.com/limrun-inc/lim/actions/workflows/publish-npm.yml). This requires a setup organization or repository secret to be set up.
-
-### Publish manually
-
-If you need to manually release a package, you can run the `bin/publish-npm` script with an `NPM_TOKEN` set on
-the environment.
+Release Please opens a release pull request for the SDK. Merging it publishes `@limrun/api` to npm. The other packages
+are published by hand with their own [workflows](https://github.com/limrun-inc/lim/actions).

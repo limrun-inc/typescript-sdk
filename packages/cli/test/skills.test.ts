@@ -11,9 +11,9 @@ import {
   resolveSkillsDir,
   selectDefaultSkills,
   targetSkillDir,
-} from '../packages/cli/src/lib/skills';
-import { scanSkillHints } from '../packages/cli/src/lib/project-detection';
-import { __remoteSkillsTestUtils, loadRemoteSkills } from '../packages/cli/src/lib/remote-skills';
+} from '../src/lib/skills';
+import { scanSkillHints } from '../src/lib/project-detection';
+import { __remoteSkillsTestUtils, loadRemoteSkills } from '../src/lib/remote-skills';
 
 function makeTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'limrun-cli-skills-test-'));

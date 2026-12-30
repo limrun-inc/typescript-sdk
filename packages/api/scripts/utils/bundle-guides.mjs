@@ -1,7 +1,7 @@
 // Adds guides from docs.limrun.com to dist/docs, so a coding agent finds them in node_modules.
 // The site stays their only source: a release reads the pages as they are that day, and no
-// copy is kept in this repository. scripts/build leaves this out, because an install from
-// git also runs it, and a page that has moved since must not break that install.
+// copy is kept in this repository. scripts/build leaves this out, so that a local build does
+// not depend on the site.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,7 +92,7 @@ await fs.writeFile(
 These are the SDK's docs as they were when this version was released. Prefer them to what you remember
 about the API. Where a guide and the package's types disagree, the types are right.
 
-- [TypeScript SDK](sdk.md): The client's setup, options, errors, retries and logging.
+- [TypeScript SDK](../README.md): The client's setup, options, errors, retries and logging.
 - [API methods](../api.md): Every method, with its request and response types.
 ${guides.map(({ page, title, description }) => `- [${title}](${page}.md): ${description}`).join('\n')}
 

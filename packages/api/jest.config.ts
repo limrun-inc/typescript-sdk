@@ -10,15 +10,7 @@ const config: JestConfigWithTsJest = {
     '^@limrun/api$': '<rootDir>/src/index.ts',
     '^@limrun/api/(.*)$': '<rootDir>/src/$1',
   },
-  modulePathIgnorePatterns: [
-    '<rootDir>/ecosystem-tests/',
-    '<rootDir>/dist/',
-    '<rootDir>/deno/',
-    '<rootDir>/deno_tests/',
-    '<rootDir>/packages/',
-    '<rootDir>/preview/',
-  ],
-  testPathIgnorePatterns: ['scripts', '<rootDir>/examples/', '<rootDir>/preview/'],
+  modulePathIgnorePatterns: ['<rootDir>/dist/'],
 };
 
 export default config;

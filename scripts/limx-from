@@ -13,7 +13,7 @@
 #   limx-from --help        show this help
 #
 # After linking:
-#   - SDK change:  `yarn build`                     (symlink tracks dist/, no relink)
+#   - SDK change:  `yarn --cwd packages/api build`  (symlink tracks dist/, no relink)
 #   - CLI change:  `yarn --cwd packages/cli build`
 #   - check state: `limx --where`
 #
@@ -77,25 +77,25 @@ cmd_link() {
   fi
 
   [ -d "$repo" ] || die "not a directory: $repo"
-  [ -f "$repo/package.json" ] || die "no package.json at $repo"
+  [ -f "$repo/packages/api/package.json" ] || die "no packages/api in $repo"
   # Pass the path via env, not string interpolation, so quotes/backslashes in it cannot break or inject JS.
   local name
-  name=$(REPO="$repo" node -e 'try { process.stdout.write(require(process.env.REPO + "/package.json").name || "") } catch (e) {}')
-  [ "$name" = "@limrun/api" ] || die "$repo is not the @limrun/api repo (found name: ${name:-<none>})"
+  name=$(REPO="$repo" node -e 'try { process.stdout.write(require(process.env.REPO + "/packages/api/package.json").name || "") } catch (e) {}')
+  [ "$name" = "@limrun/api" ] || die "$repo/packages/api is not @limrun/api (found name: ${name:-<none>})"
   [ -f "$repo/packages/cli/package.json" ] || die "no packages/cli in $repo"
 
   # Ensure dependencies are installed (fresh worktrees have no node_modules).
-  [ -d "$repo/node_modules" ] || yarn --cwd "$repo" install
+  [ -d "$repo/packages/api/node_modules" ] || yarn --cwd "$repo/packages/api" install --frozen-lockfile
   [ -d "$repo/packages/cli/node_modules" ] || yarn --cwd "$repo/packages/cli" install --frozen-lockfile
 
-  # Build SDK (via the CLI's prebuild, which runs yarn at the root) then the CLI.
+  # Build SDK (via the CLI's prebuild, which builds packages/api) then the CLI.
   yarn --cwd "$repo/packages/cli" build
 
   # Link the locally built SDK into the CLI's node_modules.
   local link="$repo/packages/cli/node_modules/@limrun/api"
   mkdir -p "$(dirname "$link")"
   rm -rf "$link"
-  ln -s "$repo/dist" "$link"
+  ln -s "$repo/packages/api/dist" "$link"
 
   # Write the limx shim. The path is encoded with printf %q so any character in it is safe;
   # the rest is a quoted heredoc (no interpolation).
@@ -126,7 +126,7 @@ EOF
 
   echo
   echo "limx -> $repo"
-  echo "  SDK: $repo/dist (linked into packages/cli/node_modules/@limrun/api)"
+  echo "  SDK: $repo/packages/api/dist (linked into packages/cli/node_modules/@limrun/api)"
   echo "  CLI: built (bin/run.js)"
   echo "check anytime:  limx --where"
   echo "note: re-run limx-from after any \`yarn install\` in packages/cli (it restores the registry copy)"

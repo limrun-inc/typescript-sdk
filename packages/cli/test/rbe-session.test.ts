@@ -14,7 +14,7 @@ import {
   probePortOpen,
   readRbePidFile,
   writeRbePidFile,
-} from '../packages/cli/src/lib/rbe-session';
+} from '../src/lib/rbe-session';
 
 const noSleep = async () => {};
 

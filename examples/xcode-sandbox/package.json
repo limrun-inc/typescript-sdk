@@ -19,7 +19,7 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
-    "@limrun/api": "file:../..",
+    "@limrun/api": "^0.110.1",
     "@modelcontextprotocol/sdk": "^1.26.0",
     "zod": "^4.3.6"
   }

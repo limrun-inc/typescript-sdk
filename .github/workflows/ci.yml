@@ -44,13 +44,13 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Check build
-        run: ./scripts/build
+        run: yarn --cwd packages/api build
 
       - name: Bundle the guides as a release does
-        run: node scripts/utils/bundle-guides.mjs
+        run: node packages/api/scripts/utils/bundle-guides.mjs
 
       - name: Check package contents
-        working-directory: dist
+        working-directory: packages/api/dist
         run: npm pack --dry-run
 
   test:
@@ -70,7 +70,7 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Run tests
-        run: ./scripts/test
+        run: yarn --cwd packages/api test
 
   cli:
     timeout-minutes: 10
@@ -87,11 +87,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK
+        run: yarn --cwd packages/api build
 
       - name: Install CLI dependencies
         working-directory: packages/cli
@@ -145,10 +145,10 @@ jobs:
           node-version: '24'
 
       # Detox compiles against the SDK in this repository, not the published one.
-      - name: Build root SDK
+      - name: Build SDK
         if: matrix.package == 'detox'
         working-directory: .
-        run: ./scripts/bootstrap && ./scripts/build
+        run: ./scripts/bootstrap && yarn --cwd packages/api build
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
@@ -177,14 +177,14 @@ jobs:
         with:
           node-version: '20.9.0'
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap --ignore-engines
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK
+        run: yarn --cwd packages/api build
 
       - name: Run SDK tests
-        run: ./scripts/test
+        run: yarn --cwd packages/api test
 
       - name: Install CLI dependencies
         working-directory: packages/cli

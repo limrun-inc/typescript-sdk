@@ -1,4 +1,4 @@
-import { parseReversePortMapping } from '../packages/cli/src/lib/reverse-port-mapping';
+import { parseReversePortMapping } from '../src/lib/reverse-port-mapping';
 
 describe('parseReversePortMapping', () => {
   test('parses a single remote port as local=remote', () => {

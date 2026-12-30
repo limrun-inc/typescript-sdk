@@ -1,4 +1,4 @@
-import { deleteCreatedInstance } from '../packages/cli/src/lib/instance-cleanup';
+import { deleteCreatedInstance } from '../src/lib/instance-cleanup';
 
 /**
  * Pins the instance-leak guard: a command must delete a server-side instance it

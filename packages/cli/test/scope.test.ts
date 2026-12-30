@@ -2,10 +2,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { GLOBAL_SCOPE_KEY } from '../packages/cli/src/lib/scope';
+import { GLOBAL_SCOPE_KEY } from '../src/lib/scope';
 
-type ScopeModule = typeof import('../packages/cli/src/lib/scope');
-type WorkspaceModule = typeof import('../packages/cli/src/lib/workspace');
+type ScopeModule = typeof import('../src/lib/scope');
+type WorkspaceModule = typeof import('../src/lib/workspace');
 
 interface ScopeTestContext {
   scope: ScopeModule;
@@ -39,8 +39,8 @@ async function withScopeModule<T>(gitTop: string | null, fn: (ctx: ScopeTestCont
   }));
 
   try {
-    const scope = await import('../packages/cli/src/lib/scope');
-    const workspace = await import('../packages/cli/src/lib/workspace');
+    const scope = await import('../src/lib/scope');
+    const workspace = await import('../src/lib/workspace');
     return fn({ scope, workspace, homeDir });
   } finally {
     if (previousWorkspace === undefined) {

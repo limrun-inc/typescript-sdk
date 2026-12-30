@@ -9,7 +9,7 @@ import {
   saveProgressLine,
   skippedKeyLines,
   wantsRestore,
-} from '../packages/cli/src/lib/cache';
+} from '../src/lib/cache';
 
 describe('cache flag parsing', () => {
   test('no cache flags means an ordinary uncached instance', () => {
