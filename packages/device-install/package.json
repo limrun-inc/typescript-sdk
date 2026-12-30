@@ -1,6 +1,6 @@
 {
   "name": "@limrun/device-install",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Browser WebUSB pairing and installation primitives for iOS devices.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -11,8 +11,7 @@
     "README.md"
   ],
   "publishConfig": {
-    "access": "public",
-    "tag": "next"
+    "access": "public"
   },
   "exports": {
     ".": {
