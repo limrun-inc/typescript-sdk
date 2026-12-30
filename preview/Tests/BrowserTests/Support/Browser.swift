@@ -2,7 +2,7 @@ import Foundation
 import Scenarios
 import Videos
 
-/// One page in its own headless Chrome, driven over the DevTools protocol with real input events.
+/// One page in a headless Chrome, driven over the DevTools protocol with real input events.
 ///
 /// Time in the page is ours: see clock.js. It passes only while a function here lets it.
 actor Browser {
@@ -18,15 +18,10 @@ actor Browser {
     }
     private static let lostDevice = "The graphics device was lost"
 
-    /// Runs Chrome until `lifeline` closes. The system closes it too when the tests are stopped halfway, so that no Chrome
-    /// stays behind.
-    private let process = Process(), lifeline = Pipe()
-    private static let runner = """
-        "$0" "$@" < /dev/null & chrome=$!
-        read -r _
-        kill $chrome; (sleep 5; kill -9 $chrome) 2> /dev/null & wait $chrome
-        """
-    private let profile: URL
+    private let chrome: Chrome
+    private let tab: Chrome.Tab
+    /// Whether another test can use this Chrome.
+    private var isChromeReusable = true
     private var socket: URLSessionWebSocketTask?
     private var replies: [Int: CheckedContinuation<[String: Any], any Error>] = [:]
     private var lastID = 0
@@ -39,28 +34,8 @@ actor Browser {
     /// Pixels per point in screenshots.
     static let scale = 2.0
 
-    init(url: URL) async throws {
-        profile = FileManager.default.temporaryDirectory.appendingPathComponent("swiftui-web-\(UUID().uuidString)")
-        let chrome =
-            ProcessInfo.processInfo.environment["CHROME"]
-            ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.standardInput = lifeline
-        process.arguments = [
-            "-c", Self.runner, chrome, "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile.path,
-            "--no-first-run",
-            "--no-default-browser-check", "--disable-smooth-scrolling", "--window-size=900,1000",
-            // Chrome would otherwise wait for someone to let it into the keychain.
-            "--use-mock-keychain",
-            // Chrome gives a page no other graphics device once its drawing process has stopped, until a person reloads
-            // it, and after a few stops no page gets one.
-            "--disable-domain-blocking-for-3d-apis", "--disable-gpu-process-crash-limit",
-            "--force-device-scale-factor=\(Int(Self.scale))",
-            "--force-color-profile=srgb", "--hide-scrollbars", "about:blank",
-        ]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
+    init(url: URL, isForFilms: Bool = false) async throws {
+        (chrome, tab) = try await Chrome.openTab(isForFilms: isForFilms)
         do { try await start(at: url) } catch {
             await close()
             throw error
@@ -68,8 +43,7 @@ actor Browser {
     }
 
     private func start(at url: URL) async throws {
-        let page = try await pageSocket()
-        let socket = URLSession.shared.webSocketTask(with: page)
+        let socket = URLSession.shared.webSocketTask(with: tab.socket)
         socket.maximumMessageSize = 64 << 20
         socket.resume()
         self.socket = socket
@@ -95,11 +69,7 @@ actor Browser {
 
     func close() async {
         socket?.cancel()
-        try? lifeline.fileHandleForWriting.close()
-        // Process.waitUntilExit sometimes misses the end and waits forever.
-        for _ in 0..<300 where process.isRunning { try? await Task.sleep(for: .milliseconds(20)) }
-        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        try? FileManager.default.removeItem(at: profile)
+        await chrome.close(tab, isReusable: isChromeReusable)
     }
 
     /// Loads a page and waits until the app has drawn something.
@@ -121,23 +91,6 @@ actor Browser {
 
     // MARK: Protocol
 
-    private func pageSocket() async throws -> URL {
-        let portFile = profile.appendingPathComponent("DevToolsActivePort")
-        for _ in 0..<200 {
-            if let port = try? String(contentsOf: portFile, encoding: .utf8).split(separator: "\n").first,
-                let list = URL(string: "http://127.0.0.1:\(port)/json/list"),
-                let (data, _) = try? await URLSession.shared.data(from: list),
-                let pages = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-                let page = pages.first(where: { $0["type"] as? String == "page" }),
-                let address = (page["webSocketDebuggerUrl"] as? String).flatMap(URL.init(string:))
-            {
-                return address
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        throw Problem(description: "Chrome did not start. Set CHROME to its executable.")
-    }
-
     private func listen(_ socket: URLSessionWebSocketTask) async {
         while let message = try? await socket.receive() {
             guard case .string(let text) = message,
@@ -155,7 +108,10 @@ actor Browser {
                 let line = arguments.map { "\($0["value"] ?? "")" }.joined(separator: " ")
                 console.append(line)
                 // The app draws again on a new one. Many of these mean that the machine runs too many browsers.
-                if line.hasPrefix(Self.lostDevice) { print(line) }
+                if line.hasPrefix(Self.lostDevice) {
+                    isChromeReusable = false
+                    print(line)
+                }
             }
         }
         for waiting in replies.values { waiting.resume(throwing: Problem(description: "Chrome closed the connection")) }
@@ -193,7 +149,10 @@ actor Browser {
     func isTrue(_ script: String) async throws -> Bool { try await evaluate(script) as? Bool ?? false }
 
     /// Stops the process that draws. Chrome starts another, but what the page put into the old one is gone.
-    func stopGraphics() async throws { try await send("Browser.crashGpuProcess") }
+    func stopGraphics() async throws {
+        isChromeReusable = false
+        try await send("Browser.crashGpuProcess")
+    }
 
     // MARK: Reading the screen
 

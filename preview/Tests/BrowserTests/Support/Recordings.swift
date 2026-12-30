@@ -10,24 +10,18 @@ struct Example: Sendable, CustomTestStringConvertible {
     let name: String
     let scenario: URL
 
-    /// Every scenario, or those named in EXAMPLES, such as "Shop Tasks/add". PART=1/2 leaves out every second one, and
-    /// PART=2/2 the others.
+    /// Every scenario, or those named in EXAMPLES, such as "Shop Tasks/add".
     static let all: [Example] = {
-        let environment = ProcessInfo.processInfo.environment
-        let chosen = environment["EXAMPLES"]?.split(separator: " ").map(String.init) ?? []
+        let chosen = ProcessInfo.processInfo.environment["EXAMPLES"]?.split(separator: " ").map(String.init) ?? []
         let files = FileManager.default
         let names = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
-        let all = names.sorted().flatMap { name -> [Example] in
+        return names.sorted().flatMap { name -> [Example] in
             let scenarios = folder.appendingPathComponent("\(name)/Scenarios")
             let found = (try? files.contentsOfDirectory(at: scenarios, includingPropertiesForKeys: nil)) ?? []
             return found.filter { $0.pathExtension == "scenario" }.sorted { $0.path < $1.path }
                 .map { Example(name: name, scenario: $0) }
                 .filter { chosen.isEmpty || chosen.contains(name) || chosen.contains($0.testDescription) }
         }
-        guard let text = environment["PART"], !text.isEmpty else { return all }
-        let part = text.split(separator: "/").compactMap { Int($0) }
-        precondition(part.count == 2 && part[0] >= 1 && part[0] <= part[1], "PART is \(text), not something like 1/2")
-        return all.enumerated().filter { $0.offset % part[1] == part[0] - 1 }.map(\.element)
     }()
 
     var app: String { "Examples/\(name)/\(name)" }

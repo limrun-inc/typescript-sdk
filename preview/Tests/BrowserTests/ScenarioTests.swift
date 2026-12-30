@@ -12,10 +12,11 @@ import Videos
     static let acceptsWorse = ProcessInfo.processInfo.environment["ACCEPT"] == "worse"
 
     @Test(arguments: Example.all) func plays(_ example: Example) async throws {
+        let served = try await ServedApp(example.app)
         try await Turns.forBrowsers.run {
             // The graphics chip of a virtual machine hangs now and then, and pictures from then on say nothing about the
             // app. GraphicsTests has what the page does about it.
-            while try await !play(example) { problems.all = [] }
+            while try await !play(example, served) { problems.all = [] }
             for problem in problems.all { Issue.record("\(problem)") }
         }
     }
@@ -25,12 +26,11 @@ import Videos
     private let problems = Problems()
 
     /// Returns false if the graphics device was lost on the way and all has to be played again.
-    private func play(_ example: Example) async throws -> Bool {
+    private func play(_ example: Example, _ served: ServedApp) async throws -> Bool {
         let scenario = try Scenario(file: example.scenario)
         let recordings = example.recordings
         try? FileManager.default.removeItem(at: recordings.output)
-        let served = try await ServedApp(example.app)
-        let page = try await Browser(url: served.url)
+        let page = try await Browser(url: served.url, isForFilms: true)
         do {
             for line in scenario.lines {
                 do {

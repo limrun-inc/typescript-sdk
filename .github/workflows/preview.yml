@@ -15,16 +15,11 @@ permissions:
   contents: read
 jobs:
   preview:
-    # Every test needs a browser, and a machine can only run two at a time. Each test runs on exactly one of these.
+    # The scenarios take as long as all other tests together, so they have a machine of their own.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: scenarios 1, tests: "--filter 'BrowserTests[.]ScenarioTests'", part: 1/2 }
-          - { name: scenarios 2, tests: "--filter 'BrowserTests[.]ScenarioTests'", part: 2/2 }
-          - { name: browser A to G, tests: "--filter 'BrowserTests[.][A-G]'" }
-          - { name: everything else, tests: "--skip 'BrowserTests[.](ScenarioTests|[A-G])'" }
-    name: preview (${{ matrix.name }})
+        tests: [--filter ScenarioTests, --skip ScenarioTests]
     runs-on: macos-26
     timeout-minutes: 30
     defaults:
@@ -49,8 +44,6 @@ jobs:
           ALLOW_WORSE: ${{ contains(github.event.pull_request.labels.*.name, 'allow-worse') && '1' || '' }}
       - run: Scripts/build.sh --tests
       - run: .toolchain/usr/bin/swift test --skip-build ${{ matrix.tests }}
-        env:
-          PART: ${{ matrix.part }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
