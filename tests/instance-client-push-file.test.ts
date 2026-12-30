@@ -12,14 +12,12 @@ describe('Android pushFile', () => {
   let server: Server;
   let signaling: WebSocketServer;
   let client: InstanceClient;
+  let uploads: number;
 
   beforeEach(async () => {
+    uploads = 0;
     server = createServer((req, res) => {
-      if (req.method !== 'PUT') {
-        res.writeHead(405);
-        res.end();
-        return;
-      }
+      uploads++;
       const chunks: Buffer[] = [];
       req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
       req.on('end', () => {
@@ -52,6 +50,7 @@ describe('Android pushFile', () => {
     try {
       const missing = join(directory, 'missing.apk');
       await expect(client.pushFile(missing, 'remote.apk')).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(uploads).toBe(0);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -57,8 +57,8 @@ export async function pushFile(
   } else {
     headers['Content-Length'] = String(size);
   }
-  // The file can disappear before fetch reads it. fetch rejects with that error, but until it
-  // listens, an error without a listener would end the process.
+  // fetch rejects when the file cannot be read, but it may not be listening yet when the stream
+  // fails, and a stream error nobody listens for ends the process.
   body.on('error', () => {});
   try {
     const response = await nodeProxyTransport.fetch(url, {
