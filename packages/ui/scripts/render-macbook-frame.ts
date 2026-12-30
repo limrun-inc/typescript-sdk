@@ -1,5 +1,5 @@
 // Renders the 2D MacBook frame, src/assets/macbook_pro_frame.webp, from the prepared model that
-// prepare-macbook-model.mjs makes. Serve this package with `yarn vite` and open
+// prepare-macbook-model.mjs makes. Serve this package with `pnpm exec vite` and open
 // /scripts/render-macbook-frame.html?model=<url of the prepared GLB>. The page shows the frame, a
 // PNG to download, and the screen's place in it for `macos.screen` in src/frame-assets.ts. With
 // &save=<url> it also POSTs the PNG there. Convert the PNG to WebP:

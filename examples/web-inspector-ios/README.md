@@ -10,16 +10,16 @@ WebSocket tunnel with `startTcpTunnel()`. It deletes the instance when it finish
 
 ## Run
 
-Use Node.js 22.12 or later and Yarn. The only required environment variable is
+Use Node.js 22.12 or later. The only required environment variable is
 `LIM_API_KEY`, your API key from [Limrun Console](https://console.limrun.com).
 
 ```bash
 git clone https://github.com/limrun-inc/lim.git
 cd lim/examples/web-inspector-ios
-yarn install --frozen-lockfile
+npm ci
 
 export LIM_API_KEY='lim_...'
-yarn start
+npm start
 ```
 
 The process prints:

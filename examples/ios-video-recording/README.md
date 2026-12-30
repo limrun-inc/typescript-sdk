@@ -23,13 +23,13 @@ export LIM_API_KEY=<lim token from Console>
 ```
 
 ```bash
-yarn install
+npm install
 ```
 
 Run it!
 
 ```bash
-yarn run start
+npm start
 ```
 
 It will create an instance, start the recording, take a bunch of actions

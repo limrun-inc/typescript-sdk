@@ -60,7 +60,7 @@ carry their own one-time secret, since the phone's Safari presents no token.
 
 ## Requirements
 
-- Node.js and Yarn 1
+- Node.js
 - The `lim` CLI on `PATH`
 - `LIM_API_KEY`
 - A public HTTPS URL that forwards to the webhook receiver on port 3001,
@@ -78,15 +78,15 @@ carry their own one-time secret, since the phone's Safari presents no token.
 
 ```bash
 export LIM_API_KEY="your api key"
-yarn --cwd examples/device-install/backend install
-yarn --cwd examples/device-install/frontend install
-yarn --cwd examples/device-install/backend dev
+npm --prefix examples/device-install/backend install
+npm --prefix examples/device-install/frontend install
+npm --prefix examples/device-install/backend run dev
 ```
 
 In another terminal:
 
 ```bash
-yarn --cwd examples/device-install/frontend dev
+npm --prefix examples/device-install/frontend run dev
 ```
 
 Open `http://localhost:5173`:

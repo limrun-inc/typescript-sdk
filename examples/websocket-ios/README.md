@@ -16,6 +16,6 @@ Run the example:
 
 ```bash
 export LIM_API_KEY=<lim token from Console>
-yarn install
-yarn run start
+npm install
+npm start
 ```

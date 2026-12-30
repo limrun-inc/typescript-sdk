@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -35,6 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -44,7 +50,15 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Check build
-        run: ./scripts/build
+        run: pnpm --filter @limrun/api build
+
+      - name: Bundle the guides as a release does
+        run: node packages/api/scripts/utils/bundle-guides.mjs
+
+      - name: Check package contents
+        working-directory: packages/api/dist
+        run: npm pack --dry-run
+
   test:
     timeout-minutes: 10
     name: test
@@ -52,6 +66,9 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -62,7 +79,7 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Run tests
-        run: ./scripts/test
+        run: pnpm --filter @limrun/api test
 
   cli:
     timeout-minutes: 10
@@ -74,32 +91,25 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Build root SDK
-        run: ./scripts/build
-
-      - name: Install CLI dependencies
-        working-directory: packages/cli
-        run: yarn install --frozen-lockfile
-
-      - name: Build CLI
-        working-directory: packages/cli
-        run: yarn build
+      - name: Build CLI and the packages it uses
+        run: pnpm --filter lim... build
 
       - name: Test CLI
-        working-directory: packages/cli
-        run: yarn test
+        run: pnpm --filter lim test
 
       - name: Test local store commands end to end
-        working-directory: packages/cli
-        run: yarn test:store-e2e
+        run: pnpm --filter lim test:store-e2e
 
       - name: Smoke test lim run help
         working-directory: packages/cli
@@ -107,10 +117,46 @@ jobs:
 
       - name: Check package contents
         working-directory: packages/cli
-        run: npm pack --dry-run
+        run: pnpm pack --dry-run
 
-  # The oldest Node the SDK and CLI support. undici declares 20.18.1, so yarn 1
-  # refuses to install without --ignore-engines, while npm only warns.
+  packages:
+    timeout-minutes: 10
+    name: ${{ matrix.name || matrix.package }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ai-sdk, apple-auth, detox, device-install, play-auth, ui]
+        include:
+          # The full build needs Emscripten. Its output is committed, so check the types only.
+          - package: xdelta3-wasm
+            name: xdelta3-wasm (types only)
+            build: pnpm --filter @limrun/xdelta3-wasm exec tsc --noEmit
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Bootstrap
+        run: ./scripts/bootstrap
+
+      # The dots also build the packages it uses from this repository.
+      - name: Build
+        run: ${{ matrix.build || format('pnpm --filter @limrun/{0}... build', matrix.package) }}
+
+      - name: Test
+        run: pnpm --filter @limrun/${{ matrix.package }} --if-present test
+
+  # The oldest Node the SDK and CLI support.
   node-minimum:
     timeout-minutes: 15
     name: node-minimum
@@ -121,31 +167,25 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20.9.0'
 
-      - name: Bootstrap root SDK
-        run: ./scripts/bootstrap --ignore-engines
+      - name: Bootstrap
+        run: ./scripts/bootstrap
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK and CLI
+        run: pnpm --filter lim... build
 
       - name: Run SDK tests
-        run: ./scripts/test
-
-      - name: Install CLI dependencies
-        working-directory: packages/cli
-        run: yarn install --frozen-lockfile --ignore-engines
-
-      - name: Build CLI
-        working-directory: packages/cli
-        run: yarn build
+        run: pnpm --filter @limrun/api test
 
       - name: Test CLI
-        working-directory: packages/cli
-        run: yarn test
+        run: pnpm --filter lim test
 
       - name: Smoke test lim
         working-directory: packages/cli

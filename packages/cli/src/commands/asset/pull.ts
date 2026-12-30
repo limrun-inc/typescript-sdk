@@ -1,9 +1,9 @@
 import path from 'path';
 import fs from 'fs';
 import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { isAssetId, localAssetFileName, saveDownload } from '../../lib/asset-pull';
 import { ByteProgressBar } from '../../lib/byte-progress';
 
 export default class AssetPull extends BaseCommand {
@@ -27,7 +27,7 @@ export default class AssetPull extends BaseCommand {
     ...BaseCommand.baseFlags,
     name: Flags.string({
       char: 'n',
-      description: 'Explicit asset name to search for when the positional argument is not an asset ID',
+      description: 'Explicit asset name to search for instead of the positional argument',
     }),
     output: Flags.string({
       char: 'o',
@@ -43,10 +43,7 @@ export default class AssetPull extends BaseCommand {
     await this.withAuth(async () => {
       let asset: { name: string; signedDownloadUrl?: string };
 
-      // If the argument contains underscore prefix pattern, treat as ID; otherwise as name
-      const isId = args.id_or_name.includes('_');
-
-      if (isId) {
+      if (!flags.name && isAssetId(args.id_or_name)) {
         const fetched = await this.client.assets.get(args.id_or_name, { includeDownloadUrl: true });
         asset = fetched;
       } else {
@@ -75,9 +72,16 @@ export default class AssetPull extends BaseCommand {
         this.error('Asset does not have a download URL');
       }
 
+      let fileName: string;
+      try {
+        fileName = localAssetFileName(asset.name);
+      } catch (err) {
+        this.error(err instanceof Error ? err.message : String(err));
+      }
+
       const outDir = path.resolve(flags.output);
       fs.mkdirSync(outDir, { recursive: true });
-      const fullPath = path.join(outDir, asset.name);
+      const fullPath = path.join(outDir, fileName);
 
       this.info(`Pulling to ${fullPath}`);
 
@@ -101,7 +105,7 @@ export default class AssetPull extends BaseCommand {
             transferredBytes += chunk.length;
             bar.update(transferredBytes, totalBytes);
           });
-          await pipeline(source, fs.createWriteStream(fullPath));
+          await saveDownload(source, fullPath);
         }
       } finally {
         bar.stop();

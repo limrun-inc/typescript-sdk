@@ -7,7 +7,7 @@ instance to persist the completed network log for 72 hours.
 Set `LIM_API_KEY`, install dependencies, and run:
 
 ```sh
-yarn start
+npm start
 ```
 
 `inspection.persist` requires inspection. It also captures request and response

@@ -2,7 +2,8 @@
 
 Make sure to run "./scripts/lint" before pushing a commit.
 
-We use yarn as our package manager.
+We use pnpm as our package manager. One `pnpm install` at the root covers every package. The examples are
+separate projects that use npm.
 
 ## Keep the Go SDK in sync
 
@@ -10,7 +11,7 @@ The Go SDK (github.com/limrun-inc/go-sdk) offers the same instance clients and h
 A change to either SDK lands in the other one too, in the same piece of work:
 
 - New or changed instance client calls, options, result fields and wire messages
-  (`src/ios-client.ts`, `src/instance-client.ts` and the Go `websocket/ios` and `websocket/android` packages).
+  (`packages/api/src/ios-client.ts`, `packages/api/src/instance-client.ts` and the Go `websocket/ios` and `websocket/android` packages).
 - Helpers built on those clients, such as the `xcrun` shims, the Maestro wiring and the Argent bridge.
 - Behavior and bug fixes. A bug fixed in one SDK is fixed in both.
 
@@ -19,17 +20,21 @@ language's conventions (`startArgentBridge` and `StartArgentBridge`), and the sa
 
 Some files are shared verbatim. Edit both copies and keep them byte-identical:
 
-- The script `xcrunShimSource()` in `src/ios-shim.ts` renders without options, and `websocket/ios/shim/xcrun.js`
+- The script `xcrunShimSource()` in `packages/api/src/ios-shim.ts` renders without options, and `websocket/ios/shim/xcrun.js`
   in the Go SDK.
-- `ARGENT_XCRUN_SHIM` in `src/ios-argent.ts` and `websocket/ios/shim/argent-xcrun.js` in the Go SDK.
+- `ARGENT_XCRUN_SHIM` in `packages/api/src/ios-argent.ts` and `websocket/ios/shim/argent-xcrun.js` in the Go SDK.
 
 The CLI in `packages/cli` exists only here. A CLI-only change needs no Go counterpart, but the SDK
 calls it uses do.
 
 ## Where the docs go
 
-`README.md` is the front page of the repository and of `@limrun/api` on npm. It shows what each tool does and links on.
-Document SDK features in `docs/sdk.md`.
+`README.md` is the front page of the repository. It shows what each tool does and links on.
+Document SDK features in `packages/api/README.md`, which is also the page of `@limrun/api` on npm.
+
+`@limrun/api` also ships `api.md` and, in its `docs` folder, a set of pages from docs.limrun.com.
+`packages/api/scripts/utils/bundle-guides.mjs` lists those pages and reads them during a release. Change a
+page in the docs, never here. In `packages/api/README.md`, use full URLs for every link except `api.md`.
 
 ## Keep the CLI README short
 

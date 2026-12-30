@@ -117,7 +117,7 @@ See [play-auth](../../packages/play-auth#experimental-app-creation) for the API.
 
 ## Requirements
 
-- Node.js and Yarn 1
+- Node.js
 - The `lim` CLI on `PATH`
 - `LIM_API_KEY`
 - A public HTTPS URL that forwards to the webhook receiver on port 3001,
@@ -149,15 +149,15 @@ appended:
 
 ```bash
 export LIM_API_KEY="your api key"
-yarn --cwd examples/publish-to-stores/backend install
-yarn --cwd examples/publish-to-stores/frontend install
-yarn --cwd examples/publish-to-stores/backend dev
+npm --prefix examples/publish-to-stores/backend install
+npm --prefix examples/publish-to-stores/frontend install
+npm --prefix examples/publish-to-stores/backend run dev
 ```
 
 In another terminal:
 
 ```bash
-yarn --cwd examples/publish-to-stores/frontend dev
+npm --prefix examples/publish-to-stores/frontend run dev
 ```
 
 Open `http://localhost:5173` and enter the webhook URL at the top of the
