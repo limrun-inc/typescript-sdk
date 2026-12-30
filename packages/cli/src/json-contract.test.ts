@@ -33,7 +33,7 @@ jest.mock('./lib/detached', () => ({ ...jest.requireActual('./lib/detached'), st
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: jest.fn() }));
 jest.mock('./lib/config', () => ({
   ...jest.requireActual('./lib/config'),
-  registerCreatedInstance: jest.fn(),
+  registerCreatedInstance: jest.fn(({ metadata, status }) => ({ id: metadata.id, metadata, ...status })),
   loadXcodeVersionPreference: jest.fn().mockReturnValue(null),
   clearLastInstanceId: jest.fn(),
   writeConfig: jest.fn(),

@@ -68,6 +68,30 @@ with the corresponding `create`, `update`, or `delete` permission. Existing `all
 grants include both runtime control and lifecycle management. See the
 [permissions reference](https://docs.limrun.com/docs/reference/permissions).
 
+An instance token expires after some hours. An open connection outlives it, but a reconnect or a new
+request needs a valid one. When a client or tunnel runs longer than that, pass a function as `token`.
+It runs for every connection and request, so keep a token while it is valid:
+
+```ts
+import { createInstanceClient } from '@limrun/api';
+import { instanceToken } from '@limrun/api/instance-token';
+
+let token = instanceToken(instance);
+let renewAt = Date.now() + 60 * 60 * 1000;
+
+const android = await createInstanceClient({
+  apiUrl: instance.status.apiUrl!,
+  adbUrl: instance.status.adbWebSocketUrl,
+  token: async () => {
+    if (Date.now() >= renewAt) {
+      token = instanceToken(await client.androidInstances.get(instance.metadata.id));
+      renewAt = Date.now() + 60 * 60 * 1000;
+    }
+    return token;
+  },
+});
+```
+
 ## Usage
 
 The full API of this library can be found in [api.md](api.md).

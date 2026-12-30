@@ -23,6 +23,7 @@ import {
   type SyncResult,
 } from './daemon-client-shared';
 import { type DesktopSend } from './desktop-client-shared';
+import { bearer, type TokenSource } from '../token-source';
 
 /** Options of a desktop client's `sync`. */
 export interface DesktopSyncOptions {
@@ -112,7 +113,7 @@ export function desktopGuestApi({
   guestPath,
 }: {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   log: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
   send: DesktopSend;
   guestPath: nodePath.PlatformPath;
@@ -201,7 +202,7 @@ export function desktopFilesApi({
   home = '~',
 }: {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   guestPath: nodePath.PlatformPath;
   home?: string;
 }): DesktopFilesApi {
@@ -227,7 +228,7 @@ export function desktopFilesApi({
     async listFiles(path) {
       const query = path ? `?${new URLSearchParams({ path }).toString()}` : '';
       const response = await nodeProxyTransport.fetch(`${apiUrl}/files/list${query}`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: await bearer(token) },
       });
       await checked(response as unknown as Response, `Listing of '${path ?? home}'`);
       return ((await response.json()) as { entries: DesktopFileEntry[] }).entries;
@@ -237,7 +238,7 @@ export function desktopFilesApi({
       if (!path) throw new Error('path must not be empty');
       const response = await nodeProxyTransport.fetch(filesUrl(path), {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: await bearer(token) },
       });
       await checked(response as unknown as Response, `Deletion of '${path}'`);
     },

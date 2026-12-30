@@ -65,6 +65,24 @@ describe('renewing the token of an instance another folder remembers', () => {
     expect(config.loadLastXcodeInstance()?.id).toBe(DEFAULT);
   });
 
+  it('keeps a default instance chosen while the command ran', async () => {
+    class TestCommand extends BaseCommand {
+      async run(): Promise<void> {}
+      resolve = (target: import('./lib/config').LastXcodeInstance) => this.resolveXcodeClient(target);
+    }
+    const command = new TestCommand([], {} as never);
+    const fresh = instanceToken(3600);
+    const createClient = jest.fn(async (_options: { token: () => Promise<string> }) => ({}));
+    const get = jest.fn(async () => instance(OTHER, instanceToken(30)));
+    Object.defineProperty(command, 'client', { value: { xcodeInstances: { get, createClient } } });
+    await command.resolve({ id: OTHER, type: 'xcode' });
+    config.registerCreatedInstance(instance(DEFAULT, instanceToken(3600)));
+
+    get.mockResolvedValue(instance(OTHER, fresh));
+    expect(await createClient.mock.calls[0]![0].token()).toBe(fresh);
+    expect(config.loadLastXcodeInstance()?.id).toBe(DEFAULT);
+  });
+
   it('keeps the simulator of a folder that attaches another one', async () => {
     const simulator = 'ios_euna_01m02anjqredzr42pcn8s8jx90';
     process.env['LIM_WORKSPACE'] = 'other-folder';

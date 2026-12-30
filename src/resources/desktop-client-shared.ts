@@ -7,11 +7,12 @@ import {
 } from '../internal/signaling-transport';
 import { createDaemonLogger, type LogLevel } from './daemon-client-shared';
 import { CommandError } from '../ios-client';
+import { type TokenSource } from '../token-source';
 
 /** Where a desktop client connects: a running instance, or its API URL and a token for it. */
 export type DesktopClientParams = { logLevel?: LogLevel } & (
   | { instance: { metadata: { id: string }; status: { apiUrl?: string; token?: string } } }
-  | { apiUrl: string; token: string }
+  | { apiUrl: string; token: string | TokenSource }
 );
 
 /** Sends a command on the signaling WebSocket and resolves with its reply, turned by `transform`. */
@@ -64,7 +65,7 @@ export async function connectDesktopClient(
   handleMessage?: (message: SignalingMessage) => boolean,
 ) {
   let apiUrl: string;
-  let token: string;
+  let token: string | TokenSource;
   if ('instance' in params) {
     if (!params.instance.status.apiUrl) {
       throw new Error('Instance not ready: apiUrl is not available');

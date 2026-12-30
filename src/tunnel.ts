@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as net from 'net';
 import { WebSocket } from 'ws';
 import { nodeProxyTransport } from './internal/proxy-transport';
+import { bearer, type TokenSource } from './token-source';
 
 /** How long a local client may keep its side open after it was sent everything. */
 const CLOSE_WAIT_MS = 5_000;
@@ -134,7 +135,8 @@ export interface ReverseTcpTunnelOptions {
  * recreating the tunnel.
  *
  * @param remoteURL Remote WebSocket endpoint (e.g. wss://example.com/instance)
- * @param token     Bearer token sent as `Authorization` header
+ * @param token     Bearer token sent as `Authorization` header, or a function that
+ *                  returns the current one, called for every connect and reconnect
  * @param hostname  Optional IP address to listen on. Default is 127.0.0.1
  * @param port      Optional port number to listen on. Default is to ask Node.js
  *                  to find an available non-privileged port.
@@ -142,7 +144,7 @@ export interface ReverseTcpTunnelOptions {
  */
 export async function startTcpTunnel(
   remoteURL: string,
-  token: string,
+  token: string | TokenSource,
   hostname: string,
   port: number,
   options?: TcpTunnelOptions,
@@ -166,7 +168,7 @@ export async function startTcpTunnel(
  */
 export async function startReverseTcpTunnel(
   remoteURL: string,
-  token: string,
+  token: string | TokenSource,
   options: ReverseTcpTunnelOptions,
 ): Promise<ReverseTunnel> {
   assertPort(options.localPort, 'localPort', 1, 65535);
@@ -180,6 +182,7 @@ export async function startReverseTcpTunnel(
   // Hysteresis: resume well below the pause threshold to avoid flapping.
   const resumeBelowBufferedBytes = maxBufferedBytes / 4;
   const connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
+  const authorization = await bearer(token);
 
   const logger = {
     debug: (...args: any[]) => {
@@ -538,7 +541,7 @@ export async function startReverseTcpTunnel(
     const url = new URL(remoteURL);
     const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
     ws = new WebSocket(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: authorization },
       ...(proxyAgent ? { agent: proxyAgent } : {}),
       perMessageDeflate: false,
     });
@@ -602,7 +605,7 @@ export async function startReverseTcpTunnel(
  */
 async function startSingletonTcpTunnel(
   remoteURL: string,
-  token: string,
+  token: string | TokenSource,
   hostname: string,
   port: number,
   options?: TcpTunnelOptions,
@@ -724,14 +727,29 @@ async function startSingletonTcpTunnel(
       }, currentDelay);
     };
 
-    const setupWebSocket = (): void => {
-      if (!tcpSocket || tcpSocket.destroyed) {
+    const setupWebSocket = async (): Promise<void> => {
+      const client = tcpSocket;
+      if (!client || client.destroyed) {
         logger.error('Cannot setup WebSocket: TCP socket is closed');
         return;
       }
 
       cleanup();
       updateConnectionState('connecting');
+
+      let authorization: string;
+      try {
+        authorization = await bearer(token);
+      } catch (err) {
+        if (tcpSocket !== client || client.destroyed) return;
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
+        scheduleReconnect();
+        return;
+      }
+      // Another client can have replaced this one while the token was on its way.
+      if (tcpSocket !== client || client.destroyed) return;
 
       // Append sessionId as query parameter for server-side session persistence
       const url = new URL(remoteURL);
@@ -741,7 +759,7 @@ async function startSingletonTcpTunnel(
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
       ws = new WebSocket(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: authorization },
         ...(proxyAgent ? { agent: proxyAgent } : {}),
         perMessageDeflate: false,
       });
@@ -918,7 +936,7 @@ async function startSingletonTcpTunnel(
  */
 async function startMultiplexedTcpTunnel(
   remoteURL: string,
-  token: string,
+  token: string | TokenSource,
   hostname: string,
   port: number,
   options?: TcpTunnelOptions,
@@ -1019,11 +1037,11 @@ async function startMultiplexedTcpTunnel(
       }
     };
 
-    // Single reconnect scheduler. Only ws.on('close') drives it (after the
-    // tunnel is established), so there is no double-scheduling race; the
-    // `reconnectTimeout` guard is belt-and-suspenders. Mirrors the singleton
-    // tunnel's backoff, but tears down per-connection streams on each drop
-    // since a multiplexed connId cannot be resumed across a WS reconnect.
+    // Single reconnect scheduler. After the tunnel is established, each attempt
+    // drives it once: from ws.on('close'), or from a token source that failed
+    // before there was a ws. Mirrors the singleton tunnel's backoff, but tears
+    // down per-connection streams on each drop since a multiplexed connId
+    // cannot be resumed across a WS reconnect.
     const scheduleReconnect = (): void => {
       if (intentionalDisconnect || reconnectTimeout) {
         return;
@@ -1044,8 +1062,8 @@ async function startMultiplexedTcpTunnel(
       logger.debug(`Scheduling reconnection attempt ${reconnectAttempts} in ${currentDelay}ms...`);
       reconnectTimeout = setTimeout(() => {
         reconnectTimeout = undefined;
-        // On failure the new ws's own 'close' handler schedules the next
-        // attempt, so here we only swallow the rejection.
+        // A failed attempt schedules the next one itself, so here we only
+        // swallow the rejection.
         setupWebSocket().catch(() => {});
       }, currentDelay);
     };
@@ -1072,11 +1090,23 @@ async function startMultiplexedTcpTunnel(
       logger.debug(`Ended connection ${connId}`);
     };
 
-    const setupWebSocket = (): Promise<void> => {
-      return new Promise((resolveWs, rejectWs) => {
-        cleanupWebSocket();
-        updateConnectionState('connecting');
+    const setupWebSocket = async (): Promise<void> => {
+      cleanupWebSocket();
+      updateConnectionState('connecting');
 
+      let authorization: string;
+      try {
+        authorization = await bearer(token);
+      } catch (err) {
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
+        if (established) scheduleReconnect();
+        throw err;
+      }
+      if (intentionalDisconnect) throw new Error('Tunnel closed');
+
+      return new Promise((resolveWs, rejectWs) => {
         // Build URL with mode=multiplexed query parameter
         const url = new URL(remoteURL);
         url.searchParams.set('mode', 'multiplexed');
@@ -1085,7 +1115,7 @@ async function startMultiplexedTcpTunnel(
 
         const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
         ws = new WebSocket(url.toString(), {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: authorization },
           ...(proxyAgent ? { agent: proxyAgent } : {}),
           perMessageDeflate: false,
         });

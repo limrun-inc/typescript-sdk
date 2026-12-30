@@ -80,7 +80,7 @@ describe('an instance that outlives its token', () => {
     const { get, lim } = api(fresh);
 
     const connection = await factory.resolveAndroidConnection(lim, config.loadLastAndroidInstance()!);
-    expect(connection.token).toBe(fresh);
+    expect(typeof connection.token === 'function' && (await connection.token())).toBe(fresh);
 
     await factory.resolveAndroidConnection(lim, config.loadAndroidInstanceCache(ANDROID_TID)!);
     expect(get).toHaveBeenCalledTimes(1);
@@ -128,6 +128,21 @@ describe('an instance that outlives its token', () => {
     await factory.resolveAndroidConnection(api(fresh).lim, target);
     expect(daemon.loadState(ANDROID_TID)?.token).toBe(fresh);
     await expect(factory.ensureDaemonSession(target)).resolves.toBe(true);
+  });
+
+  it('gives an open daemon client the renewed token, but never one of another URL', () => {
+    const opened = {
+      instanceId: ANDROID_TID,
+      instanceType: 'android' as const,
+      apiUrl: API_URL,
+      token: instanceToken(-HOUR),
+    };
+    const fresh = instanceToken(12 * HOUR);
+    daemon.saveState(ANDROID_TID, { ...opened, token: fresh });
+    expect(daemon.sessionToken(ANDROID_TID, opened)).toBe(fresh);
+
+    const pinned = { ...opened, apiUrl: 'https://pinned.example/api' };
+    expect(daemon.sessionToken(ANDROID_TID, pinned)).toBe(pinned.token);
   });
 
   it('leaves no token behind when a session ends after a save that was cut short', () => {

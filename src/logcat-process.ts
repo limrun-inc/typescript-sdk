@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { streamSessionEntries } from './internal/session-stream';
+import { bearer, type TokenSource } from './token-source';
 
 /**
  * Handle for one logcat invocation on an Android instance.
@@ -37,7 +38,7 @@ export class LogcatProcess extends EventEmitter {
   /** @internal */
   constructor(
     private readonly apiUrl: string,
-    private readonly token: string,
+    private readonly token: string | TokenSource,
     args: string[],
   ) {
     super();
@@ -75,11 +76,13 @@ export class LogcatProcess extends EventEmitter {
   private deleteRun(runId: string | null): void {
     if (!runId) return;
     // Fire and forget: the server's idle sweep reaps the run if this is lost.
-    void nodeProxyTransport
-      .fetch(`${this.apiUrl}/logcat/${runId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${this.token}` },
-      })
+    void bearer(this.token)
+      .then((authorization) =>
+        nodeProxyTransport.fetch(`${this.apiUrl}/logcat/${runId}`, {
+          method: 'DELETE',
+          headers: { Authorization: authorization },
+        }),
+      )
       .catch(() => {});
   }
 
@@ -106,7 +109,7 @@ export class LogcatProcess extends EventEmitter {
     try {
       const response = await nodeProxyTransport.fetch(`${this.apiUrl}/logcat`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: await bearer(this.token), 'Content-Type': 'application/json' },
         body: JSON.stringify({ args }),
       });
       if (!response.ok) {

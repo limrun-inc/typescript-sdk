@@ -87,8 +87,9 @@ import { LimrunError } from '../core/error';
 import { validateBuildSettings } from '../build-settings';
 import { startTcpTunnel, type Tunnel } from '../tunnel';
 import { isTransientError, retryTransient } from '../rbe-session';
-import { sseFetch } from '../internal/sse-fetch';
+import { authorizedFetch, sseFetch } from '../internal/sse-fetch';
 import { createEventSource } from 'eventsource-client';
+import { bearer, type TokenSource } from '../token-source';
 
 export type { Tunnel } from '../tunnel';
 
@@ -770,7 +771,7 @@ export type XcodeCreateClientParams =
   | { instance: XcodeInstance; logLevel?: LogLevel }
   | {
       apiUrl: string;
-      token: string;
+      token: string | TokenSource;
       /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
       instanceId?: string;
       logLevel?: LogLevel;
@@ -804,11 +805,11 @@ function normalizeWorkspaceRelativePath(remotePath: string): string {
   return parts.join('/');
 }
 
-async function fetchSandboxInfo(apiUrl: string, token: string): Promise<SandboxInfo> {
+async function fetchSandboxInfo(apiUrl: string, token: string | TokenSource): Promise<SandboxInfo> {
   const res = await nodeProxyTransport.fetch(`${apiUrl}/info`, {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: await bearer(token),
     },
   });
   const body = await readJsonResponse<{ homeDir?: string; xcode?: XcodeInfo }>(res, 'GET /info');
@@ -1041,7 +1042,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
   async createClient(params: XcodeCreateClientParams): Promise<XcodeClient> {
     let apiUrl: string;
-    let token: string;
+    let token: string | TokenSource;
     if ('instance' in params) {
       if (!params.instance.status.apiUrl) {
         throw new Error('Instance not ready: apiUrl is not available');
@@ -1081,7 +1082,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: await bearer(token),
         },
         body: JSON.stringify({ apiUrl: simApiUrl, token: simToken }),
       });
@@ -1266,7 +1267,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/simulator`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readJsonResponse<SimulatorStatus>(res, 'GET /simulator');
@@ -1277,7 +1278,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         // for a large app.
         const res = await nodeProxyTransport.fetchLongRequest(`${apiUrl}/simulator/debug-symbols`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readOrUnsupported<SimulatorDebugSymbols>(
           res,
@@ -1289,7 +1290,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async detachSimulator(): Promise<SimulatorStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/simulator`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readOrUnsupported<SimulatorStatus>(
           res,
@@ -1317,7 +1318,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         }
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: await bearer(token) },
           body: JSON.stringify({ apiUrl: macosApiUrl, token: macosToken }),
         });
         return readJsonResponse<MacOSStatus>(res, 'POST /macos');
@@ -1326,7 +1327,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async getMacOS(): Promise<MacOSStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'GET',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readJsonResponse<MacOSStatus>(res, 'GET /macos');
       },
@@ -1334,7 +1335,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async detachMacOS(): Promise<MacOSStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
       },
@@ -1372,7 +1373,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/xcode`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readXcodeResponse<XcodeStatus>(res, 'GET /xcode');
@@ -1383,7 +1384,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
           body: JSON.stringify({ version }),
         });
@@ -1397,7 +1398,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
           body: JSON.stringify(opts ?? {}),
         });
@@ -1408,7 +1409,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readRbeResponse<RbeStatus>(res, 'GET /rbe');
@@ -1418,7 +1419,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe`, {
           method: 'DELETE',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readRbeResponse<RbeStatus>(res, 'DELETE /rbe');
@@ -1447,7 +1448,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
+              Authorization: await bearer(token),
             },
             body: JSON.stringify(body),
           });
@@ -1479,7 +1480,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe/builds/active`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         // readRbeResponse: a 404 here means a limbuild that predates this
@@ -1491,7 +1492,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe/builds/recent`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         // readRbeResponse: a 404 here means a limbuild that predates this
@@ -1528,7 +1529,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           const onAbort = () => settleReject(new Error(`waiting for build ${invocationId} was aborted`));
           const eventSource = createEventSource({
             url: `${apiUrl}/exec/${invocationId}/events`,
-            fetch: sseFetch(nodeProxyTransport.fetch, (err) =>
+            fetch: sseFetch(authorizedFetch(token), (err) =>
               settleReject(
                 new Error(
                   `build event stream for ${invocationId} is unreachable: ${
@@ -1537,7 +1538,6 @@ export class XcodeInstances extends GeneratedXcodeInstances {
                 ),
               ),
             ),
-            headers: { Authorization: `Bearer ${token}` },
             onMessage: (message) => {
               if (message.event !== 'end') {
                 return; // meta and log frames

@@ -98,6 +98,15 @@ export function clearSession(instanceId: string): void {
   } catch {}
 }
 
+/**
+ * The token for a client opened with this state: the one a later command saved, or its own when
+ * the session has moved to another URL, because a token goes only to the URL it came with.
+ */
+export function sessionToken(instanceId: string, opened: SessionState): string {
+  const current = loadState(instanceId);
+  return current?.apiUrl === opened.apiUrl ? current.token : opened.token;
+}
+
 // ---------- Daemon lifecycle helpers ----------
 
 export function isDaemonRunning(instanceId: string): boolean {
@@ -405,24 +414,25 @@ export function startDaemonServer(): void {
     if (!state) throw new Error('No active session state found.');
 
     instanceType = state.instanceType;
+    const token = () => sessionToken(instanceId!, state);
 
     if (state.instanceType === 'macos') {
       // createClient authenticates with the instance token alone, so the placeholder key is never sent.
       instanceClient = await new Limrun({ apiKey: 'unauthenticated' }).macosInstances.createClient({
         apiUrl: state.apiUrl,
-        token: state.token,
+        token,
         logLevel: 'warn',
       });
     } else if (state.instanceType === 'android') {
       instanceClient = await createInstanceClient({
         apiUrl: state.apiUrl,
         adbUrl: state.adbUrl,
-        token: state.token,
+        token,
       });
     } else {
       instanceClient = await Ios.createInstanceClient({
         apiUrl: state.apiUrl,
-        token: state.token,
+        token,
       });
     }
 

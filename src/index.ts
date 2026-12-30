@@ -21,6 +21,7 @@ export {
   type SupportTicketCreateParams,
 } from './resources/support-tickets';
 export { PagePromise } from './core/pagination';
+export { type TokenSource } from './token-source';
 export * from './instance-client';
 export * as Ios from './ios-client';
 export {

@@ -40,7 +40,7 @@ export class LogStream extends EventEmitter {
    * server-sent events (`GET /app-logs/stream`), which emit one line per event.
    */
   constructor(
-    private wsUrl: string | AppLogEventsSource,
+    source: Promise<string> | AppLogEventsSource,
     private subscribeMessage: object = {},
     terminateMessageType: string = '',
     subscriptionId: string = '',
@@ -48,10 +48,19 @@ export class LogStream extends EventEmitter {
     super();
     this.terminateMessageType = terminateMessageType;
     this.subscriptionId = subscriptionId;
-    if (typeof wsUrl === 'string') {
-      this._connect(wsUrl);
+    if ('then' in source) {
+      source.then(
+        (wsUrl) => {
+          if (!this.stopped) this._connect(wsUrl);
+        },
+        (error: unknown) => {
+          if (this.stopped) return;
+          this.emit('error', error instanceof Error ? error : new Error(String(error)));
+          this.stop();
+        },
+      );
     } else {
-      this._follow(wsUrl);
+      this._follow(source);
     }
   }
 

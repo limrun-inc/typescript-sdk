@@ -1,3 +1,5 @@
+import { instanceToken } from '@limrun/api/instance-token';
+import { type GradleInstance } from '@limrun/api/resources/gradle-instances';
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from './lib/delegated-permissions';
 import { type IosDeviceSelection } from './lib/ios-device-selection';
@@ -48,6 +50,7 @@ import { stopDaemon } from './lib/daemon';
 import {
   detectInstanceType,
   ensureDaemonSession,
+  renewingToken,
   saveConnection,
   sendSessionCommand,
   setSessionAutoStart,
@@ -75,7 +78,13 @@ import {
   type BuildSnapshotConfig,
   type CacheFlags,
 } from './lib/cache';
-import type { GradleClient, GradleSnapshotRequest, XcodeClient, XcodeSelectResult } from '@limrun/api';
+import type {
+  GradleClient,
+  GradleSnapshotRequest,
+  TokenSource,
+  XcodeClient,
+  XcodeSelectResult,
+} from '@limrun/api';
 import { SessionStreamLostError, XcodeSnapshotRequestUnavailableError } from '@limrun/api';
 import { instanceLookupOptions } from '@limrun/api/resources/daemon-client-shared';
 import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
@@ -683,28 +692,48 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async resolveXcodeClient(target: XcodeTarget) {
-    if (target.apiUrl && target.token) {
-      try {
-        return await this.client.xcodeInstances.createClient({
-          apiUrl: target.apiUrl,
-          token: target.token,
-          instanceId: target.id,
-          logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
-        });
-      } catch (err) {
-        if (this.isCachedXcodeClientNotFound(err)) {
-          throw this.notFound(target.id);
-        }
-        throw err;
+    const connection = await this.resolveBuildConnection(target, this.client.xcodeInstances);
+    try {
+      return await this.client.xcodeInstances.createClient({
+        ...connection,
+        instanceId: target.id,
+        logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
+      });
+    } catch (err) {
+      // After a lookup the instance exists, so a 404 is about something else, such as its simulator.
+      if (target.apiUrl && target.token && this.isCachedXcodeClientNotFound(err)) {
+        throw this.notFound(target.id);
       }
+      throw err;
     }
+  }
 
-    const instance = await this.client.xcodeInstances.get(target.id);
+  /** An Xcode or Gradle instance's apiUrl and token, from the cache or, failing that, the API. */
+  private async resolveBuildConnection(
+    target: XcodeTarget | LastGradleInstance,
+    instances: {
+      get(id: string, lookup?: typeof instanceLookupOptions): Promise<XcodeInstance | GradleInstance>;
+    },
+  ): Promise<{ apiUrl: string; token: string | TokenSource }> {
+    const fetchConnection = async (lookup?: typeof instanceLookupOptions) => {
+      const instance = await instances.get(target.id, lookup);
+      const { apiUrl } = instance.status;
+      const token = instanceToken(instance);
+      if (!apiUrl) throw new Error(`Instance ${target.id} does not have an apiUrl. Is it ready?`);
+      return { instance, apiUrl, token };
+    };
+    // Only updates a record: the folder's default can have changed while the command ran.
+    const renew = async (lookup: typeof instanceLookupOptions) => {
+      const { apiUrl, token } = await fetchConnection(lookup);
+      saveConnection(target.id, { apiUrl, token });
+      return token;
+    };
+    if (target.apiUrl && target.token) {
+      return { apiUrl: target.apiUrl, token: renewingToken(target, target.token, renew) };
+    }
+    const { instance, apiUrl, token } = await fetchConnection();
     saveFetchedInstance(instance);
-    return this.client.xcodeInstances.createClient({
-      instance,
-      logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
-    });
+    return { apiUrl, token: renewingToken(target, token, renew) };
   }
 
   private tryResolveAndroidInstance(providedId: string | undefined): LastAndroidInstance | null {
@@ -2184,12 +2213,24 @@ export abstract class BaseCommand extends Command {
   private async connectDesktopClient<C extends { disconnect(): void }>(
     target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
     instances: {
-      get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }>;
-      createClient(params: { apiUrl: string; token: string; logLevel: 'warn' }): Promise<C>;
+      get(
+        id: string,
+        lookup?: typeof instanceLookupOptions,
+      ): Promise<{ status: { apiUrl?: string; token?: string } }>;
+      createClient(params: { apiUrl: string; token: string | TokenSource; logLevel: 'warn' }): Promise<C>;
     },
   ): Promise<C> {
     const { apiUrl, token } = await this.desktopConnection(target, instances);
-    const client = await instances.createClient({ apiUrl, token, logLevel: 'warn' });
+    const client = await instances.createClient({
+      apiUrl,
+      token: renewingToken(
+        target,
+        token,
+        async (lookup) =>
+          (await this.desktopConnection({ ...target, token: undefined }, instances, lookup)).token,
+      ),
+      logLevel: 'warn',
+    });
     this.desktopClients.push(client);
     return client;
   }
@@ -2197,12 +2238,18 @@ export abstract class BaseCommand extends Command {
   /** A macOS, Windows or Chrome instance's apiUrl and token, from the cache or, failing that, the API. */
   protected async desktopConnection(
     target: LastMacosInstance | LastWindowsInstance | LastChromeInstance,
-    instances: { get(id: string): Promise<{ status: { apiUrl?: string; token?: string } }> },
+    instances: {
+      get(
+        id: string,
+        lookup?: typeof instanceLookupOptions,
+      ): Promise<{ status: { apiUrl?: string; token?: string } }>;
+    },
+    lookup?: typeof instanceLookupOptions,
   ): Promise<{ apiUrl: string; token: string }> {
     let apiUrl = target.apiUrl;
     let token = target.token;
     if (!apiUrl || !token) {
-      const instance = await instances.get(target.id);
+      const instance = await instances.get(target.id, lookup);
       apiUrl = instance.status.apiUrl;
       token = instance.status.token;
       // A remembered instance keeps them, as iOS and Android do, so its next command can start the daemon.
@@ -2317,18 +2364,9 @@ export abstract class BaseCommand extends Command {
   }
 
   protected async resolveGradleClient(target: LastGradleInstance) {
-    if (target.apiUrl && target.token) {
-      return this.client.gradleInstances.createClient({
-        apiUrl: target.apiUrl,
-        token: target.token,
-        instanceId: target.id,
-        logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
-      });
-    }
-    const instance = await this.client.gradleInstances.get(target.id);
-    saveFetchedInstance(instance);
     return this.client.gradleInstances.createClient({
-      instance,
+      ...(await this.resolveBuildConnection(target, this.client.gradleInstances)),
+      instanceId: target.id,
       logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
     });
   }

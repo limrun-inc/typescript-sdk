@@ -77,7 +77,7 @@ test('delivers parsed entries in order and resumes with Last-Event-ID on reconne
   const done = new Promise<void>((resolve) => (sawThird = resolve));
   const stop = streamSessionEntries<SessionLogLine>({
     url: STREAM_URL,
-    token: 'test-token',
+    token: () => `token-${attempts + 1}`,
     onEntry: (entry) => {
       lines.push(entry);
       if (lines.length === 3) sawThird();
@@ -87,7 +87,8 @@ test('delivers parsed entries in order and resumes with Last-Event-ID on reconne
   stop();
 
   expect(lines.map((line) => line.line)).toEqual(['a', 'b', 'c']);
-  expect(authorizations[0]).toBe('Bearer test-token');
+  // A stream can outlive its token, so each connect asks for the current one.
+  expect(authorizations.slice(0, 2)).toEqual(['Bearer token-1', 'Bearer token-2']);
   expect(lastEventIds[0]).toBeNull();
   expect(lastEventIds[1]).toBe('4');
 

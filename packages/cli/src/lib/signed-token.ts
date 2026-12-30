@@ -33,8 +33,11 @@ export function signedTokenClaims(token: string): Record<string, unknown> | unde
   return jwt === undefined ? undefined : payloadOf(jwt);
 }
 
-/** Whether a Limrun access token's lifetime is over. False for credentials that do not name one. */
+/**
+ * Whether a Limrun access token's lifetime is over, or ends within a minute: one that runs out on
+ * the way is refused for good. False for credentials that do not name a lifetime.
+ */
 export function tokenExpired(token: string): boolean {
   const exp = signedTokenClaims(token)?.['exp'];
-  return typeof exp === 'number' && exp * 1000 <= Date.now();
+  return typeof exp === 'number' && exp * 1000 <= Date.now() + 60_000;
 }
