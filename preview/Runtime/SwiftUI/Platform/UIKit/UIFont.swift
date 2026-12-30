@@ -181,7 +181,7 @@ public final class UIFontDescriptor: NSObject, @unchecked Sendable {
             let weight = wanted & 2 != 0 ? UIFont.Weight.bold.rawValue : now.traits & 2 != 0 ? 0 : now.weight
             guard
                 let found = names.filter({ $0.traits & 3 == wanted })
-                    .min(by: { abs($0.weight - weight) < abs($1.weight - weight) })
+                    .min(by: { (abs($0.weight - weight), -$0.weight) < (abs($1.weight - weight), -$1.weight) })
             else { return nil }
             return UIFontDescriptor(UIFont(FontFace(size: font.pointSize, family: .named(found.name)), found))
         }
