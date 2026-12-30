@@ -29,7 +29,7 @@ extension UIImagePickerControllerDelegate {
     public override func viewDidAppear(_ animated: Bool) { open() }
     private func open() {
         Task { @MainActor in
-            let photo = await PickedPhoto.pick(.images, limit: 1).first
+            let photo = await PickedFile.pick(.images, limit: 1).first
             guard let photo, let data = try? await photo.data(), let image = UIImage(data: data) else {
                 delegate?.imagePickerControllerDidCancel(self)
                 return

@@ -12,7 +12,7 @@ public struct PHPickerConfiguration: Equatable {
 public struct PHPickerResult: Hashable {
     public let itemProvider: NSItemProvider
     public var assetIdentifier: String? { nil }
-    init(_ photo: PickedPhoto) {
+    init(_ photo: PickedFile) {
         itemProvider = NSItemProvider(photo.type.identifier, name: photo.name) { try await photo.data() }
     }
 }
@@ -34,7 +34,7 @@ public final class PHPickerViewController: UIViewController {
     override public func viewDidAppear(_ animated: Bool) { open() }
     private func open() {
         Task { @MainActor in
-            let photos = await PickedPhoto.pick(configuration.filter, limit: configuration.selectionLimit)
+            let photos = await PickedFile.pick(configuration.filter, limit: configuration.selectionLimit)
             // Closing the browser's picker is what "Cancel" is on iOS.
             delegate?.picker(self, didFinishPicking: photos.map(PHPickerResult.init))
         }

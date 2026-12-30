@@ -34,13 +34,18 @@ extension UISwitch: UIAppearance {
 }
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
-    open var barTintColor: UIColor?, isTranslucent = true, prefersLargeTitles = false, shadowImage: UIImage?
+    open var barTintColor: UIColor?, isTranslucent = true, shadowImage: UIImage?
+    open var prefersLargeTitles = false { didSet { SwiftUI._viewChanged() } }
     open var titleTextAttributes: [NSAttributedString.Key: Any]?,
         largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?,
         compactAppearance: UINavigationBarAppearance?
     open var backIndicatorImage: UIImage?, backIndicatorTransitionMaskImage: UIImage?
     open func setBackgroundImage(_ image: UIImage?, for metrics: UIBarMetrics) {}
+}
+@MainActor @preconcurrency open class UIToolbar: UIView {
+    open var items: [UIBarButtonItem]?, barTintColor: UIColor?, isTranslucent = true
+    open func setItems(_ items: [UIBarButtonItem]?, animated: Bool) { self.items = items }
 }
 extension UINavigationBar: UIAppearance {
     public static func appearance() -> UINavigationBar { shared { UINavigationBar(frame: .zero) as! Self } }

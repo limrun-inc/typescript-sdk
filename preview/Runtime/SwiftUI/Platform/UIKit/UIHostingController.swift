@@ -113,6 +113,12 @@ open class UIHostingController<Content: View>: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
     public required init?(coder: NSCoder) { nil }
+    /// In a navigation controller its views are screens like SwiftUI's own, with their titles and toolbars.
+    override var content: AnyView? {
+        guard isInNavigation, view.subviews.isEmpty else { return nil }
+        let color = view.backgroundColor.map { Color(uiColor: $0) }
+        return AnyView(rootView.background { color?.ignoresSafeArea() })
+    }
     open override func loadView() {
         let host = HostingView(shown)
         host.backgroundColor = .systemBackground

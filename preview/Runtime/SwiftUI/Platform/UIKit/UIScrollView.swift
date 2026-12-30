@@ -59,6 +59,14 @@ import Components
     }
     open var adjustedContentInset: UIEdgeInsets { contentInset + barInsets }
     open func adjustedContentInsetDidChange() {}
+    /// What a navigation bar has on top of the content. Safe areas count it in full.
+    var header: ScrolledHeader?
+    /// What bars cover right now, when some of the header has scrolled away.
+    var coveredInsets: UIEdgeInsets {
+        var all = adjustedContentInset
+        all.top -= min(header?.height ?? 0, max(0, contentOffset.y + all.top))
+        return all
+    }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic {
         didSet { if contentInsetAdjustmentBehavior != oldValue { setNeedsLayout() } }
     }
@@ -75,9 +83,9 @@ import Components
             if !scrollsAcross { (new.left, new.right) = (0, 0) }
         }
         guard new != barInsets else { return }
-        let now = contentOffset
-        contentOffset = CGPoint(x: now.x + barInsets.left - new.left, y: now.y + barInsets.top - new.top)
+        let (now, old) = (contentOffset, barInsets)
         barInsets = new
+        contentOffset = CGPoint(x: now.x + old.left - new.left, y: now.y + old.top - new.top)
         setInsets()
         adjustedContentInsetDidChange()
         delegate?.scrollViewDidChangeAdjustedContentInset(self)
@@ -88,6 +96,8 @@ import Components
         // The content may only have got its size now.
         keepClearOfBars()
     }
+    /// Whether it keeps clear of bars above it and moves under them.
+    var isVertical: Bool { contentInsetAdjustmentBehavior != .never && scrollsDown }
     private var scrollsDown: Bool {
         alwaysBounceVertical || refreshControl != nil
             || contentSize.height + contentInset.top + contentInset.bottom > placed.height
@@ -184,6 +194,7 @@ import Components
     private var goesOn = false, hasTarget = false
 
     func moved() {
+        header?.moved(contentOffset.y + adjustedContentInset.top)
         delegate?.scrollViewDidScroll(self)
         if laysOutOnScroll { setNeedsLayout() }
     }
@@ -290,6 +301,15 @@ import Components
         isZooming = false
         delegate?.scrollViewDidEndZooming(self, with: delegate?.viewForZooming(in: self), atScale: scale)
     }
+}
+
+/// A large title, which scrolls away with the content.
+struct ScrolledHeader {
+    let height: CGFloat
+    /// Draws it between the content.
+    let draw: (_ content: LayerSpec, _ origin: CGPoint) -> Void
+    /// Hears how far the content is from its start.
+    let moved: (CGFloat) -> Void
 }
 
 /// Subclasses have a `delegate` of another type, which Swift only allows if the first one is no member of the class.

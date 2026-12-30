@@ -5,6 +5,7 @@ import { requests } from './elements.js'
 import { requests as webRequests } from './webviews.js'
 import { questions as placeQuestions, requests as placeRequests } from './place.js'
 import { inkBox, ownFont, systemFonts } from './fonts.js'
+import { saveFile } from './downloads.js'
 import { pickPhotos, readPhoto } from './photos.js'
 import { prepare, read } from './pictures.js'
 import { useSocket } from './sockets.js'
@@ -123,6 +124,7 @@ export async function fetchForApp(id, text, textLength, body, bodyLength) {
     if (kind === 'IMAGE') result = await imageSize(url)
     else if (kind === 'PHOTOS') result = await pickPhotos(url, +headers[0])
     else if (kind === 'PHOTO') result = await readFile(+url)
+    else if (kind === 'SAVE') result = saveFile(url, headers[0], copy)
     else if (kind.startsWith('SOCKET')) result = await useSocket(kind, url.split(' '), copy)
     else if (kind === 'SPEAK') result = await speak(url, headers, new TextDecoder().decode(copy))
     else result = await request(kind, url, headers, copy)

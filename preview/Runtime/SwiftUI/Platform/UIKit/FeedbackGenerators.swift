@@ -1,6 +1,7 @@
 @MainActor @preconcurrency public final class UIImpactFeedbackGenerator {
     public enum FeedbackStyle: Sendable { case light, medium, heavy, soft, rigid }
     public init(style: FeedbackStyle = .medium) {}
+    public init(style: FeedbackStyle, view: UIView) {}
     public func impactOccurred(intensity: CGFloat = 1) {}
     public func prepare() {}
 }

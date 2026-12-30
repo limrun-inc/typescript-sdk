@@ -31,9 +31,15 @@ package struct TextRun: Equatable, Sendable {
 package struct TextLayout: Equatable, Sendable {
     package struct Piece: Equatable, Sendable {
         package var run: Int, text: String, x: CGFloat, width: CGFloat
+        package init(run: Int, text: String, x: CGFloat, width: CGFloat) {
+            (self.run, self.text, self.x, self.width) = (run, text, x, width)
+        }
     }
     package struct Line: Equatable, Sendable {
         package var pieces: [Piece], width: CGFloat, baseline: CGFloat
+        package init(pieces: [Piece], width: CGFloat, baseline: CGFloat) {
+            (self.pieces, self.width, self.baseline) = (pieces, width, baseline)
+        }
     }
     package enum Truncation: Sendable { case head, middle, tail }
 

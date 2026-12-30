@@ -14,6 +14,8 @@ Many packages without a user interface know several systems, WebAssembly among t
 
 Packages from the network are built as releases, without `DEBUG`, as Xcode builds an app for others. Packages in the app's own folder have it.
 
+CryptoKit is a package too. The runtime has its hashes. An app or package that uses keys, ciphers or signatures gets [swift-crypto](https://github.com/apple/swift-crypto), where Apple publishes the same API for other systems. The first build then takes about half a minute longer.
+
 Three habits of packages need help from the compiler:
 
 - **Names.** Apple's frameworks are many modules and ours is one. If a package has a public type with the name of one of ours, such as `Logger`, files that import it get the package's.

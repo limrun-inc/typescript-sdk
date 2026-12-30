@@ -20,4 +20,4 @@ Measured on 30 December 2026 on iOS 27.2 (iPhone 18 Pro). `Tests/Apps/Hosting.sw
 
 - Whether setting `rootView` makes the views around ask again without `sizingOptions`.
 - Safe areas of views that scroll below a bar.
-- Transitions of an app's own between presented controllers, and containers such as `UINavigationController`.
+- Transitions of an app's own between presented controllers.

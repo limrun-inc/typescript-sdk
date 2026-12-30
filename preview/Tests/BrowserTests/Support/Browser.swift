@@ -317,8 +317,10 @@ actor Browser {
         let fields =
             "[...document.querySelectorAll('#root input')].filter(i => i.placeholder === \(literal(placeholder)))"
         try await tap(find("the “\(placeholder)” field", fields))
-        try await send("Input.insertText", ["text": text])
+        try await type(text)
     }
+    /// Into the field that has the caret.
+    func type(_ text: String) async throws { try await send("Input.insertText", ["text": text]) }
 
     /// Presses at a point, moves in steps and calls `held` before letting go.
     func drag(

@@ -86,6 +86,15 @@ import Components
         Host.call("webRun", "\(page)\u{1F}\(asked)\u{1F}\(script)")
     }
 
+    /// The browser lets nobody take pictures of a page in a frame.
+    open func takeSnapshot(
+        with configuration: WKSnapshotConfiguration?,
+        completionHandler f: @escaping @MainActor @Sendable (UIImage?, (any Error)?) -> Void
+    ) { _later(0) { f(nil, CocoaError(.featureUnsupported)) } }
+    open func takeSnapshot(configuration: WKSnapshotConfiguration?) async throws -> UIImage {
+        throw CocoaError(.featureUnsupported)
+    }
+
     /// Something that the page said. Called through `ui_web`.
     static func heard(_ page: Int, _ name: String, _ value: String) { all[page]?.view?.heard(name, value) }
     private func heard(_ name: String, _ value: String) {
