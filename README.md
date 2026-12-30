@@ -13,19 +13,19 @@ npm install -g lim
 lim run
 ```
 
-This repository holds the CLI and the SDKs. [`lim preview`](#lim-preview) is coming next.
+This repository holds the CLI, the SDKs and the code of [`lim preview`](#lim-preview), which becomes a command next.
 
 [Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
 
 ## `lim preview`
 
-**iPhone and iPad apps, live in the browser.** Coming next.
+**iPhone and iPad apps, live in the browser.** The command is coming next. Until then, you can [run it from source](preview).
 
 Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
 
 ![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
 
-It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
+It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. When a screen needs real iOS, run the same project on a simulator with the CLI.
 
 ## CLI
 
@@ -93,6 +93,7 @@ The [fullstack example](examples/fullstack) has both the server and the page.
 | Package                                             | What it does                                    |
 | --------------------------------------------------- | ----------------------------------------------- |
 | [`lim`](packages/cli)                               | The command line                                |
+| [`preview`](preview)                                | Shows SwiftUI apps in the browser               |
 | [`@limrun/api`](docs/sdk.md)                        | The TypeScript SDK                              |
 | [`@limrun/ui`](packages/ui)                         | React components that stream devices            |
 | [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices |
