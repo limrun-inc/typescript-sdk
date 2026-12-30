@@ -4,9 +4,7 @@
     "packages/api": {
       "include-component-in-tag": false,
       "make-latest": true,
-      "extra-files": [
-        "src/version.ts"
-      ]
+      "extra-files": ["src/version.ts"]
     },
     "packages/cli": {},
     "packages/ui": {},
@@ -16,9 +14,7 @@
     "packages/device-install": {}
   },
   "bootstrap-sha": "d5df3129a1e151766423fd79e372d97706b68a2c",
-  "plugins": [
-    "node-workspace"
-  ],
+  "plugins": ["node-workspace"],
   "include-v-in-tag": true,
   "include-component-in-tag": true,
   "versioning": "prerelease",
