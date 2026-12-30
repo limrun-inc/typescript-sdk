@@ -34,6 +34,7 @@
     "cli-progress": "^3.12.0",
     "cli-table3": "^0.6.5",
     "js-yaml": "^4.1.0",
+    "leven": "^3.1.0",
     "node-forge": "^1.4.0",
     "open": "^10.1.0",
     "prompts": "^2.4.2"
@@ -57,6 +58,10 @@
       "strategy": "explicit",
       "target": "./dist/command-index.js",
       "identifier": "COMMANDS"
+    },
+    "helpClass": "./dist/help.js",
+    "hooks": {
+      "command_not_found": "./dist/command-not-found.js"
     },
     "topicSeparator": " ",
     "topics": {
