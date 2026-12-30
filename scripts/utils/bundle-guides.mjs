@@ -1,7 +1,7 @@
-// Fills dist/docs with guides to this SDK, so a coding agent finds them in node_modules.
-// docs.limrun.com stays the only source of its pages: a release reads them as they are that
-// day, and no copy is kept in this repository. Run it after scripts/build, which would
-// otherwise add the folder to the package's export map.
+// Adds guides from docs.limrun.com to dist/docs, so a coding agent finds them in node_modules.
+// The site stays their only source: a release reads the pages as they are that day, and no
+// copy is kept in this repository. scripts/build leaves this out, because an install from
+// git also runs it, and a page that has moved since must not break that install.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,9 +66,6 @@ function rewriteLinks(markdown, from) {
 }
 
 const guides = await Promise.all(pages.map(fetchPage));
-
-await fs.cp(path.join(root, 'docs'), target, { recursive: true });
-await fs.copyFile(path.join(root, 'api.md'), path.join(root, 'dist/api.md'));
 
 for (const { page, title, description, body } of guides) {
   const file = path.join(target, `${page}.md`);
