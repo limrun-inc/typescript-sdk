@@ -93,6 +93,12 @@ await limrun.iosInstances.delete(instance.metadata.id);
 
 Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](docs/sdk.md) covers each of them, and [api.md](api.md) lists the API's methods.
 
+The package also holds guides for the version you installed, so a coding agent can read them offline. Point yours at them in your project's `AGENTS.md`:
+
+```md
+Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/README.md` and the guide it lists for the task.
+```
+
 There are also SDKs for [Go](https://github.com/limrun-inc/go-sdk), [Python](https://github.com/limrun-inc/python-sdk) and [Java](https://github.com/limrun-inc/java-sdk).
 
 ### Put a live device in your product

@@ -45,6 +45,14 @@ jobs:
 
       - name: Check build
         run: ./scripts/build
+
+      - name: Bundle the guides as a release does
+        run: node scripts/utils/bundle-guides.mjs
+
+      - name: Check package contents
+        working-directory: dist
+        run: npm pack --dry-run
+
   test:
     timeout-minutes: 10
     name: test
