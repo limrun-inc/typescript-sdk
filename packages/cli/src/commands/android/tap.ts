@@ -1,10 +1,11 @@
-import { Args, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import {
   getAndroidInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
 } from '../../lib/instance-client-factory';
+import { tapCoordinateArgs } from '../../lib/tap-coordinate-args';
 
 export default class AndroidTap extends BaseCommand {
   static summary = 'Tap at coordinates on a running Android instance';
@@ -15,16 +16,10 @@ export default class AndroidTap extends BaseCommand {
     '<%= config.bin %> android tap 540 1200 --id <instance-ID>',
   ];
 
-  static args = {
-    x: Args.integer({
-      description: 'X coordinate in screen pixels for the current device view',
-      required: true,
-    }),
-    y: Args.integer({
-      description: 'Y coordinate in screen pixels for the current device view',
-      required: true,
-    }),
-  };
+  static args = tapCoordinateArgs(
+    'screen pixels for the current device view',
+    'lim android tap-element --text',
+  );
 
   static flags = {
     ...BaseCommand.baseFlags,

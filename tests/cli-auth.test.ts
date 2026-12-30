@@ -182,7 +182,7 @@ describe('lim login rendezvous session', () => {
     const fetcher: typeof fetch = async (input) => {
       const url = requestUrl(input);
       if (url.pathname === '/authn/cli/sessions') {
-        return sessionResponse();
+        return sessionResponse({ expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() });
       }
       return jsonResponse({ apiKey: 'lim_test_key' });
     };
@@ -201,7 +201,7 @@ describe('lim login rendezvous session', () => {
     expect(logs).toEqual([
       '\nConfirm this phrase in your browser: cosmic-otter-band',
       `Opening this URL to log in: ${CONSOLE_ENDPOINT}/authn/cli?session=clisess_test\n\n`,
-      'Waiting for you to confirm in browser...',
+      'Waiting for you to confirm in browser. The link works for 30 minutes...',
     ]);
   });
 
@@ -244,25 +244,29 @@ describe('lim login rendezvous session', () => {
     expect(configWrites).toEqual([{ 'api-key': 'lim_test_key' }]);
   });
 
-  test('aborts a hung session creation at the login deadline', async () => {
+  test('gives up on a hung session creation and names the server', async () => {
     const { loginWithOptions } = await import('../packages/cli/src/lib/auth');
-    const fetcher: typeof fetch = (_input, init) =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-      });
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    const fetcher: typeof fetch = async (_input, init) => {
+      init?.signal?.throwIfAborted();
+      return new Promise<Response>(() => {});
+    };
 
-    await expect(
-      loginWithOptions({
-        apiEndpoint: API_ENDPOINT,
-        consoleEndpoint: CONSOLE_ENDPOINT,
-        version: 'test',
-        fetcher,
-        configWriter: () => {},
-        opener: () => undefined,
-        log: () => {},
-        timeoutMs: 10,
-      }),
-    ).rejects.toThrow('Login timed out waiting for browser authorization');
+    try {
+      await expect(
+        loginWithOptions({
+          apiEndpoint: API_ENDPOINT,
+          consoleEndpoint: CONSOLE_ENDPOINT,
+          version: 'test',
+          fetcher,
+          configWriter: () => {},
+          opener: () => undefined,
+          log: () => {},
+        }),
+      ).rejects.toThrow(`Could not reach ${API_ENDPOINT} to start the login`);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   test('retries transient polling failures until approval', async () => {

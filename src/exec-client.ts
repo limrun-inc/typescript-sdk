@@ -8,9 +8,10 @@ import type { AssetUpload } from './lib/asset-permissions';
 
 import { createEventSource, type EventSourceClient, type EventSourceMessage } from 'eventsource-client';
 import { nodeProxyTransport } from './internal/proxy-transport';
-import { refusesStream, sseFetch } from './internal/sse-fetch';
+import { authorizedFetch, refusesStream, sseFetch } from './internal/sse-fetch';
 import { directInstanceHttpError } from './internal/direct-instance-errors';
 import type { Fetch } from './internal/builtin-types';
+import { bearer, type TokenSource } from './token-source';
 
 /**
  * Give-up policy for the exec event stream. The EventSource reconnects
@@ -30,10 +31,16 @@ import type { Fetch } from './internal/builtin-types';
 export const sseStreamPolicy = {
   healthyConnectionMs: 15_000,
   giveUpAfterMs: 300_000,
+  // Spaces out ExecOptions.instanceEnded lookups, so an outage that fails
+  // many streams at once does not turn each reconnect into an API request.
+  instanceLookupEveryMs: 10_000,
 };
 
 /** The event stream kept failing past the give-up window; remote state unknown. */
 export class ExecStreamLostError extends Error {}
+
+/** The instance ended while its event stream was failing; the execution is gone. */
+export class ExecInstanceEndedError extends Error {}
 
 /** The server closed the event stream for good (HTTP 204). */
 export class ExecStreamClosedError extends Error {}
@@ -339,8 +346,14 @@ export type RunExecRequest = {
 
 export type ExecOptions = {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   log?: (level: 'debug' | 'info' | 'warn' | 'error', msg: string) => void;
+  /**
+   * Asked while the event stream is failing. Resolves with why the instance
+   * ended, or undefined while it is still running or its state is unknown.
+   * An answer ends the wait at once instead of after the give-up window.
+   */
+  instanceEnded?: () => Promise<string | undefined>;
   /**
    * Called for each XCTest event as it streams from a build-for-testing run:
    * one per finished test case, then the terminal summary. The same data
@@ -383,9 +396,13 @@ export type ExecResult = {
    * 'timeout' is the completion budget expiring on a live stream;
    * 'stream-lost' means the event stream kept failing (the execution may
    * no longer exist); 'stream-closed' means the server ended the stream
-   * for good.
+   * for good; 'instance-ended' means the instance was terminated while the
+   * execution ran, and the message says why.
    */
-  incomplete?: { reason: 'timeout' | 'stream-lost' | 'stream-closed'; message: string };
+  incomplete?: {
+    reason: 'timeout' | 'stream-lost' | 'stream-closed' | 'instance-ended';
+    message: string;
+  };
 };
 
 export type XctestCaseEvent = {
@@ -568,12 +585,13 @@ export class ReadableStream {
 
 type FollowExecEventStreamOptions = {
   eventsUrl: string;
-  token: string;
+  token: string | TokenSource;
   signal?: AbortSignal;
   abortError: () => Error;
   onEvent: (event: ExecLogEvent) => void;
   onStreamDeadSince?: (since: number) => void;
   failOnClientError?: boolean;
+  instanceEnded?: ExecOptions['instanceEnded'];
   log?: ExecOptions['log'];
 };
 
@@ -601,6 +619,9 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     let proofOfLifeThisCycle = false;
     let cleanResponseThisCycle = false;
     let lastStreamError: Error | undefined;
+    let askingInstance = false;
+    let askedInstanceAt = 0;
+    let cleanConnectionOpen = false;
     const cleanup = () => {
       eventSource?.close();
       signal?.removeEventListener('abort', onAbort);
@@ -618,7 +639,32 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       reject(error);
     };
     const onAbort = () => fail(options.abortError());
+    // A failing stream cannot tell a network outage from an instance that
+    // ended, so the instance's own record decides. A failed lookup says
+    // nothing and leaves the give-up clock in charge. So does an answer
+    // that finds the stream recovered since the lookup began, or open
+    // again: such a stream may still deliver the real exit code.
+    const askInstance = () => {
+      if (!options.instanceEnded || askingInstance) return;
+      if (Date.now() - askedInstanceAt < sseStreamPolicy.instanceLookupEveryMs) return;
+      askingInstance = true;
+      askedInstanceAt = Date.now();
+      const deadSinceAtStart = streamDeadSince;
+      options
+        .instanceEnded()
+        .then(
+          (why) => {
+            const stillDead = streamDeadSince === deadSinceAtStart && !cleanConnectionOpen;
+            if (why !== undefined && stillDead) fail(new ExecInstanceEndedError(why));
+          },
+          () => {},
+        )
+        .finally(() => {
+          askingInstance = false;
+        });
+    };
 
+    const fetchWithToken = authorizedFetch(options.token);
     // Stream health is judged at the fetch surface, where the response
     // status is visible; the library fires onConnect for error responses
     // too, so an error page held open must not read as a healthy
@@ -628,7 +674,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
     // capture it for the give-up message and let the clock decide, so
     // one transient refusal does not kill a live build.
     const fetchWithStreamPolicy: Fetch = async (input, init) => {
-      const response = await nodeProxyTransport.fetch(input, init);
+      const response = await fetchWithToken(input, init);
       if (response.status === 204) {
         fail(new ExecStreamClosedError(`event stream to ${eventsUrl} was closed by the server (HTTP 204)`));
       } else if (options.failOnClientError && refusesStream(response.status)) {
@@ -639,6 +685,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         lastStreamError = new Error(`server answered HTTP ${response.status}`);
       }
       cleanResponseThisCycle = response.ok;
+      cleanConnectionOpen = response.ok;
       return response;
     };
 
@@ -647,7 +694,6 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
       fetch: sseFetch(fetchWithStreamPolicy, (err) => {
         lastStreamError = err instanceof Error ? err : new Error(String(err));
       }),
-      headers: { Authorization: `Bearer ${options.token}` },
       onConnect: () => {
         connectedAt = Date.now();
       },
@@ -663,6 +709,7 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
         if (settled || signal?.aborted) {
           return;
         }
+        cleanConnectionOpen = false;
         const now = Date.now();
         const mono = performance.now();
         const livedMs = connectedAt > 0 ? now - connectedAt : 0;
@@ -698,8 +745,10 @@ function followExecEventStream(options: FollowExecEventStreamOptions): {
           streamDeadSince = now;
           options.onStreamDeadSince?.(streamDeadSince);
           options.log?.('warn', 'SSE disconnected; reconnecting');
+          askInstance();
           return;
         }
+        askInstance();
         if (now - streamDeadSince >= sseStreamPolicy.giveUpAfterMs) {
           const seconds = Math.round((now - streamDeadSince) / 1000);
           const cause = lastStreamError ? `; last error: ${lastStreamError.message}` : '';
@@ -877,7 +926,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       await nodeProxyTransport.fetch(`${this.options.apiUrl}/exec/${this.execId}/cancel`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.options.token}`,
+          Authorization: await bearer(this.options.token),
         },
       });
       this.log('info', 'Execution cancelled');
@@ -906,7 +955,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: await bearer(token),
         },
         body: JSON.stringify(wireRequest),
         signal: this.abortController.signal,
@@ -1002,6 +1051,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
         const streakMs = this.streamDeadSince > 0 ? Date.now() - this.streamDeadSince : 0;
         let reason: NonNullable<ExecResult['incomplete']>['reason'] =
           err instanceof ExecStreamClosedError ? 'stream-closed'
+          : err instanceof ExecInstanceEndedError ? 'instance-ended'
           : err instanceof ExecStreamLostError ? 'stream-lost'
           : 'timeout';
         if (reason === 'timeout' && streakMs > 0) {
@@ -1077,6 +1127,7 @@ export class ExecChildProcess implements PromiseLike<ExecResult> {
       signal: this.abortController.signal,
       abortError: () => new Error('killed'),
       log: this.log,
+      ...(this.options.instanceEnded && { instanceEnded: this.options.instanceEnded }),
       onStreamDeadSince: (since) => {
         this.streamDeadSince = since;
       },
@@ -1193,7 +1244,7 @@ export async function observeExecLogs(
   if (!follow) {
     const response = await nodeProxyTransport.fetch(eventsUrl, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${options.token}` },
+      headers: { Authorization: await bearer(options.token) },
       ...(options.signal && { signal: options.signal }),
     });
     if (!response.ok) {

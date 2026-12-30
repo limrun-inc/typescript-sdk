@@ -16,6 +16,8 @@ export type AppPerformanceSummary = {
    */
   maxFootprintBytes: number;
   threadCount: number;
+  /** Frames the app drew over the window, how many of them were late, and the slowest one. Android only. */
+  frames?: { rendered: number; janky: number; slowestMs?: number };
   /** The app's samples in the window, oldest first. */
   series: PerformanceSample[];
 };
@@ -49,6 +51,7 @@ export function summarize(samples: PerformanceSample[]): AppPerformanceSummary[]
     const cpu = own
       .map((sample) => sample.cpuPercent)
       .filter((value): value is number => value !== undefined);
+    const frames = sumFrames(own);
     return {
       bundleId: latest.bundleId,
       pid: latest.pid,
@@ -62,9 +65,31 @@ export function summarize(samples: PerformanceSample[]): AppPerformanceSummary[]
       footprintBytes: latest.footprintBytes,
       maxFootprintBytes: Math.max(...own.map((sample) => sample.footprintBytes)),
       threadCount: latest.threadCount,
+      ...(frames && { frames }),
       series: own,
     };
   });
+}
+
+/** The window's frame figures, or undefined when no sample carried any. */
+export function sumFrames(samples: PerformanceSample[]): AppPerformanceSummary['frames'] {
+  const drawn = samples.filter((sample) => sample.framesRendered !== undefined);
+  if (drawn.length === 0) return undefined;
+  const slowest = drawn
+    .map((sample) => sample.slowestFrameMs)
+    .filter((value): value is number => value !== undefined);
+  return {
+    rendered: drawn.reduce((sum, sample) => sum + (sample.framesRendered ?? 0), 0),
+    janky: drawn.reduce((sum, sample) => sum + (sample.jankyFrames ?? 0), 0),
+    ...(slowest.length > 0 && { slowestMs: Math.max(...slowest) }),
+  };
+}
+
+/** "3/30 (max 101ms)": late frames of the frames drawn, and the slowest; "-" when none were counted. */
+export function formatFrames(frames: AppPerformanceSummary['frames']): string {
+  if (!frames) return '-';
+  const slowest = frames.slowestMs === undefined ? '' : ` (max ${frames.slowestMs}ms)`;
+  return `${frames.janky}/${frames.rendered}${slowest}`;
 }
 
 /** "main 52.1%, worker 20.4%", or "-" when no thread used measurable CPU. */

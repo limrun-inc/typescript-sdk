@@ -27,8 +27,8 @@ Two flows are supported:
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/ios-iap-testing
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/ios-iap-testing
 ```
 
 Clone [RevenueCat's StoreKit Views demo](https://github.com/RevenueCat-Samples/storekit-views-demo-app)

@@ -17,6 +17,14 @@ const kebabNames = Object.fromEntries(
   Object.entries(MACOS_PERMISSIONS).map(([kebab, wire]) => [wire, kebab]),
 );
 
+/** The permissions a running app only sees after a restart, which the instance gives it. */
+const RELAUNCHING_PERMISSIONS = new Set<MacosPermission>([
+  'screenRecording',
+  'inputMonitoring',
+  'postEvents',
+  'fullDiskAccess',
+]);
+
 /** Turns the CLI's permission names, or `all`, into the instance's names, without repeats. */
 export function parseMacosPermissions(names: string[]): MacosPermission[] {
   const permissions = new Set<MacosPermission>();
@@ -50,8 +58,10 @@ export function macosPermissionCommand(allowed: boolean): typeof BaseCommand {
         'Allow an app the privacy permissions System Settings lists under Privacy & Security, as if you switched them on there. '
       : 'Deny an app privacy permissions, as if you switched them off in System Settings. ') +
       'Name the app by its bundle ID, its name, the path of its .app bundle, or the absolute path of an executable. ' +
-      'All the permissions change together. Camera, microphone and other permissions macOS keeps per user are not ' +
-      'covered: answer their prompts on the screen.';
+      'All the permissions change together. ' +
+      'Changing any of these quits and reopens the app if it is running, so set them before you start a test in it: ' +
+      `${[...RELAUNCHING_PERMISSIONS].map((permission) => kebabNames[permission]).join(', ')}. ` +
+      'Camera, microphone and other permissions macOS keeps per user are not covered: answer their prompts on the screen.';
     static examples =
       allowed ?
         [
@@ -95,6 +105,14 @@ export function macosPermissionCommand(allowed: boolean): typeof BaseCommand {
       }
       await this.withAuth(async () => {
         const { client } = await this.resolveMacosClient(flags.id);
+        const relaunching = permissions.filter((permission) => RELAUNCHING_PERMISSIONS.has(permission));
+        if (relaunching.length > 0) {
+          this.warn(
+            `Changing ${relaunching.map((p) => kebabNames[p]).join(', ')} quits and reopens ${
+              args.app
+            } if it is running, which interrupts a test in it.`,
+          );
+        }
         const results = await client.setPermissions(
           permissions.map((permission) => ({ permission, app: args.app, allowed })),
         );

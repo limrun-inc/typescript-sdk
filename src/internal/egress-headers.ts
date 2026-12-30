@@ -3,6 +3,7 @@ import type { MacosEgressHeaders, MacosEgressHeadersResult } from '../resources/
 import { directInstanceErrorReason, directInstanceHttpError } from './direct-instance-errors';
 import { nodeProxyTransport } from './proxy-transport';
 import type { Fetch } from './builtin-types';
+import { bearer, type TokenSource } from '../token-source';
 
 /**
  * Replaces a running macOS instance's whole egress header set with `PUT /egress-headers`, whose
@@ -10,7 +11,7 @@ import type { Fetch } from './builtin-types';
  */
 export async function putEgressHeaders(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   set: MacosEgressHeaders,
   fetchImpl?: Fetch,
 ): Promise<MacosEgressHeadersResult> {
@@ -18,7 +19,7 @@ export async function putEgressHeaders(
     fetchImpl ?? ((url, init) => nodeProxyTransport.fetch(url as string, init as never) as never);
   const response = (await send(`${apiUrl.replace(/\/+$/, '')}/egress-headers`, {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: await bearer(token), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       domains: set.domains,
       ...(set.values && { headers: set.values }),
@@ -61,7 +62,7 @@ export function isRetryableEgressHeadersError(err: unknown): boolean {
 /** {@link putEgressHeaders}, retried with backoff while the failure may pass. */
 export async function putEgressHeadersWithRetry(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   set: MacosEgressHeaders,
   onRetry: (message: string) => void,
   fetchImpl?: Fetch,

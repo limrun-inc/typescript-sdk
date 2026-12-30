@@ -13,7 +13,7 @@ It has two components:
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
+git clone https://github.com/limrun-inc/lim.git
 ```
 
 1. Get an API Key from `Limrun Console` > `Settings` page [here](https://console.limrun.com/settings).

@@ -1,10 +1,11 @@
-import { Args, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import {
   getIosInstanceClient,
   ensureDaemonSession,
   sendSessionCommand,
 } from '../../lib/instance-client-factory';
+import { tapCoordinateArgs } from '../../lib/tap-coordinate-args';
 
 export default class IosTap extends BaseCommand {
   static summary = 'Tap at coordinates on a running iOS instance';
@@ -15,16 +16,7 @@ export default class IosTap extends BaseCommand {
     '<%= config.bin %> ios tap 100 200 --id <instance-ID>',
   ];
 
-  static args = {
-    x: Args.integer({
-      description: 'X coordinate in screen points for the current device view',
-      required: true,
-    }),
-    y: Args.integer({
-      description: 'Y coordinate in screen points for the current device view',
-      required: true,
-    }),
-  };
+  static args = tapCoordinateArgs('screen points for the current device view', 'lim ios ax tap --ax-label');
 
   static flags = {
     ...BaseCommand.baseFlags,
