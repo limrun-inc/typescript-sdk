@@ -12,6 +12,7 @@ const parts = ['Package.swift', 'Runtime', 'Scripts', 'Sources', 'Web', 'usage.t
 const files = execFileSync('git', ['ls-files', '-z', '--', ...parts], { cwd: root, encoding: 'utf8' })
   .split('\0')
   .filter((file) => file && fs.existsSync(path.join(root, file)));
+fs.rmSync(target, { recursive: true, force: true });
 const digest = createHash('sha256');
 for (const file of files) {
   fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
