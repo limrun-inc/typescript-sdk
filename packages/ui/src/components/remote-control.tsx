@@ -681,12 +681,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // pointer, since it stops taking input.
     const macbookView = useDeviceView(() => macPointerRef.current?.release());
     const macbook3dRef = useRef(false);
-    const attachedSource = useRef<{ url: string; model?: string } | null>(null);
-    const hasCurrentVideo = useCallback(
-      () => attachedSource.current?.url === url && attachedSource.current.model === streamDeviceModel,
-      [url, streamDeviceModel],
-    );
-    const lastVideoSize = useRef<{ width: number; height: number } | null>(null);
+    const attachedSource = useRef<{
+      url: string;
+      model?: string;
+      size?: { width: number; height: number };
+    } | null>(null);
+    const currentSource = useCallback(() => {
+      const source = attachedSource.current;
+      return source?.url === url && source.model === streamDeviceModel ? source : null;
+    }, [url, streamDeviceModel]);
     // Map to track active pointers for real touch/mouse single-finger events.
     // Key: pointerId (-1 for mouse, touch.identifier for touch), Value: { x: number, y: number }
     const activePointers = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -2153,15 +2156,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const latencyTraceRequested = !!onTrace;
     useLayoutEffect(() => {
       // Suspense replays layout effects on reveal while the same stream keeps playing.
-      if (hasCurrentVideo()) return;
-      lastVideoSize.current = null;
+      if (currentSource()) return;
       setVideoLoaded(false);
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
-    }, [hasCurrentVideo]);
+    }, [currentSource]);
 
     useEffect(() => {
       let active = true;
@@ -2339,9 +2341,10 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
 
       const updateVideoPosition = () => {
         // Layout runs before the stream effect detaches the previous track.
-        const hasVideoSize = hasCurrentVideo() && video.videoWidth > 0 && video.videoHeight > 0;
-        if (hasVideoSize) lastVideoSize.current = { width: video.videoWidth, height: video.videoHeight };
-        const size = lastVideoSize.current;
+        const source = currentSource();
+        const hasVideoSize = source && video.videoWidth > 0 && video.videoHeight > 0;
+        if (hasVideoSize) source.size = { width: video.videoWidth, height: video.videoHeight };
+        const size = source?.size;
         const aspectRatio = size ? `${size.width} / ${size.height}` : undefined;
         // The MacBook takes the stream's shape, so the largest screen whose frame fits the container
         // sets both the video's size and the frame's.
@@ -2544,7 +2547,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       macbookSwitch,
       macbookImage?.src,
       macbook3dShown,
-      hasCurrentVideo,
+      currentSource,
       deviceModel,
     ]);
 
