@@ -148,6 +148,49 @@ describe('folder sync watch mode', () => {
     }
   });
 
+  test('sends the same files again when the first attempt fails', async () => {
+    const folder = path.join(tmpDir, 'app');
+    const cache = path.join(tmpDir, 'cache');
+    for (const dir of [folder, cache]) {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'app.txt'), 'one');
+    }
+    let requests = 0;
+    const server = http.createServer((req, res) => {
+      const first = ++requests === 1;
+      req.resume();
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify(first ? { ok: false, needFull: ['app.txt'] } : { ok: true }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    // An editor that saves by replacing the file leaves it missing for a moment.
+    const copyFile = jest
+      .spyOn(fs.promises, 'copyFile')
+      .mockRejectedValueOnce(Object.assign(new Error('file is missing'), { code: 'ENOENT' }));
+    let result: Awaited<ReturnType<typeof syncFolder>> | undefined;
+    try {
+      result = await syncFolder(folder, {
+        apiUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+        token: 'test-token',
+        udid: 'test',
+        basisCacheDir: cache,
+        install: false,
+        launchMode: 'None',
+        watch: true,
+        log: () => {},
+        ignoreFn: () => false,
+      });
+      expect(requests).toBe(2);
+    } finally {
+      copyFile.mockRestore();
+      await result?.stopWatching?.();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   test('stops watching when the initial sync fails', async () => {
     fs.writeFileSync(path.join(tmpDir, 'app.txt'), 'one');
     const server = http.createServer((req, res) => {

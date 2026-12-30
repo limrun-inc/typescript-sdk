@@ -617,7 +617,8 @@ export async function syncFolder(
   const syncOnce = async (reason?: string): Promise<SyncFolderResult> => {
     const start = nowMs();
     const result = await syncFolderOnce(localFolderPath, opts, reason, (files) => {
-      const repeated = files === firstFiles;
+      // The first sync may retry with the same files after a failed attempt.
+      const repeated = reason !== 'startup' && files === firstFiles;
       firstFiles = reason === 'startup' ? files : undefined;
       return !repeated;
     });
