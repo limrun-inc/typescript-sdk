@@ -1,0 +1,14 @@
+snapshot closed
+film open: tap "Now playing"
+see "The Early Birds"
+snapshot open
+film play: tap "Play"
+snapshot playing
+slide "Position" to 1
+see "3:34"
+film next: tap "Next"
+see "Low Tide"
+snapshot next
+film close: tap "Close player"
+not see "Close player"
+snapshot closed-again

@@ -1,0 +1,1 @@
+These phrases come from a file in a package. This text comes from a file in the app.

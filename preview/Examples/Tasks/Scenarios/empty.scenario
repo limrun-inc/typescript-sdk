@@ -1,0 +1,5 @@
+tap "Finish Water the plants"
+see "4 left"
+film filter: tap "Done"
+see "Nothing here"
+snapshot empty

@@ -1,0 +1,7 @@
+# The folders of Runtime/SwiftUI from bottom to top. A folder may use its own line and the lines above it here.
+# Scripts/check-layers.py enforces this.
+Geometry Host Graph Environment State View Animation
+Layout Drawing Shapes Text Images Gestures Interaction Accessibility Platform
+Scrolling Controls
+Lists Navigation Presentation App Photos Files Maps Charts
+Unsupported

@@ -1,0 +1,245 @@
+FRAME bar.a x=0.0 y=0.0 w=300.0 h=4.0
+FRAME bar.all x=0.0 y=0.0 w=300.0 h=4.0
+FRAME base.a x=0.0 y=0.0 w=47.7 h=40.7
+FRAME base.all x=0.0 y=0.0 w=87.3 h=40.7
+FRAME base.b x=55.7 y=20.0 w=31.7 h=15.7
+FRAME bb.all x=0.0 y=0.0 w=34.7 h=76.7
+FRAME bb.b x=0.0 y=42.3 w=34.7 h=34.3
+FRAME bg.all x=0.0 y=0.0 w=10.7 h=42.7
+FRAME bg.b x=0.0 y=22.3 w=10.7 h=20.3
+FRAME bl.all x=0.0 y=0.0 w=300.0 h=97.1
+FRAME bl.b x=139.8 y=22.5 w=20.3 h=40.7
+FRAME bl.c x=146.2 y=65.2 w=7.7 h=14.3
+FRAME bl.d x=0.0 y=87.1 w=300.0 h=10.0
+FRAME bt.all x=0.0 y=0.0 w=10.7 h=42.7
+FRAME bt.b x=0.0 y=22.3 w=10.7 h=20.3
+FRAME btn.all x=0.0 y=0.0 w=36.7 h=20.3
+FRAME btn.plain x=0.0 y=0.0 w=36.7 h=20.3
+FRAME btnb.a x=0.0 y=0.0 w=94.7 h=34.3
+FRAME btnb.all x=0.0 y=0.0 w=94.7 h=34.3
+FRAME btnl.a x=0.0 y=0.0 w=83.3 h=50.3
+FRAME btnl.all x=0.0 y=0.0 w=83.3 h=50.3
+FRAME btnp.a x=0.0 y=0.0 w=102.0 h=34.3
+FRAME btnp.all x=0.0 y=0.0 w=102.0 h=34.3
+FRAME btns.a x=0.0 y=0.0 w=57.3 h=28.0
+FRAME btns.all x=0.0 y=0.0 w=57.3 h=28.0
+FRAME chev.a x=0.0 y=0.0 w=12.7 h=16.7
+FRAME chev.all x=0.0 y=0.0 w=12.7 h=16.7
+FRAME div.a x=0.0 y=0.0 w=300.0 h=0.3
+FRAME div.all x=0.0 y=0.0 w=300.0 h=0.3
+FRAME dv.all x=0.0 y=0.0 w=300.0 h=58.1
+FRAME dv.b x=0.0 y=31.0 w=300.0 h=0.3
+FRAME dv.c x=144.7 y=37.7 w=10.7 h=20.3
+FRAME fixed.a x=-0.0 y=0.0 w=250.7 h=20.3
+FRAME fixed.all x=-0.0 y=0.0 w=250.7 h=20.3
+FRAME fr.a x=0.0 y=0.0 w=300.0 h=20.3
+FRAME fr.all x=0.0 y=0.0 w=300.0 h=20.3
+FRAME fs.a x=0.0 y=0.0 w=281.3 h=20.3
+FRAME fs.all x=0.0 y=0.0 w=300.0 h=20.3
+FRAME ft.all x=0.0 y=0.0 w=10.7 h=56.8
+FRAME ft.b x=0.0 y=36.4 w=10.7 h=20.3
+FRAME g.a x=0.0 y=0.0 w=45.0 h=20.3
+FRAME g.all x=0.0 y=0.0 w=95.0 h=42.7
+FRAME g.b x=68.3 y=0.0 w=11.3 h=20.3
+FRAME g.c x=16.8 y=22.3 w=11.3 h=20.3
+FRAME g.d x=53.0 y=22.3 w=42.0 h=20.3
+FRAME grid.all x=0.0 y=0.0 w=300.0 h=50.0
+FRAME grid0 x=0.0 y=0.0 w=94.7 h=20.0
+FRAME grid1 x=102.7 y=0.0 w=94.7 h=20.0
+FRAME grid2 x=205.3 y=0.0 w=94.7 h=20.0
+FRAME grid3 x=0.0 y=30.0 w=94.7 h=20.0
+FRAME grid4 x=102.7 y=30.0 w=94.7 h=20.0
+FRAME gridf.all x=0.0 y=0.0 w=300.0 h=43.0
+FRAME gridf0 x=53.3 y=0.0 w=10.3 h=20.3
+FRAME gridf1 x=146.2 y=0.0 w=7.7 h=20.3
+FRAME gridf2 x=236.5 y=0.0 w=10.0 h=20.3
+FRAME gridf3 x=53.3 y=22.3 w=10.3 h=20.3
+FRAME hello.all x=0.0 y=0.0 w=126.7 h=78.0
+FRAME hello.img x=50.5 y=16.0 w=25.7 h=25.7
+FRAME hello.t x=16.0 y=41.7 w=94.7 h=20.3
+FRAME hs.all x=0.0 y=0.0 w=70.7 h=20.3
+FRAME hs.b x=30.0 y=0.0 w=10.7 h=20.3
+FRAME hs.c x=48.7 y=0.2 w=22.0 h=20.0
+FRAME hs.i x=0.0 y=0.2 w=22.0 h=20.0
+FRAME ht.all x=0.0 y=0.0 w=31.0 h=42.7
+FRAME ht.b x=10.2 y=22.3 w=10.7 h=20.3
+FRAME img.a x=0.0 y=0.0 w=22.0 h=20.0
+FRAME img.all x=0.0 y=0.0 w=22.0 h=20.0
+FRAME imgt.a x=0.0 y=0.0 w=34.0 h=29.3
+FRAME imgt.all x=0.0 y=0.0 w=34.0 h=29.3
+FRAME lab.a x=0.0 y=0.0 w=71.3 h=20.7
+FRAME lab.all x=0.0 y=0.0 w=71.3 h=20.7
+FRAME lbase.a x=0.0 y=0.0 w=35.0 h=42.3
+FRAME lbase.all x=0.0 y=0.0 w=49.7 h=43.7
+FRAME lbase.b x=39.0 y=17.3 w=10.7 h=26.3
+FRAME list.a x=32.0 y=183.8 w=32.7 h=20.3
+FRAME list.b x=32.0 y=235.8 w=104.7 h=20.3
+FRAME list.c x=32.0 y=345.0 w=35.0 h=40.7
+FRAME list.d x=32.0 y=416.5 w=338.0 h=20.3
+FRAME list.e x=32.0 y=515.5 w=338.0 h=20.3
+FRAME list.f x=32.0 y=460.7 w=39.7 h=15.7
+FRAME list.h x=32.0 y=299.7 w=58.3 h=20.3
+FRAME ll.a x=-0.0 y=0.0 w=114.7 h=20.3
+FRAME ll.all x=-0.0 y=0.0 w=114.7 h=20.3
+FRAME ll2.all x=0.0 y=0.0 w=39.3 h=43.3
+FRAME ll2.b x=0.0 y=22.7 w=39.3 h=20.7
+FRAME lsp.a x=0.0 y=0.0 w=140.0 h=46.7
+FRAME lsp.all x=0.0 y=0.0 w=140.0 h=46.7
+FRAME lt.all x=0.0 y=0.0 w=20.3 h=104.3
+FRAME lt.b x=4.8 y=42.7 w=10.7 h=20.3
+FRAME lt.c x=0.0 y=63.7 w=20.3 h=40.7
+FRAME lz.all x=0.0 y=0.0 w=300.0 h=43.0
+FRAME mix.a x=0.0 y=0.0 w=127.8 h=30.0
+FRAME mix.all x=0.0 y=0.0 w=300.0 h=30.0
+FRAME mix.b x=135.8 y=4.8 w=28.3 h=20.3
+FRAME mix.c x=172.2 y=0.0 w=127.8 h=30.0
+FRAME pad.all x=0.0 y=0.0 w=90.3 h=52.3
+FRAME pad.out x=0.0 y=0.0 w=90.3 h=52.3
+FRAME para.a x=-0.0 y=0.0 w=146.7 h=86.3
+FRAME para.all x=-0.0 y=0.0 w=146.7 h=86.3
+FRAME pt.all x=0.0 y=0.0 w=18.7 h=55.1
+FRAME pt.b x=4.0 y=34.8 w=10.7 h=20.3
+FRAME seg.a x=0.0 y=0.0 w=300.0 h=31.0
+FRAME seg.all x=0.0 y=0.0 w=300.0 h=31.0
+FRAME share.a x=0.0 y=0.0 w=94.0 h=42.3
+FRAME share.all x=0.0 y=0.0 w=215.0 h=42.3
+FRAME share.b x=102.0 y=0.0 w=113.0 h=42.3
+FRAME sl.a x=0.0 y=0.0 w=300.0 h=31.0
+FRAME sl.all x=0.0 y=0.0 w=300.0 h=31.0
+FRAME slt.all x=0.0 y=0.0 w=300.0 h=57.8
+FRAME slt.b x=144.7 y=37.4 w=10.7 h=20.3
+FRAME sp3.a x=0.0 y=0.0 w=263.7 h=30.0
+FRAME sp3.all x=0.0 y=0.0 w=300.0 h=30.0
+FRAME sp3.b x=271.7 y=4.8 w=28.3 h=20.3
+FRAME spacer.a x=0.0 y=0.0 w=60.3 h=20.3
+FRAME spacer.all x=0.0 y=0.0 w=300.0 h=20.3
+FRAME spacer.b x=270.7 y=0.0 w=29.3 h=20.3
+FRAME spin.a x=0.0 y=0.0 w=20.0 h=20.0
+FRAME spin.all x=0.0 y=0.0 w=20.0 h=20.0
+FRAME ss.all x=0.0 y=0.0 w=22.0 h=40.0
+FRAME ss.b x=0.0 y=20.0 w=22.0 h=20.0
+FRAME st.a x=0.0 y=0.0 w=300.0 h=32.0
+FRAME st.all x=0.0 y=0.0 w=300.0 h=32.0
+FRAME sys.a x=0.0 y=0.0 w=123.0 h=40.7
+FRAME sys.all x=0.0 y=0.0 w=123.0 h=40.7
+FRAME tb.all x=0.0 y=0.0 w=300.0 h=41.0
+FRAME tb.b x=0.0 y=31.0 w=300.0 h=10.0
+FRAME tf.a x=0.0 y=0.0 w=300.0 h=22.0
+FRAME tf.all x=0.0 y=0.0 w=300.0 h=22.0
+FRAME tfr.a x=0.0 y=0.0 w=300.0 h=34.0
+FRAME tfr.all x=0.0 y=0.0 w=300.0 h=34.0
+FRAME tog.a x=0.0 y=0.0 w=300.0 h=28.0
+FRAME tog.all x=0.0 y=0.0 w=300.0 h=28.0
+FRAME togh.a x=0.0 y=0.0 w=61.0 h=28.0
+FRAME togh.all x=0.0 y=0.0 w=61.0 h=28.0
+FRAME ts.all x=0.0 y=0.0 w=22.0 h=40.3
+FRAME ts.b x=0.0 y=20.3 w=22.0 h=20.0
+FRAME tt.all x=0.0 y=0.0 w=300.0 h=90.8
+FRAME tt.b x=0.0 y=36.0 w=300.0 h=28.0
+FRAME tt.c x=144.7 y=70.4 w=10.7 h=20.3
+FRAME ttf.all x=0.0 y=0.0 w=300.0 h=48.8
+FRAME ttf.b x=144.7 y=28.4 w=10.7 h=20.3
+FRAME vbox.a x=0.0 y=0.0 w=300.0 h=10.0
+FRAME vbox.all x=0.0 y=0.0 w=300.0 h=54.8
+FRAME vbox.b x=0.0 y=18.0 w=300.0 h=10.0
+FRAME vbox.c x=144.7 y=34.4 w=10.7 h=20.3
+FRAME vtext.a x=0.0 y=0.0 w=31.7 h=20.3
+FRAME vtext.all x=0.0 y=0.0 w=31.7 h=42.7
+FRAME vtext.b x=0.2 y=22.3 w=31.3 h=20.3
+FRAME vtitle.a x=0.0 y=0.0 w=51.0 h=33.7
+FRAME vtitle.all x=0.0 y=0.0 w=51.0 h=50.0
+FRAME vtitle.b x=14.0 y=35.7 w=23.0 h=14.3
+FRAME vv.all x=0.0 y=0.0 w=10.7 h=42.7
+FRAME vv.b x=0.0 y=22.3 w=10.7 h=20.3
+FRAME wrap.a x=0.0 y=0.0 w=185.7 h=20.3
+FRAME wrap.all x=0.0 y=0.0 w=230.0 h=42.7
+FRAME wrap.b x=0.0 y=22.3 w=39.7 h=20.3
+FRAME wrap.c x=200.7 y=11.2 w=29.3 h=20.3
+FRAME z.a x=0.0 y=0.0 w=80.0 h=50.0
+FRAME z.all x=0.0 y=0.0 w=80.0 h=50.0
+FRAME z.b x=46.3 y=36.7 w=33.7 h=13.3
+VALUE constraints.badge = 140.00 49.00 20.00 12.00
+VALUE constraints.details = 138.00 34.33 149.00 61.00
+VALUE constraints.picture = 10.00 10.00 120.00 80.00
+VALUE constraints.title = 138.00 10.00 33.00 20.33
+VALUE filter.blur.extent = -12.00 -12.00 44.00 34.00
+VALUE filter.controls = 187 128 110 255
+VALUE filter.exposure = 255 141 73 255
+VALUE filter.gamma = 163 36 4 255
+VALUE filter.invert = 169 239 251 255
+VALUE filter.sepia = 152 122 66 255
+VALUE filter.sepia.half = 180 113 59 255
+VALUE filter.unknown = true
+VALUE font.georgia.metrics = 18.34 4.38 0.00 13.86 9.63
+VALUE font.large.metrics = 38.09 9.65 0.00 28.18 20.31
+VALUE font.system.metrics = 16.19 4.10 0.00 11.98 8.95
+VALUE font.unknown.family = Helvetica
+VALUE font.unknown.metrics = 15.40 4.60 0.00 14.35 10.46
+VALUE hash.long = 2c4b101169bf328cd4a882e640a8b57eb3acf76518b3d105869905cf629e791c
+VALUE hash.md5 = 5d807df8e2d0f6fcc3b5037b78ab9d09
+VALUE hash.sha1 = 519281f310d492b473408a42b30861f7d091b01b
+VALUE hash.sha256 = 2d05f5afece7167c0d91c06ab1a4abd7487a303e8f1901ded7bf5ef91f4dfa09
+VALUE hash.sha512 = 2a3e36420b8c4946c5a44330b9f7a7e170c12347240659df9f390b1536c6f8f68615e498df41cd3ca1214aec01987f26f87ba4e688027767d85a3787cacc16d3
+VALUE image.bottom = 0 0 255 255
+VALUE image.cropped = 4 × 4
+VALUE image.drawn.left = 0 255 0 255
+VALUE image.drawn.right = 0 0 0 0
+VALUE image.drawn.size = 60 × 40
+VALUE image.generic.components = 0.13 0.16 0.32 1.00
+VALUE image.generic.pixel = 44 56 101 255
+VALUE image.gif.count = 2
+VALUE image.gif.delay.0 = 0.10
+VALUE image.gif.delay.1 = 0.30
+VALUE image.gif.loops = 4
+VALUE image.gif.pixel.0 = 255 0 0 255
+VALUE image.gif.pixel.1 = 0 0 255 255
+VALUE image.gif.unclamped.0 = 0.01
+VALUE image.gif.unclamped.1 = 0.30
+VALUE image.jpeg.count = 1
+VALUE image.jpeg.finished = true
+VALUE image.jpeg.missing = none
+VALUE image.jpeg.orientation = 6
+VALUE image.jpeg.points = 100 × 200 at 1
+VALUE image.jpeg.size = 200 × 100
+VALUE image.jpeg.status = 0
+VALUE image.jpeg.type = public.jpeg
+VALUE image.jpeg.up = 3
+VALUE image.jpeg.width = 200
+VALUE image.junk.image = none
+VALUE image.junk.type = none
+VALUE image.junk.uiimage = true
+VALUE image.png.finished = true
+VALUE image.thumbnail.1000x333.100 = 100 × 33
+VALUE image.thumbnail.100x50.400 = 100 × 50
+VALUE image.thumbnail.1080x660.240 = 240 × 147
+VALUE image.thumbnail.300x7.20 = 20 × 1
+VALUE image.thumbnail.turned = 25 × 50
+VALUE image.top = 255 0 0 255
+VALUE line.georgia.indexes = 0 0 5 86
+VALUE line.georgia.offsets = 0.00 12.37 38.51 91.68
+VALUE line.georgia.suggested = 187.65 111.00
+VALUE line.georgia.width = 782.29
+VALUE line.kern = 15.00
+VALUE line.system.indexes = 0 0 6 86
+VALUE line.system.offsets = 0.00 10.34 33.54 78.96
+VALUE line.system.suggested = 180.97 81.00
+VALUE line.system.width = 673.05
+VALUE objects.different = false
+VALUE objects.equal = true
+VALUE objects.set = 2
+VALUE paragraph.centered.bounds = 111.93 60.86
+VALUE paragraph.centered.origins = 6.21 184.00 16.44 164.00 36.63 144.00
+VALUE paragraph.indents.bounds = 110.43 81.15
+VALUE paragraph.indents.origins = 20.00 184.00 10.00 164.00 10.00 144.00 20.00 124.00
+VALUE paragraph.lineSpacing.bounds = 111.93 70.86
+VALUE paragraph.lineSpacing.origins = 0.00 184.00 0.00 159.00 0.00 134.00
+VALUE paragraph.minimum.bounds = 111.93 90.00
+VALUE paragraph.minimum.origins = 0.00 179.00 0.00 149.00 0.00 119.00
+VALUE paragraph.multiple.bounds = 111.93 91.29
+VALUE paragraph.multiple.origins = 0.00 174.00 0.00 144.00 0.00 114.00
+VALUE paragraph.paragraphSpacing.bounds = 111.93 70.86
+VALUE paragraph.paragraphSpacing.origins = 0.00 184.00 0.00 164.00 0.00 134.00
+VALUE paragraph.plain.bounds = 111.93 60.86
+VALUE paragraph.plain.origins = 0.00 184.00 0.00 164.00 0.00 144.00
+VALUE paragraph.right.bounds = 111.93 60.86
+VALUE paragraph.right.origins = 12.42 184.00 32.88 164.00 73.27 144.00
