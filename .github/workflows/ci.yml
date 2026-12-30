@@ -22,10 +22,10 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
-      - name: Check types
+      - name: Lint
         run: ./scripts/lint
 
   build:
@@ -46,8 +46,8 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Check build
         run: pnpm --filter @limrun/api build
@@ -75,8 +75,8 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Run tests
         run: pnpm --filter @limrun/api test
@@ -99,8 +99,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Build CLI and the packages it uses
         run: pnpm --filter lim... build
@@ -146,8 +146,8 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       # The dots also build the packages it uses from this repository.
       - name: Build
@@ -175,8 +175,8 @@ jobs:
         with:
           node-version: '20.9.0'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Build SDK and CLI
         run: pnpm --filter lim... build

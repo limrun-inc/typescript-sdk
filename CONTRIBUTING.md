@@ -12,7 +12,7 @@ Propose changes through a pull request. This repository uses [pnpm](https://pnpm
 ## Set up
 
 ```sh
-./scripts/bootstrap
+pnpm install
 ```
 
 This installs the dependencies of every package. The examples are separate projects: run `npm install` in the folder
