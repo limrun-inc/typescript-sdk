@@ -145,8 +145,6 @@ export async function bootstrapAndroidBasisCache(
         err instanceof Error ? err.message : String(err)
       }`,
     );
-    // A failed reconstruction never replaces basisPath, so it is safe to
-    // truncate the stale basis in place for the full-download fallback.
     onBasisDownloadProgress?.(0, seed.size ?? 0);
     await downloadFileToLocalPath(seedUrl, token, basisPath, onBasisDownloadProgress);
     log('debug', `seeded Android basis cache from full instance seed: ${seed.sha256}`);
