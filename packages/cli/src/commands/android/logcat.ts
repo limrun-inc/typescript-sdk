@@ -29,7 +29,7 @@ export default class AndroidLogcat extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(AndroidLogcat);
+    const parsed = await this.parsePassthrough(AndroidLogcat);
     const flags = parsed.flags;
     const args = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags as Record<string, unknown>);

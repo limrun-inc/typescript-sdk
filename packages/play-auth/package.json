@@ -1,6 +1,6 @@
 {
   "name": "@limrun/play-auth",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Google authentication and Google Play publishing for browsers, CLIs, and desktop apps.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -30,12 +30,12 @@
   "scripts": {
     "build": "tsc && vite build",
     "lint": "eslint .",
-    "prepublishOnly": "yarn build",
+    "prepublishOnly": "npm run build",
     "test": "vitest run"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/limrun-inc/typescript-sdk.git",
+    "url": "git+https://github.com/limrun-inc/lim.git",
     "directory": "packages/play-auth"
   },
   "license": "MIT",
@@ -55,18 +55,11 @@
     "react": "^19.1.1",
     "typescript": "5.8.3",
     "typescript-eslint": "8.31.1",
-    "vite": "^7.1.4",
+    "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
     "vitest": "^4.1.11"
   },
   "dependencies": {
     "node-forge": "^1.4.0"
-  },
-  "resolutions": {
-    "vite": "^7.1.4",
-    "@vitest/mocker": "4.1.12",
-    "**/@microsoft/api-extractor/minimatch": "11.0.1",
-    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.1",
-    "**/@vue/language-core/minimatch": "11.0.1"
   }
 }

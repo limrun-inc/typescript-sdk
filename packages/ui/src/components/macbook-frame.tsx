@@ -41,7 +41,19 @@ export interface MacbookFrameProps {
    * stage is unseen, so the host can keep showing what it had.
    */
   onReady?: () => void;
+  /**
+   * The device drawn: a MacBook running macOS, the default, or a laptop running Windows. Only the
+   * MacBook has a built-in model; a laptop draws its prepared model or nothing.
+   */
+  device?: FrameDevice;
 }
+
+export type FrameDevice = 'macbook' | 'laptop';
+
+const DEVICES: Record<FrameDevice, { name: string; title: string; os: string; builtIn: boolean }> = {
+  macbook: { name: 'MacBook', title: 'MacBook', os: 'macOS', builtIn: true },
+  laptop: { name: 'laptop', title: 'Laptop', os: 'Windows', builtIn: false },
+};
 
 type View = 'front' | 'desk' | 'side';
 // Yaw and pitch of each view, in radians: pitch looks down onto the keyboard, yaw turns the MacBook.
@@ -99,6 +111,7 @@ const LAYER: Partial<Record<MacbookKind, number>> = {
 
 /** The MacBook in 3D with the stream on its screen. The screen takes the guest's pointer. */
 export default function MacbookFrame(props: MacbookFrameProps) {
+  const device = DEVICES[props.device ?? 'macbook'];
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -165,7 +178,7 @@ export default function MacbookFrame(props: MacbookFrameProps) {
       frame: (time, dt) => animate(time, dt),
     });
     if (!stage) {
-      setError('3D rendering is unavailable in this browser. Enable WebGL to use the 3D MacBook.');
+      setError(`3D rendering is unavailable in this browser. Enable WebGL to use the 3D ${device.name}.`);
       reveal();
       return;
     }
@@ -217,7 +230,7 @@ export default function MacbookFrame(props: MacbookFrameProps) {
     // The built-in model's parts, released once a prepared model replaces them.
     const builtIn: { dispose(): void }[] = [];
     let screenMesh: THREE.Mesh | undefined;
-    for (const mesh of macbookMeshes(latest.current.aspect)) {
+    for (const mesh of device.builtIn ? macbookMeshes(latest.current.aspect) : []) {
       const geometry = new THREE.BufferGeometry();
       const buffer = new THREE.InterleavedBuffer(mesh.vertices, MACBOOK_VERTEX_FLOATS);
       geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
@@ -293,11 +306,14 @@ export default function MacbookFrame(props: MacbookFrameProps) {
         return;
       }
       resources.push(...loaded);
-      const importedBase = imported.getObjectByName('macbook-base');
-      const importedLid = imported.getObjectByName('macbook-lid');
-      const importedScreen = imported.getObjectByName('macbook-screen');
+      // A MacBook's parts are macbook-, a Windows laptop's laptop-; both keep the same contract.
+      const part = (name: string) =>
+        imported.getObjectByName(`macbook-${name}`) ?? imported.getObjectByName(`laptop-${name}`);
+      const importedBase = part('base');
+      const importedLid = part('lid');
+      const importedScreen = part('screen');
       if (!importedBase || !importedLid || !(importedScreen instanceof THREE.Mesh)) {
-        throw new Error('it has no macbook-base, macbook-lid or macbook-screen');
+        throw new Error('it has no base, lid or screen part');
       }
       for (const child of [...model.children]) if (child !== lid) model.remove(child);
       lid.clear();
@@ -316,14 +332,17 @@ export default function MacbookFrame(props: MacbookFrameProps) {
     if (modelSource) {
       root.visible = false;
       loadModel(modelSource)
-        .catch((reason) => {
-          if (!disposed)
-            setError(
-              `The MacBook model could not load: ${reason instanceof Error ? reason.message : reason}`,
-            );
-        })
-        .finally(() => {
+        .then(() => {
           if (!disposed) show();
+        })
+        .catch((reason) => {
+          if (disposed) return;
+          setError(
+            `The ${device.name} model could not load: ${reason instanceof Error ? reason.message : reason}`,
+          );
+          // The built-in MacBook stands in; a laptop has none, so the stage shows only the error.
+          if (device.builtIn) show();
+          else reveal();
         });
     }
     const extent = new THREE.Vector3();
@@ -374,8 +393,6 @@ export default function MacbookFrame(props: MacbookFrameProps) {
       invalidate();
       if (!drag) {
         const point = latest.current.watchOnly ? undefined : screenPoint(event);
-        // The guest draws its own cursor on the screen.
-        renderer.domElement.style.cursor = point ? 'none' : '';
         if (point) latest.current.pointer('move', point.x, point.y, 0);
         return;
       }
@@ -503,7 +520,7 @@ export default function MacbookFrame(props: MacbookFrameProps) {
       screenTexture.dispose();
       stage.dispose();
     };
-  }, [props.video, props.aspect, props.model]);
+  }, [props.video, props.aspect, props.model, props.device]);
 
   return (
     // The Duo's 3D styles serve every 3D device frame.
@@ -515,7 +532,7 @@ export default function MacbookFrame(props: MacbookFrameProps) {
         data-position-locked={positionLocked}
         tabIndex={0}
         role="application"
-        aria-label="MacBook running macOS. Use the screen to control the guest. Drag around the MacBook to turn it when position is unlocked."
+        aria-label={`${device.title} running ${device.os}. Use the screen to control the guest. Drag around the ${device.name} to turn it when position is unlocked.`}
         onKeyDown={props.onKeyDown}
         onKeyUp={props.onKeyUp}
       />
@@ -566,8 +583,8 @@ export default function MacbookFrame(props: MacbookFrameProps) {
             aria-pressed={positionLocked}
             title={
               positionLocked ?
-                'Position is locked. The screen still controls macOS.'
-              : 'Drag around the MacBook to turn it. Alt-drag turns it from the screen.'
+                `Position is locked. The screen still controls ${device.os}.`
+              : `Drag around the ${device.name} to turn it. Alt-drag turns it from the screen.`
             }
             onClick={() => setPositionLocked(!positionLocked)}
           >

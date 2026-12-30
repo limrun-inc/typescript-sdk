@@ -1,0 +1,20 @@
+packages:
+  - packages/*
+
+# Versions of indirect dependencies with known security problems, and one copy of vite.
+overrides:
+  'minimatch@>=9': 11.0.28
+  'glob@>=10': 14.0.8
+  vite: ^7.3.8
+
+# A package sees only the dependencies it lists. Without this, Jest 30 in the CLI loads parts of the SDK's Jest 29.
+hoist: false
+
+# A package lists the peers it builds against. Detox is large, and nothing here imports it.
+autoInstallPeers: false
+
+# These work without their install scripts.
+allowBuilds:
+  '@swc/core': false
+  esbuild: false
+  unrs-resolver: false

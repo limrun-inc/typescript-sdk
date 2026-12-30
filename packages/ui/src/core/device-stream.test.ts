@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceStream, type DeviceStream } from './device-stream';
 import { attachVideoStream } from './video-playback';
-import { act, createElement, createRef } from 'react';
+import { act, createElement, createRef, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   RemoteControl,
@@ -633,29 +633,83 @@ describe('headless device stream', () => {
     },
   );
 
-  it('sends imperative keys to a macOS guest as Mac key codes, with their modifiers around them', async () => {
-    const client = create({ url: 'wss://host/v1/macos_test/endpointWebSocket', token: 'secret' });
-    const { peer } = await handshake(client);
-    peer.connected();
-    client.sendKeyEvent({ type: 'keydown', code: 'KeyC', metaKey: true, shiftKey: true });
-    client.sendKeyEvent({ type: 'keyup', code: 'KeyC', metaKey: true, shiftKey: true });
-    // A modifier sent as the key itself, on either side, is not pressed twice.
-    client.sendKeyEvent({ type: 'keydown', code: 'MetaLeft', metaKey: true });
-    client.sendKeyEvent({ type: 'keydown', code: 'ShiftRight', shiftKey: true });
-    const keys = peer.channel.send.mock.calls.map(([data]: [ArrayBuffer]) => {
-      const view = new DataView(data);
-      return [view.getUint8(0), view.getUint8(1), view.getUint16(2, true)];
+  it.each(['macos', 'windows', 'chrome'])(
+    'sends imperative keys to a %s guest as Mac key codes, with their modifiers around them',
+    async (platform) => {
+      const client = create({ url: `wss://host/v1/${platform}_test/endpointWebSocket`, token: 'secret' });
+      const { peer } = await handshake(client);
+      peer.connected();
+      client.sendKeyEvent({ type: 'keydown', code: 'KeyC', metaKey: true, shiftKey: true });
+      client.sendKeyEvent({ type: 'keyup', code: 'KeyC', metaKey: true, shiftKey: true });
+      // A modifier sent as the key itself, on either side, is not pressed twice.
+      client.sendKeyEvent({ type: 'keydown', code: 'MetaLeft', metaKey: true });
+      client.sendKeyEvent({ type: 'keydown', code: 'ShiftRight', shiftKey: true });
+      const keys = peer.channel.send.mock.calls.map(([data]: [ArrayBuffer]) => {
+        const view = new DataView(data);
+        return [view.getUint8(0), view.getUint8(1), view.getUint16(2, true)];
+      });
+      expect(keys).toEqual([
+        [41, 0, 0x37],
+        [41, 0, 0x38],
+        [41, 0, 0x08],
+        [41, 1, 0x08],
+        [41, 1, 0x38],
+        [41, 1, 0x37],
+        [41, 0, 0x37],
+        [41, 0, 0x3c],
+      ]);
+    },
+  );
+
+  // A desktop guest serves no element tree, so inspect mode has nothing to poll.
+  it.each(['macos', 'windows', 'chrome'])(
+    'requests no element tree from a %s guest in inspect mode',
+    async (platform) => {
+      const client = create({
+        url: `wss://host/v1/${platform}_test/endpointWebSocket`,
+        token: 'secret',
+        inspectMode: true,
+      });
+      const { socket, peer } = await handshake(client);
+      peer.connected();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(socket.sent.some((message) => message.type === 'elementTree')).toBe(false);
+    },
+  );
+
+  it('reports the text a guest copied, and nothing for a frame without text', async () => {
+    const onClipboardChange = vi.fn();
+    const client = create({
+      url: 'wss://host/v1/chrome_test/endpointWebSocket',
+      token: 'secret',
+      onClipboardChange,
     });
-    expect(keys).toEqual([
-      [41, 0, 0x37],
-      [41, 0, 0x38],
-      [41, 0, 0x08],
-      [41, 1, 0x08],
-      [41, 1, 0x38],
-      [41, 1, 0x37],
-      [41, 0, 0x37],
-      [41, 0, 0x3c],
+    const { socket } = await handshake(client);
+    socket.message({ type: 'clipboardChanged' });
+    socket.message({ type: 'clipboardChanged', text: 'héllo\n✓' });
+    expect(onClipboardChange.mock.calls).toEqual([['héllo\n✓']]);
+  });
+
+  it("reports the guest pointer's shape as a CSS cursor, and nothing that could load a page", async () => {
+    const onCursorChange = vi.fn();
+    const client = create({
+      url: 'wss://host/v1/chrome_test/endpointWebSocket',
+      token: 'secret',
+      onCursorChange,
+    });
+    const { socket } = await handshake(client);
+    socket.message({ type: 'cursorChanged', name: 'nwse-resize' });
+    socket.message({ type: 'cursorChanged', image: 'iVBORw0KGgo=', x: 5 });
+    socket.message({ type: 'cursorChanged', name: 'url(https://example.com/a.png), auto' });
+    socket.message({ type: 'cursorChanged', image: 'a) , url(https://example.com/a.png' });
+    expect(onCursorChange.mock.calls).toEqual([
+      ['nwse-resize'],
+      ['url(data:image/png;base64,iVBORw0KGgo=) 5 0, default'],
     ]);
+    // A page may have hidden the pointer when the stream drops.
+    onCursorChange.mockClear();
+    client.dispose();
+    expect(onCursorChange.mock.calls).toEqual([[null]]);
   });
 
   it('leaves token permission inference to the host when using core directly', async () => {
@@ -1265,6 +1319,65 @@ describe('RemoteControl compatibility', () => {
     });
     expect(host.querySelector('.rc-retry-button')).not.toBeNull();
     expect(host.querySelector('video')!.classList.contains('rc-video-loading')).toBe(true);
+  });
+
+  it('keeps a running tablet framed when Suspense reveals it after a rotation', async () => {
+    const width = vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(1280);
+    const height = vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(800);
+    const control = createElement(RemoteControl, {
+      url: 'wss://host/android_tablet',
+      token: 'secret',
+      assets: { android: { tabletFrame: '/portrait.svg', tabletFrameLandscape: '/landscape.svg' } },
+    });
+    const pending = new Promise(() => {});
+    function Sibling({ hidden }: { hidden: boolean }) {
+      if (hidden) throw pending;
+      return null;
+    }
+    const renderBoundary = async (hidden: boolean) => {
+      await act(async () => {
+        mountedRoot!.render(
+          createElement(Suspense, { fallback: null }, control, createElement(Sibling, { hidden })),
+        );
+      });
+    };
+    await renderBoundary(false);
+    await connect();
+    const video = host.querySelector('video')!;
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/landscape.svg');
+    await renderBoundary(true);
+    width.mockReturnValue(800);
+    height.mockReturnValue(1280);
+    video.dispatchEvent(new Event('resize'));
+    await renderBoundary(false);
+    expect(host.querySelector('video')).toBe(video);
+    expect(video.classList.contains('rc-video-loading')).toBe(false);
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/portrait.svg');
+  });
+
+  it('keeps tablet-only artwork through reconnects and drops it when switching to a phone', async () => {
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockImplementation(function (
+      this: HTMLVideoElement,
+    ) {
+      return this.srcObject ? 1280 : 0;
+    });
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockImplementation(function (
+      this: HTMLVideoElement,
+    ) {
+      return this.srcObject ? 800 : 0;
+    });
+    const assets = { android: { tabletFrameLandscape: '/tablet.svg' } };
+    await render({ url: 'wss://host/android_tablet', assets });
+    await connect();
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+    await render({ url: 'wss://host/android_tablet', assets, watchOnly: true });
+    await act(async () => {
+      host.querySelector('video')!.dispatchEvent(new Event('resize'));
+    });
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+    await connect();
+    await render({ url: 'wss://host/android_phone', assets });
+    expect(host.querySelector('img')).toBeNull();
   });
 
   it.each([true, false])(

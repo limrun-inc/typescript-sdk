@@ -1,6 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "paths": {}
+    "noEmit": true,
+    "paths": {
+      "@limrun/*": ["./release/package/node_modules/@limrun/*"]
+    }
   }
 }

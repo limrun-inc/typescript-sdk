@@ -9,8 +9,8 @@ installs the app on the simulator.
 Clone this repo and get started!
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/ios-with-xcode
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/ios-with-xcode
 ```
 
 ### Run
@@ -28,11 +28,11 @@ export LIM_API_KEY=<lim token from Console>
 ```
 
 ```bash
-yarn install
+npm install
 ```
 
 ```bash
-yarn run start sample-native-app/
+npm start -- sample-native-app/
 ```
 
 Go to the printed iOS simulator URL to see your app.

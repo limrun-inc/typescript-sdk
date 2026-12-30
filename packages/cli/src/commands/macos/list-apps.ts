@@ -23,8 +23,9 @@ export default class MacosListApps extends BaseCommand {
     const { flags } = await this.parse(MacosListApps);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { client } = await this.resolveMacosClient(flags.id);
-      const apps = await client.listApps();
+      const { result: apps } = await this.runMacosCommand(flags.id, 'list-apps', [], (client) =>
+        client.listApps(),
+      );
       if (flags.json) {
         this.outputJson(apps);
       } else {

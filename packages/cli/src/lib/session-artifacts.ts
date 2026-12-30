@@ -10,10 +10,13 @@ export function sessionArtifactTable(artifacts: SessionArtifact[]): {
   headers: string[];
   rows: string[][];
 } {
-  const headers = ['ID', 'App', 'Started', 'Stopped', 'Size', 'Expires'];
+  // Only app logs name an app; a screen recording covers the whole screen, so its table has no
+  // App column.
+  const withApp = artifacts.some((a) => a.bundleId);
+  const headers = ['ID', ...(withApp ? ['App'] : []), 'Started', 'Stopped', 'Size', 'Expires'];
   const rows = artifacts.map((a) => [
     a.id,
-    a.bundleId ?? '',
+    ...(withApp ? [a.bundleId ?? ''] : []),
     a.startedAt ?? '',
     a.stoppedAt ?? '',
     a.sizeBytes !== undefined ? formatBinaryBytes(a.sizeBytes) : '',

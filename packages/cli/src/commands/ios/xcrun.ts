@@ -30,7 +30,7 @@ export default class IosXcrun extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosXcrun as any);
+    const parsed = await this.parsePassthrough(IosXcrun as any);
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);

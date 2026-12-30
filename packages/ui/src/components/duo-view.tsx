@@ -13,6 +13,7 @@ import { DuoControls, DuoHardwareIcon, useDuoHinge } from './duo-controls';
 import { DuoFlatFrame } from './duo-flat-frame';
 import { flatFrameGeometry, flatHoverEdge } from './duo-flat-geometry';
 import { DuoFoldMotion, useDuoFoldMotion } from './duo-fold-motion';
+import { FoldableFlat } from './foldable-flat';
 
 const DuoFrame = lazy(() => import('./duo-frame'));
 
@@ -23,13 +24,14 @@ export default function DuoView(props: DuoViewProps) {
   // The 3D Duo shows its built-in body while its appearance downloads, so it takes over as soon as
   // its code arrives; the 3D button spins until the appearance is on it.
   const view = useDeviceView();
+  const Flat = props.variant === 'android-foldable' ? FoldableFlat : DuoFlat;
   return (
     <div className="rc-duo-view">
       {props.showFrame !== false && view.mode === '3d' ?
-        <Suspense fallback={<DuoFlat {...props} />}>
+        <Suspense fallback={<Flat {...props} />}>
           <DuoFrame {...props} onReady={view.onReady} />
         </Suspense>
-      : <DuoFlat {...props} />}
+      : <Flat {...props} />}
       {props.showFrame !== false && <DeviceModeToggle view={view} label="Device rendering" />}
     </div>
   );

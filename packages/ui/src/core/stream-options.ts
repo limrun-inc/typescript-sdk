@@ -4,6 +4,7 @@ import type { CameraCaptureInfo } from './camera';
 import type { DuoState } from './duo';
 import type { PlaybackStats } from './playback-stats';
 import type { CameraStreamStats, MicrophoneState, RemoteControlConnectionState } from './stream-types';
+import type { DevicePlatform } from './stream-utils';
 
 export type StreamDisplay = 'primary' | 'inner';
 
@@ -51,6 +52,17 @@ export interface DeviceStreamLiveOptions {
   onCameraStats?: (stats: CameraStreamStats | null) => void;
   onMicrophoneStateChange?: (state: MicrophoneState) => void;
   /**
+   * The guest copied or cut this text. `RemoteControl` puts it on the viewer's clipboard. An
+   * instance that does not report its clipboard never calls it.
+   */
+  onClipboardChange?: (text: string) => void;
+  /**
+   * The guest's pointer took this shape, given as a value for CSS `cursor`, or null once the stream
+   * ends. `RemoteControl` shows it over the stream. An instance that does not report its pointer never
+   * calls it.
+   */
+  onCursorChange?: (cursor: string | null) => void;
+  /**
    * False asks the device to send its speaker output, which
    * elements passed to `attachAudio` play in sync with the screen. Defaults to
    * true, so a stream nobody listens to carries no sound. Muting those
@@ -67,9 +79,9 @@ export type DeviceStreamOptions = DeviceStreamLiveOptions & {
   watchOnly?: boolean;
   sessionId?: string;
   /** Required with proxy transports; direct instance URLs can supply the platform implicitly. */
-  platform?: 'ios' | 'android' | 'macos';
+  platform?: DevicePlatform;
   deviceModel?: 'iphone-duo';
 } & (
     | { url: string; token: string; transport?: never }
-    | { transport: DeviceStreamTransport; platform: 'ios' | 'android' | 'macos'; url?: never; token?: never }
+    | { transport: DeviceStreamTransport; platform: DevicePlatform; url?: never; token?: never }
   );

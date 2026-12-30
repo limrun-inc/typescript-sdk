@@ -12,8 +12,8 @@ host.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/android-video-recording
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/android-video-recording
 ```
 
 Set up the example:
@@ -23,13 +23,13 @@ export LIM_API_KEY=<lim token from Console>
 ```
 
 ```bash
-yarn install
+npm install
 ```
 
 Run it!
 
 ```bash
-yarn run start
+npm start
 ```
 
 It will create an instance, start the recording, take a bunch of actions

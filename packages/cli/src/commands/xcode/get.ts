@@ -17,20 +17,21 @@ export default class XcodeGet extends BaseCommand {
     }),
   };
 
-  static flags = { ...BaseCommand.baseFlags };
+  static flags = { ...BaseCommand.baseFlags, id: BaseCommand.instanceIdFlag };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(XcodeGet);
+    const requestedId = this.requestedInstanceId(args.id, flags.id);
     this.setParsedFlags(flags);
 
-    if (!args.id && !loadLastXcodeInstance()) {
+    if (!requestedId && !loadLastXcodeInstance()) {
       this.info('No recent Xcode target found. Listing Xcode instances instead.');
       await this.runListFallback('xcode:list');
       return;
     }
 
     await this.withAuth(async () => {
-      const target = await this.resolveXcodeTarget(args.id);
+      const target = await this.resolveXcodeTarget(requestedId);
       const simulatorStatus = await (await this.resolveXcodeClient(target)).getSimulator();
       if (flags.json) {
         this.outputJson({ ...target, simulator: simulatorStatus });
