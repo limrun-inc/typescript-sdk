@@ -59,6 +59,7 @@
       "target": "./dist/command-index.js",
       "identifier": "COMMANDS"
     },
+    "helpClass": "./dist/help.js",
     "hooks": {
       "command_not_found": "./dist/command-not-found.js"
     },
