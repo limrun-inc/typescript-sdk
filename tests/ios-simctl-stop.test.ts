@@ -124,6 +124,17 @@ describe('iOS simctl stop', () => {
     client.disconnect();
   });
 
+  it('keeps the connection error when a command that never started is stopped', async () => {
+    const client = await connect();
+    client.disconnect();
+    const execution = client.simctl(['ui', 'booted', 'appearance']);
+    const result = execution.wait();
+
+    execution.stop();
+
+    await expect(result).rejects.toThrow('WebSocket is not connected');
+  });
+
   it('sends nothing, and still disconnects on exit, when the signal has already fired', async () => {
     const client = await connect();
     const result = client

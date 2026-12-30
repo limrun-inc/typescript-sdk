@@ -3652,8 +3652,6 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       disconnectOnExit: boolean | undefined,
       signal?: AbortSignal,
     ): E => {
-      simctlExecutions.set(id, execution);
-
       // If disconnectOnExit is enabled, register listeners before any async operations
       if (disconnectOnExit) {
         execution.once('exit', () => {
@@ -3668,10 +3666,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
 
       if (signal?.aborted) {
         // Defer the error to the next tick so the caller can attach listeners.
-        process.nextTick(() => {
-          simctlExecutions.delete(id);
-          execution._handleError(signal.reason);
-        });
+        process.nextTick(() => execution._handleError(signal.reason));
         return execution;
       }
       if (signal) {
@@ -3689,13 +3684,14 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       // Send request asynchronously
       if (!transport.isOpen()) {
         // Defer error to next tick to allow caller to attach listeners
-        process.nextTick(() => {
-          simctlExecutions.delete(id);
-          execution._handleError(new Error('WebSocket is not connected or connection is not open.'));
-        });
+        process.nextTick(() =>
+          execution._handleError(new Error('WebSocket is not connected or connection is not open.')),
+        );
         return execution;
       }
 
+      // Only a command that was sent is tracked, so only it can be stopped on the instance.
+      simctlExecutions.set(id, execution);
       // stdin can carry secrets such as one-time codes, so it stays out of the log.
       logger.debug(`Sending ${request.type} request:`, { ...request, stdin: undefined });
       transport.send(request as unknown as Record<string, unknown>, (err?: Error) => {
@@ -3714,7 +3710,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
      * with its exit, which is what ends `wait()`.
      */
     const stopExecution = (id: string, execution: SimctlExecution): void => {
-      if (!execution.isRunning) return;
+      if (!simctlExecutions.has(id)) return;
       if (!transport.send({ type: 'simctlTerminate', id })) {
         // Without a connection the instance has already ended the command and cannot say so.
         simctlExecutions.delete(id);
