@@ -1,6 +1,7 @@
-// Writes the guides that cover this SDK into dist/docs, so a coding agent finds them in
-// node_modules next to the version it uses. docs.limrun.com stays their only source: the
-// release reads the pages from there, and no copy is kept in this repository.
+// Fills dist/docs with guides to this SDK, so a coding agent finds them in node_modules.
+// docs.limrun.com stays the only source of its pages: a release reads them as they are that
+// day, and no copy is kept in this repository. Run it after scripts/build, which would
+// otherwise add the folder to the package's export map.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,13 +23,17 @@ const pages = [
   'platform/embed-simulator',
 ];
 
-const target = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist/docs');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const target = path.join(root, 'dist/docs');
 
 async function fetchPage(page) {
   const url = `${site}/${page}.md`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch(
+    (cause) => {
+      throw new Error(`Could not read ${url}`, { cause });
+    },
+  );
   const type = response.headers.get('content-type') ?? '';
-  // A moved page redirects to HTML, which must not ship as a guide.
   if (!response.ok || !type.startsWith('text/markdown')) {
     throw new Error(`${url} answered ${response.status} ${type}, expected Markdown`);
   }
@@ -39,62 +44,56 @@ async function fetchPage(page) {
   return { page, title, description, body };
 }
 
-// Yields code blocks and the text between them. An odd index is a code block.
-const splitCode = (markdown) => markdown.split(/(^[ \t]*```\S[^]*?^[ \t]*```[ \t]*$)/m);
-
 /** Keeps only the TypeScript tab of each group of code tabs. A group without one stays whole. */
 function keepTypeScriptTab(markdown) {
-  const parts = splitCode(markdown);
   // The site labels a tab with the words after the language. A title="..." block is not a tab.
-  const label = (code) => code.match(/^[ \t]*```\S+[ \t]+(?!title=)(.+)/)?.[1];
-  const isTypeScript = (code) => /^[ \t]*```(ts|tsx|typescript)\b/.test(code) || label(code) === 'TypeScript';
-
-  let result = parts[0];
-  for (let i = 1; i < parts.length; ) {
-    let end = i;
-    if (label(parts[i])) {
-      while (end + 2 < parts.length && !parts[end + 1].trim() && label(parts[end + 2])) end += 2;
-    }
-    const group = parts.slice(i, end + 1);
-    const typeScript = group.filter((part, index) => index % 2 === 0 && isTypeScript(part));
-    result += (typeScript.length > 0 ? typeScript.join('\n\n') : group.join('')) + parts[end + 1];
-    i = end + 2;
-  }
-  return result;
+  const tabs = /(?:^[ \t]*```\S+[ \t]+(?!title=)\S[^]*?^[ \t]*```[ \t]*$\s*)+/gm;
+  return markdown.replace(tabs, (group) => {
+    const blocks = group.match(/^[ \t]*```\S[^]*?^[ \t]*```[ \t]*$\s*/gm);
+    const kept = blocks.filter((block) =>
+      /^\s*```(?:(?:tsx?|typescript)\b|\S+[ \t]+TypeScript\n)/.test(block),
+    );
+    return kept.length > 0 ? kept.join('') : group;
+  });
 }
 
 /** Points links between bundled guides at the files, and every other site link at the site. */
 function rewriteLinks(markdown, from) {
-  const resolve = (link) => {
-    const [page, anchor] = link.slice(1).split('#');
-    if (!pages.includes(page)) return site + link;
-    const file = path.posix.relative(path.posix.dirname(from), `${page}.md`);
-    return anchor ? `${file}#${anchor}` : file;
-  };
-  return splitCode(markdown)
-    .map((part, index) =>
-      index % 2 ? part : (
-        part.replace(/(\]\(|(?:src|href)=")(\/[^)"\s]*)/g, (_, open, link) => open + resolve(link))
-      ),
-    )
-    .join('');
+  return markdown.replace(/(\]\(|<img src=")\/([^)"#\s]*)/g, (_, open, page) => {
+    if (!pages.includes(page)) return `${open}${site}/${page}`;
+    return open + path.posix.relative(path.posix.dirname(from), `${page}.md`);
+  });
 }
 
 const guides = await Promise.all(pages.map(fetchPage));
+
+await fs.cp(path.join(root, 'docs'), target, { recursive: true });
+await fs.copyFile(path.join(root, 'api.md'), path.join(root, 'dist/api.md'));
 
 for (const { page, title, description, body } of guides) {
   const file = path.join(target, `${page}.md`);
   await fs.mkdir(path.dirname(file), { recursive: true });
   const guide = rewriteLinks(keepTypeScriptTab(body), page).trim();
-  await fs.writeFile(file, `# ${title}\n\n${description}\n\nSource: ${site}/${page}\n\n${guide}\n`);
+  await fs.writeFile(
+    file,
+    `# ${title}
+
+${description}
+
+Examples here are the TypeScript ones. For the CLI and other languages, see ${site}/${page}.
+
+${guide}
+`,
+  );
 }
 
-const { version } = JSON.parse(await fs.readFile(path.join(target, '../package.json'), 'utf8'));
+const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 await fs.writeFile(
   path.join(target, 'README.md'),
   `# @limrun/api ${version} guides
 
-These files were published with this version of the SDK. Prefer them to what you remember about the API.
+These are the SDK's docs as they were when this version was released. Prefer them to what you remember
+about the API. Where a guide and the package's types disagree, the types are right.
 
 - [TypeScript SDK](sdk.md): The client's setup, options, errors, retries and logging.
 - [API methods](../api.md): Every method, with its request and response types.
@@ -104,4 +103,4 @@ All other pages: ${site}/llms.txt
 `,
 );
 
-console.log(`Wrote ${guides.length} guides to ${path.relative(process.cwd(), target)}`);
+console.log(`Wrote ${guides.length} guides to dist/docs`);
