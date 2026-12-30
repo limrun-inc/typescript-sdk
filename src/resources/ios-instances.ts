@@ -5,6 +5,7 @@ import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { withResidentialProxy } from '../internal/residential-proxy';
+import type { InstanceAdapters, InstanceSidecar, InstanceSidecarStatus } from '../instance-sidecar';
 import type {
   IosInstanceSnapshot,
   IosSnapshotConfig,
@@ -202,6 +203,8 @@ export namespace IosInstance {
 
     state: 'unknown' | 'creating' | 'assigned' | 'ready' | 'terminating' | 'terminated';
 
+    adapters?: InstanceAdapters;
+
     apiUrl?: string;
 
     endpointWebSocketUrl?: string;
@@ -210,13 +213,16 @@ export namespace IosInstance {
 
     mcpUrl?: string;
 
+    sidecar?: InstanceSidecarStatus;
+
     signedStreamUrl?: string;
 
     /**
      * A signed token that grants only streaming on this instance: it opens the
-     * screen-streaming WebSocket and nothing else, so a browser can hold it while
-     * `token` stays on your backend. Create, get and list return it to callers with
-     * full control of the instance; get and list only while the instance runs.
+     * screen-streaming WebSocket and `adapters.t3code.url`, nothing else, so a browser
+     * can hold it while `token` stays on your backend. Create, get and list return it
+     * to callers with full control of the instance; get and list only while the
+     * instance runs.
      */
     streamToken?: string;
 
@@ -472,6 +478,9 @@ export namespace IosInstanceCreateParams {
      * receive it. Together with `tunnelHeaders`, at most 16.
      */
     tunnelHeadersFromSecret?: { [name: string]: string };
+
+    /** Servers to run next to the instance. */
+    sidecar?: InstanceSidecar;
   }
 
   export namespace Spec {

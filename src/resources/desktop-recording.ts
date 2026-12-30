@@ -1,6 +1,7 @@
 import { downloadFileToLocalPath } from '../internal/download-file';
 import { persistFields, type PersistOption } from '../internal/persist-option';
 import { type DesktopSend } from './desktop-client-shared';
+import { type TokenSource } from '../token-source';
 
 /** Options of a desktop client's `startRecording`. */
 export interface DesktopRecordingOptions {
@@ -35,7 +36,7 @@ export function desktopRecording({
   send,
 }: {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   send: DesktopSend;
 }) {
   return {

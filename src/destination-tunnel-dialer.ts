@@ -35,6 +35,7 @@ import {
   type DestinationTunnelServerMessage,
 } from './destination-tunnel';
 import type { LogLevel, TunnelConnectionState, TunnelConnectionStateCallback } from './tunnel';
+import { bearer, type TokenSource } from './token-source';
 
 // Addresses a resolved destination must not dial. Built on first use, never at import: a
 // browser bundle that reaches this module has no net.BlockList, and never dials.
@@ -186,7 +187,7 @@ export function isTerminalDestinationTunnelError(error: unknown): boolean {
 
 export async function startDestinationTcpTunnel(
   remoteURL: string,
-  token: string,
+  token: string | TokenSource,
   options: DestinationTcpTunnelOptions,
 ): Promise<DestinationTcpTunnel> {
   const selectors = validateDestinationTunnelSelectors(options.selectors);
@@ -230,6 +231,8 @@ export async function startDestinationTcpTunnel(
     },
   };
 
+  const authorization = await bearer(token);
+
   return new Promise((resolve, reject) => {
     const connections = new Map<number, DialConnection>();
     const recentlyClosed = new Map<number, NodeJS.Timeout>();
@@ -237,7 +240,7 @@ export async function startDestinationTcpTunnel(
     const url = new URL(remoteURL);
     const proxyAgent = nodeProxyTransport.getWebSocketAgent(url.toString());
     const ws = new WebSocket(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: authorization },
       ...(proxyAgent ? { agent: proxyAgent } : {}),
       perMessageDeflate: false,
     });

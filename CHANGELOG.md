@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.110.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.109.1...v0.110.0) (2026-12-30)
+
+
+### Features
+
+* let instance clients and tunnels renew their token ([#1080](https://github.com/limrun-inc/typescript-sdk/issues/1080)) ([f6629d3](https://github.com/limrun-inc/typescript-sdk/commit/f6629d36ff1bafb47f156f0a0be7b1630e622f9f))
+
+
+### Bug Fixes
+
+* **cli:** renew an instance token that expired ([#1077](https://github.com/limrun-inc/typescript-sdk/issues/1077)) ([3d7d7a1](https://github.com/limrun-inc/typescript-sdk/commit/3d7d7a1d2dd22830b74f6be97876bf7521e9f1a2))
+* **cli:** say what to run next in three common errors ([#1084](https://github.com/limrun-inc/typescript-sdk/issues/1084)) ([79e85e9](https://github.com/limrun-inc/typescript-sdk/commit/79e85e99d38fd4b15ad002a5e8b9bbd3aa788d59))
+
+
+### Chores
+
+* **cli:** release 0.90.1 with SDK 0.109.1 ([#1081](https://github.com/limrun-inc/typescript-sdk/issues/1081)) ([0312be0](https://github.com/limrun-inc/typescript-sdk/commit/0312be0270802127edfa04f55f7db79e6bb9e65b))
+* **cli:** release 0.90.2 ([#1083](https://github.com/limrun-inc/typescript-sdk/issues/1083)) ([42cfa47](https://github.com/limrun-inc/typescript-sdk/commit/42cfa47da4f34253471972cdf5abaa2504fd3307))
+* **cli:** release 0.90.3 ([#1085](https://github.com/limrun-inc/typescript-sdk/issues/1085)) ([b42958f](https://github.com/limrun-inc/typescript-sdk/commit/b42958f450bc30f9111269510f4904bbd9555a0c))
+
+## [0.109.1](https://github.com/limrun-inc/typescript-sdk/compare/v0.109.0...v0.109.1) (2026-12-29)
+
+
+### Features
+
+* agent-device and T3 Code on instances, and VoiceOver on iOS ([#1067](https://github.com/limrun-inc/typescript-sdk/issues/1067)) ([dc19a96](https://github.com/limrun-inc/typescript-sdk/commit/dc19a96bd4313b6d68880953e4b2b06bb505707e))
+
+
+### Chores
+
+* **cli:** release 0.90.0 with SDK 0.109.0 ([#1075](https://github.com/limrun-inc/typescript-sdk/issues/1075)) ([1644e4f](https://github.com/limrun-inc/typescript-sdk/commit/1644e4f6ca2680a40f3b1bbdfda46a718b0597ac))
+
 ## [0.109.0](https://github.com/limrun-inc/typescript-sdk/compare/v0.108.0...v0.109.0) (2026-12-29)
 
 

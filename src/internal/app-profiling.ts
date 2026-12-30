@@ -1,12 +1,13 @@
 import { LimrunError } from '../core/error';
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 /** Where an instance's runtime answers, and the token it accepts. */
 export type InstanceAddress = {
   /** The instance's status.apiUrl. */
   apiUrl: string;
   /** The instance token. */
-  token: string;
+  token: string | TokenSource;
 };
 
 /**
@@ -41,7 +42,7 @@ export async function profileApp<T>(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${address.token}`,
+        Authorization: await bearer(address.token),
       },
       body: JSON.stringify(body),
       signal: controller.signal,

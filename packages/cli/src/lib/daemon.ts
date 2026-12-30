@@ -63,7 +63,10 @@ function ensureDir(dir: string): void {
 
 export function saveState(instanceId: string, state: SessionState): void {
   ensureDir(sessionDir(instanceId));
-  fs.writeFileSync(stateFile(instanceId), JSON.stringify(state, null, 2), { mode: 0o600 });
+  // Renamed into place, because a running daemon can read the file at any time.
+  const tmp = `${stateFile(instanceId)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, stateFile(instanceId));
 }
 
 export function loadState(instanceId: string): SessionState | null {
@@ -79,7 +82,10 @@ export function loadState(instanceId: string): SessionState | null {
 export function clearSession(instanceId: string): void {
   const dir = sessionDir(instanceId);
   try {
-    fs.unlinkSync(path.join(dir, 'state.json'));
+    // A process that died in saveState can leave a temporary copy, which also holds the token.
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith('state.json')) fs.unlinkSync(path.join(dir, name));
+    }
   } catch {}
   try {
     fs.unlinkSync(path.join(dir, 's.sock'));
@@ -90,6 +96,15 @@ export function clearSession(instanceId: string): void {
   try {
     fs.rmdirSync(dir);
   } catch {}
+}
+
+/**
+ * The token for a client opened with this state: the one a later command saved, or its own when
+ * the session has moved to another URL, because a token goes only to the URL it came with.
+ */
+export function sessionToken(instanceId: string, opened: SessionState): string {
+  const current = loadState(instanceId);
+  return current?.apiUrl === opened.apiUrl ? current.token : opened.token;
 }
 
 // ---------- Daemon lifecycle helpers ----------
@@ -399,24 +414,25 @@ export function startDaemonServer(): void {
     if (!state) throw new Error('No active session state found.');
 
     instanceType = state.instanceType;
+    const token = () => sessionToken(instanceId!, state);
 
     if (state.instanceType === 'macos') {
       // createClient authenticates with the instance token alone, so the placeholder key is never sent.
       instanceClient = await new Limrun({ apiKey: 'unauthenticated' }).macosInstances.createClient({
         apiUrl: state.apiUrl,
-        token: state.token,
+        token,
         logLevel: 'warn',
       });
     } else if (state.instanceType === 'android') {
       instanceClient = await createInstanceClient({
         apiUrl: state.apiUrl,
         adbUrl: state.adbUrl,
-        token: state.token,
+        token,
       });
     } else {
       instanceClient = await Ios.createInstanceClient({
         apiUrl: state.apiUrl,
-        token: state.token,
+        token,
       });
     }
 
@@ -480,7 +496,11 @@ export function startDaemonServer(): void {
           type: 'result',
           data:
             state ?
-              { ...state, daemonPid: process.pid, connected: !!instanceClient }
+              {
+                ...state,
+                daemonPid: process.pid,
+                connected: instanceClient?.getConnectionState() === 'connected',
+              }
             : { daemonPid: process.pid, connected: false },
         });
         send(socket, { type: 'done', exitCode: 0 });

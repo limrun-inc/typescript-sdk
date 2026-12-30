@@ -1,7 +1,7 @@
 import { Args, Flags } from '@oclif/core';
 import type { XcodeClient } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
-import { registerCreatedInstance } from '../../lib/config';
+import { saveFetchedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 
 export default class XcodeAttachSimulator extends BaseCommand {
@@ -53,7 +53,7 @@ export default class XcodeAttachSimulator extends BaseCommand {
         attachInput = { apiUrl: resolved.apiUrl, token: resolved.token };
       } else {
         const simulator = await this.client.iosInstances.get(resolved.id);
-        registerCreatedInstance(simulator);
+        saveFetchedInstance(simulator);
         attachInput = simulator;
       }
 

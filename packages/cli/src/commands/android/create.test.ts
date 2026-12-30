@@ -15,7 +15,12 @@ jest.mock('@limrun/api', () => ({
 
 jest.mock('../../lib/config', () => ({
   ...jest.requireActual('../../lib/config'),
-  registerCreatedInstance: jest.fn(),
+  registerCreatedInstance: jest.fn(({ metadata, status }) => ({
+    id: metadata.id,
+    type: 'android',
+    metadata,
+    ...status,
+  })),
 }));
 
 const captureClient = {

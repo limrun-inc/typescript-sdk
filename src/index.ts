@@ -21,6 +21,7 @@ export {
   type SupportTicketCreateParams,
 } from './resources/support-tickets';
 export { PagePromise } from './core/pagination';
+export { type TokenSource } from './token-source';
 export * from './instance-client';
 export * as Ios from './ios-client';
 export {
@@ -377,6 +378,7 @@ export {
   IosSnapshotRequestUnavailableError,
   IosSnapshotTimeoutError,
 } from './ios-snapshot';
+export { type InstanceSidecar, type InstanceSidecarStatus, type InstanceAdapters } from './instance-sidecar';
 export {
   followGradleSnapshot,
   isGradleRestoreTerminal,

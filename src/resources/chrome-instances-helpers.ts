@@ -37,10 +37,11 @@ import {
   type DestinationTunnelInspectionErrorCallback,
   type DestinationTunnelInspectionEventCallback,
 } from '../destination-tunnel-inspection';
+import { bearer, type TokenSource } from '../token-source';
 
 export type ChromeCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: ChromeInstance }
-  | { apiUrl: string; token: string }
+  | { apiUrl: string; token: string | TokenSource }
 );
 
 /** A point on the screen, in pixels of {@link ChromeClient.screenshot}, from the top-left corner. */
@@ -348,10 +349,7 @@ class ChromeInstancesHelpers extends ChromeInstances {
         return send('stopNetworkCapture', {}, undefined, captureStopTimeoutMs);
       },
       streamNetworkCapture(handlers) {
-        const url = new URL(`${apiUrl}/session/network/events`);
-        // EventSource sends no headers, so the token rides in the query, as on a tunnel's stream.
-        url.searchParams.set('token', token);
-        const stream = followInspectionEvents(url.toString(), {
+        const stream = followInspectionEvents(`${apiUrl}/session/network/events`, token, {
           onEvent: handlers.onEvent,
           ...(handlers.onError ? { onError: handlers.onError } : {}),
         });
@@ -390,19 +388,19 @@ const openUrlTimeoutMs = 30_000;
  * it needs no signaling connection and no {@link ChromeClient}.
  */
 export async function openChromeUrl(
-  instance: { apiUrl: string; token: string },
+  instance: { apiUrl: string; token: string | TokenSource },
   url: string,
   options?: ChromeOpenUrlOptions,
 ): Promise<void> {
   if (!url) throw new Error('url must not be empty');
-  const { token } = instance;
+  const authorization = await bearer(instance.token);
   const timeoutMs = options?.timeoutMs ?? openUrlTimeoutMs;
   let base = instance.apiUrl;
   while (base.endsWith('/')) base = base.slice(0, -1);
   const cdpUrl = `${base.replace(/^http/, 'ws')}/cdp`;
   const agent = nodeProxyTransport.getWebSocketAgent(cdpUrl);
   const ws = new WebSocket(cdpUrl, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: authorization },
     ...(agent && { agent }),
     perMessageDeflate: false,
   });

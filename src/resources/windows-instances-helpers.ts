@@ -55,12 +55,13 @@ import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
 import { type SessionArtifact } from './session-artifacts';
 import { type ElementTreeFrame } from '../ios-client';
+import { bearer, type TokenSource } from '../token-source';
 
 export type { PullResult } from '../internal/file-transfer';
 
 export type WindowsCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: WindowsInstance }
-  | { apiUrl: string; token: string }
+  | { apiUrl: string; token: string | TokenSource }
 );
 
 /** A point on the screen, in pixels of {@link WindowsClient.screenshot}, from the top-left corner. */
@@ -675,7 +676,7 @@ class WindowsInstancesHelpers extends WindowsInstances {
         // The instance answers once the command ends, so the request waits as long as it runs.
         const response = await nodeProxyTransport.fetchLongRequest(`${apiUrl}/agent/exec`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: await bearer(token) },
           body: JSON.stringify({
             command,
             ...(options?.shell !== undefined && { shell: options.shell }),

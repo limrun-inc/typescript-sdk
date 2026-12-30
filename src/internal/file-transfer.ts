@@ -5,6 +5,7 @@ import * as zlib from 'zlib';
 import * as tarStream from 'tar-stream';
 
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 /** The Content-Type of a folder an instance sends as a tar. */
 export const TAR_CONTENT_TYPE = 'application/x-tar';
@@ -33,11 +34,12 @@ export function pullQuery(): string {
  */
 export async function pushFile(
   url: string,
-  token: string,
+  token: string | TokenSource,
   localPath: string,
   compress: boolean,
 ): Promise<string> {
   const size = (await fs.promises.stat(localPath)).size;
+  const authorization = await bearer(token);
   const file = fs.createReadStream(localPath);
   const zstd =
     compress && zstdCompress ?
@@ -45,7 +47,7 @@ export async function pushFile(
     : undefined;
   const headers: Record<string, string> = {
     'Content-Type': 'application/octet-stream',
-    Authorization: `Bearer ${token}`,
+    Authorization: authorization,
   };
   let body: Readable = file;
   if (zstd) {
@@ -123,13 +125,13 @@ export async function pullTarget(
  */
 export async function pullToLocalPath(
   url: string,
-  token: string,
+  token: string | TokenSource,
   remote: string,
   target: string,
 ): Promise<PullResult> {
   const response = await nodeProxyTransport.fetch(url, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: await bearer(token) },
   });
   if (!response.ok) {
     const errorBody = await response.text();
