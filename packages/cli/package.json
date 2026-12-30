@@ -129,7 +129,7 @@
         "description": "Let a Chrome instance reach services on this machine: status, stop"
       },
       "ios": {
-        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
+        "description": "Execute any task on remote iOS Simulators: create, list, get, delete, attach-xcode, info, fold, list-apps, launch-app, terminate-app, app-log, syslog, sync, screenshot, tap, ax, type, press-key, toggle-keyboard, scroll, open-url, clipboard, defaults, notify, proxy, ca, blocklist, install, install-link, keychain, record, speaker, camera, microphone, perform, ls, push-file, pull, pull-file, delete-file, simctl, cp, xcrun, xcodebuild, lsof, forward, reverse, tunnel"
       },
       "ios:ax": {
         "description": "Read and act on the simulator's accessibility element tree: tree, focused, tap, set-value, increment, decrement, action, custom-action, scroll-page, wait-for"
