@@ -104,6 +104,29 @@ describe('iOS file listing', () => {
     client.disconnect();
   });
 
+  it('sends a space as %20 and keeps a real plus apart from it', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ entries: [] }),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    });
+    const { createInstanceClient } = await import('../src/ios-client');
+    const client = await createInstanceClient({
+      apiUrl: 'https://example.test/v1/ios_123/api',
+      token: 'token',
+      logLevel: 'none',
+    });
+
+    await client.listFiles('Library/Application Support');
+    await client.pullFile('Library/Application Support/a+b.json');
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://example.test/v1/ios_123/api/files/list?path=Library%2FApplication%20Support',
+      'https://example.test/v1/ios_123/api/files?name=Library%2FApplication%20Support%2Fa%2Bb.json',
+    ]);
+
+    client.disconnect();
+  });
+
   it('lists the staging root without a query string', async () => {
     mockFetch.mockResolvedValue({
       ok: true,

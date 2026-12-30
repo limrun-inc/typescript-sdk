@@ -1,3 +1,4 @@
+import Limrun from '@limrun/api';
 import { exec, sseStreamPolicy } from '../src/exec-client';
 import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 import type { RequestInfo } from '../src/internal/builtin-types';
@@ -172,4 +173,130 @@ test('the give-up message carries the last fetch rejection', async () => {
   expect(result.timedOut).toBe(true);
   expect(result.incomplete?.message).toContain('ECONNREFUSED');
   expect(warns.some((msg) => msg.includes('ECONNREFUSED'))).toBe(true);
+});
+
+// An instance that ran out of memory answers 404 on every reconnect. The
+// instance's API record explains it, so the build must end with that reason
+// at once: the give-up window stays at its five minutes here.
+test('a failing stream ends at once with the reason its instance was terminated', async () => {
+  mockTransport(() => new Response('404 page not found', { status: 404 }));
+  const id = 'gradle_euca_01example';
+  const limrun = new Limrun({
+    apiKey: 'test-key',
+    fetch: async () =>
+      new Response(
+        JSON.stringify({
+          metadata: { id },
+          status: { state: 'terminated', terminationReason: 'OutOfMemory' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+  });
+  const gradle = await limrun.gradleInstances.createClient({
+    apiUrl: API_URL,
+    token: 'test-token',
+    instanceId: id,
+    logLevel: 'none',
+  });
+
+  const result = await gradle.run('true');
+
+  expect(result.timedOut).toBe(true);
+  expect(result.incomplete).toEqual({
+    reason: 'instance-ended',
+    message: `instance ${id} was terminated while the command was running (OutOfMemory)`,
+  });
+});
+
+// A network outage fails the stream while the instance is fine, and the
+// lookup may fail with it. Neither may end the build early.
+test('a running or unreachable instance leaves the give-up clock in charge', async () => {
+  sseStreamPolicy.giveUpAfterMs = 200;
+  sseStreamPolicy.instanceLookupEveryMs = 0;
+  const attempts = mockTransport(() => sseResponse([]));
+  let asked = 0;
+
+  const result = await exec(
+    { command: 'run', commandLine: 'true', timeoutSeconds: 60 },
+    {
+      apiUrl: API_URL,
+      token: 'test-token',
+      instanceEnded: async () => {
+        if (asked++ === 0) throw new Error('network down');
+        return undefined;
+      },
+    },
+  );
+
+  expect(result.incomplete?.reason).toBe('stream-lost');
+  expect(asked).toBeGreaterThan(1);
+  expect(attempts()).toBeGreaterThan(2);
+});
+
+// A deleted instance can still finish its command: the stream drops once,
+// comes back silent and then delivers the exit code. A lookup that started
+// during the drop and answers afterwards must not throw that result away.
+test('a late answer does not end a stream that has recovered', async () => {
+  mockTransport((attempt) =>
+    attempt === 1 ? sseResponse([])
+    : attempt === 2 ? heldSseResponse([], 150)
+    : sseResponse(['event: exitCode\ndata: 0\n\n']),
+  );
+
+  const result = await exec(
+    { command: 'run', commandLine: 'true', timeoutSeconds: 60 },
+    {
+      apiUrl: API_URL,
+      token: 'test-token',
+      instanceEnded: () => new Promise((resolve) => setTimeout(() => resolve('instance was terminated'), 80)),
+    },
+  );
+
+  expect(result.status).toBe('SUCCEEDED');
+  expect(result.incomplete).toBeUndefined();
+});
+
+// A dead stream can keep answering 200 with nothing in it. Those empty
+// reconnects are not a recovery, so an answer slower than the reconnect
+// delay must still end the command.
+test('empty reconnects do not hide a slow answer that the instance ended', async () => {
+  sseStreamPolicy.instanceLookupEveryMs = 0;
+  mockTransport(() => sseResponse([]));
+
+  const result = await exec(
+    { command: 'run', commandLine: 'true', timeoutSeconds: 60 },
+    {
+      apiUrl: API_URL,
+      token: 'test-token',
+      instanceEnded: () => new Promise((resolve) => setTimeout(() => resolve('instance was terminated'), 80)),
+    },
+  );
+
+  expect(result.incomplete).toEqual({ reason: 'instance-ended', message: 'instance was terminated' });
+});
+
+// The API answers 404 for a running instance that the caller's key cannot
+// see, so a missing record must not end the command.
+test('an instance the API reports as not found does not end the command', async () => {
+  sseStreamPolicy.giveUpAfterMs = 200;
+  mockTransport(() => new Response('bad gateway', { status: 502 }));
+  const limrun = new Limrun({
+    apiKey: 'test-key',
+    maxRetries: 0,
+    fetch: async () =>
+      new Response(JSON.stringify({ message: 'instance is not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  });
+  const gradle = await limrun.gradleInstances.createClient({
+    apiUrl: API_URL,
+    token: 'test-token',
+    instanceId: 'gradle_euca_01example',
+    logLevel: 'none',
+  });
+
+  const result = await gradle.run('true');
+
+  expect(result.incomplete?.reason).toBe('stream-lost');
 });

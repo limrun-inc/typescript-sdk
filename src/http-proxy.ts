@@ -1,6 +1,7 @@
 import http from 'http';
 import https from 'https';
 import { pipeline } from 'stream';
+import { bearer, type TokenSource } from './token-source';
 
 export type HttpProxy = {
   port: number;
@@ -11,6 +12,8 @@ export type StartHttpProxyOptions = {
   localPort?: number;
   remoteBaseUrl: string;
   headers?: Record<string, string>;
+  /** Instance token for each request's Authorization header. A request gets a 502 when its source fails. */
+  token?: string | TokenSource;
 };
 
 /**
@@ -21,9 +24,12 @@ export async function startHttpProxy({
   localPort = 0,
   remoteBaseUrl,
   headers = {},
+  token,
 }: StartHttpProxyOptions): Promise<HttpProxy> {
   const base = trimTrailingSlashes(remoteBaseUrl);
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
+    const added = await headersFor(headers, token, res);
+    if (!added) return;
     const pathAndQuery = req.url || '/';
     const upstreamUrl = new URL(`${base}${pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`}`);
     const transport = upstreamUrl.protocol === 'https:' ? https : http;
@@ -34,7 +40,7 @@ export async function startHttpProxy({
         headers: {
           ...req.headers,
           host: upstreamUrl.host,
-          ...headers,
+          ...added,
         },
       },
       (upstreamResponse) => {
@@ -68,6 +74,8 @@ export type StartForwardHttpProxyOptions = {
   matchPort: number;
   remoteBaseUrl: string;
   headers?: Record<string, string>;
+  /** Instance token for each request's Authorization header. A request gets a 502 when its source fails. */
+  token?: string | TokenSource;
 };
 
 // Hop-by-hop headers must not be forwarded by an HTTP proxy (RFC 9110 §7.6.1).
@@ -96,6 +104,7 @@ export async function startForwardHttpProxy({
   matchPort,
   remoteBaseUrl,
   headers = {},
+  token,
 }: StartForwardHttpProxyOptions): Promise<HttpProxy> {
   const base = trimTrailingSlashes(remoteBaseUrl);
   // The driver polls the runner continuously, so upstream connections must be
@@ -104,7 +113,7 @@ export async function startForwardHttpProxy({
     'http:': new http.Agent({ keepAlive: true }),
     'https:': new https.Agent({ keepAlive: true }),
   };
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     let target: URL | undefined;
     try {
       target = new URL(req.url ?? '');
@@ -127,6 +136,8 @@ export async function startForwardHttpProxy({
       return;
     }
 
+    const added = await headersFor(headers, token, res);
+    if (!added) return;
     const upstreamUrl = new URL(`${base}${target.pathname}${target.search}`);
     const transport = upstreamUrl.protocol === 'https:' ? https : http;
     const upstream = transport.request(
@@ -137,7 +148,7 @@ export async function startForwardHttpProxy({
         headers: {
           ...withoutHopByHop(req.headers),
           host: upstreamUrl.host,
-          ...headers,
+          ...added,
         },
       },
       (upstreamResponse) => {
@@ -187,6 +198,22 @@ export async function startForwardHttpProxy({
       agents['https:'].destroy();
     },
   };
+}
+
+/** The headers to add to one request. Answers it with a 502, and returns nothing, when the token source fails. */
+async function headersFor(
+  headers: Record<string, string>,
+  token: string | TokenSource | undefined,
+  res: http.ServerResponse,
+): Promise<Record<string, string> | undefined> {
+  if (token === undefined) return headers;
+  try {
+    return { ...headers, authorization: await bearer(token) };
+  } catch (error) {
+    res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end((error as Error).message);
+    return undefined;
+  }
 }
 
 function isLoopbackHost(hostname: string): boolean {

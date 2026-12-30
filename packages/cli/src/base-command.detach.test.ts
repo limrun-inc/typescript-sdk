@@ -87,7 +87,7 @@ test.each(['xcode', 'gradle'] as const)(
     const command = new DetachCommand([], {} as never);
     // Get still serves a deleted sandbox's record, with its final state.
     command.probe.mockResolvedValue({ status: { state: 'terminated' } });
-    await expect(command.detach('sandbox_euna_remembered', kind, detach)).rejects.toThrow(/not found/);
+    await expect(command.detach('sandbox_euna_remembered', kind, detach)).rejects.toThrow(/has ended/);
     expect(clearLastInstanceId).toHaveBeenCalledWith('sandbox_euna_remembered');
     expect(stopDaemon).toHaveBeenCalledWith('sandbox_euna_remembered');
     expect(command.probe).toHaveBeenCalledTimes(1);

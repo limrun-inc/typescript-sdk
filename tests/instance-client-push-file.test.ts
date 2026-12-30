@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
@@ -22,6 +23,11 @@ describe('Android pushFile', () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
       req.on('end', () => {
+        if (req.url!.includes('refused')) {
+          res.writeHead(500);
+          res.end('disk full');
+          return;
+        }
         const destination = new URL(req.url!, 'http://localhost').searchParams.get('path') ?? 'upload.bin';
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ path: destination, size: Buffer.concat(chunks).length }));
@@ -47,6 +53,20 @@ describe('Android pushFile', () => {
       const missing = join(directory, 'missing.apk');
       await expect(client.pushFile(missing, 'remote.apk')).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('closes the local file when the upload is refused', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'limrun-android-push-'));
+    const open = jest.spyOn(fs, 'createReadStream');
+    try {
+      const local = join(directory, 'app.txt');
+      await writeFile(local, 'hello');
+      await expect(client.pushFile(local, 'refused')).rejects.toThrow('500 disk full');
+      expect(open.mock.results.map((result) => result.value.destroyed)).toEqual([true]);
+    } finally {
+      open.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });

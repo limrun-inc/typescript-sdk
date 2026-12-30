@@ -5,7 +5,7 @@ import { runTunnelStatus } from '../../../lib/tunnel-command';
 export default class MacosTunnelStatus extends BaseCommand {
   static summary = 'Show the active destination tunnel';
   static description =
-    'Query the instance-authoritative tunnel state, most recent failure, and any local detached owner.';
+    'Query the instance-authoritative tunnel state, most recent failure, and any local detached owner. Exits with status 1 when no tunnel is active.';
   static examples = [
     '<%= config.bin %> macos tunnel status --id <instance-ID>',
     '<%= config.bin %> macos tunnel status --id <instance-ID> --json',
@@ -33,7 +33,7 @@ export default class MacosTunnelStatus extends BaseCommand {
     }
     await this.withAuth(async () => {
       const { id } = this.resolveMacosTarget(flags.id);
-      await runTunnelStatus({
+      const active = await runTunnelStatus({
         instanceId: id,
         connect: async () => {
           const { client } = await this.resolveMacosClient(id);
@@ -50,6 +50,7 @@ export default class MacosTunnelStatus extends BaseCommand {
           }
         },
       });
+      if (!active) this.exit(1);
     });
   }
 }

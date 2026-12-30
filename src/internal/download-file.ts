@@ -4,10 +4,11 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 export async function downloadFileToLocalPath(
   url: string,
-  token: string,
+  token: string | TokenSource,
   localPath: string,
   onProgress?: (downloadedBytes: number, totalBytes: number) => void,
 ): Promise<void> {
@@ -17,7 +18,7 @@ export async function downloadFileToLocalPath(
     const response = await nodeProxyTransport.fetch(url, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: await bearer(token),
       },
     });
     if (!response.ok) {

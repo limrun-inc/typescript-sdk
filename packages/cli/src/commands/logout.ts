@@ -1,5 +1,6 @@
 import { BaseCommand } from '../base-command';
 import { clearApiKey } from '../lib/config';
+import { resetTelemetryIdentity } from '../lib/telemetry';
 
 export default class Logout extends BaseCommand {
   static summary = 'Log out of Limrun';
@@ -11,6 +12,7 @@ export default class Logout extends BaseCommand {
     const { flags } = await this.parse(Logout);
     this.setParsedFlags(flags);
     clearApiKey();
+    resetTelemetryIdentity();
     this.outputResult({ ok: true }, 'Logged out.');
   }
 }

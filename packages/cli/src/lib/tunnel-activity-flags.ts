@@ -5,9 +5,9 @@ export const tunnelActivityFlags = {
   'reset-inactivity-timeout': Flags.boolean({
     description:
       "Count tunnel traffic as instance activity, which resets the instance's inactivity timeout. " +
-      'Use --no-reset-inactivity-timeout when the traffic does not mean anyone is using the device, ' +
-      'such as a dev server that keeps polling the app.',
-    default: true,
+      'Without either flag the instance does not count it, because tunnel traffic such as a dev ' +
+      'server polling the app does not mean anyone is using the device. Use ' +
+      '--reset-inactivity-timeout when tunnel traffic alone should keep the instance alive.',
     allowNo: true,
   }),
 };

@@ -7,11 +7,12 @@ import {
 } from '../internal/signaling-transport';
 import { createDaemonLogger, type LogLevel } from './daemon-client-shared';
 import { CommandError } from '../ios-client';
+import { type TokenSource } from '../token-source';
 
 /** Where a desktop client connects: a running instance, or its API URL and a token for it. */
 export type DesktopClientParams = { logLevel?: LogLevel } & (
   | { instance: { metadata: { id: string }; status: { apiUrl?: string; token?: string } } }
-  | { apiUrl: string; token: string }
+  | { apiUrl: string; token: string | TokenSource }
 );
 
 /** Sends a command on the signaling WebSocket and resolves with its reply, turned by `transform`. */
@@ -54,8 +55,8 @@ export interface DesktopLaunchAppResult {
 const launchAppTimeoutMs = 90_000;
 
 /**
- * Opens the signaling WebSocket of a macOS or Windows instance. Both daemons speak one protocol, so
- * `commands` holds the calls the two clients share; each client adds its platform's own.
+ * Opens the signaling WebSocket of a macOS, Windows or Chrome instance. Their daemons speak one
+ * protocol, so `commands` holds the calls the clients share; each client adds its platform's own.
  * `handleMessage` takes messages that are not replies, as the transport's option does.
  */
 export async function connectDesktopClient(
@@ -64,7 +65,7 @@ export async function connectDesktopClient(
   handleMessage?: (message: SignalingMessage) => boolean,
 ) {
   let apiUrl: string;
-  let token: string;
+  let token: string | TokenSource;
   if ('instance' in params) {
     if (!params.instance.status.apiUrl) {
       throw new Error('Instance not ready: apiUrl is not available');

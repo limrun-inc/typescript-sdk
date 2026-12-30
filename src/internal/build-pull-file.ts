@@ -1,11 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { downloadFileToLocalPath } from './download-file';
+import { type TokenSource } from '../token-source';
 
 /** Keep an existing destination intact if the HTTP stream fails partway through. */
 export async function pullBuildFile(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   remotePath: string,
   localPath: string,
 ): Promise<void> {

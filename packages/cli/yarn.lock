@@ -571,10 +571,10 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@limrun/api@0.102.0":
-  version "0.102.0"
-  resolved "https://registry.yarnpkg.com/@limrun/api/-/api-0.102.0.tgz#7905cf5930b28999bcce9a10c2315ac3cfde82f2"
-  integrity sha512-eZwoyc3ENDAhKXAqZcBFlNEFxldRr9O4QHe6arteAtsaiCTZP4zp6mmq0w1DthCTaymt37h/sOk8Av27Zn6JDg==
+"@limrun/api@0.110.0":
+  version "0.110.0"
+  resolved "https://registry.yarnpkg.com/@limrun/api/-/api-0.110.0.tgz#d9fbe35f2b9910ccce52d6399246a5a5fe92f410"
+  integrity sha512-IJcjevTzmylGlYP6A0cbDAq305n7D1NOp0vgyCDo8f4yr90ND3T2fywfzpyAaMoxR/X3Cq8WTzrS0x+wc1UaBQ==
   dependencies:
     "@limrun/xdelta3-wasm" "0.2.0"
     "@types/har-format" "^1.2.16"
@@ -587,10 +587,10 @@
     ws "^8.21.1"
     yauzl "^3.4.0"
 
-"@limrun/apple-auth@^0.6.2":
-  version "0.6.2"
-  resolved "https://registry.npmjs.org/@limrun/apple-auth/-/apple-auth-0.6.2.tgz#780077cb0ac6c61b4bec42bcddfae7cd7e8227b1"
-  integrity sha512-O+YFG4WxYUz9Rq7ddICQzogBTKDAf4HqtiEzlyPTvw70apzTRsPgPbKMn+gTDWpZWm2ESTUfCo00KPSyx8QIvA==
+"@limrun/apple-auth@^0.6.4":
+  version "0.6.4"
+  resolved "https://registry.npmjs.org/@limrun/apple-auth/-/apple-auth-0.6.4.tgz#07111b080a0ff4b732ed13e458a80d04118baa2c"
+  integrity sha512-HILO9KYa4gRXtt3BAbVTI5n8IseN4lTHPm68hAxiZDt8EkBBCgqCK61+o0XWgzsEMCE4VQojk8bvIkR9BGY7Mg==
   dependencies:
     node-forge "^1.4.0"
     ws "^8.21.1"
@@ -2410,14 +2410,14 @@ run-applescript@^7.0.0:
   integrity sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q==
 
 semver@^6.3.1:
-  version "6.3.1"
-  resolved "https://registry.yarnpkg.com/semver/-/semver-6.3.1.tgz#556d2ef8689146e46dcea4bfdd095f3434dffcb4"
-  integrity sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA==
+  version "6.3.2"
+  resolved "https://registry.yarnpkg.com/semver/-/semver-6.3.2.tgz#f50413fbe5a686c6379385b2e8789b61c124a3c7"
+  integrity sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==
 
 semver@^7.5.3, semver@^7.5.4, semver@^7.7.2, semver@^7.8.1, semver@^7.8.5:
-  version "7.8.5"
-  resolved "https://registry.yarnpkg.com/semver/-/semver-7.8.5.tgz#39b646037dd50c14fb451e7e4cac58ed8b863f69"
-  integrity sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==
+  version "7.8.6"
+  resolved "https://registry.yarnpkg.com/semver/-/semver-7.8.6.tgz#67c0cda133a3ceb6f70b803e67625bf969000424"
+  integrity sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==
 
 shebang-command@^2.0.0:
   version "2.0.0"

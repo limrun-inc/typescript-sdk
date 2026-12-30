@@ -37,15 +37,23 @@ import {
   type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
   type SyncResult,
 } from './daemon-client-shared';
+import { bearer, type TokenSource } from '../token-source';
 
 export type GradleCreateClientParams = { logLevel?: LogLevel } & (
   | { instance: GradleInstance }
-  | { apiUrl: string; token: string }
+  | {
+      apiUrl: string;
+      token: string | TokenSource;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+    }
 );
 
 export type GradleSyncOptions = {
@@ -203,7 +211,7 @@ class GradleInstancesHelpers extends GradleInstances {
 
   override async createClient(params: GradleCreateClientParams): Promise<GradleClient> {
     let apiUrl: string;
-    let token: string;
+    let token: string | TokenSource;
     if ('instance' in params) {
       if (!params.instance.status.apiUrl) {
         throw new Error('Instance not ready: apiUrl is not available');
@@ -217,6 +225,15 @@ class GradleInstancesHelpers extends GradleInstances {
 
     const log = createDaemonLogger('[GradleInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const execOptions = {
+      apiUrl,
+      token,
+      log,
+      ...(instanceId && {
+        instanceEnded: instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions)),
+      }),
+    };
 
     async function emulatorRequest(
       body?: { apiUrl: string; token: string },
@@ -224,7 +241,7 @@ class GradleInstancesHelpers extends GradleInstances {
     ): Promise<EmulatorStatus> {
       const response = await nodeProxyTransport.fetch(`${apiUrl}/emulator`, {
         method,
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: await bearer(token), 'Content-Type': 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       if (method === 'DELETE' && response.status === 404) {
@@ -289,7 +306,7 @@ class GradleInstancesHelpers extends GradleInstances {
         return out;
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun(execOptions),
       ...createEnvApi({ apiUrl, token }),
 
       gradlebuild(options?: GradleBuildOptions): ExecChildProcess {
@@ -308,7 +325,7 @@ class GradleInstancesHelpers extends GradleInstances {
 
         if (options?.upload) Object.assign(request, normalizeAssetUpload(options.upload));
 
-        return exec(request, { apiUrl, token, log });
+        return exec(request, execOptions);
       },
 
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
