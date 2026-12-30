@@ -1,0 +1,37 @@
+name: Preview
+on:
+  push:
+    branches: [main]
+    paths: [preview/**, .github/workflows/preview.yml]
+  pull_request:
+    paths: [preview/**, .github/workflows/preview.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: preview
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/cache@v4
+        id: toolchain
+        with:
+          path: preview/.toolchain
+          key: toolchain-${{ runner.arch }}-${{ hashFiles('preview/Scripts/setup.sh') }}
+      - if: steps.toolchain.outputs.cache-hit != 'true'
+        run: Scripts/setup.sh
+      - name: Check formatting, layers and the support table
+        run: Scripts/check.sh && git diff --exit-code
+      - name: Check that nothing got further from iOS
+        if: github.event_name == 'pull_request'
+        run: Scripts/check-recordings.py origin/${{ github.base_ref }}
+        env:
+          ALLOW_WORSE: ${{ contains(github.event.pull_request.labels.*.name, 'allow-worse') && '1' || '' }}
+      - run: Scripts/test.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: scenarios, path: preview/.build/scenarios, include-hidden-files: true }

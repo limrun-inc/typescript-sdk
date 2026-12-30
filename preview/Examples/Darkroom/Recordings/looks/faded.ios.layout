@@ -1,0 +1,8 @@
+button "Choose a photo" 345.7 66.0 36.3 36.0
+text "Darkroom" 161.3 73.7 79.0 20.7
+button "Original" 16.0 378.0 92.0 32.0
+button "Sepia" 108.0 378.0 93.0 32.0
+button "Soft" 201.0 378.0 92.0 32.0
+button "Faded" 293.0 378.0 93.0 32.0
+text "File" 116.0 581.0 28.0 20.3
+text "PNG, 1080 × 660 Thumbnail: 240 × 147" 116.0 605.3 149.0 36.0

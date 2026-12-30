@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "lineLength": 120,
+  "indentation": { "spaces": 4 },
+  "maximumBlankLines": 1,
+  "respectsExistingLineBreaks": true,
+  "lineBreakBeforeEachArgument": false,
+  "rules": {
+    "DoNotUseSemicolons": true,
+    "OneVariableDeclarationPerLine": true,
+    "OneCasePerLine": false,
+    "AlwaysUseLowerCamelCase": false,
+    "NoLeadingUnderscores": false,
+    "FileScopedDeclarationPrivacy": true,
+    "NoAccessLevelOnExtensionDeclaration": true,
+    "ReplaceForEachWithForLoop": false,
+    "OnlyOneTrailingClosureArgument": false,
+    "AmbiguousTrailingClosureOverload": false,
+    "AvoidRetroactiveConformances": false,
+    "TypeNamesShouldBeCapitalized": false,
+    "UseSynthesizedInitializer": false,
+    "NoAssignmentInExpressions": false,
+    "DontRepeatTypeInStaticProperties": false
+  }
+}

@@ -1,0 +1,8 @@
+text "4 left" 341.3 73.8 40.7 20.3
+text "Tasks" 16.0 119.7 90.0 40.7
+button "All" 16.0 184.0 123.0 32.0
+button "Open" 139.0 184.0 123.0 32.0
+button "Done" 262.0 184.0 124.0 32.0
+text "Nothing here" 134.5 433.3 133.0 92.7
+text "Try another filter." 142.5 529.0 117.0 18.0
+button "Add task" 360.0 794.3 26.0 25.3

@@ -1,0 +1,13 @@
+# Opens a trip, changes it and goes back.
+snapshot list
+tap "Kyoto"
+see "Nights: 7"
+tap "Increment"
+see "Nights: 8"
+snapshot detail
+film saving: tap "Favorite"
+see "Saved to favorites"
+snapshot favorite
+film back: tap "Back"
+see "8 nights in Japan"
+snapshot list-changed

@@ -1,0 +1,3 @@
+tap "Cart"
+see "Your cart is empty"
+snapshot empty

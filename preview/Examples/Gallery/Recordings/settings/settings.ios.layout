@@ -1,0 +1,18 @@
+text "Settings" 16.0 119.7 133.0 40.7
+text "Profile" 16.0 168.0 370.0 40.3
+button "Notifications" 309.0 307.3 63.0 28.0
+text "Notifications" 32.0 311.2 96.0 20.3
+button "Theme, System" 32.0 356.3 338.0 34.3
+text "Theme" 32.0 363.2 53.0 20.3
+text "System" 297.0 363.3 56.7 20.3
+button "Metric" 32.0 414.3 169.0 32.0
+button "Imperial" 201.0 414.3 169.0 32.0
+button "Date Picker" 249.3 475.3 120.7 34.3
+text "Reminder" 32.0 482.5 72.7 20.3
+text "Changes are saved on this device." 16.0 525.0 370.0 29.7
+button "More" 16.0 572.3 370.0 52.0
+text "More" 32.0 588.2 39.3 20.3
+button "Reset everything" 16.0 624.3 370.0 52.0
+button "Trips" 68.0 795.0 94.0 54.0
+button "Motion" 154.0 795.0 94.0 54.0
+button "Settings" 240.0 795.0 94.0 54.0
