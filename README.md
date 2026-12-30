@@ -1,4 +1,4 @@
-![Limrun: lim preview. iPhone and iPad apps, live in the browser.](.github/cover.png)
+![Limrun: CLI, SDKs and AI SDK](.github/cover.png)
 
 # lim
 
@@ -13,40 +13,9 @@ npm install -g lim
 lim run
 ```
 
-This repository holds the CLI, the SDKs and the code of [`lim preview`](#lim-preview), which becomes a command next.
+This repository holds the CLI, the TypeScript SDK and the packages that build on it.
 
 [Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
-
-## `lim preview`
-
-**iPhone and iPad apps, live in the browser.** The command is coming next. Until then, you can [run it from source](preview).
-
-Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
-
-![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
-
-It needs a Mac with Xcode. When a screen needs real iOS, run the same project on a Limrun simulator with the CLI.
-
-### Preview or simulator?
-
-|                                                      | `lim preview`                                                                 | Limrun simulator                                                             |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **Where it runs**                                    | On your Mac, in a Chromium browser                                            | In the cloud, on Apple's iOS Simulator (iOS 17, 18, 26 or 27; iPad 26 or 27) |
-| **Shows an edit**                                    | In about two to three seconds, on the same screen                             | After a cloud build. Hot reload can keep the app's state                     |
-| **Looks like iOS**                                   | [Close, not identical](preview/Docs/Parity.md)                                | Yes                                                                          |
-| **iPhone and iPad, landscape, dark mode, languages** | Yes                                                                           | Yes                                                                          |
-| **Agents can read the screen, tap and type**         | Yes                                                                           | Yes                                                                          |
-| **SwiftUI**                                          | [Common views and modifiers](preview/Docs/Support.md)                         | Yes                                                                          |
-| **UIKit**                                            | [Part of it](preview/Docs/Status.md)                                          | Yes                                                                          |
-| **SwiftData and Core Data**                          | Yes, but saved data is gone after an edit                                     | Yes                                                                          |
-| **Maps**                                             | Markers and lines on a plain grid, no streets                                 | Yes                                                                          |
-| **Swift packages**                                   | [Many, but no Objective-C, macros or build plugins](preview/Docs/Packages.md) | Yes                                                                          |
-| **Objective-C, React Native and Flutter**            | No                                                                            | Yes                                                                          |
-| **Camera and microphone**                            | No                                                                            | Yes: your browser's camera or a video, and a sound file                      |
-| **Location and test push notifications**             | No                                                                            | Yes                                                                          |
-| **In-app purchases**                                 | No                                                                            | [Yes](examples/ios-iap-testing)                                              |
-| **XCTest, Maestro, Appium and Detox**                | No                                                                            | Yes                                                                          |
-| **Bluetooth, NFC and motion sensors**                | No                                                                            | No, use a real iPhone                                                        |
 
 ## CLI
 
@@ -120,7 +89,6 @@ The [fullstack example](examples/fullstack) has both the server and the page.
 | Package                                             | What it does                                    |
 | --------------------------------------------------- | ----------------------------------------------- |
 | [`lim`](packages/cli)                               | The command line                                |
-| [`preview`](preview)                                | Shows SwiftUI apps in the browser               |
 | [`@limrun/api`](packages/api)                       | The TypeScript SDK                              |
 | [`@limrun/ui`](packages/ui)                         | React components that stream devices            |
 | [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices |
