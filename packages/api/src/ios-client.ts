@@ -3735,7 +3735,8 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       };
       const signals = [
         opts.signal,
-        opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
+        // AbortSignal.timeout takes whole milliseconds only.
+        opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(Math.ceil(opts.timeoutMs)),
       ].filter((s) => s !== undefined);
       const execution: SimctlExecution = new SimctlExecution(() => stopExecution(id, execution));
       return startExecution(
@@ -3924,7 +3925,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
       const url = `${options.apiUrl}/payments/storeKitConfigs/${encodeURIComponent(bundleId)}/discover`;
       // Give the client 10 extra seconds beyond the server's own deadline
       // so we never abort before the server returns its 408.
-      const timeout = AbortSignal.timeout((timeoutSeconds + 10) * 1000);
+      const timeout = AbortSignal.timeout(Math.ceil((timeoutSeconds + 10) * 1000));
       const signal = discoverOptions?.signal ? AbortSignal.any([timeout, discoverOptions.signal]) : timeout;
       const response = await nodeProxyTransport.fetch(url, {
         method: 'POST',

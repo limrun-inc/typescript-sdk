@@ -85,10 +85,10 @@ describe('iOS simctl stop', () => {
     client.disconnect();
   });
 
-  it('ends the command on the simulator and rejects wait after timeoutMs', async () => {
+  it('ends the command on the simulator and rejects wait after a fractional timeoutMs', async () => {
     const client = await connect();
     const result = client
-      .simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 10 })
+      .simctl(['spawn', 'booted', 'notifyutil', '-w', 'com.example.ready'], { timeoutMs: 10.5 })
       .wait();
 
     await expect(result).rejects.toMatchObject({ name: 'TimeoutError' });
