@@ -48,6 +48,39 @@ function bridge(end) {
     }
     parent.postMessage({ webview: name, first: String(first), text }, '*')
   }
+  // Pages in an app have no scroll bars that take room, and they are touched, also where a mouse does it.
+  const bare = new CSSStyleSheet()
+  bare.replaceSync('* { scrollbar-width: none }')
+  document.adoptedStyleSheets = [bare]
+  const [always, never] = ['(min-width: 0px)', '(max-width: 0px)']
+  const touched = (query) =>
+    query
+      .replace(/\((any-)?pointer:\s*coarse\)|\((any-)?hover:\s*none\)/g, always)
+      .replace(/\((any-)?pointer:\s*fine\)|\((any-)?hover(:\s*hover)?\)/g, never)
+  const match = window.matchMedia.bind(window)
+  window.matchMedia = (query) => match(touched(String(query)))
+  const touch = (rules) => {
+    for (const rule of rules) {
+      if (rule.media && touched(rule.media.mediaText) !== rule.media.mediaText) {
+        rule.media.mediaText = touched(rule.media.mediaText)
+      }
+      if (rule.cssRules) touch(rule.cssRules)
+    }
+  }
+  const touchAll = () => {
+    for (const sheet of document.styleSheets) {
+      try {
+        touch(sheet.cssRules)
+      } catch {
+        // A style sheet of another site keeps its secrets.
+      }
+    }
+  }
+  new MutationObserver((changes) => {
+    if (changes.some((change) => [...change.addedNodes].some((node) => node.nodeName === 'STYLE'))) touchAll()
+  }).observe(document, { childList: true, subtree: true })
+  addEventListener('DOMContentLoaded', touchAll)
+  addEventListener('load', touchAll)
   const handlers = new Proxy({}, { get: (_, name) => ({ postMessage: (body) => send('message', name, body) }) })
   Object.defineProperty(window, 'webkit', { value: { messageHandlers: handlers } })
   // The mouse may move on to something that the app shows over the page.
