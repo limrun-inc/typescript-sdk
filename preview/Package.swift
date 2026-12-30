@@ -19,7 +19,8 @@ let package = Package(
         .target(name: "PreviewCompiler", swiftSettings: syntax, linkerSettings: syntaxLibraries),
         .target(name: "PreviewServer"),
         .target(name: "Scenarios", swiftSettings: [.enableUpcomingFeature("BareSlashRegexLiterals")]),
-        .target(name: "Videos"),
+        // Comparing pictures pixel by pixel takes most of the time of the tests when it is not optimized.
+        .target(name: "Videos", swiftSettings: [.unsafeFlags(["-O"])]),
         .executableTarget(name: "slow-video", dependencies: ["Videos"]),
         .executableTarget(
             name: "swiftui-web", dependencies: ["PreviewCompiler", "PreviewServer"], swiftSettings: syntax),
