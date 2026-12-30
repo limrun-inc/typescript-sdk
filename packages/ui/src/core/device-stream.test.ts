@@ -1355,7 +1355,7 @@ describe('RemoteControl compatibility', () => {
     expect(host.querySelector('img')?.getAttribute('src')).toBe('/portrait.svg');
   });
 
-  it('shows tablet-only artwork on first playback and drops it when switching to a phone', async () => {
+  it('keeps tablet-only artwork through reconnects and drops it when switching to a phone', async () => {
     vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockImplementation(function (
       this: HTMLVideoElement,
     ) {
@@ -1370,6 +1370,12 @@ describe('RemoteControl compatibility', () => {
     await render({ url: 'wss://host/android_tablet', assets });
     await connect();
     expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+    await render({ url: 'wss://host/android_tablet', assets, watchOnly: true });
+    await act(async () => {
+      host.querySelector('video')!.dispatchEvent(new Event('resize'));
+    });
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/tablet.svg');
+    await connect();
     await render({ url: 'wss://host/android_phone', assets });
     expect(host.querySelector('img')).toBeNull();
   });

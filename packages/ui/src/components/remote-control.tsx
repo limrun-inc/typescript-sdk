@@ -681,13 +681,13 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // pointer, since it stops taking input.
     const macbookView = useDeviceView(() => macPointerRef.current?.release());
     const macbook3dRef = useRef(false);
-    const attachedSource = useRef<{
+    const videoGeometry = useRef<{
       url: string;
       model?: string;
       size?: { width: number; height: number };
     } | null>(null);
-    const currentSource = useCallback(() => {
-      const source = attachedSource.current;
+    const currentGeometry = useCallback(() => {
+      const source = videoGeometry.current;
       return source?.url === url && source.model === streamDeviceModel ? source : null;
     }, [url, streamDeviceModel]);
     // Map to track active pointers for real touch/mouse single-finger events.
@@ -2156,14 +2156,14 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     const latencyTraceRequested = !!onTrace;
     useLayoutEffect(() => {
       // Suspense replays layout effects on reveal while the same stream keeps playing.
-      if (currentSource()) return;
+      if (currentGeometry()) return;
       setVideoLoaded(false);
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
-    }, [currentSource]);
+    }, [currentGeometry]);
 
     useEffect(() => {
       let active = true;
@@ -2225,7 +2225,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           onPlaybackStats ? (...args) => callbacksRef.current.onPlaybackStats?.(...args) : undefined,
       });
       clientRef.current = client;
-      attachedSource.current = { url, model: streamDeviceModel };
+      // A new session on the same device keeps its frame while the video reconnects.
+      if (!currentGeometry()) videoGeometry.current = { url, model: streamDeviceModel };
       const detach = videoRef.current ? client.attachVideo(videoRef.current) : undefined;
       const detachAudio = audioRef.current ? client.attachAudio(audioRef.current) : undefined;
       client.start();
@@ -2236,7 +2237,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         detach?.();
         detachAudio?.();
         clientRef.current = null;
-        attachedSource.current = null;
         pastedIntoRef.current = null;
       };
       // Token rotation must not restart a healthy stream: the server checks
@@ -2341,7 +2341,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
 
       const updateVideoPosition = () => {
         // Layout runs before the stream effect detaches the previous track.
-        const source = currentSource();
+        const source = currentGeometry();
         const hasVideoSize = source && video.videoWidth > 0 && video.videoHeight > 0;
         if (hasVideoSize) source.size = { width: video.videoWidth, height: video.videoHeight };
         const size = source?.size;
@@ -2547,7 +2547,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       macbookSwitch,
       macbookImage?.src,
       macbook3dShown,
-      currentSource,
+      currentGeometry,
       deviceModel,
     ]);
 
