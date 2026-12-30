@@ -4,13 +4,7 @@ final class ZElement: LayoutElement {
     init(_ c: _BuildContext, _ a: Alignment, _ kids: [LayoutElement], slot: Int = 0) {
         self.a = a
         super.init(c, slot)
-        self.kids = kids
-        if kids.count == 1 {
-            traits = kids[0].traits
-            traits.anchors = []
-            traits.hGuides = []
-            traits.vGuides = []
-        }
+        if kids.count == 1 { adopt(kids[0]) } else { self.kids = kids }
     }
     /// Sizes under a proposal, and how far each side of the alignment they reach. Only those with the highest priority
     /// count.

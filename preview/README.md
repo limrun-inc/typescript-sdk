@@ -26,6 +26,8 @@ Now show your own app. Give it a project folder, an `.xcodeproj`, a Swift packag
 Scripts/start.sh ~/path/to/MyApp
 ```
 
+Open only projects you trust, as with Xcode: the app you preview can read files that its project points to.
+
 ## What you can do
 
 - **Edit and see.** Open screens, scroll positions and most `@State` stay after an edit. Compile errors and crashes appear over the app, with the file and line.
@@ -38,7 +40,7 @@ Scripts/start.sh ~/path/to/MyApp
 Add the skill to your project. It teaches your agent to start the preview, use the app and check its own work:
 
 ```bash
-npx -y skills add https://github.com/limrun-inc/lim/tree/main/preview/skills/ios-preview
+npx -y skills add limrun-inc/skills --skill limrun-ios-preview
 ```
 
 Then ask for what you want: *"Add a favorites button to the trip screen, and check it in iOS Preview."*
@@ -89,7 +91,7 @@ This builds the app on a cloud Mac and opens it on a simulator that you can use 
 2. That SwiftUI does the layout, gestures, navigation and animation, and draws every pixel with WebGPU.
 3. A small script in the page passes your taps and keys to the app.
 
-Tests play 13 sample apps on iOS and in Chrome, and compare the pictures and animations. The runtime holds no Apple code or fonts: see the [clean-room rules](Docs/CleanRoom.md). The recordings from iOS, in `Examples` and `Devices`, show Apple's fonts and symbols. They are only there for comparison, and the license does not cover what belongs to Apple.
+Tests play 13 sample apps on iOS and in Chrome, and compare the pictures and animations. The runtime holds no Apple code or fonts: see the [clean-room rules](Docs/CleanRoom.md). The recordings from iOS, in `Examples` and `Devices`, show Apple's fonts and symbols. They are only there for comparison.
 
 ## Learn more
 

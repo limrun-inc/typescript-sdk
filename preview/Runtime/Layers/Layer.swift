@@ -62,31 +62,19 @@ import Graphics
         }
     }
     private func settle() {
-        guard mask == nil else { return }
+        guard mask == nil, sublayers.allSatisfy({ $0.rest != nil }) else { return }
         let box = CGRect(origin: .zero, size: properties.frame.size)
-        var area = properties.contents.extent(in: box)
+        var area = properties.contents.extent(in: box).union(box)
         if case .within(_, let touched) = touchability { area = area.union(touched) }
         if properties.clip == nil {
-            var inner: CGRect?
             for l in sublayers {
-                guard let rest = l.rest else { return }
-                inner = inner.map { $0.union(rest) } ?? rest
+                area = area.union(l.rest!.offsetBy(dx: -properties.scroll.x, dy: -properties.scroll.y))
             }
-            if let inner { area = area.union(inner.offsetBy(dx: -properties.scroll.x, dy: -properties.scroll.y)) }
-        } else if sublayers.contains(where: { $0.rest == nil }) {
-            return
         }
-        area = area.union(box)
-        if let shadow = properties.shadow {
-            area = area.union(
-                area.offsetBy(dx: shadow.offset.width, dy: shadow.offset.height)
-                    .insetBy(dx: -shadow.blur * 3, dy: -shadow.blur * 3))
-        }
-        for f in properties.filters { area = area.insetBy(dx: -f.reach.width, dy: -f.reach.height) }
+        area = properties.spread(area)
         let matrix = properties.matrix
         // What is turned towards the viewer can reach anywhere.
-        rest =
-            matrix.gx == 0 && matrix.gy == 0 ? matrix(area) : CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
+        rest = matrix.gx == 0 && matrix.gy == 0 ? matrix(area) : Matrix.everywhere
     }
 
     package init() {}

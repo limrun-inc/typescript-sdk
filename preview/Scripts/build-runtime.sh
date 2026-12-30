@@ -22,7 +22,7 @@ imports=()
 for module in Graphics Layers Components SwiftUI; do
   # What is newer than the last build of a module, or a module below it that was built again.
   objects=$out/obj/$module
-  if [[ ! -e $objects/stamp || -n $(find $root/Runtime/$module $root/Runtime/CHost -newer $objects/stamp | head -1) ]] changed=1
+  if [[ ! -e $objects/stamp || -n $(find $root/Runtime/$module $root/Runtime/CHost $root/Scripts/build-runtime.sh -newer $objects/stamp | head -1) ]] changed=1
   # Every file of a module sees the modules below it.
   imports_for_this=($imports); imports+=(-Xfrontend -import-module -Xfrontend $module)
   if [[ -z $changed ]]; then [[ $module == $1 ]] && exit; continue; fi

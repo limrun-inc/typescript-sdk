@@ -686,15 +686,7 @@ import Graphics
                 r = r.union(extent(l, inner.after(q.matrix), q))
             }
         }
-        let size = CGFloat(matrix.size)
-        if let shadow = p.shadow {
-            let reach = shadow.blur * 3 * size
-            r = r.union(
-                r.offsetBy(dx: shadow.offset.width * size, dy: shadow.offset.height * size).insetBy(
-                    dx: -reach, dy: -reach))
-        }
-        for f in p.filters { r = r.insetBy(dx: -f.reach.width * size, dy: -f.reach.height * size) }
-        return r
+        return p.spread(r, scale: CGFloat(matrix.size))
     }
 
     /// Draws a layer on a texture of its own and puts that where the layer is.

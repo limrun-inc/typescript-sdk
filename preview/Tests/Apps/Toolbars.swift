@@ -21,6 +21,9 @@ import SwiftUI
                         ToolbarItem(placement: .topBarLeading) { Button("One") { tapped = "one" } }
                         ToolbarSpacer(.fixed, placement: .topBarLeading)
                         ToolbarItem(placement: .topBarLeading) { Button("Two") { tapped = "two" } }
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Off", systemImage: "xmark") {}.buttonStyle(.borderedProminent).disabled(true)
+                        }
                         ToolbarItem(placement: .bottomBar) { Button("Text") { tapped = "text" } }
                         ToolbarItem(placement: .bottomBar) { Button("Add", systemImage: "plus") { tapped = "add" } }
                     }

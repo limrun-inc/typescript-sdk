@@ -17,10 +17,10 @@ struct BundleWriter {
     /// - Parameter name: The name of a package's bundle, or nil for the app's own.
     mutating func add(_ resources: [Resource], name: String?, info: [String: Any]) throws {
         let files = FileManager.default
-        let bundle = name.map { folder.appendingPathComponent($0 + ".bundle") } ?? folder
+        let bundle = try name.map { try place($0 + ".bundle", in: folder) } ?? folder
         try files.createDirectory(at: bundle, withIntermediateDirectories: true)
         func write(_ content: Any, _ path: String) throws {
-            let file = bundle.appendingPathComponent(path)
+            let file = try place(path, in: bundle)
             try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONSerialization.data(withJSONObject: content, options: .sortedKeys).write(to: file)
         }
@@ -35,7 +35,7 @@ struct BundleWriter {
                 try Data().write(to: bundle.appendingPathComponent(name))
                 continue
             }
-            let target = bundle.appendingPathComponent(resource.path)
+            let target = try place(resource.path, in: bundle)
             try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             // Two files of the same name are an error in Xcode. Here the first one stays.
             if files.fileExists(atPath: resource.url.path), !files.fileExists(atPath: target.path) {
@@ -46,6 +46,14 @@ struct BundleWriter {
             if name == nil { languages.insert(language) }
             for (table, texts) in tables { try write(texts, "\(language).lproj/\(table).strings") }
         }
+    }
+
+    /// Names come from packages and projects, and nothing may be written beside the bundle.
+    private func place(_ path: String, in bundle: URL) throws -> URL {
+        guard !path.split(separator: "/").contains("..") else {
+            throw Failure("\(path) is outside of the app's bundle")
+        }
+        return bundle.appendingPathComponent(path)
     }
 
     func finish() throws {

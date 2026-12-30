@@ -12,7 +12,7 @@ Read [Docs/CleanRoom.md](Docs/CleanRoom.md) before you write code. It decides wh
 4. **Write down the rule** in `Specs/`, with the recordings as evidence and what you did not measure as open questions.
 5. **Implement it** in `Runtime/SwiftUI/`, or in `Runtime/Components/` if it is a native control or surface: see [Docs/Components.md](Docs/Components.md).
 6. **Run every test** with `Scripts/test.sh`. Look at each failure outside your own example before you decide it is wanted.
-7. **Accept** with `Scripts/accept.sh`, then run `Scripts/parity.py` and `Scripts/check.sh`. Commit the recordings with the code.
+7. **Accept** with `Scripts/accept.sh`, then run `Scripts/check.sh`. Commit the recordings with the code.
 
 ## Rules
 

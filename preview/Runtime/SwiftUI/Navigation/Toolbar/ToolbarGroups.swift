@@ -36,14 +36,14 @@ struct BarItem {
                     isOpen = false
                     continue
                 }
-                let fill = buttons(element).first?.barFill
-                let isAlone = fill != nil || !item.hasGlass
-                if isOpen, !isAlone {
+                let button = buttons(element).first
+                let isApart = button?.isProminent == true || !item.hasGlass
+                if isOpen, !isApart {
                     pieces[pieces.count - 1].items.append(element)
                 } else {
-                    pieces.append(Piece(items: [element], fill: fill, hasGlass: item.hasGlass))
+                    pieces.append(Piece(items: [element], fill: button?.barFill, hasGlass: item.hasGlass))
                 }
-                isOpen = !isAlone
+                isOpen = !isApart
             }
         }
         guard !pieces.isEmpty else { return nil }
@@ -72,29 +72,31 @@ struct BarItem {
         look(&c.env)
         let isAlone = piece.items.count == 1
         let cells = piece.items.enumerated().map { n, item -> LayoutElement in
-            let button = buttons(item).count == 1 ? buttons(item)[0] : nil
+            let c = c.child(.at(n), LayoutElement.self)
+            let found = buttons(item)
+            let button = found.count == 1 ? found[0] : nil
             // Text that is no button has no space beside it.
-            let isWide = holdsText(item) && !buttons(item).isEmpty
+            let isWide = holdsText(item) && !found.isEmpty
             let side = isAlone ? isWide ? measures.alone : 0 : measures.shared
-            let cell = FlexFrameElement(c, slot: 10 + n)
+            let cell = FlexFrameElement(c, slot: 1)
             cell.minW = measures.smallest
             cell.minH = measures.smallest
             cell.adopt(
                 PaddingElement(
-                    c, EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side), item, slot: 20 + n))
+                    c, EdgeInsets(top: 0, leading: side, bottom: 0, trailing: side), item, slot: 2))
             let rim = measures.rim
             let edges = EdgeInsets(
                 top: rim, leading: n == 0 ? rim : measures.gap / 2, bottom: rim,
                 trailing: n == piece.items.count - 1 ? rim : measures.gap / 2)
-            guard let button else { return PaddingElement(c, edges, cell, slot: 15 + n) }
+            guard let button else { return PaddingElement(c, edges, cell, slot: 3) }
             // The whole cell is the button, not only the icon in it.
             button.isPressedOutside = true
-            let pressed = EffectElement(c, cell, slot: 5 + n)
+            let pressed = EffectElement(c, cell, slot: 4)
             pressed.setup = { d, _ in
                 button.makeButton(d)
                 d.dimTint(c.env)
             }
-            return PaddingElement(c, edges, pressed, slot: 15 + n)
+            return PaddingElement(c, edges, pressed, slot: 3)
         }
         let row = StackElement(c, .horizontal, spacing: 0, cells, slot: 1)
         guard piece.hasGlass else { return row }

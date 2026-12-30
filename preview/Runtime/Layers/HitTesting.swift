@@ -49,6 +49,21 @@ extension Layer {
     }
 }
 
+extension LayerProperties {
+    /// How far the shadow and the filters of a layer reach around what it shows.
+    func spread(_ area: CGRect, scale: CGFloat = 1) -> CGRect {
+        var area = area
+        if let shadow {
+            let reach = shadow.blur * 3 * scale
+            area = area.union(
+                area.offsetBy(dx: shadow.offset.width * scale, dy: shadow.offset.height * scale)
+                    .insetBy(dx: -reach, dy: -reach))
+        }
+        for f in filters { area = area.insetBy(dx: -f.reach.width * scale, dy: -f.reach.height * scale) }
+        return area
+    }
+}
+
 extension Contents {
     /// Everything that is drawn for a layer with this box, without its shadow.
     func extent(in box: CGRect) -> CGRect {
@@ -57,14 +72,17 @@ extension Contents {
         }
         switch self {
         case .stroke(let shape, _, let stroke):
-            var area = box
-            if case .outline(let o, _) = shape { area = points(o) }
-            return area.insetBy(dx: -stroke.width, dy: -stroke.width)
+            guard case .outline(let o, _) = shape else { return box.insetBy(dx: -stroke.width, dy: -stroke.width) }
+            // Sharp corners reach further than the line is wide.
+            let reach = stroke.width / 2 * (stroke.join == .miter ? max(2, stroke.miterLimit) : 2)
+            return points(o).insetBy(dx: -reach, dy: -reach)
         case .fill(.outline(let o, _), _): return points(o)
         case .text(let text):
             // Text that does not fit goes past its frame.
             let (width, height) = (text.layout.size.width * text.scale, text.layout.size.height * text.scale)
-            return box.insetBy(dx: -6 - max(0, width - box.width), dy: -4 - max(0, height - box.height) / 2)
+            let raise = text.layout.runs.reduce(0) { max($0, abs($1.raise)) } * text.scale
+            return box.insetBy(
+                dx: -6 - max(0, width - box.width), dy: -4 - raise - max(0, height - box.height) / 2)
         case .material(_, .glass(let glass)): return glass.extent(box)
         default: return box
         }

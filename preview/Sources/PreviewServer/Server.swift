@@ -190,7 +190,7 @@ public final class Server: @unchecked Sendable {
                         .utf8) + body, completion: .contentProcessed { _ in c.cancel() })
         }
         // Other names for this machine would let a remote site read the page.
-        guard parts.count > 1,
+        guard parts.count > 1, parts[1].hasPrefix("/"),
             ["localhost", "127.0.0.1"].contains(host.split(separator: ":").first.map(String.init) ?? "")
         else { return reply("403 Forbidden", "text/plain", Data()) }
         let address = parts[1].split(separator: "?", maxSplits: 1)

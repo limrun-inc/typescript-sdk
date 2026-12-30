@@ -32,6 +32,8 @@ import Videos
             }
             try await page.settle()
             #expect(try await color("Taps: 0") == [255, 0, 0])
+            let picture = try #require(Picture(png: try await page.screenshot(scale: 1 / Browser.scale)))
+            #expect(picture.color(x: 200, y: 680) == [0, 0, 255], "the back of a card that is turned over")
             try await page.tap("Taps: 0")
             try await page.waitFor("Taps: 1")
             try await page.settle()

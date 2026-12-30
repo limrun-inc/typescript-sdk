@@ -4,7 +4,7 @@ set -e
 cd "${0:A:h:h}"
 mkdir -p .build/runtime .build/bin
 stamp=.build/runtime/stamp
-if [[ ! -f $stamp || -n $(find Runtime Scripts/build-runtime.sh -newer $stamp -type f) ]]; then
+if [[ ! -f $stamp || -n $(find Runtime Scripts/{build-runtime,list-ignored-modifiers}.sh Scripts/split-languages.py -newer $stamp) ]]; then
   Scripts/build-runtime.sh & runtime=$!
 fi
 [[ -s .build/runtime/apple-names.txt ]] || Scripts/list-apple-names.sh

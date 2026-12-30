@@ -29,24 +29,24 @@ It needs a Mac with Xcode. When a screen needs real iOS, run the same project on
 
 ### Preview or simulator?
 
-|                                                      | `lim preview`                                                   | Limrun simulator                           |
-| ---------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------ |
-| **Where it runs**                                    | On your Mac, in a Chromium browser                              | In the cloud, on real iOS 17, 18, 26 or 27 |
-| **Shows an edit**                                    | In two to three seconds, on the same screen                     | After a build                              |
-| **Looks like iOS**                                   | [Close, not identical](preview/Docs/Parity.md)                  | Yes                                        |
-| **iPhone and iPad, landscape, dark mode, languages** | Yes                                                             | Yes                                        |
-| **Agents can read the screen, tap and type**         | Yes                                                             | Yes                                        |
-| **SwiftUI**                                          | [Common views and modifiers](preview/Docs/Support.md)           | Yes                                        |
-| **UIKit**                                            | [Part of it](preview/Docs/Status.md)                            | Yes                                        |
-| **SwiftData and Core Data**                          | Yes, but data is gone after a reload                            | Yes                                        |
-| **Maps**                                             | Markers and lines on a plain grid                               | Yes                                        |
-| **Swift packages**                                   | [Many that are written only in Swift](preview/Docs/Packages.md) | Yes                                        |
-| **Objective-C, C++, React Native and Flutter**       | No                                                              | Yes                                        |
-| **Camera and microphone**                            | No                                                              | Yes, from a video or sound file            |
-| **Location, push notifications and widgets**         | No                                                              | Yes                                        |
-| **In-app purchases**                                 | No                                                              | [Yes](examples/ios-iap-testing)            |
-| **XCTest, Maestro, Appium and Detox**                | No                                                              | Yes                                        |
-| **Bluetooth, NFC and motion sensors**                | No                                                              | No, use a real iPhone                      |
+|                                                      | `lim preview`                                                                 | Limrun simulator                                                             |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Where it runs**                                    | On your Mac, in a Chromium browser                                            | In the cloud, on Apple's iOS Simulator (iOS 17, 18, 26 or 27; iPad 26 or 27) |
+| **Shows an edit**                                    | In about two to three seconds, on the same screen                             | After a cloud build. Hot reload can keep the app's state                     |
+| **Looks like iOS**                                   | [Close, not identical](preview/Docs/Parity.md)                                | Yes                                                                          |
+| **iPhone and iPad, landscape, dark mode, languages** | Yes                                                                           | Yes                                                                          |
+| **Agents can read the screen, tap and type**         | Yes                                                                           | Yes                                                                          |
+| **SwiftUI**                                          | [Common views and modifiers](preview/Docs/Support.md)                         | Yes                                                                          |
+| **UIKit**                                            | [Part of it](preview/Docs/Status.md)                                          | Yes                                                                          |
+| **SwiftData and Core Data**                          | Yes, but saved data is gone after an edit                                     | Yes                                                                          |
+| **Maps**                                             | Markers and lines on a plain grid, no streets                                 | Yes                                                                          |
+| **Swift packages**                                   | [Many, but no Objective-C, macros or build plugins](preview/Docs/Packages.md) | Yes                                                                          |
+| **Objective-C, React Native and Flutter**            | No                                                                            | Yes                                                                          |
+| **Camera and microphone**                            | No                                                                            | Yes: your browser's camera or a video, and a sound file                      |
+| **Location and test push notifications**             | No                                                                            | Yes                                                                          |
+| **In-app purchases**                                 | No                                                                            | [Yes](examples/ios-iap-testing)                                              |
+| **XCTest, Maestro, Appium and Detox**                | No                                                                            | Yes                                                                          |
+| **Bluetooth, NFC and motion sensors**                | No                                                                            | No, use a real iPhone                                                        |
 
 ## CLI
 

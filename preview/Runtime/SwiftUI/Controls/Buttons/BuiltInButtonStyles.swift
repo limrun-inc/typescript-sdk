@@ -66,6 +66,7 @@ public struct BorderedButtonStyle: PrimitiveButtonStyle {
                         $0.f.foreground = .color((off ? .placeholder : Color.white).rgba($0))
                     }
                 }
+                button.isProminent = true
                 if !off { button.barFill = tint.rgba(e) }
                 return x.build(button, 2)
             }

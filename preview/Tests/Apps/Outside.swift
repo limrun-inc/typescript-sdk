@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A view that is drawn far outside the row it is in, so it shows while its row does not.
+/// Views that show somewhere else than where their rows or sides are.
 @main struct OutsideApp: App {
     var body: some Scene { WindowGroup { Outside() } }
 }
@@ -21,6 +21,11 @@ struct Outside: View {
                     }.frame(maxWidth: .infinity).frame(height: 100)
                 }
             }
+        }.overlay(alignment: .bottom) {
+            // The back of a card that is turned over, in a card that is.
+            Color(red: 0, green: 0, blue: 1).rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+                .frame(width: 300, height: 200).rotation3DEffect(.degrees(150), axis: (x: 0, y: 1, z: 0))
+                .padding(.bottom, 100)
         }
     }
 }

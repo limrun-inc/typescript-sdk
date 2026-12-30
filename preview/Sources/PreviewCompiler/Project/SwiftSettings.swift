@@ -15,9 +15,13 @@ struct SwiftSettings: Codable, Equatable {
     var arguments: [String] {
         var arguments = ["-swift-version", version] + (isDebug ? ["-D", "DEBUG"] : [])
         if mainActor { arguments += ["-default-isolation", "MainActor"] }
-        for condition in conditions where condition != "DEBUG" { arguments += ["-D", condition] }
-        for feature in features { arguments += ["-enable-upcoming-feature", feature] }
-        for feature in experimentalFeatures { arguments += ["-enable-experimental-feature", feature] }
+        for condition in conditions where condition != "DEBUG" { arguments += ["-D\(condition)"] }
+        // The compiler reads an argument that starts with `@` as a file with more of them, and a package's file could
+        // make it run a program.
+        for feature in features where !feature.hasPrefix("@") { arguments += ["-enable-upcoming-feature", feature] }
+        for feature in experimentalFeatures where !feature.hasPrefix("@") {
+            arguments += ["-enable-experimental-feature", feature]
+        }
         return arguments
     }
 }
