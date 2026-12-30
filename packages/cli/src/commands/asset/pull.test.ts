@@ -43,7 +43,7 @@ describe('asset pull', () => {
         list: jest.fn().mockResolvedValue([
           {
             id: assetId,
-            name: 'releases/my_app.apk',
+            name: 'my_app.apk',
             signedDownloadUrl: 'https://download.example/app',
           },
         ]),
