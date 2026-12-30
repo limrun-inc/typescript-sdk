@@ -216,8 +216,8 @@ importers:
         version: 5.0.88(zod@4.6.7)
     devDependencies:
       '@limrun/api':
-        specifier: ^0.92.0
-        version: 0.92.0(bare-buffer@3.7.4)(supports-color@8.1.1)
+        specifier: workspace:*
+        version: link:../api/dist
       '@types/node':
         specifier: ^22
         version: 22.20.5
@@ -1328,10 +1328,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
-
-  '@limrun/api@0.92.0':
-    resolution: {integrity: sha512-4yVS+0aSfJzKO5/ewdqoqQW2FXM9q+/dHpnsPsSPsaVZTTnlRiUdiT+Gr50teAHoooZtDXM11QtjK9V3ho/VMw==}
-    engines: {node: '>=20.9.0'}
 
   '@limrun/xdelta3-wasm@0.2.0':
     resolution: {integrity: sha512-mEohO7CYj4Gdc0v1Gr/AjlBhfbXQnIz6+2wmMhRfwz8hXZrsIC/yqYQhfoDhu1ysqQwBnU5lDDLPUGdUu+8hPQ==}
@@ -5229,26 +5225,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  '@limrun/api@0.92.0(bare-buffer@3.7.4)(supports-color@8.1.1)':
-    dependencies:
-      '@limrun/xdelta3-wasm': 0.2.0
-      '@types/har-format': 1.2.16
-      eventsource-client: 1.2.0
-      https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      ignore: 7.0.14
-      proxy-from-env: 2.1.0
-      tar-stream: 3.3.0(bare-buffer@3.7.4)
-      undici: 7.30.1
-      ws: 8.23.1
-      yauzl: 3.4.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bufferutil
-      - react-native-b4a
-      - supports-color
-      - utf-8-validate
 
   '@limrun/xdelta3-wasm@0.2.0': {}
 

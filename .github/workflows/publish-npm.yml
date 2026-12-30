@@ -1,4 +1,4 @@
-# This workflow is triggered when a GitHub release is created.
+# This workflow is triggered when a GitHub release of the SDK is created. Its tags have no package name: v1.2.3.
 # It can also be run manually to re-publish to NPM in case it failed for some reason.
 # You can run this workflow by navigating to https://www.github.com/limrun-inc/lim/actions/workflows/publish-npm.yml
 name: Publish NPM
@@ -15,6 +15,7 @@ permissions:
 jobs:
   publish:
     name: publish
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
