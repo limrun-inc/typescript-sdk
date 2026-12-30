@@ -7,6 +7,8 @@ final class NavScreen: LayoutElement {
     private var isSearching: Bool { info.isSearching && place != .title }
     private var shown: LayoutElement { suggestions ?? main }
     private var barBottom: CGFloat = 0
+    /// UIKit's scroll view that the title is in.
+    private weak var scroller: UIScrollView?
     /// Tabs at the top of a tablet stand where a small title would.
     private var sharesRow = false
     init(_ c: _BuildContext, _ i: NavInfo, _ m: LayoutElement, root: Bool) {
@@ -72,6 +74,7 @@ final class NavScreen: LayoutElement {
             info.hostsTitle = false
         }
         if info.scroller == nil { run() }
+        attachTitle()
         SafeArea.current = base
         let y = frame.minY + barY
         // Beside the camera, the bar reaches further out than the content.
@@ -103,6 +106,28 @@ final class NavScreen: LayoutElement {
                 Proposal(z))
         }
     }
+    /// Lets the title scroll away with a scroll view of UIKit.
+    private func attachTitle() {
+        let new = info.hidden || info.scroller != nil ? nil : hosted(in: shown)?.mainScroller
+        if scroller !== new { scroller?.header = nil }
+        scroller = new
+        guard let new else { return }
+        let (info, title) = (info, info.largeTitle)
+        let height = title?.frame.height ?? 0
+        new.header = ScrolledHeader(height: height) { content, origin in
+            title?.emit(content, origin)
+        } moved: { [weak new] y in
+            guard let new else { return }
+            let rest =
+                new.contentSize.height + new.adjustedContentInset.bottom - new.contentOffset.y - new.placed.height
+            info.scrolled(y > max(4, height - 14), y > 2, atEnd: rest < 4)
+        }
+    }
+    private func hosted(in e: LayoutElement) -> UIViewElement? {
+        if let e = e as? UIViewElement { return e.frame.minY <= frame.minY + 0.5 ? e : nil }
+        for kid in e.kids { if let found = hosted(in: kid) { return found } }
+        return nil
+    }
     override func emit(_ d: LayerSpec, _ o: CGPoint) {
         let timing = Session.shared.transaction?.timing
         let isOnGlass = env.f.surface?.isGlass == true
@@ -123,7 +148,7 @@ final class NavScreen: LayoutElement {
         field?.emit(n, frame.origin)
         scopes?.emit(n, frame.origin)
         if info.hidden { return }
-        if info.scroller == nil { info.largeTitle?.emit(n, frame.origin) }
+        if info.scroller == nil, scroller == nil { info.largeTitle?.emit(n, frame.origin) }
         // Content fades out under the bar once it scrolls beneath it.
         let isGrouped = !isSidebar && ((info.scroller?.env.f.inList ?? false) || listBG)
         let color = (isGrouped ? Color.groupedBackground : paper).rgba(env)

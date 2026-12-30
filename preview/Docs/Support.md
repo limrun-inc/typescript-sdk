@@ -25,7 +25,7 @@ Listed means the name exists and has an implementation. It does not mean every o
 - **Unsupported**: `MapCompass`, `MapPitchToggle`, `MapScaleView`, `MapUserLocationButton`
 - **View**: `AnyView`, `EmptyView`, `ForEach`, `Group`, `ModifiedContent`, `Optional`, `Subview`, `SubviewsCollection`, `SubviewsCollectionSlice`, `TupleView`
 
-## Modifiers that work (247)
+## Modifiers that work (250)
 
 - **Accessibility**: `accessibility`, `accessibilityAction`, `accessibilityAddTraits`, `accessibilityElement`, `accessibilityHidden`, `accessibilityHint`, `accessibilityIdentifier`, `accessibilityLabel`, `accessibilityValue`, `help`
 - **Animation**: `animation`, `contentTransition`, `keyframeAnimator`, `phaseAnimator`, `transaction`, `transition`
@@ -33,6 +33,7 @@ Listed means the name exists and has an implementation. It does not mean every o
 - **Controls**: `autocapitalization`, `autocorrectionDisabled`, `buttonBorderShape`, `buttonStyle`, `contextMenu`, `controlSize`, `datePickerStyle`, `disableAutocorrection`, `focused`, `gaugeStyle`, `keyboardType`, `labelStyle`, `labeledContentStyle`, `labelsHidden`, `onSubmit`, `pickerStyle`, `progressViewStyle`, `signInWithAppleButtonStyle`, `submitLabel`, `textContentType`, `textFieldStyle`, `textInputAutocapitalization`, `toggleStyle`
 - **Drawing**: `accentColor`, `background`, `blendMode`, `blur`, `border`, `brightness`, `clipShape`, `clipped`, `colorEffect`, `colorInvert`, `colorMultiply`, `compositingGroup`, `containerBackground`, `contrast`, `cornerRadius`, `distortionEffect`, `flipsForRightToLeftLayoutDirection`, `foregroundColor`, `foregroundStyle`, `glassEffect`, `grayscale`, `hidden`, `hueRotation`, `layerEffect`, `mask`, `opacity`, `overlay`, `redacted`, `rotation3DEffect`, `rotationEffect`, `saturation`, `scaleEffect`, `shadow`, `tint`, `unredacted`, `visualEffect`
 - **Environment**: `anchorPreference`, `colorScheme`, `environment`, `environmentObject`, `onPreferenceChange`, `preference`, `preferredColorScheme`, `statusBar`, `statusBarHidden`, `transformEnvironment`, `transformPreference`
+- **Files**: `fileExporter`, `fileImporter`, `fileMover`
 - **Gestures**: `gesture`, `highPriorityGesture`, `onLongPressGesture`, `onTapGesture`, `simultaneousGesture`
 - **Images**: `imageScale`, `symbolEffect`, `symbolEffectsRemoved`, `symbolRenderingMode`, `symbolVariant`
 - **Interaction**: `allowsHitTesting`, `contentShape`, `disabled`, `onHover`

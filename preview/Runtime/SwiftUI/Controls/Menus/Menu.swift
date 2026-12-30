@@ -1,28 +1,30 @@
 public struct Menu<Label: View, Content: View>: _Primitive {
     let l: Label, c: Content, primary: (() -> Void)?
     public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-        l = label()
-        c = content()
-        primary = nil
+        self.init(primary: nil, content: content, label: label)
     }
     public init(
         @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void
     ) {
+        self.init(primary: primaryAction, content: content, label: label)
+    }
+    init(primary: (() -> Void)?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         l = label()
         c = content()
-        primary = primaryAction
+        self.primary = primary
     }
     public func _build(_ x: _BuildContext) -> [LayoutElement] {
         if x.env.f.menu != nil { return x.build(c, 5) }
         let open = x.local(0, false)
         let at = x.slot(1, CGRect.zero)
         let me = c
-        let e = x.one(
-            Button {
-                withAnimation(.snappy(duration: 0.25)) { open.wrappedValue = true }
-            } label: {
-                l
-            }, 1)
+        let show = { withAnimation(.snappy(duration: 0.25)) { open.wrappedValue = true } }
+        let button = Button(action: primary ?? show) { l }
+        // With an action of its own, the menu opens for a finger that stays.
+        let e =
+            primary == nil
+            ? x.one(button, 1)
+            : x.one(button.highPriorityGesture(LongPressGesture().onEnded { _ in show() }), 1)
         let w = EffectElement(x, e)
         w.onLayout = { at.v = $0.frame.offsetBy(dx: 0, dy: -($0.env.f.geoScroll?.offset ?? 0)) }
         if open.wrappedValue {

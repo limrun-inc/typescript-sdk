@@ -99,10 +99,6 @@
     }
 }
 @MainActor @preconcurrency open class UICommand: UIMenuElement {}
-@MainActor @preconcurrency open class UIBarItem: NSObject {
-    open var title: String?, image: UIImage?, isEnabled = true, tag = 0
-}
-@MainActor @preconcurrency open class UIBarButtonItem: UIBarItem {}
 @MainActor @preconcurrency open class UITabBarItem: UIBarItem {
     open var selectedImage: UIImage?, badgeValue: String?, badgeColor: UIColor?
     open var standardAppearance: UITabBarAppearance?, scrollEdgeAppearance: UITabBarAppearance?

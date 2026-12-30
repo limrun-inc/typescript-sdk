@@ -31,7 +31,9 @@ public struct PreviewBuild {
         try files.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
         try files.createDirectory(at: output, withIntermediateDirectories: true)
 
-        let graph = try PackageGraph(given, toolchain: toolchain, folder: packageFolder)
+        var graph = try PackageGraph(
+            given.packages, resolvedPackages: given.resolvedPackages, standIns: given.standIns, toolchain: toolchain,
+            folder: packageFolder)
         var project = given
         var imports = Set<String>()
         if let choice = given.packageTarget {
@@ -43,6 +45,7 @@ public struct PreviewBuild {
         // Which packages to build depends on what the sources import, and the sources are complete once those are built.
         let found = try PreparedSources(project.sources, in: sourceFolder).found
         imports.formUnion(found.imports)
+        try graph.addEncryption(for: &imports, encrypts: found.encrypts, toolchain: toolchain)
         let targets = graph.buildOrder(for: imports)
 
         var assets = try AssetWriter(output)

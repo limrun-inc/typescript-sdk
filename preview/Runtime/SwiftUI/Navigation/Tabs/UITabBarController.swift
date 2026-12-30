@@ -70,7 +70,7 @@ struct ShownController: UIViewControllerRepresentable {
 
 /// Keeps clear of the bars and the edges of the screen even if a view around it says to ignore them, like the views of
 /// UIKit's controllers.
-private struct ClearOfScreenEdges<Content: View>: _Primitive {
+struct ClearOfScreenEdges<Content: View>: _Primitive {
     let content: Content
     func _build(_ c: _BuildContext) -> [LayoutElement] {
         let element = ClearOfScreenEdgesElement(c)

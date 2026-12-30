@@ -108,7 +108,11 @@ public typealias NSLayoutYAxisAnchor = NSLayoutAnchor<_YAxis>
 /// all of its content.
 @MainActor @preconcurrency public final class UILayoutGuide: NSObject {
     public internal(set) weak var owningView: UIView?
-    enum Part { case whole, safe, margins, frame, content }
+    enum Part: Hashable {
+        case whole, safe, margins, frame, content
+        /// A strip of the safe area, along its left or right edge.
+        case bar(isLeft: Bool, width: CGFloat)
+    }
     let part: Part
     init(_ view: UIView?, _ part: Part = .whole) { (owningView, self.part) = (view, part) }
 }
@@ -117,6 +121,23 @@ extension UIView: _LayoutItem {
     public var safeAreaLayoutGuide: UILayoutGuide { UILayoutGuide(self, .safe) }
     public var layoutMarginsGuide: UILayoutGuide { UILayoutGuide(self, .margins) }
     public var readableContentGuide: UILayoutGuide { UILayoutGuide(self, .margins) }
+
+    /// A part of a view that content can keep to.
+    public struct LayoutRegion: Sendable {
+        /// Which edges also stay clear of the screen's round corners. Has no effect here.
+        public enum AdaptivityAxis: Sendable { case horizontal, vertical }
+        let part: UILayoutGuide.Part
+        public static func safeArea(cornerAdaptation axis: AdaptivityAxis? = nil) -> Self { Self(part: .safe) }
+        public static func margins(cornerAdaptation axis: AdaptivityAxis? = nil) -> Self { Self(part: .margins) }
+        public static func readableContent(cornerAdaptation axis: AdaptivityAxis? = nil) -> Self {
+            Self(part: .margins)
+        }
+        /// Room for a bar at one side.
+        public static func bar(onEdge edge: NSDirectionalRectEdge, extent: CGFloat) -> Self {
+            Self(part: .bar(isLeft: edge == .leading, width: extent))
+        }
+    }
+    public func layoutGuide(for region: LayoutRegion) -> UILayoutGuide { UILayoutGuide(self, region.part) }
 }
 extension UILayoutGuide: _LayoutItem {}
 extension _LayoutItem {
@@ -227,14 +248,19 @@ extension _LayoutItem {
         // Guides are as far from the edges of their view as its insets say.
         for c in all {
             for (view, part) in [(c.firstItem, c.firstPart), (c.secondItem, c.secondPart)] {
-                guard let view, part == .safe || part == .margins, known[Key(view, .vertical, part)] == nil else {
-                    continue
-                }
-                let insets = part == .safe ? view.safeAreaInsets : view.layoutMargins
-                for (attribute, distance) in [
+                guard let view, part != .whole, part != .frame, part != .content,
+                    known[Key(view, .vertical, part)] == nil
+                else { continue }
+                let insets = part == .margins ? view.layoutMargins : view.safeAreaInsets
+                var edges = [
                     (NSLayoutConstraint.Attribute.left, insets.left), (.right, -insets.right), (.top, insets.top),
                     (.bottom, -insets.bottom),
-                ] {
+                ]
+                if case .bar(let isLeft, let width) = part {
+                    edges.remove(at: isLeft ? 1 : 0)
+                    all.append(UILayoutGuide(view, part).widthAnchor.constraint(equalToConstant: width))
+                }
+                for (attribute, distance) in edges {
                     known[Key(view, attribute.axis, part)] = Known()
                     all.append(
                         NSLayoutConstraint(

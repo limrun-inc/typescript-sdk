@@ -232,6 +232,20 @@ async function loadImage(id, url, width, height, found) {
     image.crossOrigin = 'anonymous'
     image.src = url
     await image.decode()
+    if (width > 0 && url.endsWith('.svg')) {
+      // Drawings are sharp at any size, but as a bitmap they would have their own.
+      // Magnified, they can ask for more than a texture may have.
+      const scale = Math.min(1, 4096 / Math.max(width, height))
+      const size = [width, height].map((n) => Math.max(1, Math.round(n * scale)))
+      const drawn = drawing(...size)
+      drawn.drawImage(image, 0, 0, ...size)
+      if (textures.get(id)?.loading !== token) return
+      const texture = createTexture(...size)
+      upload(drawn, texture, 0, 0, ...size)
+      textures.set(id, texture)
+      groups.clear()
+      return enter(() => app.exports.ui_redraw())
+    }
     const small = width > 0 && width < image.naturalWidth && height < image.naturalHeight
     const options = small ? { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' } : undefined
     const bitmap = await createImageBitmap(image, options)
@@ -249,6 +263,9 @@ async function loadImage(id, url, width, height, found) {
   }
 }
 
+/** Textures that are gone, but that something earlier in the same frame may show. */
+const dropped = []
+
 const steps = {
   // texture
   1: (r) => {
@@ -258,7 +275,7 @@ const steps = {
   // dropTexture
   2: (r) => {
     const id = r.int()
-    textures.get(id)?.destroy()
+    if (textures.has(id)) dropped.push(textures.get(id))
     textures.delete(id)
     groups.clear()
   },
@@ -366,6 +383,7 @@ export function draw(pointer, length) {
   encoder = device.createCommandEncoder()
   while (reader.at < reader.end) steps[reader.byte()](reader)
   device.queue.submit([encoder.finish()])
+  for (const texture of dropped.splice(0)) texture.destroy()
 }
 
 /** The screen as the address of an image. The canvas has its content only until the task ends, so this draws it again. */

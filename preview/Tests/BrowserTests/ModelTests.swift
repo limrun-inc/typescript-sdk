@@ -43,9 +43,12 @@ import Testing
         try await open("Field") { page in
             try await page.type("12", into: "Number")
             try await page.waitFor("Digits: 12")
-            try await page.type("a", into: "Number")
-            try await page.type("3", into: "Number")
+            // Two keys before the next frame: the refused one does not come back with the other.
+            _ = try await page.evaluate("for (const key of 'a3') document.execCommand('insertText', false, key)")
             try await page.waitFor("Digits: 123")
+            try await page.type("a", into: "Number")
+            try await page.type("4", into: "Number")
+            try await page.waitFor("Digits: 1234")
         }
     }
 

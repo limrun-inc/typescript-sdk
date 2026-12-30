@@ -33,8 +33,25 @@ public struct Selector: Hashable, CustomStringConvertible, @unchecked Sendable {
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.description }
 
+/// A class can have its own `value(forKey:)` only if the general one is not in an extension of its parent.
+public protocol _KeyedObject: AnyObject {}
+extension NSObject: _KeyedObject {}
+extension _KeyedObject {
+    /// Swift alone cannot find a property by its name.
+    public func value(forKey key: String) -> Any? {
+        Host.warn("The property \(key) cannot be found by its name in the preview")
+        return nil
+    }
+}
 extension NSObject {
     public class func responds(to selector: Selector!) -> Bool { false }
     public class func perform(_ selector: Selector!) -> Unmanaged<AnyObject>! { nil }
     public func responds(to selector: Selector!) -> Bool { false }
+    /// Never has an answer, since methods here do not say what they return.
+    @MainActor @discardableResult public func perform(_ selector: Selector!, with argument: Any? = nil)
+        -> Unmanaged<AnyObject>!
+    {
+        selector.perform(on: self, argument)
+        return nil
+    }
 }
