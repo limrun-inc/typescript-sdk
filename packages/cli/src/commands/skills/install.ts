@@ -13,6 +13,7 @@ import {
   planSkillDirectoryCopy,
   applySkillDirectoryCopy,
 } from '../../lib/skills';
+import { addSdkGuidesPointer, type InstructionsResult } from '../../lib/agent-instructions';
 import { scanSkillHints } from '../../lib/project-detection';
 import {
   loadBundledSkills,
@@ -86,7 +87,7 @@ function statusLabel(status: Status): string {
 export default class SkillsInstall extends Command {
   static summary = 'Install Limrun skills for AI coding agents';
   static description =
-    'Install the Limrun skills into the native skills directory for each agent (Claude Code, Cursor, Codex). The skills come with lim and match its commands; use --ref to fetch another release version or a full commit SHA from limrun-inc/skills. By default all skills are installed for all agents; in project scope, Bazel and Detox skills are only included when the folder scan finds matching clues, while global installs include every skill. An existing skills structure (e.g. .claude/skills/) is adopted instead of creating directories for every agent. Existing skill directories with different content are updated in place; review the change in your VCS diff, or pass --keep-existing to leave them untouched. To update skills you installed before, use lim skills sync.';
+    'Install the Limrun skills into the native skills directory for each agent (Claude Code, Cursor, Codex). The skills come with lim and match its commands; use --ref to fetch another release version or a full commit SHA from limrun-inc/skills. By default all skills are installed for all agents; in project scope, Bazel and Detox skills are only included when the folder scan finds matching clues, while global installs include every skill. An existing skills structure (e.g. .claude/skills/) is adopted instead of creating directories for every agent. Existing skill directories with different content are updated in place; review the change in your VCS diff, or pass --keep-existing to leave them untouched. When the project depends on @limrun/api, a marked block in its AGENTS.md also points agents at the guides inside that package; an existing CLAUDE.md that does not import AGENTS.md gets the same block. Pass --no-agents-md to leave both files alone. To update skills you installed before, use lim skills sync.';
   static examples = [
     '<%= config.bin %> skills install',
     '<%= config.bin %> skills install --ref 0.1.17',
@@ -94,6 +95,7 @@ export default class SkillsInstall extends Command {
     '<%= config.bin %> skills install --agents claude --agents cursor',
     '<%= config.bin %> skills install --agents cursor --skills limrun-xcode --skills limrun-ios-simulator',
     '<%= config.bin %> skills install --keep-existing',
+    '<%= config.bin %> skills install --no-agents-md',
     '<%= config.bin %> skills install --agents codex --scope global',
   ];
   static flags = {
@@ -121,6 +123,12 @@ export default class SkillsInstall extends Command {
       description:
         'Keep existing skill directories that differ from the selected version instead of updating them.',
       default: false,
+    }),
+    'agents-md': Flags.boolean({
+      description:
+        'In a project that depends on @limrun/api, point AGENTS.md at the guides inside that package. Project scope only.',
+      default: true,
+      allowNo: true,
     }),
     json: Flags.boolean({
       description: 'Emit structured JSON output.',
@@ -269,7 +277,10 @@ export default class SkillsInstall extends Command {
         );
       }
 
-      this.emitOutput(results, flags, skills, source);
+      const instructions =
+        scope === 'project' && flags['agents-md'] ? addSdkGuidesPointer(process.cwd(), agents) : [];
+
+      this.emitOutput(results, instructions, flags, skills, source);
       await captureTelemetry('skills_install_succeeded', {
         entrypoint: 'skills_command',
         scope,
@@ -295,6 +306,7 @@ export default class SkillsInstall extends Command {
 
   private emitOutput(
     results: ResultRow[],
+    instructions: InstructionsResult[],
     flags: { json: boolean; quiet: boolean },
     skills: SkillName[],
     source: LoadedRemoteSkills,
@@ -311,6 +323,7 @@ export default class SkillsInstall extends Command {
               commit: source.commit,
             },
             results,
+            instructions,
           },
           null,
           2,
@@ -349,6 +362,10 @@ export default class SkillsInstall extends Command {
         const annotated = rows.map((r, i) => `${folders[i]} (${statusLabel(r.status).toLowerCase()})`);
         this.log(`    ${skillLabel}  ->  ${annotated.join(', ')}`);
       }
+    }
+    for (const { path: file, status, reason } of instructions) {
+      const label = status === 'added' ? 'Added the @limrun/api guides' : statusLabel(status);
+      this.log(`    ${humanPath(file, 'project')}    ${label}${reason ? `  (${reason})` : ''}`);
     }
     this.log('');
   }

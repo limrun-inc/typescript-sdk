@@ -100,6 +100,10 @@ function hasDependency(packageJson: ParsedPackageJson | undefined, name: string)
   return Boolean(packageJson?.dependencies?.[name] || packageJson?.devDependencies?.[name]);
 }
 
+export function projectDependsOn(projectRoot: string, name: string): boolean {
+  return hasDependency(readPackageJson(path.join(projectRoot, 'package.json')), name);
+}
+
 function hasExpoDependency(packageJsonPath: string): boolean {
   return hasDependency(readPackageJson(packageJsonPath), 'expo');
 }

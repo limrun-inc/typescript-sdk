@@ -91,4 +91,20 @@ describe('skills install --ref', () => {
       ['cursor', 'installed'],
     ]);
   });
+
+  test.each([
+    [[], true],
+    [['--no-agents-md'], false],
+    [['--scope', 'global'], false],
+  ])('with %j, points AGENTS.md at the @limrun/api guides: %s', async (args, expected) => {
+    jest.spyOn(os, 'homedir').mockReturnValue(path.join(rootDir, 'home'));
+    fs.writeFileSync('package.json', JSON.stringify({ dependencies: { '@limrun/api': '*' } }));
+    fs.mkdirSync('node_modules/@limrun/api/docs', { recursive: true });
+    fs.writeFileSync('node_modules/@limrun/api/docs/README.md', '# Guides');
+    const command = new SkillsInstall([...args, '--agents', 'codex', '--json'], config);
+    const log = jest.spyOn(command, 'log').mockImplementation(() => {});
+    await command.run();
+    expect(fs.existsSync('AGENTS.md')).toBe(expected);
+    expect(JSON.parse(log.mock.calls[0]![0] as string).instructions).toHaveLength(expected ? 1 : 0);
+  });
 });

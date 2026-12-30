@@ -1,0 +1,99 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { addSdkGuidesPointer } from './agent-instructions';
+import { AGENT_IDS } from './skills';
+
+const POINTER = 'node_modules/@limrun/api/docs/README.md';
+
+describe('addSdkGuidesPointer', () => {
+  let tempDir: string;
+  let project: string;
+
+  const write = (name: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
+    fs.writeFileSync(path.join(project, name), text);
+  };
+  const read = (name: string) => fs.readFileSync(path.join(project, name), 'utf8');
+  const exists = (name: string) => fs.existsSync(path.join(project, name));
+  const add = (agents = AGENT_IDS) =>
+    addSdkGuidesPointer(project, agents).map(({ path: file, status }) => [
+      path.relative(project, file),
+      status,
+    ]);
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-instructions-'));
+    project = path.join(tempDir, 'project');
+    write('package.json', JSON.stringify({ dependencies: { '@limrun/api': '^0.111.0' } }));
+    write(POINTER, '# Guides');
+  });
+
+  afterEach(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+  test('creates only AGENTS.md, because a new CLAUDE.md would hide it from Claude Code', () => {
+    expect(add()).toEqual([['AGENTS.md', 'added']]);
+    expect(read('AGENTS.md')).toContain(POINTER);
+    expect(exists('CLAUDE.md')).toBe(false);
+  });
+
+  test.each(['\n', '\r\n'])('keeps the text around the block and settles after one run (%j)', (eol) => {
+    write('AGENTS.md', `# Rules${eol}`);
+    expect(add()).toEqual([['AGENTS.md', 'added']]);
+    const added = read('AGENTS.md');
+    expect(added.startsWith(`# Rules${eol}${eol}<!-- BEGIN`)).toBe(true);
+    if (eol === '\r\n') expect(added).not.toMatch(/[^\r]\n/);
+    expect(add()).toEqual([['AGENTS.md', 'unchanged']]);
+
+    write('AGENTS.md', `${added.replace('Before you write code', 'Old words')}## Mine $&${eol}`);
+    expect(add()).toEqual([['AGENTS.md', 'updated']]);
+    expect(read('AGENTS.md')).toBe(`${added}## Mine $&${eol}`);
+  });
+
+  test('leaves a line that was pasted from the README', () => {
+    write('AGENTS.md', `Read \`${POINTER}\` first.\n`);
+    expect(add()).toEqual([['AGENTS.md', 'unchanged']]);
+  });
+
+  test.each([
+    ['CLAUDE.md', '# Claude\n', AGENT_IDS, ['AGENTS.md', 'CLAUDE.md']],
+    ['.claude/CLAUDE.md', '# Claude\n', AGENT_IDS, ['AGENTS.md', '.claude/CLAUDE.md']],
+    ['CLAUDE.md', 'Do not write `@AGENTS.md`.\n', AGENT_IDS, ['AGENTS.md', 'CLAUDE.md']],
+    ['CLAUDE.md', '@AGENTS.md\n', AGENT_IDS, ['AGENTS.md']],
+    ['.claude/CLAUDE.md', 'See @../AGENTS.md\n', AGENT_IDS, ['AGENTS.md']],
+    ['CLAUDE.md', '# Claude\n', ['claude' as const], ['CLAUDE.md']],
+    ['CLAUDE.md', '# Claude\n', ['codex' as const], ['AGENTS.md']],
+  ])('with %s holding %j, for %j, writes %j', (file, text, agents, expected) => {
+    write(file, text);
+    expect(add(agents)).toEqual(expected.map((name) => [name, 'added']));
+  });
+
+  test('writes once when CLAUDE.md links to AGENTS.md', () => {
+    write('AGENTS.md', '# Rules\n');
+    fs.symlinkSync('AGENTS.md', path.join(project, 'CLAUDE.md'));
+    expect(add()).toEqual([['AGENTS.md', 'added']]);
+  });
+
+  test.each([true, false])(
+    'does not follow a link out of the project (target exists: %s)',
+    (targetExists) => {
+      const outside = path.join(tempDir, 'outside.md');
+      if (targetExists) fs.writeFileSync(outside, 'theirs');
+      fs.symlinkSync(outside, path.join(project, 'AGENTS.md'));
+      expect(add()).toEqual([['AGENTS.md', 'skipped']]);
+      expect(fs.existsSync(outside) && fs.readFileSync(outside, 'utf8')).toBe(targetExists && 'theirs');
+    },
+  );
+
+  test('does nothing when @limrun/api is only there for another package', () => {
+    write('package.json', JSON.stringify({ dependencies: { '@limrun/ui': '^1.0.0' } }));
+    expect(add()).toEqual([]);
+    expect(exists('AGENTS.md')).toBe(false);
+  });
+
+  test('says so when the installed @limrun/api has no guides', () => {
+    fs.rmSync(path.join(project, POINTER));
+    expect(add()).toEqual([['AGENTS.md', 'skipped']]);
+    expect(exists('AGENTS.md')).toBe(false);
+  });
+});
