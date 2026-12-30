@@ -1,4 +1,4 @@
-![Limrun: lim preview, CLI and SDKs](.github/cover.png)
+![Limrun: lim preview. iPhone and iPad apps, live in the browser.](.github/cover.png)
 
 # lim
 
@@ -6,7 +6,7 @@
 [![@limrun/api on npm](https://img.shields.io/npm/v/@limrun/api.svg?label=@limrun/api)](https://npmjs.org/package/@limrun/api)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black.svg)](LICENSE)
 
-Build, run and test mobile and desktop apps from any computer, by hand or with a coding agent. `lim` is the command line for [Limrun](https://limrun.com), which runs simulators, emulators and build machines in the cloud:
+Build, run and test mobile and desktop apps, by hand or with a coding agent. `lim` is the command line for [Limrun](https://limrun.com), which runs simulators, emulators and build machines in the cloud:
 
 ```bash
 npm install -g lim
@@ -16,6 +16,16 @@ lim run
 This repository holds the CLI and the SDKs. [`lim preview`](#lim-preview) is coming next.
 
 [Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
+
+## `lim preview`
+
+**iPhone and iPad apps, live in the browser.** Coming next.
+
+Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
+
+![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
+
+It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
 
 ## CLI
 
@@ -77,16 +87,6 @@ const { endpointWebSocketUrl, streamToken } = instance.status;
 ```
 
 The [fullstack example](examples/fullstack) has both the server and the page.
-
-## `lim preview`
-
-**iPhone and iPad apps, live in the browser.** Coming next.
-
-Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
-
-![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
-
-It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
 
 ## What is in here
 
