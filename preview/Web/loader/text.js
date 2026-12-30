@@ -1,5 +1,6 @@
 // Text, which only the browser can measure and draw with the system's fonts.
 import { readText } from './app.js'
+import { ownFont } from './own-fonts.js'
 
 const system = "BlinkMacSystemFont, -apple-system, 'SF Pro Text', 'SF Pro', Inter, system-ui, sans-serif"
 const families = {
@@ -21,8 +22,13 @@ export function setFont(context, request) {
   if (context._request === request) return
   context._request = request
   const [style, weight, size, width, smallCaps, tracking, name] = request.split('|')
-  const family = name.startsWith('=') ? `'${name.slice(1).replaceAll("'", '')}', ${system}` : families[name]
-  context.font = `${style} ${weight} ${size}px ${family}`
+  const own = name.startsWith('=') ? ownFont(name.slice(1), weight, style === 'italic') : undefined
+  if (own) {
+    context.font = `${own.axis} ${size}px '${own.family}', ${system}`
+  } else {
+    const family = name.startsWith('=') ? `'${name.slice(1).replaceAll("'", '')}', ${system}` : families[name]
+    context.font = `${style} ${weight === '0' ? 400 : weight} ${size}px ${family}`
+  }
   context.letterSpacing = `${tracking}px`
   context.fontVariantCaps = smallCaps === '1' ? 'small-caps' : 'normal'
   context.fontStretch = stretches.find(([limit]) => +width <= limit)[1]

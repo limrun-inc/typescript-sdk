@@ -54,11 +54,13 @@ public struct Font: Hashable, Sendable {
     public func weight(_ w: Weight) -> Font {
         var f = self
         f.set(w)
-        f.weightSet = true
         return f
     }
     public func bold() -> Font { weight(.emphasized) }
-    mutating func set(_ weight: Weight) { w = weight == .emphasized ? emphasizedWeight : weight }
+    mutating func set(_ weight: Weight) {
+        w = weight == .emphasized ? emphasizedWeight : weight
+        weightSet = true
+    }
     /// Specs/Text/Bold.md has the measurements.
     private var emphasizedWeight: Weight {
         if name != nil { return .bold }
@@ -109,7 +111,10 @@ public struct Font: Hashable, Sendable {
         case .rounded: f.family = .rounded
         case .monospaced: f.family = .monospaced
         }
-        if let name { f.family = .named(name) }
+        if let name {
+            f.family = .named(name)
+            f.isExact = !weightSet
+        }
         f.isItalic = it
         f.hasEvenDigits = mono
         f.hasSmallCaps = caps

@@ -4,7 +4,7 @@ import { languageChoice, showPreviews } from './device.js'
 import { requests } from './elements.js'
 import { requests as webRequests } from './webviews.js'
 import { questions as placeQuestions, requests as placeRequests } from './place.js'
-import { inkBox, ownFont, systemFonts } from './fonts.js'
+import { inkBox, systemFonts } from './fonts.js'
 import { saveFile } from './downloads.js'
 import { pickPhotos, readPhoto } from './photos.js'
 import { prepare, read } from './pictures.js'
@@ -62,7 +62,6 @@ const questions = {
   symbolSize: (name) => symbolSizes.get(name) ?? null,
   pixels: read,
   systemFonts,
-  ownFont,
   inkBox,
   // Where a variable of C lies in memory. The linker exports the names that the app's `dlsym` may look for.
   symbol: (name) => {

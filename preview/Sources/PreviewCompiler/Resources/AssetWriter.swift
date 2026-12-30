@@ -7,7 +7,7 @@ struct AssetWriter {
     private let fm = FileManager.default
     private var allColors: [String: Any] = [:]
     private var allImages: [String: Any] = [:]
-    private var fonts = ""
+    private var fonts = OwnFonts()
     private var n = 0
 
     init(_ out: URL) throws {
@@ -31,7 +31,7 @@ struct AssetWriter {
     func finish() throws {
         try JSONSerialization.data(withJSONObject: ["colors": allColors, "images": allImages], options: [.sortedKeys])
             .write(to: out.appendingPathComponent("assets.json"))
-        try fonts.write(to: out.appendingPathComponent("fonts.css"), atomically: true, encoding: .utf8)
+        try fonts.write(to: out)
     }
 
     /// Adds what one app or package has and returns Swift for its generated asset symbols.
@@ -148,12 +148,7 @@ struct AssetWriter {
                     "light": try copy(u), "w": z.width, "h": z.height, "template": false,
                 ]
             case "ttf", "otf":
-                guard let d = CGDataProvider(url: u as CFURL), let f = CGFont(d) else { continue }
-                let file = try copy(u)
-                for name in Set(
-                    [f.postScriptName as String?, f.fullName as String?, u.deletingPathExtension().lastPathComponent]
-                        .compactMap { $0 })
-                { fonts += "@font-face{font-family:\"\(name)\";src:url(\(file))}\n" }
+                if OwnFonts.areIn(u) { fonts.add(u, copiedTo: try copy(u)) }
             default: continue
             }
         }

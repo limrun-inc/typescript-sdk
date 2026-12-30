@@ -59,7 +59,7 @@ public final class UIFont: NSObject, @unchecked Sendable {
     convenience init(_ face: FontFace) { self.init(face, .system(face)) }
     public convenience init?(name: String, size: CGFloat) {
         guard let metrics = FontMetrics.named(name) else { return nil }
-        self.init(FontFace(size: size <= 0 ? 12 : size, family: .named(metrics.name)), metrics)
+        self.init(.exactly(metrics.name, size: size <= 0 ? 12 : size), metrics)
     }
     public convenience init(descriptor: UIFontDescriptor, size: CGFloat) {
         var face = descriptor.font.face
@@ -175,7 +175,7 @@ public final class UIFontDescriptor: NSObject, @unchecked Sendable {
             let wanted = traits.rawValue & 3
             let names = FontMetrics.names(in: font.familyName).compactMap(FontMetrics.named)
             guard let found = names.first(where: { $0.traits & 3 == wanted }) else { return nil }
-            return UIFontDescriptor(UIFont(FontFace(size: font.pointSize, family: .named(found.name)), found))
+            return UIFontDescriptor(UIFont(.exactly(found.name, size: font.pointSize), found))
         }
         return with {
             $0.isItalic = traits.contains(.traitItalic)
@@ -210,7 +210,8 @@ public final class UIFontMetrics: NSObject, @unchecked Sendable {
 extension Font {
     public init(_ font: CTFont) {
         let face = font.face
-        self.init(size: face.size, line: Font.lineHeight(face.size), w: Weight(v: face.weight), weightSet: true)
+        self.init(
+            size: face.size, line: Font.lineHeight(face.size), w: Weight(v: face.weight), weightSet: !face.isExact)
         switch face.family {
         case .system: break
         case .serif: d = .serif

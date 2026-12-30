@@ -7,12 +7,15 @@ struct FontMetrics: Equatable {
     /// `UIFont` makes these larger than `CTFont` does.
     var extra = 0.0
 
-    /// Every font of iOS, by its name.
+    /// How heavy it is on the scale of Core Text, which only the app's own fonts say.
+    var weight = 0.0
+
+    /// Every font of iOS and of the app, by its name in small letters.
     nonisolated(unsafe) private static let all: [String: FontMetrics] = {
         var all: [String: FontMetrics] = [:]
         for line in (Host.ask("systemFonts") ?? "").split(separator: "\n") where !line.hasPrefix("#") {
             let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 9 else { continue }
+            guard parts.count >= 9 else { continue }
             let numbers = parts[3...7].map { (Double($0) ?? 0) / 1000 }
             var font = FontMetrics(
                 name: parts[0], family: parts[1], fullName: parts[2], ascent: numbers[0], descent: numbers[1],
@@ -21,7 +24,8 @@ struct FontMetrics: Equatable {
                 font.extra = 0.15
                 font.ascent -= 0.15
             }
-            all[font.name] = font
+            if parts.count > 9 { font.weight = Double(parts[9]) ?? 0 }
+            all[font.name.lowercased()] = font
         }
         return all
     }()
@@ -39,18 +43,12 @@ struct FontMetrics: Equatable {
 
     /// The font with a PostScript name, a family's name or a full name.
     static func named(_ name: String) -> FontMetrics? {
-        if let own = Host.ask("ownFont", name) {
-            let numbers = own.split(separator: "\t").map { (Double($0) ?? 0) / 1000 }
-            guard numbers.count == 5 else { return nil }
-            return FontMetrics(
-                name: name, family: name, fullName: name, ascent: numbers[0], descent: numbers[1], leading: numbers[2],
-                capHeight: numbers[3], xHeight: numbers[4])
-        }
+        let name = name.lowercased()
         if let known = all[name] { return known }
-        let family = all.values.filter { $0.family == name }.sorted {
-            ($0.traits, $0.name.count) < ($1.traits, $1.name.count)
+        let family = all.values.filter { $0.family.lowercased() == name }.sorted {
+            (abs($0.weight), $0.traits, $0.name.count) < (abs($1.weight), $1.traits, $1.name.count)
         }
-        return family.first ?? all.values.first { $0.fullName == name }
+        return family.first ?? all.values.first { $0.fullName.lowercased() == name }
     }
 
     /// Small letters get a little lower between 17 and 28 pt.

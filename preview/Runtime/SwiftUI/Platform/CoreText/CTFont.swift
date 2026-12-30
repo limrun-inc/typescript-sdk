@@ -147,7 +147,7 @@ public func CTFontManagerRegisterFontsForURL(
 public func CTFontManagerRegisterGraphicsFont(
     _ font: CGFont, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?
 ) -> Bool {
-    let isKnown = font.postScriptName.map { Host.ask("ownFont", $0 as String) != nil } ?? false
+    let isKnown = font.postScriptName.map { FontMetrics.named($0 as String) != nil } ?? false
     if !isKnown { Host.warn("Only fonts in the app's bundles can be registered so far") }
     return isKnown
 }
