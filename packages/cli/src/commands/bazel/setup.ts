@@ -2,6 +2,7 @@ import readline from 'readline/promises';
 import { Flags } from '@oclif/core';
 import { detectBazelMajorVersion, findBazelWorkspaceRoot } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
+import { usesWorkloadIdentity } from '../../lib/load-env';
 import { readConfig } from '../../lib/config';
 import {
   appendModuleLines,
@@ -76,9 +77,8 @@ export default class BazelSetup extends BaseCommand {
     this.info(`  ${files.buildFile}`);
     if (files.bazelrcUpdated) this.info('  .bazelrc now imports .limrun/bazelrc');
     this.info('');
-    // Bazel's credential helper reads LIM_API_KEY or the lim login key; a key
-    // passed with --api-key reaches this command alone.
-    if (flags['api-key'] && !readConfig().apiKey) {
+    // Bazel runs the helper separately, so it cannot see --api-key.
+    if (flags['api-key'] && !usesWorkloadIdentity() && !readConfig().apiKey) {
       this.warn(
         `${CREDENTIAL_HELPER} cannot see --api-key. Run lim login, or set LIM_API_KEY where Bazel runs.`,
       );

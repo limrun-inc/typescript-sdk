@@ -5,6 +5,7 @@ import * as zlib from 'zlib';
 import * as tarStream from 'tar-stream';
 
 import { nodeProxyTransport } from './proxy-transport';
+import { bearer, type TokenSource } from '../token-source';
 
 /** The Content-Type of a folder an instance sends as a tar. */
 export const TAR_CONTENT_TYPE = 'application/x-tar';
@@ -33,11 +34,12 @@ export function pullQuery(): string {
  */
 export async function pushFile(
   url: string,
-  token: string,
+  token: string | TokenSource,
   localPath: string,
   compress: boolean,
 ): Promise<string> {
   const size = (await fs.promises.stat(localPath)).size;
+  const authorization = await bearer(token);
   const file = fs.createReadStream(localPath);
   const zstd =
     compress && zstdCompress ?
@@ -45,7 +47,7 @@ export async function pushFile(
     : undefined;
   const headers: Record<string, string> = {
     'Content-Type': 'application/octet-stream',
-    Authorization: `Bearer ${token}`,
+    Authorization: authorization,
   };
   let body: Readable = file;
   if (zstd) {
@@ -81,12 +83,24 @@ export type PullResult = {
 };
 
 /**
+ * trimTrailingSeparators drops the separators that end a guest path, which `guestPath`, the guest's
+ * path flavor, decides: `/` for a POSIX guest, `/` and `\` for a Windows one.
+ */
+export function trimTrailingSeparators(guest: string, guestPath: path.PlatformPath): string {
+  return guest.replace(guestPath === path.win32 ? /[\\/]+$/ : /\/+$/, '');
+}
+
+/**
  * pullTarget is where a pull of `remote` into `local` writes: `local`, or `remote`'s base name
  * inside it when `local` is an existing folder. Without `local`, the base name in the current
- * directory.
+ * directory. `guestPath` is the guest's path flavor, which reads that base name.
  */
-export async function pullTarget(remote: string, local?: string): Promise<string> {
-  const name = path.posix.basename(remote.replace(/\/+$/, ''));
+export async function pullTarget(
+  remote: string,
+  local?: string,
+  guestPath: path.PlatformPath = path.posix,
+): Promise<string> {
+  const name = guestPath.basename(trimTrailingSeparators(remote, guestPath));
   const nameless = name === '' || name === '.' || name === '..' || name === '~';
   if (local === undefined || local === '') {
     if (nameless)
@@ -111,13 +125,13 @@ export async function pullTarget(remote: string, local?: string): Promise<string
  */
 export async function pullToLocalPath(
   url: string,
-  token: string,
+  token: string | TokenSource,
   remote: string,
   target: string,
 ): Promise<PullResult> {
   const response = await nodeProxyTransport.fetch(url, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: await bearer(token) },
   });
   if (!response.ok) {
     const errorBody = await response.text();
@@ -147,17 +161,33 @@ export async function pullToLocalPath(
   return { path: target, isDirectory: false };
 }
 
-async function writeFileAtomically(source: AsyncIterable<Buffer>, target: string): Promise<void> {
+/**
+ * Streams a response's body to a file that only the user may read. An earlier file stays as it was
+ * when the transfer fails.
+ */
+export async function savePrivateFile(response: Response, localPath: string): Promise<void> {
+  if (!response.body) {
+    throw new Error('Download failed: response body is missing');
+  }
+  await writeFileAtomically(Readable.fromWeb(response.body as any), localPath, 0o600);
+}
+
+async function writeFileAtomically(
+  source: AsyncIterable<Buffer>,
+  target: string,
+  mode = 0o644,
+): Promise<void> {
   const dir = path.dirname(target);
   await fs.promises.mkdir(dir, { recursive: true });
   const temporary = path.join(
     dir,
     `.lim-pull-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
-  const handle = await fs.promises.open(temporary, 'wx', 0o644);
+  const handle = await fs.promises.open(temporary, 'wx', mode);
   try {
     try {
-      for await (const chunk of source) await handle.write(chunk);
+      // Unlike write, writeFile goes on until the whole chunk is written.
+      for await (const chunk of source) await handle.writeFile(chunk);
     } finally {
       await handle.close();
     }

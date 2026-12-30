@@ -39,6 +39,7 @@ import {
   type TunnelProcessState,
   type TunnelProduct,
 } from './tunnel-process';
+import { InstanceConnectionLostError } from './instance-connection-lost';
 import { createTunnelHarRecorder, formatInspectionSummary, type TunnelHarRecorder } from './tunnel-har';
 import { tunnelInspectionConfig, type TunnelInspectionContext } from './tunnel-inspection-flags';
 
@@ -123,8 +124,8 @@ export interface TunnelCommandContext extends TunnelInspectionContext {
   verbose?: boolean;
   /** Reconnect with backoff after unexpected disconnects (Android behavior). */
   reconnect: boolean;
-  /** False asks the instance not to count tunnel traffic as activity. */
-  resetsInactivityTimeout: boolean;
+  /** Whether tunnel traffic counts as activity; undefined leaves it to the instance. */
+  resetsInactivityTimeout?: boolean | undefined;
   onInspectionEvent?: DestinationTunnelInspectionEventCallback;
   onInspectionError?: DestinationTunnelInspectionErrorCallback;
   connect: () => Promise<TunnelClientFacade>;
@@ -133,7 +134,7 @@ export interface TunnelCommandContext extends TunnelInspectionContext {
 }
 
 /** Per-tunnel settings parsed from the tunnel command's flags. */
-export type TunnelSettings = TunnelInspectionContext & { resetsInactivityTimeout: boolean };
+export type TunnelSettings = TunnelInspectionContext & { resetsInactivityTimeout?: boolean | undefined };
 
 /** Context for status/stop flows, which never start a tunnel. */
 export interface TunnelManagementContext {
@@ -269,7 +270,7 @@ export async function runTunnelForeground(context: TunnelCommandContext): Promis
       },
     });
     if (end === 'disconnected') {
-      throw new Error('Destination tunnel disconnected unexpectedly');
+      throw new InstanceConnectionLostError('Destination tunnel disconnected unexpectedly');
     }
     await inspection.finalize();
   } finally {
@@ -296,7 +297,7 @@ export async function serveTunnelDetached(context: TunnelCommandContext, owner: 
   try {
     inspection = createInspectionSession(context);
     capLogs = setInterval(() => capTunnelLog(starting.logPath), 30_000);
-    await runTunnelLoop(context, client, inspection, {
+    const end = await runTunnelLoop(context, client, inspection, {
       // A stop may have cancelled this owner while it was starting or in
       // backoff; never (re)create the tunnel for a cancelled owner.
       beforeStart: () =>
@@ -309,6 +310,8 @@ export async function serveTunnelDetached(context: TunnelCommandContext, owner: 
       },
     });
     await inspection.finalize();
+    // The error goes to the process's log, the only place where its user can read why it ended.
+    if (end === 'disconnected') throw new InstanceConnectionLostError('Destination tunnel disconnected');
   } finally {
     if (capLogs) clearInterval(capLogs);
     capTunnelLog(starting.logPath);
@@ -440,13 +443,14 @@ export async function startTunnelDetached(context: TunnelCommandContext): Promis
 /**
  * Shared status flow: owner listing, JSON assembly, inspection, and failure
  * lines are identical across products; only how the active tunnel's targets
- * are rendered differs (Android adds binds to each selector).
+ * are rendered differs (Android adds binds to each selector). It returns whether a tunnel is active,
+ * which decides the command's exit status.
  */
 export async function runTunnelStatus(
   context: TunnelManagementContext & {
     renderActive: (active: NonNullable<DestinationTunnelStatus['active']>, io: TunnelCommandIO) => void;
   },
-): Promise<void> {
+): Promise<boolean> {
   const client = await context.connect();
   try {
     const status = await client.getTunnelStatus();
@@ -464,7 +468,7 @@ export async function runTunnelStatus(
         ...status,
         localOwners: owners,
       });
-      return;
+      return Boolean(status.active);
     }
 
     if (status.active) {
@@ -482,7 +486,11 @@ export async function runTunnelStatus(
     if (status.lastFailure) {
       context.io.output(`Last failure: ${status.lastFailure.tunnelId} (${status.lastFailure.code})`);
     }
-    if (status.lastDialFailure) {
+    // A dial failure of an earlier tunnel says nothing about the active one.
+    if (
+      status.lastDialFailure &&
+      (!status.active || status.lastDialFailure.tunnelId === status.active.tunnelId)
+    ) {
       context.io.output(formatTunnelDialFailure(status.lastDialFailure));
     }
     for (const owner of owners) {
@@ -492,6 +500,7 @@ export async function runTunnelStatus(
         }`,
       );
     }
+    return Boolean(status.active);
   } finally {
     client.disconnect();
   }

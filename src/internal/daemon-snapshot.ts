@@ -1,6 +1,7 @@
 import { directInstanceHttpError } from './direct-instance-errors';
 import { nodeProxyTransport } from './proxy-transport';
 import { sleep } from './utils/sleep';
+import { bearer, type TokenSource } from '../token-source';
 
 /**
  * How to ask an instance's own daemon for its disk snapshot and follow the restore. gradlebuild,
@@ -9,16 +10,16 @@ import { sleep } from './utils/sleep';
  */
 export type DaemonSnapshotOptions<T> = {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   /** The body of POST /snapshot. It may hold the encryption key, so no error repeats it. */
   request: Record<string, unknown>;
   timeoutMs: number;
   /** Takes one status as the daemon reports it, and returns true once it is the last one needed. */
   onStatus: (status: T) => boolean;
   /**
-   * The error for a 404 on POST /snapshot, which an image without snapshot requests answers. A 404
-   * on the status that follows is the daemon's error instead, since the request was taken and a
-   * caller must not send it again another way.
+   * The error for a 404 or 405 on POST /snapshot, which an image without snapshot requests answers:
+   * one that serves only the status answers 405. A 404 on the status that follows is the daemon's
+   * error instead, since the request was taken and a caller must not send it again another way.
    */
   unavailableError: () => Error;
   timeoutError: (last: T | undefined) => Error;
@@ -42,7 +43,7 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
     return options.onStatus(status);
   };
   const failed = async (response: Response, request: boolean): Promise<Error> => {
-    if (request && response.status === 404) {
+    if (request && (response.status === 404 || response.status === 405)) {
       await response.text().catch(() => undefined);
       return options.unavailableError();
     }
@@ -61,7 +62,7 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
 
   const answer = await nodeProxyTransport.fetch(url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${options.token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: await bearer(options.token), 'Content-Type': 'application/json' },
     body: JSON.stringify(options.request),
   });
   if (!answer.ok) throw await failed(answer, true);
@@ -76,7 +77,7 @@ export async function followDaemonSnapshot<T>(options: DaemonSnapshotOptions<T>)
       // A restore runs for up to fifteen minutes, longer than fetch's default five-minute bound on a
       // body; the deadline bounds the stream instead.
       const response = await nodeProxyTransport.fetchLongRequest(url, {
-        headers: { Authorization: `Bearer ${options.token}`, Accept: 'text/event-stream' },
+        headers: { Authorization: await bearer(options.token), Accept: 'text/event-stream' },
         signal: abort.signal,
       });
       if (!response.ok) throw await failed(response, false);

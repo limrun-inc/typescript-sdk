@@ -87,7 +87,9 @@ export default class AssetPull extends BaseCommand {
         this.error(`Failed to download file: ${body}`);
       }
 
-      const totalBytes = Number(resp.headers.get('content-length') ?? 0);
+      // Fetch decodes the body but Content-Length counts the encoded bytes.
+      const totalBytes =
+        resp.headers.has('content-encoding') ? 0 : Number(resp.headers.get('content-length'));
       const bar = new ByteProgressBar('Pulling', this.shouldSuppressInfo());
       try {
         if (!resp.body) {

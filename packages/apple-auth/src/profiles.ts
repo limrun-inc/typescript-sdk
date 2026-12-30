@@ -58,15 +58,19 @@ export function parseProvisioningProfileBytes(bytes: Uint8Array) {
   // for XML entity-expansion (billion-laughs) attacks and never appear in a
   // real provisioning profile. The standard Apple `<!DOCTYPE plist PUBLIC ...>`
   // (an external DTD reference with no internal entity subset) is benign —
-  // browsers' DOMParser does not fetch it — so it is intentionally allowed.
+  // the parser below skips it without fetching anything — so it is allowed.
   if (/<!ENTITY/i.test(xml)) {
     throw new Error('Provisioning profile plist contains a disallowed ENTITY declaration.');
   }
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) {
+  let root: PlistElement;
+  try {
+    root = parsePlistXml(xml);
+  } catch {
     throw new Error('Provisioning profile plist could not be parsed.');
   }
-  const dict = doc.querySelector('plist > dict');
+  const dict = root.children
+    .find((element) => element.tagName === 'plist')
+    ?.children.find((element) => element.tagName === 'dict');
   if (!dict) {
     throw new Error('Provisioning profile plist dictionary not found.');
   }
@@ -129,29 +133,101 @@ function bundleIDFromApplicationIdentifier(applicationIdentifier?: string) {
   return dot >= 0 ? applicationIdentifier.slice(dot + 1) : undefined;
 }
 
-function readPlistValue(element: Element): unknown {
+/** An XML element with the concatenated text of everything inside it, like DOM textContent. */
+type PlistElement = { tagName: string; children: PlistElement[]; text: string };
+
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function decodeXmlText(text: string) {
+  return text.replace(/&([^;]*);/g, (_, entity: string) => {
+    if (entity in XML_ENTITIES) return XML_ENTITIES[entity]!;
+    const code =
+      /^#x[0-9a-f]+$/i.test(entity) ? parseInt(entity.slice(2), 16)
+      : /^#[0-9]+$/.test(entity) ? parseInt(entity.slice(1), 10)
+      : NaN;
+    if (!Number.isFinite(code) || code > 0x10ffff) throw new Error(`Unknown XML entity &${entity};`);
+    return String.fromCodePoint(code);
+  });
+}
+
+/**
+ * Reads the small XML subset a plist uses into an element tree. Works in browsers and Node,
+ * which has no DOMParser. Throws on mismatched or unterminated markup.
+ */
+function parsePlistXml(xml: string): PlistElement {
+  const root: PlistElement = { tagName: '#document', children: [], text: '' };
+  const open = [root];
+  const appendText = (text: string) => {
+    for (const element of open) element.text += text;
+  };
+  const indexAfter = (marker: string, from: number) => {
+    const index = xml.indexOf(marker, from);
+    if (index < 0) throw new Error(`Unterminated XML markup; expected ${marker}.`);
+    return index + marker.length;
+  };
+  let position = 0;
+  while (position < xml.length) {
+    const tagStart = xml.indexOf('<', position);
+    if (tagStart < 0) {
+      appendText(decodeXmlText(xml.slice(position)));
+      break;
+    }
+    if (tagStart > position) appendText(decodeXmlText(xml.slice(position, tagStart)));
+    if (xml.startsWith('<!--', tagStart)) {
+      position = indexAfter('-->', tagStart + 4);
+    } else if (xml.startsWith('<![CDATA[', tagStart)) {
+      const end = indexAfter(']]>', tagStart);
+      appendText(xml.slice(tagStart + '<![CDATA['.length, end - 3));
+      position = end;
+    } else if (xml.startsWith('<?', tagStart)) {
+      position = indexAfter('?>', tagStart);
+    } else if (xml.startsWith('<!', tagStart)) {
+      position = indexAfter('>', tagStart);
+    } else {
+      const tagEnd = indexAfter('>', tagStart);
+      const tag = xml.slice(tagStart + 1, tagEnd - 1);
+      if (tag.startsWith('/')) {
+        const element = open.pop();
+        if (open.length === 0 || element?.tagName !== tag.slice(1).trim())
+          throw new Error(`Unexpected closing tag <${tag}>.`);
+      } else {
+        const selfClosing = tag.endsWith('/');
+        const tagName = (selfClosing ? tag.slice(0, -1) : tag).trim().split(/\s/, 1)[0] ?? '';
+        if (!/^[A-Za-z_][\w.:-]*$/.test(tagName)) throw new Error(`Invalid tag <${tag}>.`);
+        const element: PlistElement = { tagName, children: [], text: '' };
+        open[open.length - 1]!.children.push(element);
+        if (!selfClosing) open.push(element);
+      }
+      position = tagEnd;
+    }
+  }
+  if (open.length !== 1) throw new Error(`Unclosed tag <${open[open.length - 1]!.tagName}>.`);
+  return root;
+}
+
+function readPlistValue(element: PlistElement): unknown {
   switch (element.tagName) {
     case 'dict':
       return readPlistDict(element);
     case 'array':
-      return Array.from(element.children).map(readPlistValue);
+      return element.children.map(readPlistValue);
     case 'true':
       return true;
     case 'false':
       return false;
     default:
-      return element.textContent ?? '';
+      return element.text;
   }
 }
 
-function readPlistDict(dict: Element) {
+function readPlistDict(dict: PlistElement) {
   const result: Record<string, unknown> = {};
-  const children = Array.from(dict.children);
+  const children = dict.children;
   for (let index = 0; index < children.length; index += 2) {
     const key = children[index];
     const value = children[index + 1];
     if (!key || key.tagName !== 'key' || !value) continue;
-    result[key.textContent ?? ''] = readPlistValue(value);
+    result[key.text] = readPlistValue(value);
   }
   return result;
 }

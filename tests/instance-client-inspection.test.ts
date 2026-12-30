@@ -74,11 +74,11 @@ describe('Android instance tunnel inspection', () => {
         }),
       );
 
-      await client.startTunnel({ selectors: ['localhost:8081'], resetsInactivityTimeout: false });
+      await client.startTunnel({ selectors: ['localhost:8081'], resetsInactivityTimeout: true });
       expect(jest.mocked(startDestinationTcpTunnel)).toHaveBeenLastCalledWith(
         expect.any(String),
         'instance-token',
-        expect.objectContaining({ resetsInactivityTimeout: false }),
+        expect.objectContaining({ resetsInactivityTimeout: true }),
       );
     } finally {
       client.disconnect();

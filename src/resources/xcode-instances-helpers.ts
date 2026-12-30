@@ -16,19 +16,27 @@ import { path } from '../internal/utils/path';
 import { instanceToken } from '../instance-token';
 import {
   followXcodeCache,
+  isRestoreTerminal,
+  XcodeCacheTimeoutError,
   type XcodeCacheConfig,
   type XcodeCacheFollowOptions,
   type XcodeCacheFollowResult,
   type XcodeInstanceCache,
 } from '../xcode-cache';
 import {
+  cacheFromDaemon,
   followXcodeSnapshot,
   snapshotFromCache,
+  XcodeSnapshotRequestUnavailableError,
+  XcodeSnapshotTimeoutError,
+  type XcodeDaemonSnapshotReport,
   type XcodeSnapshotConfig,
   type XcodeSnapshotFollowOptions,
   type XcodeSnapshotFollowResult,
+  type XcodeSnapshotRestoreOptions,
   type XcodeInstanceSnapshot,
 } from '../xcode-snapshot';
+import { followDaemonSnapshot } from '../internal/daemon-snapshot';
 import {
   exec,
   isTestingAction,
@@ -62,8 +70,12 @@ import { createIgnoreFn } from '../folder-sync-ignore';
 import { projectFolderName } from '../project-identity';
 import {
   createBuildRun,
+  createEnvApi,
+  type EnvApi,
   type BuildRunOptions,
   createDaemonLogger,
+  instanceEndedProbe,
+  instanceLookupOptions,
   deriveBasisCache,
   type BuildLog,
   type LogLevel,
@@ -75,8 +87,9 @@ import { LimrunError } from '../core/error';
 import { validateBuildSettings } from '../build-settings';
 import { startTcpTunnel, type Tunnel } from '../tunnel';
 import { isTransientError, retryTransient } from '../rbe-session';
-import { sseFetch } from '../internal/sse-fetch';
+import { authorizedFetch, sseFetch } from '../internal/sse-fetch';
 import { createEventSource } from 'eventsource-client';
+import { bearer, type TokenSource } from '../token-source';
 
 export type { Tunnel } from '../tunnel';
 
@@ -84,6 +97,9 @@ export type { Tunnel } from '../tunnel';
 // daemon-client module; re-exported here so existing deep importers of this
 // file keep working.
 export type { LogLevel, SyncResult } from './daemon-client-shared';
+
+/** A restore waits past the instance's own fifteen-minute bound before giving up on it. */
+const XCODE_RESTORE_TIMEOUT_MS = 20 * 60 * 1000;
 
 export type SyncOptions = {
   /**
@@ -581,7 +597,7 @@ export type RbeBuildSummary = {
   error?: string | null;
 };
 
-export type XcodeClient = {
+export type XcodeClient = EnvApi & {
   /** Stream a regular file to disk. Paths may be absolute or relative to the synced project root. */
   pullFile(remotePath: string, localPath: string): Promise<void>;
   /**
@@ -670,6 +686,16 @@ export type XcodeClient = {
   getInfo: () => Promise<SandboxInfo>;
 
   /**
+   * Give the sandbox the encryption key of its disk snapshot, and resolve with the restore's final
+   * state. The snapshot keys stay the ones `spec.cache` named at creation. Call it once the
+   * sandbox is ready, before syncing, building or selecting an Xcode: a restore that failed on the
+   * key runs again with it only until work starts. Sending the same key again answers with the
+   * restore that ran. Another key is refused with HTTP 409, unless the last restore failed on the
+   * key. Throws XcodeSnapshotRequestUnavailableError on a sandbox whose image predates it.
+   */
+  restoreSnapshot: (options: XcodeSnapshotRestoreOptions) => Promise<XcodeInstanceSnapshot>;
+
+  /**
    * Start the instance's embedded Bazel Remote Build Execution stack.
    * Idempotent: returns the running status when already up.
    */
@@ -743,7 +769,13 @@ export type XcodeClient = {
 
 export type XcodeCreateClientParams =
   | { instance: XcodeInstance; logLevel?: LogLevel }
-  | { apiUrl: string; token: string; logLevel?: LogLevel };
+  | {
+      apiUrl: string;
+      token: string | TokenSource;
+      /** The instance behind apiUrl. With it, a command cut short reports why the instance ended. */
+      instanceId?: string;
+      logLevel?: LogLevel;
+    };
 
 /** Create an Xcode instance with a persistent disk snapshot. */
 export type XcodeInstanceCreateParamsWithSnapshot = Omit<XcodeInstanceCreateParams, 'spec'> & {
@@ -773,11 +805,11 @@ function normalizeWorkspaceRelativePath(remotePath: string): string {
   return parts.join('/');
 }
 
-async function fetchSandboxInfo(apiUrl: string, token: string): Promise<SandboxInfo> {
+async function fetchSandboxInfo(apiUrl: string, token: string | TokenSource): Promise<SandboxInfo> {
   const res = await nodeProxyTransport.fetch(`${apiUrl}/info`, {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: await bearer(token),
     },
   });
   const body = await readJsonResponse<{ homeDir?: string; xcode?: XcodeInfo }>(res, 'GET /info');
@@ -1010,7 +1042,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
   async createClient(params: XcodeCreateClientParams): Promise<XcodeClient> {
     let apiUrl: string;
-    let token: string;
+    let token: string | TokenSource;
     if ('instance' in params) {
       if (!params.instance.status.apiUrl) {
         throw new Error('Instance not ready: apiUrl is not available');
@@ -1024,6 +1056,9 @@ export class XcodeInstances extends GeneratedXcodeInstances {
 
     const log = createDaemonLogger('[XcodeInstance]', params.logLevel ?? 'info');
     const client = this._client;
+    const instanceId = 'instance' in params ? params.instance.metadata.id : params.instanceId;
+    const instanceEnded =
+      instanceId && instanceEndedProbe(instanceId, (id) => this.get(id, instanceLookupOptions));
 
     // Shared local closures. The methods below live in an object literal over
     // these closures (not `this`), so anything reused across methods is defined
@@ -1047,7 +1082,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Authorization: await bearer(token),
         },
         body: JSON.stringify({ apiUrl: simApiUrl, token: simToken }),
       });
@@ -1213,6 +1248,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           apiUrl,
           token,
           log,
+          ...(instanceEnded && { instanceEnded }),
           ...(options?.onXctestEvent && { onXctestEvent: options.onXctestEvent }),
         };
 
@@ -1221,7 +1257,8 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         return exec(request, execOptions);
       },
 
-      run: createBuildRun({ apiUrl, token, log }),
+      run: createBuildRun({ apiUrl, token, log, ...(instanceEnded && { instanceEnded }) }),
+      ...createEnvApi({ apiUrl, token }),
       observeBuildLogs(execId: string, options?: ExecLogOptions): Promise<ExecLogResult> {
         return observeExecLogs(execId, { apiUrl, token, log, ...options });
       },
@@ -1230,7 +1267,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/simulator`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readJsonResponse<SimulatorStatus>(res, 'GET /simulator');
@@ -1241,7 +1278,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         // for a large app.
         const res = await nodeProxyTransport.fetchLongRequest(`${apiUrl}/simulator/debug-symbols`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readOrUnsupported<SimulatorDebugSymbols>(
           res,
@@ -1253,7 +1290,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async detachSimulator(): Promise<SimulatorStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/simulator`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readOrUnsupported<SimulatorStatus>(
           res,
@@ -1281,7 +1318,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         }
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: await bearer(token) },
           body: JSON.stringify({ apiUrl: macosApiUrl, token: macosToken }),
         });
         return readJsonResponse<MacOSStatus>(res, 'POST /macos');
@@ -1290,7 +1327,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async getMacOS(): Promise<MacOSStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'GET',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readJsonResponse<MacOSStatus>(res, 'GET /macos');
       },
@@ -1298,16 +1335,45 @@ export class XcodeInstances extends GeneratedXcodeInstances {
       async detachMacOS(): Promise<MacOSStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/macos`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: await bearer(token) },
         });
         return readJsonResponse<MacOSStatus>(res, 'DELETE /macos');
+      },
+
+      async restoreSnapshot({
+        encryptionKey,
+        onUpdate,
+        timeoutMs = XCODE_RESTORE_TIMEOUT_MS,
+      }: XcodeSnapshotRestoreOptions): Promise<XcodeInstanceSnapshot> {
+        let reported = '';
+        let last: XcodeInstanceCache | undefined;
+        await followDaemonSnapshot<XcodeDaemonSnapshotReport>({
+          apiUrl,
+          token,
+          request: { encryptionKey },
+          timeoutMs,
+          onStatus: (report) => {
+            const cache = cacheFromDaemon(report);
+            last = cache;
+            const seen = `${cache.restore.phase}/${cache.restore.reason ?? ''}`;
+            if (seen !== reported) {
+              reported = seen;
+              onUpdate?.(snapshotFromCache(cache));
+            }
+            return isRestoreTerminal(cache.restore.phase);
+          },
+          unavailableError: () => new XcodeSnapshotRequestUnavailableError(),
+          timeoutError: () =>
+            new XcodeSnapshotTimeoutError(new XcodeCacheTimeoutError('restore', timeoutMs, last)),
+        });
+        return snapshotFromCache(last!);
       },
 
       async getXcode(): Promise<XcodeStatus> {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/xcode`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readXcodeResponse<XcodeStatus>(res, 'GET /xcode');
@@ -1318,7 +1384,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
           body: JSON.stringify({ version }),
         });
@@ -1332,7 +1398,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
           body: JSON.stringify(opts ?? {}),
         });
@@ -1343,7 +1409,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readRbeResponse<RbeStatus>(res, 'GET /rbe');
@@ -1353,7 +1419,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe`, {
           method: 'DELETE',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         return readRbeResponse<RbeStatus>(res, 'DELETE /rbe');
@@ -1382,7 +1448,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
+              Authorization: await bearer(token),
             },
             body: JSON.stringify(body),
           });
@@ -1414,7 +1480,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe/builds/active`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         // readRbeResponse: a 404 here means a limbuild that predates this
@@ -1426,7 +1492,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
         const res = await nodeProxyTransport.fetch(`${apiUrl}/rbe/builds/recent`, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: await bearer(token),
           },
         });
         // readRbeResponse: a 404 here means a limbuild that predates this
@@ -1463,7 +1529,7 @@ export class XcodeInstances extends GeneratedXcodeInstances {
           const onAbort = () => settleReject(new Error(`waiting for build ${invocationId} was aborted`));
           const eventSource = createEventSource({
             url: `${apiUrl}/exec/${invocationId}/events`,
-            fetch: sseFetch(nodeProxyTransport.fetch, (err) =>
+            fetch: sseFetch(authorizedFetch(token), (err) =>
               settleReject(
                 new Error(
                   `build event stream for ${invocationId} is unreachable: ${
@@ -1472,7 +1538,6 @@ export class XcodeInstances extends GeneratedXcodeInstances {
                 ),
               ),
             ),
-            headers: { Authorization: `Bearer ${token}` },
             onMessage: (message) => {
               if (message.event !== 'end') {
                 return; // meta and log frames

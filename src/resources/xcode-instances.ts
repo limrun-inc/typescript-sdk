@@ -74,11 +74,18 @@ export namespace XcodeInstance {
 
     labels?: { [key: string]: string };
 
+    /**
+     * Immutable name that works like a folder path. Absent for an instance created
+     * before names existed.
+     */
+    name?: string;
+
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }
@@ -95,6 +102,9 @@ export namespace XcodeInstance {
     region: string;
 
     hardTimeout?: string;
+
+    /** The private tunnel the instance named at create. */
+    tunnel?: string;
   }
 
   export interface Status {
@@ -173,6 +183,13 @@ export namespace XcodeInstanceCreateParams {
     displayName?: string;
 
     labels?: { [key: string]: string };
+
+    /**
+     * Immutable name that works like a folder path, for example u/u123/preview. A
+     * permission can target the name or a folder it lies in. Without one, the
+     * instance is named after its ID inside the caller's default folder.
+     */
+    name?: string;
   }
 
   export interface Spec {
@@ -212,7 +229,7 @@ export namespace XcodeInstanceCreateParams {
      * e.g. "eu-north1" is in "eu". A region preference pointing outside the
      * jurisdiction is ignored.
      */
-    jurisdiction?: 'us' | 'eu' | 'as';
+    jurisdiction?: 'us' | 'eu';
 
     /**
      * Where the instance will be created. If not given, the region is decided based on
@@ -234,6 +251,17 @@ export namespace XcodeInstanceCreateParams {
      *   the first.
      */
     region?: string;
+
+    /**
+     * Names a private tunnel, created in the console (Network) or the API, that
+     * serves this instance. Creation fails while no connector (`lim tunnel run`)
+     * holds it, and the instance becomes ready only after the tunnel attaches.
+     * Builds and commands reach the tunnel's hosts through an HTTP proxy that
+     * HTTP_PROXY and HTTPS_PROXY name, which git over HTTP(S), Swift packages,
+     * CocoaPods and curl use. Downloads through URLSession, such as Swift package
+     * binary targets and registries, git over SSH and other raw TCP do not.
+     */
+    tunnel?: string;
   }
 
   export namespace Spec {

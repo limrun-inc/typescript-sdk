@@ -6,7 +6,7 @@ import { runTunnelStatus } from '../../../lib/tunnel-command';
 export default class IosTunnelStatus extends BaseCommand {
   static summary = 'Show the active destination tunnel';
   static description =
-    'Query the instance-authoritative tunnel state, most recent failure, and any local detached owner.';
+    'Query the instance-authoritative tunnel state, most recent failure, and any local detached owner. Exits with status 1 when no tunnel is active.';
   static examples = [
     '<%= config.bin %> ios tunnel status --id <instance-ID>',
     '<%= config.bin %> ios tunnel status --id <instance-ID> --json',
@@ -34,7 +34,7 @@ export default class IosTunnelStatus extends BaseCommand {
     }
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
-      await runTunnelStatus({
+      const active = await runTunnelStatus({
         instanceId: resolvedInstance.id,
         connect: async () => {
           const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
@@ -51,6 +51,7 @@ export default class IosTunnelStatus extends BaseCommand {
           }
         },
       });
+      if (!active) this.exit(1);
     });
   }
 }

@@ -16,6 +16,8 @@ function signedToken(scopes: unknown): string {
 const IOS_TID = 'ios_euna_01m02anjqredzr42pcn8s8jx90';
 const SANDBOX_TID = 'sandbox_euna_01m02anjqredzr42pcn8s8jx90';
 const MACOS_TID = 'macos_euna_01m02anjqredzr42pcn8s8jx90';
+const WINDOWS_TID = 'windows_euna_01m02anjqredzr42pcn8s8jx90';
+const CHROME_TID = 'chrome_euna_01m02anjqredzr42pcn8s8jx90';
 
 describe('instanceIdFromToken', () => {
   it('extracts the instance id from a matching scope', () => {
@@ -118,6 +120,10 @@ describe('envInstanceTarget', () => {
     'LIM_ANDROID_INSTANCE_ADB_URL',
     'LIM_MACOS_INSTANCE_URL',
     'LIM_MACOS_INSTANCE_TOKEN',
+    'LIM_WINDOWS_INSTANCE_URL',
+    'LIM_WINDOWS_INSTANCE_TOKEN',
+    'LIM_CHROME_INSTANCE_URL',
+    'LIM_CHROME_INSTANCE_TOKEN',
   ];
   const saved: Record<string, string | undefined> = {};
 
@@ -161,6 +167,29 @@ describe('envInstanceTarget', () => {
       type: 'macos',
       apiUrl: 'https://node.limrun.com/v1/macos_x',
       token: signedToken([`macos:${MACOS_TID}:all`]),
+    });
+  });
+
+  it('pins a Windows instance from its URL and token, by the ID its windows scope names', () => {
+    process.env['LIM_WINDOWS_INSTANCE_URL'] = 'https://node.limrun.com/v1/windows_x';
+    process.env['LIM_WINDOWS_INSTANCE_TOKEN'] = signedToken([
+      `macos:${MACOS_TID}:all`,
+      `windows:${WINDOWS_TID}:all`,
+    ]);
+    expect(envInstanceTarget('windows')).toMatchObject({ id: WINDOWS_TID, type: 'windows' });
+  });
+
+  it('pins a Chrome instance from its URL and token, by the ID its chrome scope names', () => {
+    process.env['LIM_CHROME_INSTANCE_URL'] = 'https://node.limrun.com/v1/chrome_x';
+    process.env['LIM_CHROME_INSTANCE_TOKEN'] = signedToken([
+      `windows:${WINDOWS_TID}:all`,
+      `chrome:${CHROME_TID}:all`,
+    ]);
+    expect(envInstanceTarget('chrome')).toEqual({
+      id: CHROME_TID,
+      type: 'chrome',
+      apiUrl: 'https://node.limrun.com/v1/chrome_x',
+      token: signedToken([`windows:${WINDOWS_TID}:all`, `chrome:${CHROME_TID}:all`]),
     });
   });
 });

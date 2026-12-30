@@ -6,6 +6,7 @@ import { withAppleSession, type AppleSessionContext } from './apple-session';
 import { fakeSecretsClient } from './fake-secrets-client';
 import { LimrunSigningSecretStore } from './limrun-signing-store';
 
+import AppleAuth from '../commands/ios/apple/auth';
 import { COMMANDS as accounts } from '../commands/ios/apple/accounts';
 import { COMMANDS as bundleIds } from '../commands/ios/apple/bundle-ids';
 import { COMMANDS as keys } from '../commands/ios/apple/keys';
@@ -18,6 +19,7 @@ const AssignGroups = bundleIds['ios:apple:assign-app-groups'];
 const CreateApp = accounts['ios:apple:create-app'];
 const FindApp = accounts['ios:apple:find-app'];
 const CreateApiKey = keys['ios:apple:create-api-key'];
+const RevokeApiKey = keys['ios:apple:revoke-api-key'];
 const DownloadKey = keys['ios:apple:download-developer-key'];
 const RegenerateProfile = profiles['ios:apple:regenerate-profile'];
 const EnrollSigning = publishing['android:play:enroll-signing'];
@@ -76,6 +78,7 @@ beforeEach(async () => {
   request.mockReset();
   context = {
     relay: { request } as unknown as AppleSessionContext['relay'],
+    session: { account: 'user@example.com', expiresAt: Date.now() + 60_000 },
     team: { teamId: 'TEAM', providerId: '123' },
     store: new LimrunSigningSecretStore(vault.client),
   };
@@ -122,11 +125,21 @@ test('App Store app creation switches provider before its single mutation', asyn
 });
 
 test('unknown providers fail before App Store Connect mutations', async () => {
-  context.team = { teamId: 'TEAM' };
+  context.team = { teamId: 'TEAM', name: 'Team' };
+  request.mockResolvedValueOnce({
+    status: 200,
+    body: {
+      availableProviders: [
+        { providerId: 1, name: 'Other' },
+        { providerId: 2, name: 'Another' },
+      ],
+    },
+  });
   await expect(
     setup(CreateApp, ['--bundle-id', 'com.example.app', '--name', 'Example']).command.run(),
-  ).rejects.toThrow('provider ID');
-  expect(request).not.toHaveBeenCalled();
+  ).rejects.toThrow('Could not match team TEAM (Team) to an App Store Connect provider');
+  // Only the session read that lists the providers reached Apple.
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 test('assignment requires an explicit set or explicit clearing', async () => {
@@ -265,19 +278,151 @@ test('app lookup reports an absent app explicitly', async () => {
   expect(outputJson).toHaveBeenCalledWith({ app: null });
 });
 
-test('API key creation preserves requested roles and visibility', async () => {
+test('apple auth only signs in and reports the session', async () => {
+  const outputResult = jest.fn();
+  const { command } = setup(AppleAuth as unknown as typeof Command, []);
+  command.outputResult = outputResult;
+  await command.run();
+  expect(jest.mocked(withAppleSession).mock.lastCall![4]).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(vault.client.secrets.create).not.toHaveBeenCalled();
+  expect(outputResult).toHaveBeenCalledWith(
+    { account: 'user@example.com', expiresAt: new Date(context.session.expiresAt).toISOString() },
+    expect.stringContaining('Signed in to Apple as user@example.com'),
+  );
+});
+
+test('API key creation saves the key in secret storage and returns its name', async () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nAAA\n-----END PRIVATE KEY-----\n';
   request
     .mockResolvedValueOnce({ status: 200, body: {} })
-    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY' } } });
-  await setup(CreateApiKey, [
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } })
+    .mockResolvedValueOnce({ status: 201, body: { data: { id: 'KEY' } } })
+    .mockResolvedValueOnce({
+      status: 200,
+      body: {
+        data: { id: 'KEY', attributes: { privateKey: pem } },
+        included: [{ type: 'providers', id: '1', attributes: { publicProviderId: 'ISSUER' } }],
+      },
+    })
+    .mockRejectedValueOnce(new Error('no finance access'));
+  const { command, outputJson } = setup(CreateApiKey, [
     '--nickname',
-    'Release key',
+    'Lim CLI',
     '--role',
-    'DEVELOPER',
+    'ADMIN',
     '--no-all-apps-visible',
-  ]).command.run();
-  expect(request.mock.calls[1][1].payload.data.attributes).toMatchObject({
-    roles: ['DEVELOPER'],
+  ]);
+  await command.run();
+  expect(request.mock.calls[2][1].payload.data.attributes).toMatchObject({
+    nickname: 'Lim CLI',
+    roles: ['ADMIN'],
     allAppsVisible: false,
   });
+  expect(vault.value('TEAM/APP_STORE_CONNECT_API_KEY')).toMatchObject({
+    keyId: 'KEY',
+    issuerId: 'ISSUER',
+    roles: 'ADMIN',
+    nickname: 'Lim CLI',
+    teamID: 'TEAM',
+    privateKeyP8Base64: Buffer.from(pem).toString('base64'),
+  });
+  expect(outputJson).toHaveBeenCalledWith({
+    keyId: 'KEY',
+    secret: 'TEAM/APP_STORE_CONNECT_API_KEY',
+    issuerId: 'ISSUER',
+  });
+});
+
+test('API key creation keeps a secret saved under its name meanwhile', async () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nAAA\n-----END PRIVATE KEY-----\n';
+  const store = new LimrunSigningSecretStore(vault.client);
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } })
+    .mockImplementationOnce(async () => {
+      // Someone saves a key under the same name while this one is being created.
+      await store.put('appStoreConnectApiKey', 'TEAM/APP_STORE_CONNECT_API_KEY', {
+        keyId: 'OTHER',
+        privateKeyP8Base64: 'other',
+      });
+      return { status: 201, body: { data: { id: 'KEY' } } };
+    })
+    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY', attributes: { privateKey: pem } } } })
+    .mockResolvedValue({ status: 200, body: {} });
+  await expect(setup(CreateApiKey, ['--nickname', 'Lim CLI']).command.run()).rejects.toThrow(
+    'saving it failed: the secret TEAM/APP_STORE_CONNECT_API_KEY was saved by someone else meanwhile',
+  );
+  expect(vault.value('TEAM/APP_STORE_CONNECT_API_KEY')).toMatchObject({ keyId: 'OTHER' });
+});
+
+test('API key creation refuses a taken secret name before creating a key', async () => {
+  await new LimrunSigningSecretStore(vault.client).put('appStoreConnectApiKey', 'TEAM/RELEASE', {
+    keyId: 'OLD',
+    privateKeyP8Base64: 'x',
+  });
+  request.mockResolvedValueOnce({ status: 200, body: {} });
+  await expect(
+    setup(CreateApiKey, ['--nickname', 'Lim CLI', '--secret-name', 'TEAM/RELEASE']).command.run(),
+  ).rejects.toThrow('The secret TEAM/RELEASE already exists');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('API key revocation marks the key inactive after finding it', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: true } }] } })
+    .mockResolvedValueOnce({ status: 200, body: { data: { id: 'KEY', attributes: { isActive: false } } } });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request.mock.calls[2]).toEqual([
+    'appstoreconnect',
+    {
+      method: 'PATCH',
+      path: '/iris/v1/apiKeys/KEY',
+      payload: { data: { type: 'apiKeys', id: 'KEY', attributes: { isActive: false } } },
+    },
+  ]);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: false });
+});
+
+test('API key revocation reports a revoked key without changing it', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: false } }] } });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: true });
+});
+
+test('API key revocation treats a revocation date as revoked', async () => {
+  request.mockResolvedValueOnce({ status: 200, body: {} }).mockResolvedValueOnce({
+    status: 200,
+    body: { data: [{ id: 'KEY', attributes: { revocationDate: '2026-12-05T12:00:00Z' } }] },
+  });
+  const { command, outputJson } = setup(RevokeApiKey, ['--id', 'KEY']);
+  await command.run();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(outputJson).toHaveBeenCalledWith({ keyId: 'KEY', revoked: true, alreadyRevoked: true });
+});
+
+test('API key revocation passes on Apple errors', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [{ id: 'KEY', attributes: { isActive: true } }] } })
+    .mockResolvedValueOnce({ status: 403, body: { errors: [{ detail: 'Not allowed' }] } });
+  await expect(setup(RevokeApiKey, ['--id', 'KEY']).command.run()).rejects.toThrow(
+    'Revoking App Store Connect API key KEY failed: Not allowed',
+  );
+});
+
+test('API key revocation refuses an unknown key before changing anything', async () => {
+  request
+    .mockResolvedValueOnce({ status: 200, body: {} })
+    .mockResolvedValueOnce({ status: 200, body: { data: [] } });
+  await expect(setup(RevokeApiKey, ['--id', 'KEY']).command.run()).rejects.toThrow(
+    'Team TEAM has no App Store Connect API key KEY.',
+  );
+  expect(request).toHaveBeenCalledTimes(2);
 });

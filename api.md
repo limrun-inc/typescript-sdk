@@ -97,6 +97,34 @@ Methods:
 - <code title="patch /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">update</a>(id, { ...params }) -> void</code>
 - <code title="get /v1/macos_instances/{id}">client.macosInstances.<a href="./src/resources/macos-instances.ts">get</a>(id) -> MacosInstance</code>
 
+# WindowsInstances
+
+Types:
+
+- <code><a href="./src/resources/windows-instances.ts">WindowsInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">create</a>({ ...params }) -> WindowsInstance</code>
+- <code title="get /v1/windows_instances">client.windowsInstances.<a href="./src/resources/windows-instances.ts">list</a>({ ...params }) -> WindowsInstancesItems</code>
+- <code title="delete /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/windows_instances/{id}">client.windowsInstances.<a href="./src/resources/windows-instances.ts">get</a>(id) -> WindowsInstance</code>
+
+# ChromeInstances
+
+Types:
+
+- <code><a href="./src/resources/chrome-instances.ts">ChromeInstance</a></code>
+
+Methods:
+
+- <code title="post /v1/chrome_instances">client.chromeInstances.<a href="./src/resources/chrome-instances.ts">create</a>({ ...params }) -> ChromeInstance</code>
+- <code title="get /v1/chrome_instances">client.chromeInstances.<a href="./src/resources/chrome-instances.ts">list</a>({ ...params }) -> ChromeInstancesItems</code>
+- <code title="delete /v1/chrome_instances/{id}">client.chromeInstances.<a href="./src/resources/chrome-instances.ts">delete</a>(id) -> void</code>
+- <code title="patch /v1/chrome_instances/{id}">client.chromeInstances.<a href="./src/resources/chrome-instances.ts">update</a>(id, { ...params }) -> void</code>
+- <code title="get /v1/chrome_instances/{id}">client.chromeInstances.<a href="./src/resources/chrome-instances.ts">get</a>(id) -> ChromeInstance</code>
+
 # Analytics
 
 Types:
@@ -124,6 +152,61 @@ Methods:
 
 `scopedTokens` remains available for compatibility and continues to call the legacy URL.
 API keys (`apiKey`, `LIM_API_KEY`) remain valid. Both are sent using Bearer authentication.
+
+# Proxies
+
+Types:
+
+```ts
+import {
+  Proxy,
+  ProxyCreateParams,
+  ProxyInstance,
+  ProxyListResponse,
+  ProxyUpdateParams,
+} from '@limrun/api/resources/proxies';
+```
+
+Methods:
+
+- `client.proxies.create({ name, url, username?, usernameSecret?, passwordSecret?, domains }) -> Proxy` — `POST /v1/organizations/{organizationId}/proxies`
+- `client.proxies.list() -> ProxyListResponse` — `GET /v1/organizations/{organizationId}/proxies`
+- `client.proxies.update(id, { url?, username?, usernameSecret?, passwordSecret?, domains? }) -> Proxy` — `PATCH /v1/organizations/{organizationId}/proxies/{id}`
+- `client.proxies.delete(id) -> void` — `DELETE /v1/organizations/{organizationId}/proxies/{id}`
+
+Each method takes `{ organizationId }` in its options. Without it, the organization of the API key is used.
+
+A proxy is your own forward proxy, reached over `https`. Give `username` or `usernameSecret`, and name
+the password's secret in `passwordSecret`; secrets are referenced by ID or as `name/<secret name>`, and
+their values are never sent or returned here. Android, iOS and macOS instances name a proxy in
+`spec.proxy` at create, in place of `spec.tunnel`, and report it back as `spec.proxy: { id, name, domains }`.
+On iOS the simulator's system HTTP and HTTPS proxy carries it, so only traffic that follows the
+system proxy goes through it.
+
+`domains` lists exact names and `*.` wildcards. The single entry `*` sends all traffic through the proxy:
+
+- macOS and iOS instances can name such a proxy. Android creates refuse it. On iOS it carries
+  all proxy-aware HTTP(S); the rest of this list is about a Mac.
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
+
+A macOS create with `spec.residentialProxy: true` uses a residential proxy that Limrun runs instead of one
+of your own, with the same all-traffic behaviour. Limrun enables it per organization; elsewhere the
+create is refused. It cannot be combined with `spec.proxy` or `spec.tunnel`, and the instance reports
+`spec.residentialProxy: true`.
+
+With `spec.residentialProxy`, `spec.proxyCountry` names the country the proxy exits in, as an uppercase
+two-letter code such as `DE`. Without it the country closest to the hardware the instance is placed on is
+chosen. A country that is not offered there is refused, never replaced, and the instance reports the
+effective one as `spec.proxyCountry`. It does not apply to a proxy of your own.
+
+An iOS create takes `spec.residentialProxy: true` as well. The simulator's system HTTP and HTTPS proxy
+then points at that proxy before the instance turns ready, so Safari and apps that follow the system
+proxy leave through it, and a request fails instead of leaving directly when the proxy cannot carry it.
+Traffic that ignores the system proxy, such as raw sockets and UDP, is not carried.
 
 # ScopedTokens
 

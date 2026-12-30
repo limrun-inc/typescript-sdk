@@ -1,15 +1,24 @@
-import type { LaunchAppMode, MacosClient, MacosLaunchAppResult, MacosModifier } from '@limrun/api';
+import type {
+  Ios,
+  LaunchAppMode,
+  MacosAxStandardAction,
+  MacosAxWindowState,
+  MacosClient,
+  MacosLaunchAppResult,
+  MacosModifier,
+} from '@limrun/api';
 import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import {
-  appInput,
+  appDefinitions,
   appSource,
-  appSummaries,
+  appTools,
   launchMode,
   screenshotOutput,
   sleep,
   recordingDefinitions,
   recordingTools,
+  selector,
   tail,
   waitMs,
   type AppSummary,
@@ -25,6 +34,29 @@ type Point = { x: number; y: number };
 /** One action of the macOS performActions tool. Coordinates are pixels of the screenshot. */
 export type MacosAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' }
+  | { type: 'tapElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'incrementElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'decrementElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'setElementValue'; text: string; selector?: Ios.AccessibilitySelector }
+  | { type: 'elementAction'; selector: Ios.AccessibilitySelector; action: MacosAxStandardAction }
+  | { type: 'customElementAction'; selector: Ios.AccessibilitySelector; name: string }
+  | { type: 'focusElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'selectElement'; selector: Ios.AccessibilitySelector; selected?: boolean }
+  | { type: 'expandElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'collapseElement'; selector: Ios.AccessibilitySelector }
+  | { type: 'selectText'; location: number; length: number; selector?: Ios.AccessibilitySelector }
+  | { type: 'replaceSelectedText'; text: string; selector?: Ios.AccessibilitySelector }
+  | {
+      type: 'setWindowFrame';
+      selector: Ios.AccessibilitySelector;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
+  | { type: 'setWindowState'; selector: Ios.AccessibilitySelector; state: MacosAxWindowState }
+  | { type: 'selectMenuItem'; path: string[]; bundleId?: string }
+  | { type: 'waitForElement'; selector: Ios.AccessibilitySelector; gone?: boolean; timeoutMs?: number }
   | { type: 'typeText'; text: string }
   | { type: 'pressKey'; key: string; modifiers?: MacosModifier[] }
   | { type: 'scroll'; dx?: number; dy?: number; at?: Point }
@@ -33,7 +65,7 @@ export type MacosAction =
 
 /** Tools from {@link macosTools}. */
 export type MacosTools = {
-  screenshot: Tool<NoInput, { screenshot: Screenshot }>;
+  screenshot: Tool<NoInput, { screenshot: Screenshot; elementTree: string }>;
   performActions: Tool<{ actions: MacosAction[] }, { completed: number }>;
   openUrl: Tool<{ url: string }, { opened: string }>;
   run: Tool<{ command: string; cwd?: string; timeoutSeconds: number }, CommandOutput>;
@@ -49,8 +81,92 @@ export type MacosTools = {
 const x = z.number().describe('Pixels from the left edge of the screenshot.');
 const y = z.number().describe('Pixels from the top edge of the screenshot.');
 
+const standardActions = [
+  'press',
+  'increment',
+  'decrement',
+  'confirm',
+  'cancel',
+  'raise',
+  'showMenu',
+  'pick',
+  'scrollToVisible',
+  'showAlternateUI',
+  'showDefaultUI',
+] as const satisfies readonly MacosAxStandardAction[];
+
+const textSelector = selector.optional().describe('Omit to use the focused element.');
+
 const action: z.ZodType<MacosAction> = z.discriminatedUnion('type', [
   z.object({ type: z.literal('click'), x, y, button: z.enum(['left', 'right']).optional() }),
+  z.object({ type: z.literal('tapElement'), selector }),
+  z.object({ type: z.literal('incrementElement'), selector }),
+  z.object({ type: z.literal('decrementElement'), selector }),
+  z.object({
+    type: z.literal('setElementValue'),
+    text: z.string().describe('Set as the value at once, without key presses.'),
+    selector: selector.optional().describe('Omit to set the value of the focused element.'),
+  }),
+  z.object({
+    type: z.literal('elementAction'),
+    selector,
+    action: z
+      .enum(standardActions)
+      .describe(
+        "An action the element's actions list: press clicks it without the mouse, confirm and cancel act as Return and Escape, raise brings a window forward, showMenu opens its context menu, pick chooses a menu option, scrollToVisible scrolls it on screen.",
+      ),
+  }),
+  z.object({
+    type: z.literal('customElementAction'),
+    selector,
+    name: z.string().describe("An app-defined action from the element's actions, such as Archive."),
+  }),
+  z.object({ type: z.literal('focusElement'), selector }),
+  z.object({
+    type: z.literal('selectElement'),
+    selector,
+    selected: z.boolean().optional().describe('False deselects. Defaults to true.'),
+  }),
+  z.object({ type: z.literal('expandElement'), selector }),
+  z.object({ type: z.literal('collapseElement'), selector }),
+  z.object({
+    type: z.literal('selectText'),
+    location: z.number().int().min(0).describe('Start of the range, in UTF-16 code units.'),
+    length: z.number().int().min(0).describe('Length of the range; 0 places the insertion point.'),
+    selector: textSelector,
+  }),
+  z.object({
+    type: z.literal('replaceSelectedText'),
+    text: z.string().describe('Replaces the selected text, without key presses.'),
+    selector: textSelector,
+  }),
+  z.object({
+    type: z.literal('setWindowFrame'),
+    selector,
+    x,
+    y,
+    width: z.number().positive().describe('Width in screenshot pixels.'),
+    height: z.number().positive().describe('Height in screenshot pixels.'),
+  }),
+  z.object({
+    type: z.literal('setWindowState'),
+    selector,
+    state: z.enum(['minimized', 'fullScreen', 'normal']),
+  }),
+  z.object({
+    type: z.literal('selectMenuItem'),
+    path: z
+      .array(z.string())
+      .min(1)
+      .describe('Menu bar titles from the top down, such as ["File", "Export as PDF…"].'),
+    bundleId: z.string().optional().describe("A running app's menu bar. Defaults to the frontmost app."),
+  }),
+  z.object({
+    type: z.literal('waitForElement'),
+    selector,
+    gone: z.boolean().optional().describe('Wait until no element matches instead.'),
+    timeoutMs: z.number().int().min(0).max(60_000).optional().describe('Defaults to 10000.'),
+  }),
   z.object({
     type: z.literal('typeText'),
     text: z.string().describe('Typed with key presses on the US layout.'),
@@ -74,10 +190,53 @@ function perform(
   action: MacosAction,
   client: MacosClient,
   abortSignal: AbortSignal | undefined,
-): Promise<void> {
+): Promise<unknown> {
   switch (action.type) {
     case 'click':
       return client.tap({ x: action.x, y: action.y }, action.button && { button: action.button });
+    case 'tapElement':
+      return client.tapElement(action.selector);
+    case 'incrementElement':
+      return client.incrementElement(action.selector);
+    case 'decrementElement':
+      return client.decrementElement(action.selector);
+    case 'setElementValue':
+      return client.setElementValue(action.text, action.selector);
+    case 'elementAction':
+      return client.axAction(action.selector, action.action);
+    case 'customElementAction':
+      return client.axCustom(action.selector, action.name);
+    case 'focusElement':
+      return client.axFocus(action.selector);
+    case 'selectElement':
+      return client.axSelect(action.selector, action.selected);
+    case 'expandElement':
+      return client.axExpand(action.selector);
+    case 'collapseElement':
+      return client.axCollapse(action.selector);
+    case 'selectText':
+      return client.axSelectText({ location: action.location, length: action.length }, action.selector);
+    case 'replaceSelectedText':
+      return client.axReplaceText(action.text, action.selector);
+    case 'setWindowFrame':
+      return client.axSetFrame(action.selector, {
+        x: action.x,
+        y: action.y,
+        width: action.width,
+        height: action.height,
+      });
+    case 'setWindowState':
+      return client.axSetWindowState(action.selector, action.state);
+    case 'selectMenuItem':
+      return client.axSelectMenuItem(
+        action.path,
+        action.bundleId ? { bundleId: action.bundleId } : undefined,
+      );
+    case 'waitForElement':
+      return client.axWaitForElement(action.selector, {
+        ...(action.gone && { gone: true }),
+        ...(action.timeoutMs !== undefined && { timeoutMs: action.timeoutMs }),
+      });
     case 'typeText':
       return client.typeText(action.text);
     case 'pressKey':
@@ -135,13 +294,13 @@ function shellQuote(value: string): string {
 export const macosToolDefinitions = {
   screenshot: {
     description:
-      'Take a screenshot of the Mac. macOS has no element tree here, so read positions off a fresh screenshot before clicking. Its pixels are the coordinates performActions takes.',
+      "Take a screenshot of the Mac and read the frontmost app's accessibility element tree, which starts at any system prompt in front of it. Call it before acting so actions target what is on screen, and after acting to check the result. The screenshot's pixels are the coordinates performActions takes, and each element's frame is in them. The tree may not list every visible element.",
     inputSchema: z.object({}),
     toModelOutput: screenshotOutput,
   },
   performActions: {
     description:
-      'Run a list of mouse and keyboard actions on the Mac in order. The list stops at the first action that fails. Use pressKey with modifiers for shortcuts, such as space with command for Spotlight. Add a wait before the next screenshot when the screen needs time to change.',
+      'Run a list of mouse, keyboard, element and menu actions on the Mac in order. The list stops at the first action that fails. Prefer tapElement or elementAction with a selector from the element tree over click with coordinates; a selector must match exactly one element. Use selectMenuItem for menu bar commands, and pressKey with modifiers for shortcuts, such as space with command for Spotlight. Use waitForElement, or a wait, before the next screenshot when the screen needs time to change.',
     inputSchema: z.object({ actions: z.array(action).min(1) }),
   },
   openUrl: {
@@ -160,19 +319,6 @@ export const macosToolDefinitions = {
       timeoutSeconds: z.number().int().min(1).max(3600).default(300),
     }),
   },
-  installApp: {
-    description: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
-    inputSchema: z.object({
-      app: appInput,
-      launchMode: launchMode.describe(
-        'Open the app after installing it: ForegroundIfRunning, or RelaunchIfRunning to restart it. Omit to only install.',
-      ),
-    }),
-  },
-  listApps: {
-    description: 'List the apps the guest user can open, with the pid of each running one.',
-    inputSchema: z.object({}),
-  },
   launchApp: {
     description: 'Launch an app and bring it to the front.',
     inputSchema: z.object({
@@ -182,15 +328,13 @@ export const macosToolDefinitions = {
       mode: launchMode,
     }),
   },
-  terminateApp: {
-    description: 'Stop every process of an app by bundle ID.',
-    inputSchema: z.object({ bundleId: z.string() }),
-  },
-  appLogTail: {
-    description:
+  ...appDefinitions({
+    installApp: 'Install a macOS app from a zip or tar.gz of its .app folder. Returns its bundle ID.',
+    listApps: 'List the apps the guest user can open, with the pid of each running one.',
+    terminateApp: 'Stop every process of an app by bundle ID.',
+    appLogTail:
       "Read the last lines of an app's log: its stdout and stderr when launchApp started it, and its unified log messages from the past hour.",
-    inputSchema: z.object({ bundleId: z.string(), lines: z.number().int().min(1).max(1000).default(200) }),
-  },
+  }),
   ...recordingDefinitions,
 } satisfies Record<keyof MacosTools, ToolDefinition>;
 
@@ -208,9 +352,10 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
   return {
     screenshot: tool({
       ...d.screenshot,
-      execute: async () => ({
-        screenshot: { base64: (await client.screenshot()).toString('base64'), mediaType: 'image/jpeg' },
-      }),
+      execute: async () => {
+        const [jpeg, elementTree] = await Promise.all([client.screenshot(), client.elementTreeRaw()]);
+        return { screenshot: { base64: jpeg.toString('base64'), mediaType: 'image/jpeg' }, elementTree };
+      },
     }),
 
     performActions: tool({
@@ -249,40 +394,12 @@ export function createMacosTools(client: MacosClient, resolveApp: ResolveApp): M
         runCommand(client, command, { ...(cwd && { cwd }), timeoutSeconds }, abortSignal),
     }),
 
-    installApp: tool({
-      ...d.installApp,
-      execute: async ({ app, launchMode }) => {
-        const { source, md5 } = await resolveApp(app);
-        const { bundleId } = await client.installApp(source, {
-          ...(md5 && { md5 }),
-          ...(launchMode && { launchMode }),
-        });
-        return { installed: bundleId };
-      },
-    }),
-
-    listApps: tool({
-      ...d.listApps,
-      execute: async () => appSummaries(await client.listApps()),
-    }),
-
     launchApp: tool({
       ...d.launchApp,
       execute: ({ app, mode }) => client.launchApp(app, mode && { mode }),
     }),
 
-    terminateApp: tool({
-      ...d.terminateApp,
-      execute: async ({ bundleId }) => {
-        await client.terminateApp(bundleId);
-        return { terminated: bundleId };
-      },
-    }),
-
-    appLogTail: tool({
-      ...d.appLogTail,
-      execute: async ({ bundleId, lines }) => ({ logs: tail(await client.appLogTail(bundleId, lines)) }),
-    }),
+    ...appTools(client, resolveApp, d),
 
     ...recordingTools(
       (options) => client.startRecording(options),

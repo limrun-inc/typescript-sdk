@@ -1,4 +1,5 @@
 import MacosInstall from './install';
+import { stubRunMacosCommand } from '../../lib/macos-command-stub';
 
 function setup(args: Record<string, unknown>, flags: Record<string, unknown>) {
   const client = {
@@ -14,7 +15,7 @@ function setup(args: Record<string, unknown>, flags: Record<string, unknown>) {
     parse: async () => ({ args, flags }),
     setParsedFlags: jest.fn(),
     withAuth: async (run: () => Promise<void>) => run(),
-    resolveMacosClient: jest.fn(async () => ({ id: 'macos_test', client })),
+    runMacosCommand: stubRunMacosCommand(client),
     outputResult,
     info: jest.fn(),
     error: (message: string) => {

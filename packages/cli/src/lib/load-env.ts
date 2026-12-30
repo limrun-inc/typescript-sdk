@@ -45,9 +45,22 @@ export function parseEnv(content: string): Record<string, string> {
   return env;
 }
 
+export function usesWorkloadIdentity(): boolean {
+  return Boolean(
+    !process.env['LIM_API_KEY'] &&
+      (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
+        process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
+        /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
+        process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
+  );
+}
+
 // Like Node's process.loadEnvFile, a variable the shell already set keeps its value.
 export function loadEnvFile(path = '.env'): void {
+  // A key left by an interactive run must not replace a workload's credentials.
+  const workload = usesWorkloadIdentity();
   for (const [key, value] of Object.entries(parseEnv(fs.readFileSync(path, 'utf8')))) {
+    if (workload && key === 'LIM_API_KEY') continue;
     if (process.env[key] === undefined) process.env[key] = value;
   }
 }

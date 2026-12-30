@@ -1,3 +1,4 @@
+import { BuildFailureHints, printBuildHints } from '../../lib/build-failure-hints';
 import { secretEnvFlags, secretFileFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import { resolveAppleCredentials, type AppleCredentials } from '../../lib/apple-auth-credentials';
@@ -110,6 +111,7 @@ export default class XcodeBuild extends BaseCommand {
     ...secretEnvFlags,
     ...secretFileFlags,
     ...BaseCommand.permissionFlags,
+    ...BaseCommand.tunnelFlags,
     ...xcodeProjectFlags,
     ...syncFlags,
     id: Flags.string({
@@ -239,7 +241,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'upload-to-appstore': Flags.boolean({
       description:
-        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Signs with Apple cloud signing (app-store-connect) unless --signing-method or manual signing flags are given. Uses the key saved by lim ios apple auth, --asc-key-secret, or --asc-key-id with --asc-key.',
+        'Upload the signed IPA to App Store Connect after the build, making it available for TestFlight or App Store distribution. Signs with Apple cloud signing (app-store-connect) unless --signing-method or manual signing flags are given. Uses the key saved by lim ios apple create-api-key, --asc-key-secret, or --asc-key-id with --asc-key.',
       default: false,
     }),
     'asc-app-id': Flags.string({
@@ -261,7 +263,7 @@ export default class XcodeBuild extends BaseCommand {
     }),
     'asc-key-secret': Flags.string({
       description:
-        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple auth saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
+        'Name of the Limrun secret holding the App Store Connect key, for cloud signing or upload. Defaults to the key lim ios apple create-api-key saved for --team-id, or the only saved key. The build reads it; it never reaches this computer.',
     }),
     'asc-wait-timeout': Flags.integer({
       description:
@@ -374,7 +376,7 @@ export default class XcodeBuild extends BaseCommand {
       this.appleCredentials = await this.withAuth(() => resolveAppleCredentials(flags, this.client));
       if (!this.appleCredentials && !hasASCCredentialFlags(flags)) {
         this.error(
-          'Run lim ios apple auth first, or provide --asc-key-secret, or --asc-key-id and --asc-key.',
+          'Save an App Store Connect key first (lim ios apple secrets shows how), or provide --asc-key-secret, or --asc-key-id and --asc-key.',
         );
       }
     } else if (flags['asc-key-secret'] !== undefined) {
@@ -587,6 +589,7 @@ export default class XcodeBuild extends BaseCommand {
         return;
       }
 
+      const failureHints = new BuildFailureHints('xcode', proc);
       proc.command.on('data', (line: string) => {
         if (this.isJsonEnabled()) this.outputEvent({ type: 'command', line });
         else process.stdout.write(`$ ${line}\n`);
@@ -603,13 +606,15 @@ export default class XcodeBuild extends BaseCommand {
       });
 
       const result = await proc;
+      const hints = failureHints.getHints(result);
       if (this.isJsonEnabled()) {
-        this.outputEvent({ type: 'result', instanceId: id, ...result });
+        this.outputEvent({ type: 'result', instanceId: id, ...result, ...(hints.length && { hints }) });
         if (result.exitCode !== 0) this.exit(result.exitCode);
         return;
       }
       const snapshotTip = await this.buildSnapshotTip(id);
 
+      printBuildHints(hints);
       if (result.exitCode !== 0) {
         if (result.timedOut) {
           // 'timeout' means the stream was alive and the work outlived the
@@ -770,7 +775,7 @@ export default class XcodeBuild extends BaseCommand {
     const key = this.appleCredentials;
     if (!key) {
       this.error(
-        'Run lim ios apple auth first, or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
+        'Save an App Store Connect key first (lim ios apple secrets shows how), or provide --asc-key-secret, or --asc-key-id and --asc-key, for --upload-to-appstore.',
       );
     }
     return {

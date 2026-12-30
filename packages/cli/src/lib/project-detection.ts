@@ -19,6 +19,8 @@ export type ProjectDetection =
 const DEFAULT_MAX_DEPTH = 2;
 const WALK_EXCLUDES = new Set([
   '.git',
+  '.gradle',
+  '.kotlin',
   '.limbuild-sandbox',
   '.expo',
   '.pnpm-store',
@@ -204,4 +206,133 @@ export function detectProject(root = process.cwd()): ProjectDetection {
     return { kind: 'sample' };
   }
   return { kind: 'sample' };
+}
+
+// Build settings that put a target on a platform. Mac Catalyst targets build
+// with the iOS SDK, so SUPPORTS_MACCATALYST is deliberately not a Mac match.
+const PBXPROJ_TARGET_RE = {
+  macos: /\bSDKROOT\s*=\s*"?macosx"?\s*;|\bSUPPORTED_PLATFORMS\s*=\s*"[^"]*\bmacosx\b/,
+  ios: /\bSDKROOT\s*=\s*"?iphoneos"?\s*;|\bSUPPORTED_PLATFORMS\s*=\s*"[^"]*\biphone(?:os|simulator)\b/,
+};
+// XcodeGen targets: `platform: macOS`, or a list that includes it.
+const XCODEGEN_TARGET_RE = {
+  macos: /^\s*(?:-\s*)?platform:\s*(?:\[[^\]\n]*\bmacOS\b[^\]\n]*\]|macOS\b)/m,
+  ios: /^\s*(?:-\s*)?platform:\s*(?:\[[^\]\n]*\biOS\b[^\]\n]*\]|iOS\b)/m,
+};
+
+function readTextFile(filePath: string): string | undefined {
+  if (!isPlainFile(filePath)) return undefined;
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+// Reads every .xcodeproj (and XcodeGen project.yml) up to two folders deep,
+// so a workspace that references a nested project is covered.
+function hasXcodeTarget(projectDir: string, platform: 'ios' | 'macos'): boolean {
+  for (const dir of walkDirs(projectDir)) {
+    if (XCODEGEN_TARGET_RE[platform].test(readTextFile(path.join(dir, 'project.yml')) ?? '')) return true;
+    for (const project of iosProjectFiles(dir).projects) {
+      const pbxproj = readTextFile(path.join(dir, project, 'project.pbxproj'));
+      if (pbxproj && PBXPROJ_TARGET_RE[platform].test(pbxproj)) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether the Xcode project in `projectDir` has a target that builds with the macosx SDK. */
+export function hasMacosTarget(projectDir: string): boolean {
+  return hasXcodeTarget(projectDir, 'macos');
+}
+
+/** Whether the Xcode project in `projectDir` has a target that builds with the iOS SDK. */
+export function hasIosTarget(projectDir: string): boolean {
+  return hasXcodeTarget(projectDir, 'ios');
+}
+
+const GRADLE_SETTINGS_FILES = ['settings.gradle', 'settings.gradle.kts'];
+const GRADLE_BUILD_FILES = ['build.gradle', 'build.gradle.kts'];
+// The Android application plugin, by id or by a version-catalog alias:
+// `id("com.android.application")`, `alias(libs.plugins.android.application)`
+// and the Kotlin Multiplatform wizard's `alias(libs.plugins.androidApplication)`.
+const ANDROID_APPLICATION_PLUGIN_RE =
+  /(?:^|[;{\s])(?:(?:id\s*\(?\s*|apply\s*(?:\(\s*)?plugin\s*[:=]\s*)["']com\.android\.application["']|alias\s*\(\s*\w+\.plugins\.android(?:\.application|Application)\s*\))/;
+// A root build can put apply false on a continuation line.
+const APPLY_FALSE_RE = /\bapply\s*\(?\s*false\b/;
+
+function isGradleRootDir(dir: string): boolean {
+  return GRADLE_SETTINGS_FILES.some((name) => isPlainFile(path.join(dir, name)));
+}
+
+function appliesAndroidApplicationPlugin(dir: string): boolean {
+  return GRADLE_BUILD_FILES.some((name) => {
+    const filePath = path.join(dir, name);
+    if (!isPlainFile(filePath)) return false;
+    try {
+      return fs
+        .readFileSync(filePath, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+        .replace(/\n\s*\.?\s*apply\s*\(?\s*false\b/g, ' apply false')
+        .split(/[;\n]/)
+        .some((line) => ANDROID_APPLICATION_PLUGIN_RE.test(line) && !APPLY_FALSE_RE.test(line));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The nearest directory at or above `dir`, up to `stopAt`, that has a settings script. */
+function owningGradleRoot(dir: string, stopAt: string): string | undefined {
+  for (let current = dir; isSameOrInside(stopAt, current); current = path.dirname(current)) {
+    if (isGradleRootDir(current)) return current;
+    if (current === stopAt) break;
+  }
+  return undefined;
+}
+
+/**
+ * Gradle roots (a settings script) that own a module applying the Android
+ * application plugin, looking up to two levels below each root found. A module
+ * belongs to its nearest settings script, so an Android build nested in another
+ * Gradle build is found as itself, and an included build such as `build-logic`
+ * that builds no app is not counted.
+ */
+function androidGradleRoots(dirs: string[]): string[] {
+  const owners = new Set<string>();
+  for (const root of dirs.filter(isGradleRootDir)) {
+    for (const moduleDir of walkDirs(root)) {
+      if (!appliesAndroidApplicationPlugin(moduleDir)) continue;
+      const owner = owningGradleRoot(moduleDir, root);
+      if (owner) owners.add(owner);
+    }
+  }
+  return [...owners].sort();
+}
+
+/**
+ * The Gradle root of a native Android app in or under `root`, the shallowest one when there are
+ * several. Expo apps are left to detectProject: their android folder is generated by prebuild.
+ */
+export function detectAndroidProject(root = process.cwd()): string | undefined {
+  const dirs = walkDirs(root);
+  const expoDirs = dirs.filter(isExpoAppDir);
+  const depth = (dir: string) => path.relative(root, dir).split(path.sep).filter(Boolean).length;
+  return androidGradleRoots(dirs)
+    .filter((dir) => !expoDirs.some((expoDir) => isSameOrInside(expoDir, dir)))
+    .sort((a, b) => depth(a) - depth(b))[0];
+}
+
+// React Native's Gradle settings load the plugin and dependencies from the JavaScript project.
+// Never expand the upload beyond the directory where the user ran the command.
+export function androidSyncRoot(gradleRoot: string, cwd = process.cwd()): string {
+  const parent = path.dirname(gradleRoot);
+  return (
+      path.basename(gradleRoot) === 'android' &&
+        isSameOrInside(cwd, parent) &&
+        hasDependency(readPackageJson(path.join(parent, 'package.json')), 'react-native')
+    ) ?
+      parent
+    : gradleRoot;
 }

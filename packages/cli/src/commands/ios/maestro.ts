@@ -40,7 +40,7 @@ export default class IosMaestro extends BaseCommand {
   };
 
   async run(): Promise<void> {
-    const parsed = await this.parse(IosMaestro as any);
+    const parsed = await this.parsePassthrough(IosMaestro as any);
     const flags = parsed.flags as Record<string, any>;
     const rawArgs = (parsed.argv as string[]) ?? [];
     this.setParsedFlags(flags);

@@ -71,4 +71,19 @@ describe('skills install --ref', () => {
     expect(loadRemoteSkills).not.toHaveBeenCalled();
     expect(fs.existsSync(path.join(rootDir, '.claude'))).toBe(false);
   });
+
+  test('installs Codex into .agents/skills, the folder Codex reads, once when Cursor shares it', async () => {
+    const command = new SkillsInstall(['--agents', 'codex', '--agents', 'cursor', '--json'], config);
+    const log = jest.spyOn(command, 'log').mockImplementation(() => {});
+    await command.run();
+    expect(fs.readFileSync(path.join(rootDir, '.agents/skills/limrun-xcode/SKILL.md'), 'utf8')).toBe(
+      '# Pinned skill\n',
+    );
+    expect(fs.existsSync(path.join(rootDir, '.codex'))).toBe(false);
+    const output = JSON.parse(log.mock.calls[0]![0] as string);
+    expect(output.results.map((r: { agent: string; status: string }) => [r.agent, r.status])).toEqual([
+      ['codex', 'installed'],
+      ['cursor', 'installed'],
+    ]);
+  });
 });

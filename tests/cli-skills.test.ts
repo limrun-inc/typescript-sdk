@@ -354,21 +354,19 @@ describe('existing skills structure adoption', () => {
       fs.mkdirSync(path.join(root, '.claude', 'skills'), { recursive: true });
       expect(detectAdoptedAgents('project', root)).toEqual(['claude']);
 
-      fs.mkdirSync(path.join(root, '.codex', 'skills'), { recursive: true });
-      expect(detectAdoptedAgents('project', root)).toEqual(['claude', 'codex']);
+      fs.mkdirSync(path.join(root, '.agents', 'skills'), { recursive: true });
+      expect(detectAdoptedAgents('project', root)).toEqual(['claude', 'cursor', 'codex']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test('recognizes an existing .cursor/skills structure for the cursor agent', () => {
+  test('installs Cursor skills into .agents/skills even when .cursor/skills exists', () => {
     const root = makeTempDir();
     try {
       fs.mkdirSync(path.join(root, '.cursor', 'skills'), { recursive: true });
-      expect(detectAdoptedAgents('project', root)).toEqual(['cursor']);
-      expect(resolveSkillsDir(AGENTS.cursor, 'project', root)).toBe(path.join(root, '.cursor', 'skills'));
       expect(targetSkillDir(AGENTS.cursor, 'project', 'limrun-xcode', root)).toBe(
-        path.join(root, '.cursor', 'skills', 'limrun-xcode'),
+        path.join(root, '.agents', 'skills', 'limrun-xcode'),
       );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -397,17 +395,6 @@ describe('existing skills structure adoption', () => {
       fs.symlinkSync(path.join(root, 'does-not-exist'), path.join(root, '.claude', 'skills'), 'dir');
 
       expect(detectAdoptedAgents('project', root)).toEqual([]);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test('prefers .agents/skills over .cursor/skills when both exist', () => {
-    const root = makeTempDir();
-    try {
-      fs.mkdirSync(path.join(root, '.cursor', 'skills'), { recursive: true });
-      fs.mkdirSync(path.join(root, '.agents', 'skills'), { recursive: true });
-      expect(resolveSkillsDir(AGENTS.cursor, 'project', root)).toBe(path.join(root, '.agents', 'skills'));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

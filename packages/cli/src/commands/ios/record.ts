@@ -1,7 +1,7 @@
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { parseDurationSeconds } from '../../lib/duration';
+import { recordPersist, recordPersistFlags, recordStarted } from '../../lib/record-persist';
 import { getIosInstanceClient } from '../../lib/instance-client-factory';
 
 export default class IosRecord extends BaseCommand {
@@ -69,42 +69,22 @@ export default class IosRecord extends BaseCommand {
       description:
         'Presigned upload URL to receive the recording when using the `stop` action. Use this if you will upload the recording to a bucket.',
     }),
-    persist: Flags.boolean({
-      description:
-        'Persist the recording to Limrun storage when it stops or the instance terminates, when using the `start` action. List results with `lim ios recordings`.',
-      default: false,
-    }),
-    'persist-ttl': Flags.string({
-      description:
-        'How long the persisted recording is kept, as a duration like 72h or 90m. Requires --persist. Defaults to 72h.',
-    }),
+    ...recordPersistFlags('ios'),
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IosRecord);
     this.setParsedFlags(flags);
+    if (flags.display && args.action !== 'start') {
+      this.error('--display only applies to the `start` action.');
+    }
+    const persist = recordPersist(flags, args.action);
 
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
 
-      if (flags['persist-ttl'] && !flags.persist) {
-        this.error('--persist-ttl requires --persist.');
-      }
-      if (flags.display && args.action !== 'start') {
-        this.error('--display only applies to the `start` action.');
-      }
-      if (flags.persist && args.action !== 'start') {
-        this.error('--persist only applies to the `start` action.');
-      }
-
       if (args.action === 'start') {
-        const persist =
-          flags.persist ?
-            flags['persist-ttl'] ?
-              { ttlSeconds: parseDurationSeconds(flags['persist-ttl']) }
-            : true
-          : undefined;
         const options = {
           recordingId: args.recordingId,
           quality: flags.quality,
@@ -120,6 +100,7 @@ export default class IosRecord extends BaseCommand {
         } finally {
           disconnect();
         }
+        const started = recordStarted(recordingId, persist, flags['persist-ttl']);
         this.outputResult(
           {
             ok: true,
@@ -127,17 +108,12 @@ export default class IosRecord extends BaseCommand {
             recording: true,
             recordingId,
             quality: flags.quality,
-            persist: Boolean(persist),
-            persistTtlSeconds: typeof persist === 'object' ? persist.ttlSeconds : undefined,
+            ...started.fields,
             display: flags.display,
             touchIndicators: flags['touch-indicators'],
             audio: flags.audio,
           },
-          persist ?
-            `Recording ${recordingId} started; it will be persisted for ${
-              flags['persist-ttl'] ?? '72h'
-            } when it stops.`
-          : `Recording started: ${recordingId}`,
+          started.message,
         );
         return;
       }

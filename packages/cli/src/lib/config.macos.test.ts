@@ -43,4 +43,20 @@ describe('macOS last-instance memory', () => {
     config.clearLastInstanceId(MACOS_TID);
     expect(config.loadLastMacosInstance()).toBeNull();
   });
+
+  it('fills in credentials fetched later for the remembered instance only', () => {
+    const creating = macosInstance();
+    creating.status = { state: 'creating' } as never;
+    config.registerCreatedInstance(creating as never);
+    expect(config.loadLastMacosInstance()?.token).toBeUndefined();
+
+    config.saveInstanceCache('macos_euna_01m02anjqredzr42pcn8s8jx91', { token: 'other-token' });
+    config.saveInstanceCache(MACOS_TID, { apiUrl: 'https://node.example/api', token: 'control-token' });
+    expect(config.loadLastMacosInstance()).toMatchObject({
+      id: MACOS_TID,
+      type: 'macos',
+      apiUrl: 'https://node.example/api',
+      token: 'control-token',
+    });
+  });
 });

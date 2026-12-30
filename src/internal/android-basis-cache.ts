@@ -5,6 +5,7 @@ import path from 'path';
 import { downloadFileToLocalPath } from './download-file';
 import { nodeProxyTransport } from './proxy-transport';
 import { reconstructSeedFromLocalFiles } from './seed-reconstruct';
+import { bearer, type TokenSource } from '../token-source';
 
 export type AndroidSyncState = {
   roots?: Array<{
@@ -34,10 +35,10 @@ async function sha256FileHex(filePath: string): Promise<string> {
   });
 }
 
-async function fetchAndroidSyncState(apiUrl: string, token: string): Promise<AndroidSyncState> {
+async function fetchAndroidSyncState(apiUrl: string, token: string | TokenSource): Promise<AndroidSyncState> {
   const response = await nodeProxyTransport.fetch(buildSyncStateUrl(apiUrl), {
     method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: await bearer(token) },
   });
   if (!response.ok) {
     const text = await response.text();
@@ -59,7 +60,7 @@ export async function bootstrapAndroidBasisCache(
   apkPath: string,
   basisCacheDir: string,
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   log: SyncLog,
   onBasisDownloadProgress?: (downloadedBytes: number, totalBytes: number) => void,
 ): Promise<void> {

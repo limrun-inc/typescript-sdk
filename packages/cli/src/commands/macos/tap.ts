@@ -1,5 +1,6 @@
-import { Args, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
+import { tapCoordinateArgs } from '../../lib/tap-coordinate-args';
 
 export default class MacosTap extends BaseCommand {
   static summary = 'Click at a point on a macOS instance';
@@ -7,10 +8,7 @@ export default class MacosTap extends BaseCommand {
     'Move the pointer to a point and click. Coordinates are pixels of lim macos screenshot, from the top-left corner.';
   static examples = ['<%= config.bin %> macos tap 640 360', '<%= config.bin %> macos tap 640 360 --right'];
 
-  static args = {
-    x: Args.integer({ description: 'X coordinate in screenshot pixels', required: true }),
-    y: Args.integer({ description: 'Y coordinate in screenshot pixels', required: true }),
-  };
+  static args = tapCoordinateArgs('screenshot pixels', 'lim macos ax tap --ax-label');
 
   static flags = {
     ...BaseCommand.baseFlags,
@@ -22,8 +20,11 @@ export default class MacosTap extends BaseCommand {
     const { args, flags } = await this.parse(MacosTap);
     this.setParsedFlags(flags);
     await this.withAuth(async () => {
-      const { id, client } = await this.resolveMacosClient(flags.id);
-      await client.tap({ x: args.x, y: args.y }, flags.right ? { button: 'right' } : undefined);
+      const point = { x: args.x, y: args.y };
+      const options = flags.right ? { button: 'right' as const } : undefined;
+      const { id } = await this.runMacosCommand(flags.id, 'tap', [point, options], (client) =>
+        client.tap(point, options),
+      );
       this.outputResult(
         { ok: true, instanceId: id, x: args.x, y: args.y, button: flags.right ? 'right' : 'left' },
         `Clicked at (${args.x}, ${args.y})`,
