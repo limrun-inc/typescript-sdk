@@ -70,6 +70,8 @@ iOS Preview is for the screens you are working on. It is a new SwiftUI written f
 | Confirm the exact look and behavior before you ship | Limrun simulator |
 | Run `xcodebuild` or tests, or make a signed build | Limrun Xcode |
 
+The [main README](../README.md#preview-or-simulator) compares them feature by feature.
+
 From your app's folder:
 
 ```bash
