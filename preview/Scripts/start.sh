@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Shows an app in the browser. Downloads and builds what is missing first, so this one command is enough.
+# Does what `lim preview` does, with the code in this folder. Downloads and builds what is missing first, so this one command is enough.
 set -e
 here="${0:A:h}"
-[[ -x $here/../.toolchain/usr/bin/swiftc ]] || $here/setup.sh
+$here/setup.sh
 $here/build.sh
-exec $here/../.build/bin/swiftui-web serve "$@" --open
+exec $here/../.build/bin/swiftui-web "$@"

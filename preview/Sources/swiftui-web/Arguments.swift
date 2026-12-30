@@ -46,42 +46,44 @@ struct Arguments {
     static let usage = """
         Compiles a SwiftUI app to WebAssembly and shows it in the browser.
 
-          swiftui-web serve [project folder, .xcodeproj or .swift file] [--open] [--port NUMBER] [--target NAME]
-          swiftui-web stop                    stops the preview of the app in the current folder
-          swiftui-web build <project folder, .xcodeproj or .swift file> [-o dist] [--target NAME]
+          lim preview [project folder, .xcodeproj or .swift file]
+                                              shows the app of this folder, or another one, and opens the page
+          lim preview serve [project folder, .xcodeproj or .swift file] [--open] [--port NUMBER] [--target NAME]
+          lim preview stop                    stops the preview of the app in the current folder
+          lim preview build <project folder, .xcodeproj or .swift file> [-o dist] [--target NAME]
 
           --open               open the page in the browser
           --stand-ins FOLDER   a Swift package whose targets replace modules that cannot run on the web
 
         While it serves, these use the app and print what is on the screen. They need no open page:
 
-          swiftui-web describe
-          swiftui-web tap "Add" [--hold 1]    a name or #identifier on the screen, or a place such as 200,340
-          swiftui-web swipe "Kyoto" left      or right, up, down, or to another name or place
+          lim preview describe
+          lim preview tap "Add" [--hold 1]    a name or #identifier on the screen, or a place such as 200,340
+          lim preview swipe "Kyoto" left      or right, up, down, or to another name or place
                       [--duration 800]        milliseconds: slow drags, fast flicks
-          swiftui-web pinch "Map" 2 [--turn 45]  two fingers: how many times as far apart, and degrees
-          swiftui-web type "Oslo" [--into "City"] [--replace] [--enter]
-          swiftui-web set "Volume" 0.6        a slider, from 0 to 1
-          swiftui-web scroll [down|up|left|right] [--amount 300] [--coordinate 200,600]
-          swiftui-web wait-for "Saved" [--gone] [--timeout 10]
-          swiftui-web open-url "trips://kyoto"
-          swiftui-web show dark               or light, portrait, landscape, a preview, a device or a
+          lim preview pinch "Map" 2 [--turn 45]  two fingers: how many times as far apart, and degrees
+          lim preview type "Oslo" [--into "City"] [--replace] [--enter]
+          lim preview set "Volume" 0.6        a slider, from 0 to 1
+          lim preview scroll [down|up|left|right] [--amount 300] [--coordinate 200,600]
+          lim preview wait-for "Saved" [--gone] [--timeout 10]
+          lim preview open-url "trips://kyoto"
+          lim preview show dark               or light, portrait, landscape, a preview, a device or a
                                               text size: xSmall to large to xxxLarge, accessibility1 to 5
-          swiftui-web restart
+          lim preview restart
 
           --json               print the elements as JSON
 
         And these tell more about it:
 
-          swiftui-web info                    the device, what else can be shown, and what differs from iOS
-          swiftui-web inspect ["Oslo"]        which of the app's views draws it, and where that is in the code.
+          lim preview info                    the device, what else can be shown, and what differs from iOS
+          lim preview inspect ["Oslo"]        which of the app's views draws it, and where that is in the code.
                                               Without a name, what a person clicked with Inspect in the page
-          swiftui-web app-log [-n 100] [-f]   what the app printed since it started; -f goes on
-          swiftui-web defaults read [KEY]     what it stored in UserDefaults
-          swiftui-web defaults write KEY VALUE, defaults delete KEY    seen after a restart
-          swiftui-web record start            films the app's screen
-          swiftui-web record stop [-o preview.mp4]
-          swiftui-web screenshot [preview.png]
+          lim preview app-log [-n 100] [-f]   what the app printed since it started; -f goes on
+          lim preview defaults read [KEY]     what it stored in UserDefaults
+          lim preview defaults write KEY VALUE, defaults delete KEY    seen after a restart
+          lim preview record start            films the app's screen
+          lim preview record stop [-o preview.mp4]
+          lim preview screenshot [preview.png]
 
         Several previews can run at once, each on a port of its own. Commands use the one of the current folder:
         the app that is there, or that was started from there. Name another with --port.
@@ -94,10 +96,11 @@ struct Arguments {
     var options: [String: String] = [:]
 
     init(_ given: [String]) throws {
-        guard let name = given.first else { throw Problem(description: "Say what to do.") }
+        let given = Self.isApp(given.first) ? ["serve", "--open"] + given : given
+        let name = given[0]
         guard let command = Command(rawValue: name) else {
             let all = Command.allCases.map(\.rawValue).joined(separator: ", ")
-            throw Problem(description: "There is no command “\(name)”. There are \(all).")
+            throw Problem(description: "There is no app or command “\(name)”. The commands are \(all).")
         }
         self.command = command
         words = []
@@ -123,7 +126,7 @@ struct Arguments {
         guard command.words.contains(words.count) else {
             throw Problem(
                 description: words.count < command.words.lowerBound
-                    ? "“\(name)” needs more: see swiftui-web --help."
+                    ? "“\(name)” needs more: see lim preview help."
                     : "“\(name)” does not take “\(words.last!)”. Put quotes around names with spaces.")
         }
         if let port = options["--port"], UInt16(port) == nil {
@@ -134,6 +137,12 @@ struct Arguments {
                 throw Problem(description: "\(option) needs a number, not “\(value)”.")
             }
         }
+    }
+
+    /// Whether the command line starts with an app to show, or its options, instead of a command.
+    private static func isApp(_ word: String?) -> Bool {
+        guard let word else { return true }
+        return Command(rawValue: word) == nil && (word.hasPrefix("-") || FileManager.default.fileExists(atPath: word))
     }
 
     var project: String { words.first ?? "." }

@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
 
 // SwiftSyntax comes prebuilt with the toolchain that Scripts/setup.sh downloads.
@@ -24,11 +25,17 @@ let package = Package(
         .executableTarget(name: "slow-video", dependencies: ["Videos"]),
         .executableTarget(
             name: "swiftui-web", dependencies: ["PreviewCompiler", "PreviewServer"], swiftSettings: syntax),
+    ],
+    swiftLanguageModes: [.v5]
+)
+
+// `lim` ships this package without its tests.
+if FileManager.default.fileExists(atPath: Context.packageDirectory + "/Tests") {
+    package.targets += [
         .testTarget(name: "PreviewCompilerTests", dependencies: ["PreviewCompiler"], swiftSettings: syntax),
         .testTarget(
             name: "BrowserTests", dependencies: ["PreviewCompiler", "PreviewServer", "Scenarios", "Videos"],
             resources: [.copy("Support/clock.js"), .copy("Support/inspect.js")], swiftSettings: syntax),
         .testTarget(name: "ScenariosTests", dependencies: ["Scenarios"]),
-    ],
-    swiftLanguageModes: [.v5]
-)
+    ]
+}

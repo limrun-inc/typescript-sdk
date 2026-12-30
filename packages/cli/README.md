@@ -81,19 +81,20 @@ This works with Claude Code, Cursor and Codex. See [Set up a coding agent](https
 
 ## Commands
 
-| Command       | What it does                                         | Guide                                                         |
-| ------------- | ---------------------------------------------------- | ------------------------------------------------------------- |
-| `lim ios`     | iPhone, iPad and Apple Watch simulators              | [Simulators](https://docs.limrun.com/ios/run-simulator)       |
-| `lim android` | Android phone, tablet and foldable emulators         | [Emulators](https://docs.limrun.com/android/run-emulator)     |
-| `lim xcode`   | Build, test and sign Apple apps                      | [Xcode](https://docs.limrun.com/ios/build-with-xcode)         |
-| `lim gradle`  | Build and sign Android apps                          | [Gradle](https://docs.limrun.com/android/build-with-gradle)   |
-| `lim bazel`   | Run Bazel builds on Limrun's machines                | [Bazel](https://docs.limrun.com/bazel/build-on-limrun)        |
-| `lim macos`   | macOS virtual machines                               | [macOS](https://docs.limrun.com/macos/run-vm)                 |
-| `lim windows` | Windows virtual machines                             | [Windows](https://docs.limrun.com/windows/run-vm)             |
-| `lim chrome`  | Chrome browsers for Playwright and other CDP clients | [Chrome](https://docs.limrun.com/chrome/run-browser)          |
-| `lim asset`   | Upload and download app files and build results      | [Assets](https://docs.limrun.com/platform/asset-storage)      |
-| `lim tunnel`  | Let cloud devices reach your private network         | [Tunnels](https://docs.limrun.com/networking/private-tunnels) |
-| `lim proxy`   | Send device traffic through a proxy                  | [Proxies](https://docs.limrun.com/networking/proxies)         |
+| Command       | What it does                                         | Guide                                                          |
+| ------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| `lim preview` | SwiftUI previews in your browser, on your own Mac    | [Preview](https://github.com/limrun-inc/lim/tree/main/preview) |
+| `lim ios`     | iPhone, iPad and Apple Watch simulators              | [Simulators](https://docs.limrun.com/ios/run-simulator)        |
+| `lim android` | Android phone, tablet and foldable emulators         | [Emulators](https://docs.limrun.com/android/run-emulator)      |
+| `lim xcode`   | Build, test and sign Apple apps                      | [Xcode](https://docs.limrun.com/ios/build-with-xcode)          |
+| `lim gradle`  | Build and sign Android apps                          | [Gradle](https://docs.limrun.com/android/build-with-gradle)    |
+| `lim bazel`   | Run Bazel builds on Limrun's machines                | [Bazel](https://docs.limrun.com/bazel/build-on-limrun)         |
+| `lim macos`   | macOS virtual machines                               | [macOS](https://docs.limrun.com/macos/run-vm)                  |
+| `lim windows` | Windows virtual machines                             | [Windows](https://docs.limrun.com/windows/run-vm)              |
+| `lim chrome`  | Chrome browsers for Playwright and other CDP clients | [Chrome](https://docs.limrun.com/chrome/run-browser)           |
+| `lim asset`   | Upload and download app files and build results      | [Assets](https://docs.limrun.com/platform/asset-storage)       |
+| `lim tunnel`  | Let cloud devices reach your private network         | [Tunnels](https://docs.limrun.com/networking/private-tunnels)  |
+| `lim proxy`   | Send device traffic through a proxy                  | [Proxies](https://docs.limrun.com/networking/proxies)          |
 
 Add `--help` to any command to see its options. The [command reference](https://docs.limrun.com/reference/cli) lists every command.
 

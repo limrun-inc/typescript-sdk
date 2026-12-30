@@ -39,7 +39,7 @@ struct RunningServers {
         let all = entries()
         let mine = all.filter { $0.origin == here || (here + "/").hasPrefix($0.project + "/") }
         if mine.count == 1 { return mine[0] }
-        let start = "Start one with: swiftui-web serve <project>"
+        let start = "Start one with: lim preview serve <project>"
         if all.isEmpty { throw PageCommand.Failure(description: "No preview is running. " + start) }
         let list = (mine.isEmpty ? all : mine).map { "  --port \($0.port)   \($0.project)" }
         throw PageCommand.Failure(

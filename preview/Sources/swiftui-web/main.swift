@@ -5,7 +5,7 @@ import PreviewCompiler
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let words = Array(CommandLine.arguments.dropFirst())
-if words.isEmpty || !Set(words).isDisjoint(with: ["--help", "-h"]) || words == ["help"] {
+if !Set(words).isDisjoint(with: ["--help", "-h"]) || words == ["help"] {
     print(Arguments.usage)
     exit(0)
 }

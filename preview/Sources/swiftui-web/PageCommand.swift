@@ -112,7 +112,7 @@ struct PageCommand {
         request.httpBody = try JSONEncoder().encode(words)
         guard let (data, response) = try? await URLSession.shared.data(for: request) else {
             throw Failure(
-                description: "Nothing is served at \(address). Start it with: swiftui-web serve <project>")
+                description: "Nothing is served at \(address). Start it with: lim preview serve <project>")
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw Failure(description: String(decoding: data, as: UTF8.self) + " " + address)
