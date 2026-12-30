@@ -68,7 +68,7 @@ final class SourceRewriter: SyntaxVisitor {
         "ActivityKit", "AppIntents", "CoreMotion", "EventKit", "FoundationModels", "HealthKit", "TipKit",
         "Vision", "VisionKit", "CloudKit", "CoreSpotlight", "WatchConnectivity",
         "_MapKit_SwiftUI", "_PhotosUI_SwiftUI", "_StoreKit_SwiftUI", "_AVKit_SwiftUI",
-        "Translation",
+        "Translation", "Speech", "VideoToolbox",
     ]
     /// Modules of other systems. Packages ask for them to tell where they run.
     static let foreign: Set<String> = [

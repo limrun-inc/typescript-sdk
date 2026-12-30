@@ -159,7 +159,6 @@ public final class AVCapturePhotoOutput: AVCaptureOutput {
     }
 }
 
-public final class CMSampleBuffer: Sendable {}
 public protocol AVCaptureVideoDataOutputSampleBufferDelegate: NSObjectProtocol {
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection)
