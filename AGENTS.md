@@ -2,7 +2,8 @@
 
 Make sure to run "./scripts/lint" before pushing a commit.
 
-We use yarn as our package manager.
+We use pnpm as our package manager. One `pnpm install` at the root covers every package. The examples are
+separate projects that use npm.
 
 ## Keep the Go SDK in sync
 

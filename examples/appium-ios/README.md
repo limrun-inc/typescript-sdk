@@ -46,8 +46,8 @@ export LIM_API_KEY=lim_...
 Start the example test:
 
 ```bash
-yarn install
-yarn run start
+npm install
+npm start
 ```
 
 You'll see that it will navigate to HackerNews and browse it!

@@ -1,7 +1,6 @@
 import os from 'os';
 import path from 'path';
 import Limrun, { NotFoundError } from '@limrun/api';
-import { nodeProxyTransport } from '@limrun/api/internal/proxy-transport';
 import { BaseCommand } from './base-command';
 import { clearLastInstanceId, loadLastGradleInstance, loadLastXcodeInstance } from './lib/config';
 
@@ -59,7 +58,7 @@ class TestCommand extends BaseCommand {
   }
 }
 
-const originalFetch = nodeProxyTransport.fetch;
+const originalFetch = globalThis.fetch;
 beforeEach(() => {
   jest.clearAllMocks();
   const remembered = { apiUrl: 'https://sandbox.example.test', token: 'sandbox-token' };
@@ -69,10 +68,10 @@ beforeEach(() => {
   jest
     .mocked(loadLastGradleInstance)
     .mockReturnValue({ ...remembered, id: ids.gradle, type: 'gradle' } as never);
-  nodeProxyTransport.fetch = jest.fn(async () => new Response('404 page not found', { status: 404 }));
+  globalThis.fetch = jest.fn(async () => new Response('404 page not found', { status: 404 }));
 });
 afterEach(() => {
-  nodeProxyTransport.fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 const localPath = path.join(os.tmpdir(), 'lim-gone-instance.txt');

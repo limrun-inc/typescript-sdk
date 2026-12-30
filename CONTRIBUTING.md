@@ -1,6 +1,6 @@
 # Contributing
 
-Propose changes through a pull request. This repository uses [`yarn@v1`](https://classic.yarnpkg.com/lang/en/docs/install).
+Propose changes through a pull request. This repository uses [pnpm](https://pnpm.io/installation).
 
 | Folder                         | What it holds                                          |
 | ------------------------------ | ------------------------------------------------------ |
@@ -15,26 +15,26 @@ Propose changes through a pull request. This repository uses [`yarn@v1`](https:/
 ./scripts/bootstrap
 ```
 
-This installs the tools for the whole repository and the dependencies of the SDK. Every other package has its own
-dependencies: run `yarn install` in its folder.
+This installs the dependencies of every package. The examples are separate projects: run `npm install` in the folder
+of the one you want to run.
 
 ## Work on the SDK
 
 ```sh
 cd packages/api
-yarn build
-yarn test
+pnpm build
+pnpm test
 ```
 
-To use your build in another project, run `yarn link` in `packages/api/dist`, then `yarn link @limrun/api` in the project.
+To use your build in another project, run `npm link` in `packages/api/dist`, then `npm link @limrun/api` in the project.
 
 ## Before you push
 
 From the repository root:
 
 ```sh
-yarn format
-yarn lint
+pnpm format
+pnpm lint
 ```
 
 ## Releases

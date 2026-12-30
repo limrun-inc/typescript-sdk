@@ -46,11 +46,10 @@ Then build the package:
 
 ```sh
 cd packages/xdelta3-wasm
-yarn install
-yarn run build:wasm
+pnpm build
 ```
 
-`build:wasm` compiles `native/xdelta/xdelta3/xdelta3.c` and `native/xd3w.c`
+`build` compiles `native/xdelta/xdelta3/xdelta3.c` and `native/xd3w.c`
 into `native/build/xdelta3-stream.wasm`, embeds that WASM into
 `src/wasm-embedded.ts`, and runs `tsc` to produce `dist/`. The
 `native/build/` directory is generated and ignored; `src/wasm-embedded.ts` is

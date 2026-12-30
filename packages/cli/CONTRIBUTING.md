@@ -1,35 +1,34 @@
 # Contributing to the CLI
 
-The CLI lives in `packages/cli` and builds on the SDK in `packages/api`. Both use Yarn 1.
+The CLI lives in `packages/cli` and builds on the SDK in `packages/api`. Both use pnpm.
 
 ## Set up
 
 ```bash
 # From the repository root
 ./scripts/bootstrap
-cd packages/cli
-yarn install --frozen-lockfile
-yarn build
+pnpm --filter lim... build
 ```
 
-`yarn build` in `packages/cli` builds the SDK first.
+The dots also build the packages that the CLI uses, the SDK among them. Its `node_modules` links to those folders, so
+the CLI always runs with the SDK in your checkout.
 
 ## Run your changes
 
 ```bash
-yarn build && node bin/run.js <command>
+cd packages/cli
+pnpm build && node bin/run.js <command>
 
 # Or watch in one terminal and run in another
-npx tsc --watch
+pnpm exec tsc --watch
 node bin/run.js ios list
 ```
 
 ## Test with local SDK changes (`limx`)
 
-Most CLI changes also touch the SDK (`@limrun/api`). A plain build of the CLI
-uses the published SDK from the registry. The `limx-from` helper builds both the SDK
-and the CLI from a checkout, links the locally built SDK into the CLI, and installs a separate
-`limx` binary that runs that build, so it never clashes with a real `lim` on your PATH.
+Most CLI changes also touch the SDK (`@limrun/api`). The `limx-from` helper builds both from a
+checkout and installs a separate `limx` binary that runs that build, so it never clashes with a
+real `lim` on your PATH.
 
 ```bash
 # From the repo root (first run also installs the global `limx-from`)
@@ -39,7 +38,7 @@ and the CLI from a checkout, links the locally built SDK into the CLI, and insta
 limx ios list
 limx --where          # prints which checkout limx points at
 
-# Point limx at another worktree (builds + relinks it)
+# Point limx at another worktree (builds it first)
 limx-from /path/to/other-worktree
 
 # Stop using limx
@@ -48,12 +47,10 @@ limx-from --unlink
 
 Iterating after the initial link:
 
-- SDK change: `yarn --cwd packages/api build` (the link tracks `dist/`, no relink needed)
-- CLI change: `yarn --cwd packages/cli build`
+- SDK change: `pnpm --filter @limrun/api build`
+- CLI change: `pnpm --filter lim build`
 
-Note: any `yarn install` inside `packages/cli` restores the published copy of `@limrun/api`.
-Re-run `limx-from` to re-link the local build. `limx --where` always tells you the current
-state. (`limx --version` and `--help` still self-identify as `lim`; that's expected.)
+`limx --version` and `--help` still call themselves `lim`; that's expected.
 
 ## Debug a session
 

@@ -17,7 +17,7 @@ const apiKey = process.env['LIM_API_KEY'];
 const proxy = process.argv[2] ?? process.env['LIM_PROXY'];
 
 if (!apiKey || !proxy) {
-  console.error('Usage: LIM_API_KEY=... yarn all-traffic <proxy name>   (or set LIM_PROXY)');
+  console.error('Usage: LIM_API_KEY=... npm run all-traffic -- <proxy name>   (or set LIM_PROXY)');
   process.exit(1);
 }
 

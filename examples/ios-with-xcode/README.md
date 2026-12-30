@@ -28,11 +28,11 @@ export LIM_API_KEY=<lim token from Console>
 ```
 
 ```bash
-yarn install
+npm install
 ```
 
 ```bash
-yarn run start sample-native-app/
+npm start -- sample-native-app/
 ```
 
 Go to the printed iOS simulator URL to see your app.

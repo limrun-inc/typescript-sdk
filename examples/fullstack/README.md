@@ -23,12 +23,12 @@ git clone https://github.com/limrun-inc/lim.git
    ```
 1. Start the backend.
    ```bash
-   yarn --cwd examples/fullstack/backend install
-   yarn --cwd examples/fullstack/backend run start
+   npm --prefix examples/fullstack/backend install
+   npm --prefix examples/fullstack/backend run start
    ```
 1. In another terminal session, start the frontend.
    ```bash
-   yarn --cwd examples/fullstack/frontend install
-   yarn --cwd examples/fullstack/frontend run dev
+   npm --prefix examples/fullstack/frontend install
+   npm --prefix examples/fullstack/frontend run dev
    ```
 1. Go to `localhost:5173` and create your first instance through your backend!

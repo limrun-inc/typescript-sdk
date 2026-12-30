@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-yarn build
+pnpm build
 node scripts/utils/bundle-guides.mjs
 cd dist
 

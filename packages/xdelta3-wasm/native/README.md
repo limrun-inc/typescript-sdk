@@ -24,5 +24,5 @@ git submodule update --init --recursive
 1. Fetch upstream in `native/xdelta`.
 2. Check out the desired upstream commit.
 3. Update this file with the new commit and any branch/provenance changes.
-4. Rebuild `@limrun/xdelta3-wasm` with `npm run build:wasm`.
+4. Rebuild `@limrun/xdelta3-wasm` with `pnpm build`.
 5. Commit the updated submodule gitlink and this provenance file.

@@ -26,8 +26,8 @@ lim proxy create everything --url https://gate.example.com:7000 \
 Set `LIM_API_KEY`, install dependencies, and run with the proxy's name:
 
 ```sh
-yarn selected-domains residential
-yarn all-traffic everything
+npm run selected-domains -- residential
+npm run all-traffic -- everything
 ```
 
 ## What all traffic covers

@@ -46,8 +46,8 @@ export EXPO_URL='exp://...'
 Start the test!
 
 ```bash
-yarn install
-yarn start
+npm install
+npm start
 ```
 
 ## What The Example Does

@@ -9,13 +9,11 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    # Job-level so the key survives the rebuild that `npm publish` triggers
-    # through prepublishOnly; a step-level env on Build alone gets clobbered.
-    env:
-      LIM_POSTHOG_PROJECT_KEY: ${{ secrets.LIMRUN_POSTHOG_PROJECT_KEY }}
-      LIM_POSTHOG_HOST: ${{ vars.LIMRUN_POSTHOG_HOST || 'https://l.limrun.com' }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # The Node set up here is also the runtime oclif bundles into the
       # tarballs: `oclif pack` uses the version of the node process running it.
@@ -33,16 +31,14 @@ jobs:
       - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Build SDK
-        run: yarn --cwd packages/api build
-
-      - name: Install dependencies
-        working-directory: packages/cli
-        run: yarn install --frozen-lockfile
-
       - name: Build
-        working-directory: packages/cli
-        run: yarn build
+        env:
+          LIM_POSTHOG_PROJECT_KEY: ${{ secrets.LIMRUN_POSTHOG_PROJECT_KEY }}
+          LIM_POSTHOG_HOST: ${{ vars.LIMRUN_POSTHOG_HOST || 'https://l.limrun.com' }}
+        run: pnpm --filter lim... build
+
+      - name: Prepare the npm package and the folder to bundle
+        run: ./packages/cli/scripts/prepare-release
 
       - name: Read CLI release channel
         id: version
@@ -63,7 +59,7 @@ jobs:
       # workflow (OIDC); a configured token would take precedence and fail.
       - name: Publish lim
         working-directory: packages/cli
-        run: npm publish --tag "${{ steps.version.outputs.npm-tag }}"
+        run: npm publish ./release/lim.tgz --tag "${{ steps.version.outputs.npm-tag }}"
 
       # oclif needs 7-zip to unpack the Windows Node distribution. The
       # GitHub-hosted Ubuntu image ships it; install only when missing.
@@ -73,11 +69,11 @@ jobs:
       # Bundles the CLI together with a Node runtime into one self-contained
       # tarball per platform, so users need neither Node nor npm installed.
       - name: Pack standalone tarballs
-        working-directory: packages/cli
+        working-directory: packages/cli/release/package
         run: npx oclif@4.24.0 pack tarballs --targets linux-x64,linux-arm64,darwin-x64,darwin-arm64,win32-x64,win32-arm64 --no-xz --parallel
 
       - name: Create GitHub release and upload tarballs
-        working-directory: packages/cli
+        working-directory: packages/cli/release/package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

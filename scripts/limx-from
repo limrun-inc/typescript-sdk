@@ -2,23 +2,20 @@
 #
 # limx-from: point the `limx` dev binary at a local checkout of this repo.
 #
-# Builds the SDK + CLI, links the locally built SDK into the CLI, and writes a
-# global `limx` shim that runs that checkout's compiled CLI. Use a separate name
-# (`limx`) so it never clashes with the real `lim` on your PATH.
+# Builds the SDK + CLI and writes a global `limx` shim that runs that checkout's
+# compiled CLI, which uses the checkout's own SDK. Use a separate name (`limx`) so
+# it never clashes with the real `lim` on your PATH.
 #
 # Usage:
-#   limx-from [REPO_PATH]   build + link the checkout (default: current git toplevel)
+#   limx-from [REPO_PATH]   build + use the checkout (default: current git toplevel)
 #   limx-from --where       print which checkout `limx` currently points at
 #   limx-from --unlink      remove the `limx` shim
 #   limx-from --help        show this help
 #
 # After linking:
-#   - SDK change:  `yarn --cwd packages/api build`  (symlink tracks dist/, no relink)
-#   - CLI change:  `yarn --cwd packages/cli build`
+#   - SDK change:  `pnpm --filter @limrun/api build`
+#   - CLI change:  `pnpm --filter lim build`
 #   - check state: `limx --where`
-#
-# Note: any `yarn install`/`npm install` inside packages/cli restores the registry copy
-# of @limrun/api. Re-run `limx-from` to re-link the local build.
 
 set -euo pipefail
 
@@ -44,7 +41,6 @@ cmd_unlink() {
   if [ -f "$LIMX" ]; then
     rm -f "$LIMX"
     echo "removed $LIMX"
-    echo "to restore the published SDK copy in a checkout: yarn --cwd <repo>/packages/cli install"
   else
     echo "limx not linked (nothing to remove)"
   fi
@@ -84,18 +80,9 @@ cmd_link() {
   [ "$name" = "@limrun/api" ] || die "$repo/packages/api is not @limrun/api (found name: ${name:-<none>})"
   [ -f "$repo/packages/cli/package.json" ] || die "no packages/cli in $repo"
 
-  # Ensure dependencies are installed (fresh worktrees have no node_modules).
-  [ -d "$repo/packages/api/node_modules" ] || yarn --cwd "$repo/packages/api" install --frozen-lockfile
-  [ -d "$repo/packages/cli/node_modules" ] || yarn --cwd "$repo/packages/cli" install --frozen-lockfile
-
-  # Build SDK (via the CLI's prebuild, which builds packages/api) then the CLI.
-  yarn --cwd "$repo/packages/cli" build
-
-  # Link the locally built SDK into the CLI's node_modules.
-  local link="$repo/packages/cli/node_modules/@limrun/api"
-  mkdir -p "$(dirname "$link")"
-  rm -rf "$link"
-  ln -s "$repo/packages/api/dist" "$link"
+  pnpm --dir "$repo" install --frozen-lockfile
+  # The dots also build the packages that the CLI uses, the SDK among them.
+  pnpm --dir "$repo" --filter lim... build
 
   # Write the limx shim. The path is encoded with printf %q so any character in it is safe;
   # the rest is a quoted heredoc (no interpolation).
@@ -111,12 +98,6 @@ case "${1:-}" in
     exit 0
     ;;
 esac
-link="$LIMX_SOURCE/packages/cli/node_modules/@limrun/api"
-if [ ! -L "$link" ]; then
-  echo "limx: local SDK link missing at $link" >&2
-  echo "limx: a 'yarn install' likely restored the published copy; run 'limx-from \"$LIMX_SOURCE\"' to relink" >&2
-  exit 1
-fi
 exec node "$LIMX_SOURCE/packages/cli/bin/run.js" "$@"
 EOF
   } > "$LIMX"
@@ -126,10 +107,7 @@ EOF
 
   echo
   echo "limx -> $repo"
-  echo "  SDK: $repo/packages/api/dist (linked into packages/cli/node_modules/@limrun/api)"
-  echo "  CLI: built (bin/run.js)"
   echo "check anytime:  limx --where"
-  echo "note: re-run limx-from after any \`yarn install\` in packages/cli (it restores the registry copy)"
 
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
