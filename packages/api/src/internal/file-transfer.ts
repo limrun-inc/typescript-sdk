@@ -314,7 +314,7 @@ async function writeEntry(
   // 'wx' fails rather than follow a symlink that appeared at dst.
   const handle = await fs.promises.open(dst, 'wx', mode | 0o200);
   try {
-    for await (const chunk of chunks) await handle.write(chunk);
+    await handle.writeFile(chunks);
   } finally {
     await handle.close();
   }
