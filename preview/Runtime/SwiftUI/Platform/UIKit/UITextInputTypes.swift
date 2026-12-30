@@ -41,3 +41,51 @@ public enum UIReturnKeyType: Int, Sendable {
         }
     }
 }
+
+public enum UITextSpellCheckingType: Int, Sendable { case `default`, no, yes }
+public enum UITextSmartQuotesType: Int, Sendable { case `default`, no, yes }
+public enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
+public enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
+public enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
+
+/// A place between two letters.
+@MainActor @preconcurrency open class UITextPosition: NSObject {
+    let offset: Int
+    init(_ offset: Int) { self.offset = offset }
+    open override func isEqual(_ other: Any?) -> Bool { (other as? UITextPosition)?.offset == offset }
+}
+@MainActor @preconcurrency open class UITextRange: NSObject {
+    let range: NSRange
+    init(_ range: NSRange) { self.range = range }
+    open var start: UITextPosition { UITextPosition(range.location) }
+    open var end: UITextPosition { UITextPosition(range.location + range.length) }
+    open var isEmpty: Bool { range.length == 0 }
+    open override func isEqual(_ other: Any?) -> Bool { (other as? UITextRange)?.range == range }
+}
+public final class UITextSelectionRect: NSObject {
+    public let rect: CGRect
+    init(_ rect: CGRect) { self.rect = rect }
+}
+
+/// Takes letters one after the other.
+@MainActor @preconcurrency public protocol UIKeyInput: AnyObject {
+    var hasText: Bool { get }
+    func insertText(_ text: String)
+    func deleteBackward()
+}
+/// Can say where each letter stands.
+@MainActor @preconcurrency public protocol UITextInput: UIKeyInput {
+    var beginningOfDocument: UITextPosition { get }
+    var endOfDocument: UITextPosition { get }
+    var selectedTextRange: UITextRange? { get set }
+    var markedTextRange: UITextRange? { get }
+    func position(from position: UITextPosition, offset: Int) -> UITextPosition?
+    func offset(from: UITextPosition, to: UITextPosition) -> Int
+    func textRange(from: UITextPosition, to: UITextPosition) -> UITextRange?
+    func text(in range: UITextRange) -> String?
+    func replace(_ range: UITextRange, withText text: String)
+    func caretRect(for position: UITextPosition) -> CGRect
+    func firstRect(for range: UITextRange) -> CGRect
+    func selectionRects(for range: UITextRange) -> [UITextSelectionRect]
+    func closestPosition(to point: CGPoint) -> UITextPosition?
+}

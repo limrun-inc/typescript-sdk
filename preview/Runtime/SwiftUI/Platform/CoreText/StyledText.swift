@@ -163,9 +163,14 @@ struct StyledLayout {
     var lines: [(line: CTLine, x: CGFloat, baseline: CGFloat)] = []
     /// Where each line would end if it were the last.
     var bottoms: [CGFloat] = []
+    private var tops: [CGFloat] = []
 
-    /// - Parameter isRounded: Core Text makes lines whole points high, and UIKit does not.
-    init(_ string: NSAttributedString, width: CGFloat, isRounded: Bool, from start: Int = 0) {
+    /// - Parameters:
+    ///   - isRounded: Core Text makes lines whole points high, and UIKit does not.
+    ///   - endsWithLine: Whether a line break at the end starts a line, as it does where someone types.
+    init(
+        _ string: NSAttributedString, width: CGFloat, isRounded: Bool, from start: Int = 0, endsWithLine: Bool = false
+    ) {
         let runs = StyledRun.all(string)
         let source = Array(string.string.utf16)
         var y = CGFloat(0)
@@ -190,7 +195,7 @@ struct StyledLayout {
                 }
         }
         var begin = start
-        while begin < source.count {
+        while begin < source.count || (endsWithLine && begin == source.count) {
             let end = source[begin...].firstIndex(of: 10) ?? source.count
             let isFirst = begin == 0 || source[begin - 1] == 10
             let style = CTLine(runs, [], NSRange(location: begin, length: 0)).paragraph
@@ -240,9 +245,28 @@ struct StyledLayout {
             let share = width.isFinite ? shares[style.alignment] ?? 0 : 0
             let room = share == 0 ? 0 : width + min(0, style.tailIndent) - indent - (line.width - line.trailing)
             lines.append((line, indent + room * share, baseline))
+            tops.append(y)
             bottoms.append(baseline + line.descent)
             y += height + style.lineSpacing
         }
+    }
+    /// The same text for a field that someone types into.
+    func written(width: CGFloat) -> WrittenText {
+        let runs = (lines.first?.line.runs ?? []).map {
+            var run = $0.text
+            (run.fill, run.background, run.raise) = ($0.color.map { .color($0) }, $0.background, $0.baselineOffset)
+            return run
+        }
+        var layout = TextLayout([], width: width, lineHeight: 0, textHeight: 0, ascent: 0)
+        layout.runs = runs
+        layout.lines = lines.map { line, x, baseline in
+            let pieces = line.pieces.map {
+                TextLayout.Piece(run: $0.run, text: $0.text, x: x + $0.x, width: $0.width)
+            }
+            return TextLayout.Line(pieces: pieces, width: x + line.width, baseline: baseline)
+        }
+        return WrittenText(
+            layout, rows: zip(tops, bottoms).map { .init(top: $0, height: $1 - $0) }, width: width)
     }
     func draw(in context: CGContext, at p: CGPoint) {
         for (line, x, baseline) in lines {

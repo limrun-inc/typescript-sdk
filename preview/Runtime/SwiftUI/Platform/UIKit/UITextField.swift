@@ -65,11 +65,7 @@ import Components
 
     private func typed(_ new: String) {
         let old = words.last
-        // The page reports the whole text, while the delegate decides about the part that changed.
-        let start = new.utf16.commonPrefixLength(with: old.utf16)
-        let end = new.utf16.dropFirst(start).reversed().commonPrefixLength(with: old.utf16.dropFirst(start).reversed())
-        let range = NSRange(location: start, length: old.utf16.count - start - end)
-        let added = String(decoding: new.utf16.dropFirst(start).dropLast(end), as: UTF16.self)
+        let (range, added) = TextInput.change(from: old, to: new, at: field.selection)
         // A delegate still sees the old text. It may refuse the change and write a text of its own.
         field.text = old
         guard delegate?.textField(self, shouldChangeCharactersIn: range, replacementString: added) ?? true else {
@@ -238,12 +234,6 @@ import Components
             (superview as? UITextField)?.prepare()
             return field
         }
-    }
-}
-
-extension Sequence where Element: Equatable {
-    fileprivate func commonPrefixLength(with other: some Sequence<Element>) -> Int {
-        zip(self, other).prefix { $0 == $1 }.count
     }
 }
 
