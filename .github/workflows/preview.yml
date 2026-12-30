@@ -46,4 +46,9 @@ jobs:
       - run: .toolchain/usr/bin/swift test ${{ matrix.tests }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
-        with: { name: "scenarios ${{ strategy.job-index }}", path: preview/.build/scenarios, include-hidden-files: true }
+        with:
+          {
+            name: 'scenarios ${{ strategy.job-index }}',
+            path: preview/.build/scenarios,
+            include-hidden-files: true,
+          }
