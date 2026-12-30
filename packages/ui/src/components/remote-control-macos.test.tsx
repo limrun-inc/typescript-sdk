@@ -1,4 +1,5 @@
 import React, { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RemoteControl } from './remote-control';
@@ -676,12 +677,13 @@ it('frames a Chrome instance in the browser window its assets carry', async () =
     expect(image.style.width).toBe('1000px');
     expect(image.style.transform).toBe('');
     expect(video.style.width).toBe('500px');
-    // showFrame={false} streams it bare.
-    await act(async () =>
-      root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />),
-    );
-    expect(host.querySelector('img.rc-macbook-image')).toBeNull();
-    expect(host.querySelector('video')!.classList).toContain('rc-video-frameless');
+    // A stale translate would move the frameless video halfway offscreen for one paint.
+    await act(async () => {
+      flushSync(() => root.render(<RemoteControl url={url} token="t" assets={assets} showFrame={false} />));
+      expect(host.querySelector('img.rc-macbook-image')).toBeNull();
+      expect(video.classList).toContain('rc-video-frameless');
+      expect(video.style.transform).toBe('');
+    });
   } finally {
     await act(async () => root.unmount());
     host.remove();

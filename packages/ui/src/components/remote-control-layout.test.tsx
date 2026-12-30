@@ -22,7 +22,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('fits the tablet screen opening after metadata, rotation and container resizing', async () => {
+it('fits the tablet screen through resolution changes, rotation and container resizing', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const observers = new Set<() => void>();
   vi.stubGlobal(
@@ -77,11 +77,15 @@ it('fits the tablet screen opening after metadata, rotation and container resizi
     expect(video.style.aspectRatio).toBe('1920 / 1200');
     expect(parseFloat(video.style.borderRadius)).toBeCloseTo(16);
 
-    await setVideoSize(1200, 1920, 'resize');
+    await setVideoSize(960, 600, 'resize');
+    expect(frame.src).toContain('pixel_tablet_landscape');
+    expect(parseFloat(video.style.width)).toBeCloseTo(1280);
+
+    await setVideoSize(600, 960, 'resize');
     expect(frame.src).toContain('pixel_tablet_portrait');
     expect(parseFloat(video.style.height)).toBeCloseTo(1280);
     expect(video.style.width).toBe('auto');
-    expect(video.style.aspectRatio).toBe('1200 / 1920');
+    expect(video.style.aspectRatio).toBe('600 / 960');
     expect(parseFloat(video.style.borderRadius)).toBeCloseTo(16);
 
     scale = 0.25;
@@ -91,9 +95,13 @@ it('fits the tablet screen opening after metadata, rotation and container resizi
     expect(parseFloat(video.style.height)).toBeCloseTo(640);
     expect(parseFloat(video.style.borderRadius)).toBeCloseTo(8);
 
-    await setVideoSize(1920, 1200, 'resize');
+    await setVideoSize(854, 534, 'resize');
+    expect(frame.src).toContain('pixel_tablet_landscape');
     expect(parseFloat(video.style.width)).toBeCloseTo(640);
     expect(video.style.height).toBe('auto');
+
+    await setVideoSize(1280, 720, 'resize');
+    expect(frame.src).toContain('pixel9_black_landscape');
   } finally {
     await act(async () => root.unmount());
   }
