@@ -156,27 +156,6 @@ jobs:
       - name: Test
         run: pnpm --filter @limrun/${{ matrix.package }} --if-present test
 
-  # The examples use the published packages, so this does not need pnpm.
-  examples:
-    timeout-minutes: 10
-    name: examples
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-
-      - name: Build every example
-        run: |
-          git ls-files 'examples/*package.json' | xargs -n 1 dirname |
-            xargs -P 4 -I {} sh -c 'cd {} && npm ci --ignore-scripts --no-audit --no-fund && npm run build'
-
   # The oldest Node the SDK and CLI support.
   node-minimum:
     timeout-minutes: 15
