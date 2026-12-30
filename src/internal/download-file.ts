@@ -1,11 +1,12 @@
 import fs from 'fs';
-import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
+import { writeFileAtomically } from './file-transfer';
 import { nodeProxyTransport } from './proxy-transport';
 import { bearer, type TokenSource } from '../token-source';
 
+/** GETs `url` into the file `localPath`. An earlier file stays as it was when the download fails. */
 export async function downloadFileToLocalPath(
   url: string,
   token: string | TokenSource,
@@ -32,28 +33,37 @@ export async function downloadFileToLocalPath(
     if (!response.body) {
       throw new Error('Download failed: response body is missing');
     }
-    const directory = path.dirname(localPath);
-    await fs.promises.mkdir(directory, { recursive: true });
-    const temporaryPath = path.join(
-      directory,
-      `.lim-download-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    const source = Readable.fromWeb(response.body as any);
+    let source: AsyncIterable<Buffer> = Readable.fromWeb(response.body as any);
     if (onProgress) {
-      const totalBytes = Number(response.headers.get('content-length') ?? 0);
-      let downloadedBytes = 0;
-      source.on('data', (chunk: Buffer) => {
-        downloadedBytes += chunk.length;
-        onProgress(downloadedBytes, totalBytes);
-      });
+      source = reportProgress(source, Number(response.headers.get('content-length') ?? 0), onProgress);
     }
-    try {
-      await pipeline(source, fs.createWriteStream(temporaryPath));
-      await fs.promises.rename(temporaryPath, localPath);
-      return;
-    } catch (err) {
-      await fs.promises.rm(temporaryPath, { force: true }).catch(() => {});
-      throw err;
-    }
+    await replaceFile(source, localPath);
+    return;
+  }
+}
+
+/** Replaces the contents of `localPath`, following a symlink and keeping the file's permissions. */
+async function replaceFile(source: AsyncIterable<Buffer>, localPath: string): Promise<void> {
+  const existing = await fs.promises.stat(localPath).catch(() => undefined);
+  if (!existing) {
+    await writeFileAtomically(source, localPath);
+  } else if (existing.isFile()) {
+    await writeFileAtomically(source, await fs.promises.realpath(localPath), existing.mode & 0o777);
+  } else {
+    // A device or a pipe, such as /dev/null, is written to; a rename would replace it.
+    await pipeline(source, fs.createWriteStream(localPath));
+  }
+}
+
+async function* reportProgress(
+  source: AsyncIterable<Buffer>,
+  totalBytes: number,
+  onProgress: (downloadedBytes: number, totalBytes: number) => void,
+): AsyncGenerator<Buffer> {
+  let downloadedBytes = 0;
+  for await (const chunk of source) {
+    downloadedBytes += chunk.length;
+    onProgress(downloadedBytes, totalBytes);
+    yield chunk;
   }
 }

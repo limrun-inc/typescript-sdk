@@ -67,6 +67,24 @@ describe('downloadFileToLocalPath', () => {
     expect(progress[progress.length - 1]).toEqual([3, 3]);
   });
 
+  const posixTest = process.platform === 'win32' ? test.skip : test;
+  posixTest('keeps the permissions of the file it replaces, and the symlink pointing at it', async () => {
+    const file = path.join(directory, 'recording.mp4');
+    const link = path.join(directory, 'latest.mp4');
+    fs.writeFileSync(file, 'previous');
+    fs.chmodSync(file, 0o600);
+    fs.symlinkSync(file, link);
+    await downloadFileToLocalPath(`${baseUrl}/ok`, 'token', link);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(file, 'utf8')).toBe('new');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  posixTest('writes to a device instead of replacing it', async () => {
+    await downloadFileToLocalPath(`${baseUrl}/ok`, 'token', '/dev/null');
+    expect(fs.statSync('/dev/null').isCharacterDevice()).toBe(true);
+  });
+
   test('retries a 5xx response and still replaces the destination', async () => {
     const destination = path.join(directory, 'retried.bin');
     fs.writeFileSync(destination, 'previous');
