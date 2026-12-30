@@ -39,8 +39,8 @@ pnpm lint
 
 ## Releases
 
-Release Please keeps one release pull request open with the next versions and changelogs. It reads them from the titles
-of merged pull requests, so start yours with a type:
+Release Please keeps one release pull request open with the next versions and changelogs. It releases a package when a
+commit on `main` changes its folder, and the title of that commit decides the version:
 
 | Title                          | Release                   |
 | ------------------------------ | ------------------------- |
@@ -49,6 +49,12 @@ of merged pull requests, so start yours with a type:
 | `chore: …`, `ci: …`, `test: …` | None                      |
 | Any other text                 | None, so the change waits |
 
-Merging the release pull request publishes the packages in it to npm, except for the CLI. For the CLI, wait until the
-SDK is on npm, then run [Publish lim CLI](https://github.com/limrun-inc/lim/actions/workflows/publish-cli.yaml).
+Give your pull request such a title, and check it again when you squash: for a pull request with one commit, GitHub
+suggests the title of the commit instead.
+
+Merging the release pull request publishes the packages in it to npm, except for the CLI. When the other packages are on
+npm, run [Publish lim CLI](https://github.com/limrun-inc/lim/actions/workflows/publish-cli.yaml) and choose the new
+`lim-v…` tag as the branch, so that it builds exactly what was released. If another publish fails, use "Re-run failed
+jobs" on that run.
+
 `@limrun/detox` and `@limrun/xdelta3-wasm` are published by hand.

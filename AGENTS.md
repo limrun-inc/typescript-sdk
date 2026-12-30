@@ -2,8 +2,8 @@
 
 Make sure to run "./scripts/lint" before pushing a commit.
 
-Start pull request titles with a type, such as `fix:` or `feat:`. Releases and changelogs come from them, as
-[CONTRIBUTING.md](CONTRIBUTING.md#releases) explains.
+Start commit and pull request titles with a type, such as `fix:` or `feat:`. Releases and changelogs come from them,
+as [CONTRIBUTING.md](CONTRIBUTING.md#releases) explains.
 
 We use pnpm as our package manager. One `pnpm install` at the root covers every package. The examples are
 separate projects that use npm.

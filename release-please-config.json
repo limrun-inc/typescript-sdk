@@ -11,13 +11,7 @@
     "packages/ai-sdk": {
       "release-type": "simple",
       "component": "ai-sdk",
-      "extra-files": [
-        {
-          "type": "json",
-          "path": "package.json",
-          "jsonpath": "$.version"
-        }
-      ]
+      "extra-files": ["package.json"]
     },
     "packages/apple-auth": {},
     "packages/play-auth": {},
@@ -25,13 +19,10 @@
   },
   "bootstrap-sha": "d5df3129a1e151766423fd79e372d97706b68a2c",
   "plugins": ["node-workspace"],
-  "include-v-in-tag": true,
-  "include-component-in-tag": true,
   "versioning": "prerelease",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
   "pull-request-header": "Automated Release PR",
-  "pull-request-title-pattern": "release: ${version}",
   "changelog-sections": [
     {
       "type": "feat",
