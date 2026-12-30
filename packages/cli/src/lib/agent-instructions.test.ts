@@ -2,7 +2,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { addSdkGuidesPointer } from './agent-instructions';
-import { AGENT_IDS } from './skills';
 
 const POINTER = 'node_modules/@limrun/api/docs/README.md';
 
@@ -16,11 +15,8 @@ describe('addSdkGuidesPointer', () => {
   };
   const read = (name: string) => fs.readFileSync(path.join(project, name), 'utf8');
   const exists = (name: string) => fs.existsSync(path.join(project, name));
-  const add = (agents = AGENT_IDS) =>
-    addSdkGuidesPointer(project, agents).map(({ path: file, status }) => [
-      path.relative(project, file),
-      status,
-    ]);
+  const add = () =>
+    addSdkGuidesPointer(project).map(({ path: file, status }) => [path.relative(project, file), status]);
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lim-instructions-'));
@@ -56,22 +52,41 @@ describe('addSdkGuidesPointer', () => {
   });
 
   test.each([
-    ['CLAUDE.md', '# Claude\n', AGENT_IDS, ['AGENTS.md', 'CLAUDE.md']],
-    ['.claude/CLAUDE.md', '# Claude\n', AGENT_IDS, ['AGENTS.md', '.claude/CLAUDE.md']],
-    ['CLAUDE.md', 'Do not write `@AGENTS.md`.\n', AGENT_IDS, ['AGENTS.md', 'CLAUDE.md']],
-    ['CLAUDE.md', '@AGENTS.md\n', AGENT_IDS, ['AGENTS.md']],
-    ['.claude/CLAUDE.md', 'See @../AGENTS.md\n', AGENT_IDS, ['AGENTS.md']],
-    ['CLAUDE.md', '# Claude\n', ['claude' as const], ['CLAUDE.md']],
-    ['CLAUDE.md', '# Claude\n', ['codex' as const], ['AGENTS.md']],
-  ])('with %s holding %j, for %j, writes %j', (file, text, agents, expected) => {
+    ['CLAUDE.md', '# Claude\n', ['AGENTS.md', 'CLAUDE.md']],
+    ['.claude/CLAUDE.md', '# Claude\n', ['AGENTS.md', '.claude/CLAUDE.md']],
+    ['CLAUDE.md', 'Do not write `@AGENTS.md`.\n', ['AGENTS.md', 'CLAUDE.md']],
+    ['CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md']],
+    ['.claude/CLAUDE.md', 'See @../AGENTS.md\n', ['AGENTS.md']],
+    ['.claude/CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md', '.claude/CLAUDE.md']],
+  ])('with %s holding %j, writes %j', (file, text, expected) => {
     write(file, text);
-    expect(add(agents)).toEqual(expected.map((name) => [name, 'added']));
+    expect(add()).toEqual(expected.map((name) => [name, 'added']));
   });
 
   test('writes once when CLAUDE.md links to AGENTS.md', () => {
     write('AGENTS.md', '# Rules\n');
     fs.symlinkSync('AGENTS.md', path.join(project, 'CLAUDE.md'));
-    expect(add()).toEqual([['AGENTS.md', 'added']]);
+    add();
+    expect(read('AGENTS.md').split('BEGIN:limrun-sdk-guides')).toHaveLength(2);
+  });
+
+  test('keeps the text after a start marker that lost its end marker', () => {
+    write('AGENTS.md', '<!-- BEGIN:limrun-sdk-guides -->\nMy rules\n');
+    add();
+    add();
+    expect(read('AGENTS.md')).toContain('My rules');
+  });
+
+  test('leaves a file in another encoding as it is', () => {
+    const utf16 = Buffer.from('\ufeff# Règles\n', 'utf16le');
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), utf16);
+    expect(add()).toEqual([['AGENTS.md', 'skipped']]);
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md')).equals(utf16)).toBe(true);
+  });
+
+  test('reports a file it cannot write instead of failing the install', () => {
+    fs.mkdirSync(path.join(project, 'AGENTS.md'));
+    expect(add()).toEqual([['AGENTS.md', 'skipped']]);
   });
 
   test.each([true, false])(

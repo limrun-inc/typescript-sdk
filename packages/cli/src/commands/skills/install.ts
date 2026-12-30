@@ -278,7 +278,7 @@ export default class SkillsInstall extends Command {
       }
 
       const instructions =
-        scope === 'project' && flags['agents-md'] ? addSdkGuidesPointer(process.cwd(), agents) : [];
+        scope === 'project' && flags['agents-md'] ? addSdkGuidesPointer(process.cwd()) : [];
 
       this.emitOutput(results, instructions, flags, skills, source);
       await captureTelemetry('skills_install_succeeded', {
