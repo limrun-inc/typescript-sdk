@@ -66,7 +66,7 @@ extension UINavigationControllerDelegate {
     open func setViewControllers(_ new: [UIViewController], animated: Bool) {
         controllers = new
         if !isMoving { tell() }
-        guard isOnScreen else { return shown = controllers }
+        guard isOnScreen || isMoving else { return shown = controllers }
         if change == nil, !isMoving { _later(0) { [weak self] in self?.follow() } }
         change = animated
     }
@@ -123,32 +123,31 @@ extension UINavigationControllerDelegate {
     private func follow() {
         guard !isMoving, let animated = change else { return }
         change = nil
+        // What anybody changes while they hear of this comes afterwards.
+        isMoving = true
         tell()
-        guard isOnScreen else { return shown = controllers }
-        let (old, new) = (top, controllers.last)
-        guard old !== new else {
-            shown = controllers
-            return _invalidate()
+        let stack = told
+        let (old, new) = (top, stack.last)
+        guard isOnScreen, old !== new else {
+            shown = stack
+            _invalidate()
+            return settle()
         }
         new?.loadViewIfNeeded()
-        old?.isMovingFromParent = old.map { !controllers.contains($0) } ?? false
+        old?.isMovingFromParent = old.map { !stack.contains($0) } ?? false
         old?.disappear(animated)
         if let new { begin(new, animated) }
         top = new
-        isMoving = true
         withAnimation(animated ? .nav : nil) {
-            shown = controllers
+            shown = stack
             _invalidate()
         }
         let done = { [self] in
-            defer {
-                isMoving = false
-                follow()
-            }
+            defer { settle() }
             old?.disappeared(animated)
             if let old, old.isMovingFromParent {
                 old.isMovingFromParent = false
-                if !controllers.contains(old) { old.removeFromParent() }
+                old.removeFromParent()
             }
             guard let new, top === new else { return }
             new.appeared(animated)
@@ -160,6 +159,10 @@ extension UINavigationControllerDelegate {
         } else {
             Session.shared.afterCommit.append(done)
         }
+    }
+    private func settle() {
+        isMoving = false
+        follow()
     }
     private func begin(_ new: UIViewController, _ animated: Bool) {
         new.isMovingToParent = arriving.contains(new)

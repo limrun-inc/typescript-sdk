@@ -47,6 +47,22 @@ import Testing
             try await page.tap("Root")
             try await page.waitFor("Inside A")
 
+            // Also one that a controller asks for while it hears of the last.
+            try await press(
+                "Push I",
+                "I>nav Iload A-~ I+~new will(Page I) A--~ I++~ 116 I>>nav did(Page I) "
+                    + "J>nav Jload I-~ J+~new will(Page J) I--~ J++~ 116 J>>nav did(Page J)")
+            try await page.tap("Root")
+            try await page.waitFor("Inside A")
+            // And one after the navigation left the screen in the middle of a movement.
+            try await page.tap("Hide")
+            try await page.advance(milliseconds: 1000)
+            try await page.tap("Show")
+            try await page.waitFor("Inside L")
+            try await press("Inside", "Page A, Page L")
+            try await page.tap("Root")
+            try await page.waitFor("Inside A")
+
             let inside = try await page.place(of: "Inside A")
             try await page.tap("Bar")
             try await page.waitForNo("Page A")

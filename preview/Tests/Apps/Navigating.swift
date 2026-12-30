@@ -10,6 +10,7 @@ import UIKit
 @Observable final class Heard {
     static let shared = Heard()
     var lines: [String] = []
+    var isHidden = false
 }
 @MainActor func hear(_ line: String) { Heard.shared.lines.append(line) }
 
@@ -25,7 +26,7 @@ struct Navigating: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Controller(controller: controller).ignoresSafeArea()
+            if heard.isHidden { Color.gray } else { Controller(controller: controller).ignoresSafeArea() }
             Text(heard.lines.joined(separator: " ")).font(.caption2)
             HStack {
                 step("Push") { $0.pushViewController(Page("B"), animated: true) }
@@ -47,6 +48,18 @@ struct Navigating: View {
                     navigation.pushViewController(Page("H"), animated: true)
                     soon { navigation.popViewController(animated: true) }
                 }
+                step("Push I") { $0.pushViewController(Page("I"), animated: true) }
+                step("Hide") { navigation in
+                    navigation.pushViewController(Page("K"), animated: true)
+                    soon {
+                        heard.isHidden = true
+                        soon {
+                            navigation.setViewControllers([navigation.viewControllers[0], Page("L")], animated: false)
+                        }
+                    }
+                }
+                step("Show") { _ in heard.isHidden = false }
+                step("Inside") { hear($0.children.compactMap(\.title).joined(separator: ", ")) }
             }.buttonStyle(.bordered).font(.caption)
         }
     }
@@ -122,6 +135,7 @@ final class Page: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         hear("\(name)+\(animated ? "~" : "")\(isMovingToParent ? "new" : "")")
+        if name == "I", isMovingToParent { navigationController?.pushViewController(Page("J"), animated: true) }
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
