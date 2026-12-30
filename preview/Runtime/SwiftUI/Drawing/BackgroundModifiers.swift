@@ -1,5 +1,10 @@
+// `_closure` catches a closure after the modifier, which could otherwise be the view, the style or the shape. With one
+// more overload that seems to fit, the compiler takes twice as long for each `onChange` that follows.
+
 extension View {
-    @_disfavoredOverload public func background<V: View>(_ v: V, alignment: Alignment = .center) -> some View {
+    @_disfavoredOverload public func background<V: View>(
+        _ v: V, alignment: Alignment = .center, _closure: (Never) -> Never = { $0 }
+    ) -> some View {
         background(alignment: alignment) { v }
     }
 
@@ -8,9 +13,9 @@ extension View {
         return wrap { c, e in DecorationElement(c, main: e, decor: c.build(v, 1), over: false, alignment) }
     }
 
-    public func background<S: ShapeStyle>(_ s: S, ignoresSafeAreaEdges e: Edge.Set = .all)
-        -> some View
-    {
+    public func background<S: ShapeStyle>(
+        _ s: S, ignoresSafeAreaEdges e: Edge.Set = .all, _closure: (Never) -> Never = { $0 }
+    ) -> some View {
         wrap { c, k in
             DecorationElement(
                 c, main: k, decor: [FillElement(c, paint: s.paint(c.env), shape: nil, slot: 3)], over: false, .center,
@@ -29,11 +34,15 @@ extension View {
         }
     }
 
-    public func background<T: Shape>(in t: T, fillStyle: FillStyle = FillStyle()) -> some View {
+    public func background<T: Shape>(
+        in t: T, fillStyle: FillStyle = FillStyle(), _closure: (Never) -> Never = { $0 }
+    ) -> some View {
         background(BackgroundStyle(), in: t)
     }
 
-    @_disfavoredOverload public func overlay<V: View>(_ v: V, alignment: Alignment = .center) -> some View {
+    @_disfavoredOverload public func overlay<V: View>(
+        _ v: V, alignment: Alignment = .center, _closure: (Never) -> Never = { $0 }
+    ) -> some View {
         overlay(alignment: alignment) { v }
     }
 
@@ -42,9 +51,9 @@ extension View {
         return wrap { c, e in DecorationElement(c, main: e, decor: c.build(v, 1), over: true, alignment) }
     }
 
-    public func overlay<S: ShapeStyle>(_ s: S, ignoresSafeAreaEdges e: Edge.Set = .all)
-        -> some View
-    {
+    public func overlay<S: ShapeStyle>(
+        _ s: S, ignoresSafeAreaEdges e: Edge.Set = .all, _closure: (Never) -> Never = { $0 }
+    ) -> some View {
         wrap { c, k in
             DecorationElement(
                 c, main: k, decor: [FillElement(c, paint: s.paint(c.env), shape: nil, slot: 3)], over: true, .center,
@@ -93,7 +102,7 @@ extension View {
         return wrap { c, e in MaskElement(c, e, c.one(v, 1), alignment) }
     }
 
-    public func mask<V: View>(_ v: V) -> some View { mask { v } }
+    public func mask<V: View>(_ v: V, _closure: (Never) -> Never = { $0 }) -> some View { mask { v } }
 
     public func glassEffect(_ g: Glass = .regular) -> some View { glassEffect(g, in: Capsule()) }
 
