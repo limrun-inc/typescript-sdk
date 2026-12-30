@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.111.0](https://github.com/limrun-inc/lim/compare/v0.110.1...v0.111.0) (2026-12-30)
+
+
+### Features
+
+* ship the SDK guides in the npm package ([#1099](https://github.com/limrun-inc/lim/issues/1099)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+
+
+### Bug Fixes
+
+* download files atomically and clean up partial writes ([#1006](https://github.com/limrun-inc/lim/issues/1006)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+* honor AbortSignal during retry backoff and drop request listeners ([#1010](https://github.com/limrun-inc/lim/issues/1010)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+* validate pushFile input before opening its upload stream ([#1008](https://github.com/limrun-inc/lim/issues/1008)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+* watch for folder sync changes during the initial sync ([#1007](https://github.com/limrun-inc/lim/issues/1007)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+
+
+### Chores
+
+* move the SDK to packages/api ([#1100](https://github.com/limrun-inc/lim/issues/1100)) ([0edc3ec](https://github.com/limrun-inc/lim/commit/0edc3ecb2a00b380eb671e54e29a01f1c993a420))
+* use pnpm for the packages and npm for the examples ([#1106](https://github.com/limrun-inc/lim/issues/1106)) ([f54bdaf](https://github.com/limrun-inc/lim/commit/f54bdaf1406b8cacf5f21a0605732bf8805b80af))
+
 ## [0.110.1](https://github.com/limrun-inc/lim/compare/v0.110.0...v0.110.1) (2026-12-30)
 
 
