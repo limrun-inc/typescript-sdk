@@ -24,6 +24,7 @@ def numbers(text):
 
 problems = []
 for path in git("ls-tree", "-r", "--name-only", base, "Examples", "Conformance/KnownDifferences.txt",
+                "Devices/KnownDifferences.txt",
                 "Runtime/layer-exceptions.txt").splitlines():
     now = home / path
     kind = Path(path).suffix
@@ -38,7 +39,7 @@ for path in git("ls-tree", "-r", "--name-only", base, "Examples", "Conformance/K
         if new[0] < old[0] - 0.5:
             problems.append(f"{path}: motion {new[0]}, was {old[0]}")
     elif kind == ".scenario":
-        lines = lambda text: [line for line in text.splitlines() if re.match(r"\s*(see|not see|snapshot|film) ", line)]
+        lines = lambda text: [line for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
         missing = [line for line in lines(git("show", f"{base}:./{path}")) if line not in lines(now.read_text())]
         problems += [f"{path} no longer has “{line.strip()}”" for line in missing]
     elif kind == ".txt" and Path(path).parts[0] != "Examples":
