@@ -2,7 +2,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
-import path from 'path';
+import { uploadApp } from '../../lib/app-upload';
 import { xcodeSnapshotFlags, xcodeSnapshotMessage, xcodeSnapshotOptions } from '../../lib/cache-flags';
 import {
   checkSnapshotEncryptionKey,
@@ -13,6 +13,7 @@ import {
 import { Args, Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
+import { DeleteOnExit } from '../../lib/delete-on-exit';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
@@ -338,6 +339,13 @@ export default class IosCreate extends BaseCommand {
       }
     }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
+    const removal =
+      flags.rm ?
+        new DeleteOnExit(
+          (line) => this.info(line),
+          (line) => this.warn(line),
+        )
+      : undefined;
     await this.withAuth(async () => {
       const attachTarget = flags.attach ? await this.resolveXcodeTarget(args.xcodeId) : undefined;
       const attachClient = attachTarget ? await this.resolveXcodeClient(attachTarget) : undefined;
@@ -347,14 +355,7 @@ export default class IosCreate extends BaseCommand {
       const uploadedAssetUrls: string[] = [];
       if (flags.install) {
         for (const filePath of flags.install) {
-          const resolved = path.resolve(filePath);
-          const name = path.basename(resolved);
-          this.info(`Uploading ${name}...`);
-          const asset = await this.client.assets.getOrUpload({
-            path: resolved,
-            name,
-            ttl: flags['asset-ttl'],
-          });
+          const asset = await uploadApp(this.client, filePath, flags['asset-ttl'], (line) => this.info(line));
           uploadedAssetUrls.push(asset.signedDownloadUrl);
         }
         this.info(`Successfully uploaded ${flags.install.length} file(s)`);
@@ -434,6 +435,7 @@ export default class IosCreate extends BaseCommand {
       const createDurationMs = Date.now() - createStart;
       const mismatch = proxyMismatch('ios', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
+      removal?.add(instance.metadata.id, () => this.client.iosInstances.delete(instance.metadata.id));
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
@@ -456,13 +458,7 @@ export default class IosCreate extends BaseCommand {
           const failure = `Simulator snapshot restore failed: ${
             err instanceof Error ? err.message : String(err)
           }`;
-          if (flags.rm) {
-            await this.client.iosInstances.delete(instance.metadata.id).then(
-              () => this.info(`${instance.metadata.id} is deleted`),
-              (e) => this.info(`Failed to delete instance: ${e}`),
-            );
-            this.error(failure);
-          }
+          if (removal) this.error(failure);
           // It runs and bills, so name it and leave the choice to the caller.
           this.error(
             `${failure}\n` +
@@ -515,22 +511,6 @@ export default class IosCreate extends BaseCommand {
         }
       }
       let createdXcode: Awaited<ReturnType<typeof this.client.xcodeInstances.create>> | undefined;
-      const cleanup = async () => {
-        try {
-          await this.client.iosInstances.delete(instance.metadata.id);
-          this.info(`${instance.metadata.id} is deleted`);
-        } catch (e) {
-          this.info(`Failed to delete instance: ${e}`);
-        }
-        if (createdXcode) {
-          try {
-            await this.client.xcodeInstances.delete(createdXcode.metadata.id);
-            this.info(`${createdXcode.metadata.id} is deleted`);
-          } catch (e) {
-            this.info(`Failed to delete instance: ${e}`);
-          }
-        }
-      };
       let attachResult: SimulatorAttachResult | undefined;
       let attachDurationMs: number | undefined;
       let attachedXcodeId: string | undefined;
@@ -542,9 +522,6 @@ export default class IosCreate extends BaseCommand {
           attachedXcodeId = attachTarget.id;
         } catch (err) {
           this.info(`Created iOS instance ${instance.metadata.id}, but attach failed.`);
-          if (flags.rm) {
-            await cleanup();
-          }
           throw err;
         }
       } else if (flags.xcode) {
@@ -563,6 +540,8 @@ export default class IosCreate extends BaseCommand {
               ...(flags['inactivity-timeout'] ? { inactivityTimeout: flags['inactivity-timeout'] } : {}),
             },
           });
+          const xcodeId = createdXcode.metadata.id;
+          removal?.add(xcodeId, () => this.client.xcodeInstances.delete(xcodeId));
           registerCreatedInstance(createdXcode);
           if (xcodeEncryptionKey) {
             await this.sendXcodeSnapshotKey(
@@ -588,12 +567,8 @@ export default class IosCreate extends BaseCommand {
           // The sandbox is useless without the attach; never leak a billed
           // one. Reuse only matches this command's own labels, so a reused
           // instance is part of the same workflow and fine to delete too.
-          if (createdXcode) {
+          if (createdXcode && !removal) {
             await this.client.xcodeInstances.delete(createdXcode.metadata.id).catch(() => {});
-            createdXcode = undefined;
-          }
-          if (flags.rm) {
-            await cleanup();
           }
           throw err;
         }
@@ -678,19 +653,10 @@ export default class IosCreate extends BaseCommand {
         this.output(instance.metadata.id);
       }
 
-      if (flags.rm) {
+      if (removal) {
         this.info('Instance running. Press Ctrl+C to stop and delete.');
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
-        await cleanup();
+        await removal.interrupted();
       }
-    });
+    }).finally(() => removal?.end());
   }
 }
