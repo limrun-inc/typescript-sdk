@@ -1,0 +1,19 @@
+# The Xcode project that plays scenarios on iOS. Recorder.xcodeproj is made from this with xcodegen and committed.
+name: Recorder
+options: { deploymentTarget: { iOS: "26.0" } }
+targets:
+  RecorderTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests, ../Sources/Scenarios]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.swiftuiweb.recorder
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: "5.0"
+      SWIFT_ENABLE_BARE_SLASH_REGEX: YES
+      CODE_SIGNING_ALLOWED: NO
+      TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Recorder:
+    build: { targets: { RecorderTests: [test] } }
+    test: { targets: [RecorderTests] }

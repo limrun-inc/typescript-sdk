@@ -1,0 +1,78 @@
+# iOS 27.2
+FRAME plain.safe x=0.0 y=62.0 w=402.0 h=778.0
+FRAME plain.text x=165.3 y=440.8 w=71.3 h=20.3
+VALUE plain.edges = 62.0 0.0 34.0 0.0
+VALUE plain.isPad = false
+VALUE plain.safe.across = compact
+VALUE plain.safe.down = regular
+FRAME nav.add x=338.3 y=73.8 w=31.7 h=20.3
+FRAME nav.row0 x=36.0 y=224.2 w=308.0 h=20.3
+FRAME nav.row1 x=36.0 y=276.2 w=308.0 h=20.3
+FRAME nav.row2 x=36.0 y=328.2 w=308.0 h=20.3
+FRAME nav.row3 x=36.0 y=438.2 w=43.7 h=20.3
+FRAME nav.row4 x=36.0 y=490.2 w=44.0 h=20.3
+FRAME pushed.body x=0.0 y=116.0 w=402.0 h=724.0
+VALUE pushed.body.across = compact
+VALUE pushed.body.down = regular
+FRAME tabs.row0 x=36.0 y=224.2 w=308.0 h=20.3
+FRAME tabs.row1 x=36.0 y=276.2 w=308.0 h=20.3
+FRAME tabs.row2 x=36.0 y=328.2 w=308.0 h=20.3
+FRAME tabs.row3 x=36.0 y=438.2 w=43.7 h=20.3
+FRAME tabs.row4 x=36.0 y=490.2 w=44.0 h=20.3
+FRAME form.field x=36.0 y=275.3 w=330.0 h=22.0
+FRAME form.toggle x=36.0 y=224.2 w=330.0 h=20.3
+FRAME form.version x=36.0 y=328.2 w=330.0 h=20.3
+FRAME scroll.line0 x=177.7 y=94.3 w=46.7 h=20.3
+FRAME scroll.line1 x=179.2 y=126.7 w=43.7 h=20.3
+FRAME scroll.scroller x=0.0 y=62.0 w=402.0 h=778.0
+FRAME scroll.wide x=0.0 y=62.0 w=402.0 h=20.3
+FRAME split.detail x=0.0 y=168.0 w=402.0 h=672.0
+VALUE split.detail.across = compact
+VALUE split.detail.down = regular
+FRAME sheet.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME sheet.content x=0.0 y=132.0 w=402.0 h=708.0
+FRAME sheet.save x=331.7 y=89.8 w=38.3 h=20.3
+VALUE sheet.content.across = compact
+VALUE sheet.content.down = regular
+FRAME medium.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME medium.content x=8.0 y=482.2 w=386.0 h=351.1
+FRAME medium.save x=326.5 y=441.8 w=36.8 h=19.5
+VALUE medium.content.across = compact
+VALUE medium.content.down = regular
+FRAME cover.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME cover.content x=0.0 y=116.0 w=402.0 h=724.0
+FRAME cover.save x=331.7 y=73.8 w=38.3 h=20.3
+VALUE cover.content.across = compact
+VALUE cover.content.down = regular
+FRAME alert.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME dialog.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME popover.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME popover.content x=138.3 y=424.8 w=125.3 h=52.3
+FRAME tab.body x=0.0 y=62.0 w=402.0 h=729.0
+FRAME folders.detail x=0.0 y=0.0 w=402.0 h=874.0
+FRAME folders.folder0 x=36.0 y=183.8 w=63.0 h=20.3
+FRAME folders.folder1 x=36.0 y=235.8 w=60.0 h=20.3
+FRAME folders.folder2 x=36.0 y=287.8 w=62.3 h=20.3
+FRAME folders.folder3 x=36.0 y=339.8 w=63.0 h=20.3
+FRAME folders.folder4 x=36.0 y=391.8 w=63.0 h=20.3
+VALUE folders.detail.across = compact
+VALUE folders.detail.down = regular
+FRAME columns.detail x=0.0 y=168.0 w=402.0 h=672.0
+VALUE columns.detail.across = compact
+VALUE columns.detail.down = regular
+FRAME quarter.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME quarter.content x=8.0 y=714.0 w=386.0 h=119.7
+FRAME quarter.save x=326.5 y=673.5 w=36.8 h=19.5
+VALUE quarter.content.across = compact
+VALUE quarter.content.down = regular
+FRAME short.behind x=180.0 y=440.8 w=42.0 h=20.3
+FRAME short.content x=8.0 y=708.5 w=386.0 h=124.8
+FRAME short.save x=326.5 y=668.0 w=36.8 h=19.5
+VALUE short.content.across = compact
+VALUE short.content.down = regular
+FRAME inline.body x=0.0 y=116.0 w=402.0 h=675.0
+VALUE inline.body.across = compact
+VALUE inline.body.down = regular
+FRAME deeper.body x=0.0 y=168.0 w=402.0 h=672.0
+VALUE deeper.body.across = compact
+VALUE deeper.body.down = regular

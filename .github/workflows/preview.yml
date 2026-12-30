@@ -1,0 +1,54 @@
+name: Preview
+on:
+  push:
+    branches: [main]
+    paths: [preview/**, .github/workflows/preview.yml]
+  pull_request:
+    # A label can allow results further from iOS.
+    types: [opened, synchronize, reopened, labeled]
+    paths: [preview/**, .github/workflows/preview.yml]
+# A newer commit makes the results of the last one useless.
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  preview:
+    # The scenarios take as long as all other tests together, so they have a machine of their own.
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [--filter ScenarioTests, --skip ScenarioTests]
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: preview
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: toolchain
+        with:
+          path: preview/.toolchain
+          key: toolchain-${{ runner.arch }}-${{ hashFiles('preview/Scripts/setup.sh') }}
+      - if: steps.toolchain.outputs.cache-hit != 'true'
+        run: Scripts/setup.sh
+      - name: Check formatting, layers and the support table
+        run: Scripts/check.sh && git diff --exit-code
+      - name: Check that nothing got further from iOS
+        if: github.event_name == 'pull_request'
+        run: Scripts/check-recordings.py origin/${{ github.base_ref }}
+        env:
+          ALLOW_WORSE: ${{ contains(github.event.pull_request.labels.*.name, 'allow-worse') && '1' || '' }}
+      - run: Scripts/build.sh
+      - run: .toolchain/usr/bin/swift test ${{ matrix.tests }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          {
+            name: 'scenarios ${{ strategy.job-index }}',
+            path: preview/.build/scenarios,
+            include-hidden-files: true,
+          }

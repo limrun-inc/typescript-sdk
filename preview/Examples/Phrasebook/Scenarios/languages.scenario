@@ -1,0 +1,12 @@
+see "Hello, how are you?"
+see "Nothing learned yet"
+snapshot english
+tap "The bill, please"
+see "1 phrase learned"
+see "1 of 3 phrases in 2 places"
+tap "Where is the station?"
+see "2 phrases learned"
+film french: tap "Français"
+see "Où est la gare ?"
+see "2 phrases apprises"
+snapshot french

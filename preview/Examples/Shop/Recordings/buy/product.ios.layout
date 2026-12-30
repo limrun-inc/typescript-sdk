@@ -1,0 +1,9 @@
+button "Shop" 16.0 62.0 44.0 44.0
+text "Headphones" 16.0 376.0 167.0 33.7
+text "$129.50" 313.7 383.7 72.3 24.0
+button "Quantity: 2, Decrement" 292.0 425.7 47.0 32.0
+button "Quantity: 2, Increment" 339.0 425.7 47.0 32.0
+button "Details" 16.0 473.7 370.0 28.3
+text "Details" 16.0 473.7 370.0 28.3
+button "Add to cart" 16.0 518.0 370.0 51.3
+text "Add to cart" 16.0 518.0 370.0 51.3
