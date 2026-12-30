@@ -4,7 +4,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { assetPullSelector, localAssetFileName } from '../../lib/asset-pull';
+import { isAssetId, localAssetFileName } from '../../lib/asset-pull';
 import { ByteProgressBar } from '../../lib/byte-progress';
 
 export default class AssetPull extends BaseCommand {
@@ -44,12 +44,11 @@ export default class AssetPull extends BaseCommand {
     await this.withAuth(async () => {
       let asset: { name: string; signedDownloadUrl?: string };
 
-      const selector = assetPullSelector(args.id_or_name, flags.name);
-      if (selector.kind === 'id') {
-        const fetched = await this.client.assets.get(selector.id, { includeDownloadUrl: true });
+      if (!flags.name && isAssetId(args.id_or_name)) {
+        const fetched = await this.client.assets.get(args.id_or_name, { includeDownloadUrl: true });
         asset = fetched;
       } else {
-        const searchName = selector.name;
+        const searchName = flags.name || args.id_or_name;
         const fetched = await this.client.assets.list({
           nameFilter: searchName,
           includeDownloadUrl: true,
