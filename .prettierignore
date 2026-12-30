@@ -3,9 +3,6 @@ CHANGELOG.md
 # don't format tsc output, will break source maps
 dist
 
-# a Swift project with its own formatting: see preview/Scripts/check.sh
-/preview
-
 # vendored upstream source, kept as copied
 /packages/xdelta3-wasm/native/xdelta
 /packages/api/tests/destination-tunnel-binary.fixture.json
