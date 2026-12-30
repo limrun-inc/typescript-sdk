@@ -9,6 +9,7 @@ describe('downloadFileToLocalPath', () => {
   let server: http.Server;
   let baseUrl: string;
   let attempts = 0;
+  let stalledClosed: () => void;
 
   beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'limrun-download-test-'));
@@ -19,6 +20,10 @@ describe('downloadFileToLocalPath', () => {
         res.writeHead(200, { 'content-length': '20' });
         res.write('partial');
         setTimeout(() => res.destroy(), 20);
+      } else if (req.url === '/stalled') {
+        res.writeHead(200);
+        res.write('partial');
+        res.on('close', () => stalledClosed());
       } else if (req.url === '/missing') {
         res.writeHead(404);
         res.end('not found');
@@ -78,6 +83,22 @@ describe('downloadFileToLocalPath', () => {
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(file, 'utf8')).toBe('new');
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  posixTest('creates the file a symlink points at', async () => {
+    const link = path.join(directory, 'latest.mp4');
+    fs.symlinkSync('recording.mp4', link);
+    await downloadFileToLocalPath(`${baseUrl}/ok`, 'token', link);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(directory, 'recording.mp4'), 'utf8')).toBe('new');
+  });
+
+  test('ends the connection when the file cannot be created', async () => {
+    const closed = new Promise<void>((resolve) => (stalledClosed = resolve));
+    await expect(
+      downloadFileToLocalPath(`${baseUrl}/stalled`, 'token', path.join(directory, 'a\0b')),
+    ).rejects.toThrow();
+    await closed;
   });
 
   posixTest('writes to a device instead of replacing it', async () => {

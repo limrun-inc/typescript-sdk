@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
@@ -33,20 +34,31 @@ export async function downloadFileToLocalPath(
     if (!response.body) {
       throw new Error('Download failed: response body is missing');
     }
-    let source: AsyncIterable<Buffer> = Readable.fromWeb(response.body as any);
-    if (onProgress) {
-      source = reportProgress(source, Number(response.headers.get('content-length') ?? 0), onProgress);
+    const body = Readable.fromWeb(response.body as any);
+    const totalBytes = Number(response.headers.get('content-length') ?? 0);
+    try {
+      await replaceFile(onProgress ? reportProgress(body, totalBytes, onProgress) : body, localPath);
+    } finally {
+      // Ends the connection when the file could not be opened and nothing read the body.
+      body.destroy();
     }
-    await replaceFile(source, localPath);
     return;
   }
 }
 
 /** Replaces the contents of `localPath`, following a symlink and keeping the file's permissions. */
 async function replaceFile(source: AsyncIterable<Buffer>, localPath: string): Promise<void> {
-  const existing = await fs.promises.stat(localPath).catch(() => undefined);
+  const existing = await fs.promises.stat(localPath).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
   if (!existing) {
-    await writeFileAtomically(source, localPath);
+    const link = await fs.promises.readlink(localPath).catch(() => undefined);
+    if (link === undefined) {
+      await writeFileAtomically(source, localPath);
+    } else {
+      // The symlink points at a file that does not exist yet.
+      await replaceFile(source, path.resolve(path.dirname(localPath), link));
+    }
   } else if (existing.isFile()) {
     await writeFileAtomically(source, await fs.promises.realpath(localPath), existing.mode & 0o777);
   } else {
