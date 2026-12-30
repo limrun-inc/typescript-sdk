@@ -13,6 +13,7 @@ Measured on iOS 26.4.
 - With no size offered, as inside `fixedSize()` and along a `ScrollView`, a view takes its own size whatever its priorities are, and 0 if it has none.
 - **Stack views** give what is left over to the view that hugs least, and take what is missing from the one that resists least. Hidden views take up no length, but the stack stays as wide as they are. With equal centering the middles are equally far apart. `fillProportionally` makes all, gaps included, longer by the same factor, and the last view takes what is left after that.
 - `UIFont.boldSystemFont` is semibold.
+- **`layoutGuide(for:)`** with `.bar(onEdge:extent:)` is a strip of that width at the left or right of the safe area.
 - **Text fields** with a rounded border are 34 points tall at the usual size, and grow with bigger fonts. The border takes 7 points at each side and 2 above and below. A clear button takes 27 points on the right, a view on the left its own width.
 - A text field asks its delegate before it changes, and still has the old text then.
 
@@ -26,10 +27,12 @@ Measured on iOS 26.4.
 
 - Sizes in SwiftUI's layout: a throwaway app on iOS 27.2 offered 300 by 200 points to 34 views, at priorities 1, 250, 251, 500, 749, 750, 751 and 1000, and `UIViewRepresentable` without `sizeThatFits`.
 - With no size offered: the same way, with labels, an image, a slider, a switch, a text field, a stack and plain views.
+- `layoutGuide(for:)`: a throwaway app on iOS 27.2 with three views, one of them under the status bar.
 - The sign-in button (30 points tall by itself, corners of 6) and the link card (201 by 53 with a title, 151 by 59 without) come from the same app.
 
 ## Open questions
 
 - On iOS 27.2 the `intrinsicContentSize` of an image view with a symbol is as high as a line of text, and `alignmentRectInsets` say how far the image reaches past that. Here it is as high as the image: 18 instead of 20.3 points for a heart at 17 points.
+- `cornerAdaptation` keeps `layoutGuide(for:)` clear of the screen's round corners: 18 points at each side for a view as large as an iPhone 18 Pro, and 8.7 for one of 60 points at its top. It has no effect here.
 - Constraints that contradict each other at the same priority.
 - Compression resistance and hugging between several labels in a row.

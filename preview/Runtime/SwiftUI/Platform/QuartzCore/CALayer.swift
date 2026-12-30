@@ -19,6 +19,10 @@ public struct CACornerMask: OptionSet, Sendable {
 }
 
 /// How a `UIView` looks. A layer that an app makes itself gets a view of its own, so there is one tree on the screen.
+/// Something that happens when a layer changes.
+public protocol CAAction {}
+extension NSNull: CAAction {}
+
 open class CALayer: NSObject, @unchecked Sendable {
     nonisolated(unsafe) weak var owner: UIView?
     /// The layer's own view, while no other view holds it.
@@ -29,7 +33,7 @@ open class CALayer: NSObject, @unchecked Sendable {
     }
     public override init() { super.init() }
     /// Layers have no archives here.
-    public init?(coder: NSCoder) { super.init() }
+    public required init?(coder: NSCoder) { super.init() }
     public init(layer: Any) { super.init() }
 
     // MARK: Layers inside
@@ -72,6 +76,8 @@ open class CALayer: NSObject, @unchecked Sendable {
             own?.removeFromSuperview()
         }
     }
+    /// What happens when a property changes. Layers here change at once, so there is nothing to take away.
+    open var actions: [String: any CAAction]?
     /// Cuts the layer to the shape of another one: that of its path, or its rounded corners.
     open var mask: CALayer? { didSet { _viewChanged() } }
     /// What the layer shows by itself, and where.

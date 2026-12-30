@@ -48,3 +48,27 @@ public final class AVAssetImageGenerator: NSObject {
     }
     public func cancelAllCGImageGeneration() {}
 }
+
+public let AVAssetExportPresetLowQuality = "AVAssetExportPresetLowQuality"
+public let AVAssetExportPresetMediumQuality = "AVAssetExportPresetMediumQuality"
+public let AVAssetExportPresetHighestQuality = "AVAssetExportPresetHighestQuality"
+public let AVAssetExportPresetPassthrough = "AVAssetExportPresetPassthrough"
+public let AVAssetExportPreset1280x720 = "AVAssetExportPreset1280x720"
+public let AVAssetExportPreset1920x1080 = "AVAssetExportPreset1920x1080"
+public struct AVFileType: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"),
+        m4v = Self(rawValue: "com.apple.m4v-video"), m4a = Self(rawValue: "com.apple.m4a-audio"),
+        wav = Self(rawValue: "com.microsoft.waveform-audio"), mp3 = Self(rawValue: "public.mp3")
+}
+/// Writes a film in another size. No preset works for any film here, so apps get none of these.
+public final class AVAssetExportSession: NSObject {
+    public var outputURL: URL?, outputFileType: AVFileType?, shouldOptimizeForNetworkUse = false
+    public init?(asset: AVAsset, presetName: String) {
+        Host.warn("Films cannot be exported")
+        return nil
+    }
+    public func export(to url: URL, as type: AVFileType) async throws {}
+    public func cancelExport() {}
+}

@@ -25,6 +25,7 @@ A spec never mentions our own code, and never explains how Apple might have buil
 | [Images/Symbols.md](Images/Symbols.md) | Measured on iOS 27.2 |
 | [Images/SymbolEffects.md](Images/SymbolEffects.md) | Measured on iOS 27.2 |
 | [Interaction/DragAndDrop.md](Interaction/DragAndDrop.md) | Measured on iOS 27.2 |
+| [Interaction/Files.md](Interaction/Files.md) | From Apple's documentation |
 | [Interaction/Gestures.md](Interaction/Gestures.md) | Measured on iOS 27.2 |
 | [Interaction/Keyframes.md](Interaction/Keyframes.md) | Measured on iOS 27.2 |
 | [Interaction/MatchedGeometry.md](Interaction/MatchedGeometry.md) | Measured on iOS 27.2 |
@@ -50,6 +51,7 @@ A spec never mentions our own code, and never explains how Apple might have buil
 | [Platform/UIKitNavigation.md](Platform/UIKitNavigation.md) | Measured on iOS 27.2 |
 | [Platform/UIKitCollections.md](Platform/UIKitCollections.md) | Measured on iOS 27.2 |
 | [Platform/UIKitTables.md](Platform/UIKitTables.md) | Measured on iOS 27.2 |
+| [Platform/UIKitText.md](Platform/UIKitText.md) | Measured on iOS 27.2 |
 | [Platform/UIKitScrolling.md](Platform/UIKitScrolling.md) | Measured on iOS 27.2 |
 | [Platform/UIKitViews.md](Platform/UIKitViews.md) | Partly measured |
 | [Presentation/Popover.md](Presentation/Popover.md) | Partly measured |

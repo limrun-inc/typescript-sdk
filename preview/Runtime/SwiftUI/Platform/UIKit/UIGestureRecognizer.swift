@@ -23,13 +23,22 @@
     private var isRefused = false
     func report(_ new: State, at p: CGPoint) {
         place = p
-        if new == .began { isRefused = delegate?.gestureRecognizerShouldBegin(self) == false }
+        if new == .began || self is UITapGestureRecognizer {
+            isRefused =
+                view?.gestureRecognizerShouldBegin(self) == false
+                || delegate?.gestureRecognizerShouldBegin(self) == false
+        }
         guard !isRefused else { return }
         state = new
         for one in actions { one.action.perform(on: one.target, self) }
         reported?()
         if new == .ended || new == .cancelled { state = .possible }
     }
+}
+public struct UIScrollTypeMask: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let discrete = Self(rawValue: 1), continuous = Self(rawValue: 2), all = Self(rawValue: 3)
 }
 /// The page decides which gesture wins, so of these only the first is ever asked.
 @MainActor @preconcurrency public protocol UIGestureRecognizerDelegate: AnyObject {
@@ -70,6 +79,8 @@ extension UIGestureRecognizerDelegate {
 }
 @MainActor @preconcurrency open class UIPanGestureRecognizer: UIGestureRecognizer {
     open var minimumNumberOfTouches = 1, maximumNumberOfTouches = Int.max
+    /// The page gives the scroll wheel to scroll views only.
+    open var allowedScrollTypesMask: UIScrollTypeMask = []
     private var moved = CGSize.zero, speed = CGSize.zero, isGoing = false
     open func translation(in view: UIView?) -> CGPoint { CGPoint(x: moved.width, y: moved.height) }
     open func velocity(in view: UIView?) -> CGPoint { CGPoint(x: speed.width, y: speed.height) }

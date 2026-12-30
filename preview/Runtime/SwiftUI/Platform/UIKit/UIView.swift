@@ -237,6 +237,25 @@
     open var isAccessibilityElement = false, accessibilityTraits: UIAccessibilityTraits = []
     open var accessibilityLabel: String?, accessibilityHint: String?, accessibilityValue: String?,
         accessibilityIgnoresInvertColors = false, accessibilityIdentifier: String?
+    /// On the screen.
+    open var accessibilityFrame: CGRect {
+        get { ownAccessibilityFrame ?? convert(bounds, to: nil) }
+        set { ownAccessibilityFrame = newValue }
+    }
+    private var ownAccessibilityFrame: CGRect?
+    /// What it holds for screen readers, instead of the views inside.
+    open var accessibilityElements: [Any]?
+    open func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
+    open func accessibilityElement(at index: Int) -> Any? { accessibilityElements?[index] }
+    open var accessibilityCustomActions: [UIAccessibilityCustomAction]?
+    /// What a double tap of a screen reader does. False means a tap in the middle.
+    open func accessibilityActivate() -> Bool { false }
+    open func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { true }
+    /// A picture of the view to move around in its place, which nothing here can take yet.
+    open func snapshotView(afterScreenUpdates: Bool) -> UIView? {
+        Host.warn("Views cannot be drawn into pictures yet")
+        return nil
+    }
     open var traitCollection: UITraitCollection { .current }
     open class var layerClass: AnyClass { CALayer.self }
     public private(set) lazy var layer: CALayer = {
