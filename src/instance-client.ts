@@ -9,7 +9,7 @@ import crypto from 'crypto';
 
 import { profileApp, type InstanceAddress } from './internal/app-profiling';
 import { downloadFileToLocalPath } from './internal/download-file';
-import { savePrivateFile } from './internal/file-transfer';
+import { pushFile as uploadFile, savePrivateFile } from './internal/file-transfer';
 import { bootstrapAndroidBasisCache } from './internal/android-basis-cache';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { HANDSHAKE_TIMEOUT_MS, isTransientHandshakeError } from './internal/signaling-transport';
@@ -39,7 +39,7 @@ import type {
   SessionEvent,
 } from './resources/session-artifacts';
 import { LogcatProcess } from './logcat-process';
-import { bearer, currentToken, type TokenSource } from './token-source';
+import { currentToken, type TokenSource } from './token-source';
 
 export { AppProfilingUnavailableError } from './internal/app-profiling';
 export { type PersistOption } from './internal/persist-option';
@@ -2255,27 +2255,7 @@ export async function createInstanceClient(options: InstanceClientOptions): Prom
         destination === undefined ?
           `${options.apiUrl}/files`
         : `${options.apiUrl}/files?path=${encodeURIComponent(destination)}`;
-      const authorization = await bearer(options.token);
-      const fileStream = fs.createReadStream(filePath);
-      // Node's fetch (undici) supports streaming request bodies but TS DOM types may not include
-      // `duplex` and may not accept Node ReadStreams as BodyInit in some configs.
-      const response = await nodeProxyTransport.fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': fs.statSync(filePath).size.toString(),
-          Authorization: authorization,
-        },
-        body: fileStream as any,
-        duplex: 'half' as any,
-      } as any);
-      if (!response.ok) {
-        const errorBody = await response.text();
-        logger.debug(`Upload failed: ${response.status} ${errorBody}`);
-        throw new Error(`Upload failed: ${response.status} ${errorBody}`);
-      }
-      const result = (await response.json()) as { path: string };
-      return result.path;
+      return uploadFile(uploadUrl, options.token, filePath, false);
     };
 
     const pullFile = async (remotePath: string, localPath: string): Promise<void> => {
