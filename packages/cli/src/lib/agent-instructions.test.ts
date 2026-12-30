@@ -55,6 +55,9 @@ describe('addSdkGuidesPointer', () => {
     ['CLAUDE.md', '# Claude\n', ['AGENTS.md', 'CLAUDE.md']],
     ['.claude/CLAUDE.md', '# Claude\n', ['AGENTS.md', '.claude/CLAUDE.md']],
     ['CLAUDE.md', 'Do not write `@AGENTS.md`.\n', ['AGENTS.md', 'CLAUDE.md']],
+    ['CLAUDE.md', '```md\n@AGENTS.md\n```\n', ['AGENTS.md', 'CLAUDE.md']],
+    ['CLAUDE.md', '```sh\nls\n```\n@AGENTS.md\n', ['AGENTS.md']],
+    ['CLAUDE.local.md', '# Mine\n', ['AGENTS.md', 'CLAUDE.local.md']],
     ['CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md']],
     ['.claude/CLAUDE.md', 'See @../AGENTS.md\n', ['AGENTS.md']],
     ['.claude/CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md', '.claude/CLAUDE.md']],
@@ -86,7 +89,11 @@ describe('addSdkGuidesPointer', () => {
 
   test('reports a file it cannot write instead of failing the install', () => {
     fs.mkdirSync(path.join(project, 'AGENTS.md'));
-    expect(add()).toEqual([['AGENTS.md', 'skipped']]);
+    fs.mkdirSync(path.join(project, 'CLAUDE.md'));
+    expect(add()).toEqual([
+      ['AGENTS.md', 'skipped'],
+      ['CLAUDE.md', 'skipped'],
+    ]);
   });
 
   test.each([true, false])(
@@ -104,6 +111,12 @@ describe('addSdkGuidesPointer', () => {
     write('package.json', JSON.stringify({ dependencies: { '@limrun/ui': '^1.0.0' } }));
     expect(add()).toEqual([]);
     expect(exists('AGENTS.md')).toBe(false);
+  });
+
+  test('finds the guides of a workspace package in a parent node_modules', () => {
+    fs.renameSync(path.join(project, 'node_modules'), path.join(tempDir, 'node_modules'));
+    expect(add()).toEqual([['AGENTS.md', 'added']]);
+    expect(read('AGENTS.md')).toContain(`\`../${POINTER}\``);
   });
 
   test('says so when the installed @limrun/api has no guides', () => {
