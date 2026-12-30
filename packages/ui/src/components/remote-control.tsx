@@ -445,11 +445,6 @@ type DeviceConfig = {
   homeButton?: { offset: number; diameter: number };
 };
 
-const ANDROID_TABLET_VIDEO_WIDTH = 1920;
-const ANDROID_TABLET_VIDEO_HEIGHT = 1200;
-// Upper bound for the one-shot HTTP probe that disambiguates a terminated
-// instance (endpoint 404s) from a transient connection drop.
-
 // Left and right Command on a Mac keyboard.
 const MAC_COMMAND_KEYS = [macKeyCodeFor('MetaLeft')!, macKeyCodeFor('MetaRight')!];
 // Left and right Control, which a Chrome instance pastes with as it does with Command.
@@ -467,9 +462,9 @@ const isApple = () => /^(Mac|iP)/.test(navigator.platform);
 // An iPad names its platform as a Mac does, but has a touch screen.
 const isMac = () => /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
 
+// The tablet keeps its 16:10 shape when WebRTC scales the stream. Allow for rounding to even pixels.
 const isAndroidTabletVideo = (width: number, height: number): boolean =>
-  (width === ANDROID_TABLET_VIDEO_WIDTH && height === ANDROID_TABLET_VIDEO_HEIGHT) ||
-  (width === ANDROID_TABLET_VIDEO_HEIGHT && height === ANDROID_TABLET_VIDEO_WIDTH);
+  Math.abs(Math.min(width, height) - (Math.max(width, height) * 10) / 16) <= 2;
 
 // Recognizes the models whose screens are too wide for the default iPhone frame. The short side is
 // about 0.46 of the long side on a current iPhone, 0.56 on an SE, 0.65 on an iPad mini, 0.69 on an 11-inch
@@ -686,7 +681,15 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
     // pointer, since it stops taking input.
     const macbookView = useDeviceView(() => macPointerRef.current?.release());
     const macbook3dRef = useRef(false);
-    const lastVideoSize = useRef<{ width: number; height: number } | null>(null);
+    const videoGeometry = useRef<{
+      url: string;
+      model?: string;
+      size?: { width: number; height: number };
+    } | null>(null);
+    const currentGeometry = useCallback(() => {
+      const source = videoGeometry.current;
+      return source?.url === url && source.model === streamDeviceModel ? source : null;
+    }, [url, streamDeviceModel]);
     // Map to track active pointers for real touch/mouse single-finger events.
     // Key: pointerId (-1 for mouse, touch.identifier for touch), Value: { x: number, y: number }
     const activePointers = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -2151,14 +2154,16 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       onPlaybackStats,
     };
     const latencyTraceRequested = !!onTrace;
-    useEffect(() => {
-      lastVideoSize.current = null;
+    useLayoutEffect(() => {
+      // Suspense replays layout effects on reveal while the same stream keeps playing.
+      if (currentGeometry()) return;
+      setVideoLoaded(false);
       setIsLandscape(false);
       setUseAndroidTabletFrame(false);
       setDetectedIOSModel(undefined);
       setVideoStyle({});
       setHomeButtonStyle(null);
-    }, [url, streamDeviceModel]);
+    }, [currentGeometry]);
 
     useEffect(() => {
       let active = true;
@@ -2220,6 +2225,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
           onPlaybackStats ? (...args) => callbacksRef.current.onPlaybackStats?.(...args) : undefined,
       });
       clientRef.current = client;
+      // A new session on the same device keeps its frame while the video reconnects.
+      if (!currentGeometry()) videoGeometry.current = { url, model: streamDeviceModel };
       const detach = videoRef.current ? client.attachVideo(videoRef.current) : undefined;
       const detachAudio = audioRef.current ? client.attachAudio(audioRef.current) : undefined;
       client.start();
@@ -2315,8 +2322,8 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       );
     };
 
-    // Calculate video position and border-radius based on frame dimensions
-    useEffect(() => {
+    // Clear the old video offset before a frameless layout can paint.
+    useLayoutEffect(() => {
       const video = videoRef.current;
       const frame = frameRef.current;
       const container = containerRef.current;
@@ -2333,9 +2340,11 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         setMacbookStyle((current) => (current && next && sameStyle(current, next) ? current : next));
 
       const updateVideoPosition = () => {
-        const hasVideoSize = video.videoWidth > 0 && video.videoHeight > 0;
-        if (hasVideoSize) lastVideoSize.current = { width: video.videoWidth, height: video.videoHeight };
-        const size = lastVideoSize.current;
+        // Layout runs before the stream effect detaches the previous track.
+        const source = currentGeometry();
+        const hasVideoSize = source && video.videoWidth > 0 && video.videoHeight > 0;
+        if (hasVideoSize) source.size = { width: video.videoWidth, height: video.videoHeight };
+        const size = source?.size;
         const aspectRatio = size ? `${size.width} / ${size.height}` : undefined;
         // The MacBook takes the stream's shape, so the largest screen whose frame fits the container
         // sets both the video's size and the frame's.
@@ -2435,6 +2444,9 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const landscape = size ? size.width > size.height : false;
         setIsLandscape(landscape);
         setDetectedIOSModel(platform === 'ios' && size ? detectIOSModel(size.width, size.height) : undefined);
+        setUseAndroidTabletFrame(
+          platform === 'android' && !!size && isAndroidTabletVideo(size.width, size.height),
+        );
 
         // If no frame, just refresh overlay geometry; no inset/letterbox math
         // is needed since the video element is its own size.
@@ -2458,10 +2470,6 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
         const frameHeight = frame.clientHeight;
 
         if (frameWidth === 0 || frameHeight === 0) return;
-
-        setUseAndroidTabletFrame(
-          platform === 'android' && !!size && isAndroidTabletVideo(size.width, size.height),
-        );
 
         const pos = landscape ? config.videoPosition.landscape : config.videoPosition.portrait;
         const newStyle: React.CSSProperties = {
@@ -2539,7 +2547,7 @@ export const RemoteControl = forwardRef<RemoteControlHandle, RemoteControlProps>
       macbookSwitch,
       macbookImage?.src,
       macbook3dShown,
-      url,
+      currentGeometry,
       deviceModel,
     ]);
 

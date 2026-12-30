@@ -1,0 +1,3 @@
+# Written by the preview's tests. GitHub leaves them out of diffs and language counts.
+preview/Examples/*/Recordings/** linguist-generated
+preview/Devices/Recordings/** linguist-generated

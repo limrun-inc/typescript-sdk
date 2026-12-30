@@ -1,0 +1,11 @@
+text "This is Home" 139.3 387.3 123.3 26.3
+button "Decrement" 267.0 433.7 47.0 32.0
+button "Increment" 315.0 433.7 47.0 32.0
+text "Tabs: 3" 40.0 439.5 55.3 20.3
+button "Home" 54.1 795.0 103.3 54.0
+button "Browse" 149.4 795.0 103.3 54.0
+button "Notifications, 3" 244.6 795.0 103.3 54.0
+text "3" 316.9 799.8 8.0 14.3
+text "Home" 91.1 830.0 29.3 12.0
+text "Browse" 182.8 830.0 36.3 12.0
+text "Notifications" 264.8 830.0 63.0 12.0

@@ -3,6 +3,7 @@
 set -euo pipefail
 
 yarn build
+node scripts/utils/bundle-guides.mjs
 cd dist
 
 VERSION="$(jq -r -e '.version' ./package.json)"

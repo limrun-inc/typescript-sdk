@@ -1,0 +1,18 @@
+button "Back" 16.0 62.0 44.0 44.0
+text "Kyoto" 178.2 73.8 45.7 20.3
+text "Japan" 32.0 269.7 63.3 26.3
+text "Spend 8 nights in Kyoto. Bring a light jacket and comfortable shoes, because the old town is best seen on foot." 16.0 328.0 370.0 64.3
+button "Decrement" 291.0 408.3 47.0 32.0
+button "Increment" 339.0 408.3 47.0 32.0
+text "Nights: 8" 16.0 414.2 69.0 20.3
+button "Favorite" 325.0 456.3 61.0 28.0
+text "Favorite" 16.0 460.2 60.3 20.3
+text "Saved to favorites" 42.7 500.3 136.3 20.3
+button "Book for $2,450.50" 16.0 536.7 370.0 50.3
+text "Book for $2,450.50" 127.3 551.7 147.3 20.3
+button "Trips" 68.0 795.0 94.0 54.0
+button "Motion" 154.0 795.0 94.0 54.0
+button "Settings" 240.0 795.0 94.0 54.0
+text "Trips" 102.3 830.0 25.3 12.0
+text "Motion" 184.0 830.0 34.0 12.0
+text "Settings" 266.3 830.0 41.3 12.0

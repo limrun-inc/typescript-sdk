@@ -1,0 +1,4 @@
+# Frames that differ from iOS by more than 1 pt, as in Conformance/KnownDifferences.txt. This list can only shrink.
+iPhone-landscape folders.detail
+iPhone-landscape folders.detail.across
+iPhone-landscape folders.detail.down

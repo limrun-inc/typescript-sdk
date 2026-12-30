@@ -1,0 +1,19 @@
+button "English" 16.0 78.0 185.0 32.0
+button "Français" 201.0 78.0 185.0 32.0
+text "English" 86.0 86.2 45.0 15.7
+text "Français" 266.7 86.2 53.7 15.7
+text "Phrases de voyage" 16.0 125.0 192.3 26.3
+button "Bonjour, comment allez-vous ?" 16.0 171.3 370.0 20.3
+text "Bonjour, comment allez-vous ?" 56.0 171.3 233.0 20.3
+button "L’addition, s’il vous plaît, Apprise" 16.0 211.7 370.0 20.3
+text "L’addition, s’il vous plaît" 56.0 211.7 180.0 20.3
+text "Apprise" 336.7 214.0 49.3 15.7
+button "Où est la gare ?, Apprise" 16.0 252.0 370.0 20.3
+text "Où est la gare ?" 56.0 252.0 118.3 20.3
+text "Apprise" 336.7 254.3 49.3 15.7
+text "2 phrases apprises" 16.0 312.7 151.0 20.3
+text "Dans 2 lieux, 2 phrases sur 3" 16.0 353.0 219.3 20.3
+text "Environ 1 250 personnes les disent chaque jour." 16.0 393.3 361.0 20.3
+text "Touchez une phrase pour l’apprendre." 16.0 433.7 293.7 20.3
+text "Ces phrases viennent d’un fichier dans un paquet. Ce texte vient d’un fichier dans l’app." 16.0 474.0 360.7 33.7
+text "Version 1.2" 16.0 824.3 65.7 15.7

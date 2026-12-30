@@ -1,0 +1,11 @@
+text "Regular" 170.3 226.3 61.3 20.3
+text "Clear" 179.8 312.3 42.3 20.3
+text "Tinted" 96.5 398.3 51.0 20.3
+text "Card" 260.8 398.3 38.3 20.3
+button "Add stop" 116.0 462.5 92.7 34.3
+button "Start" 224.7 462.5 61.3 34.3
+text "Add stop" 128.0 469.5 68.7 20.3
+text "Start" 236.7 469.5 37.3 20.3
+text "1 stop" 177.2 528.8 47.7 20.3
+button "Join" 173.2 663.2 55.7 34.3
+text "Join" 185.2 670.2 31.7 20.3

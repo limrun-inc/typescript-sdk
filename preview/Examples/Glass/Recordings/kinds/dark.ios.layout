@@ -1,0 +1,8 @@
+text "Regular" 170.3 226.5 61.3 20.3
+text "Clear" 180.0 312.5 42.0 20.3
+text "Tinted" 96.5 398.5 51.0 20.3
+text "Card" 260.8 398.5 38.3 20.3
+button "Add stop" 116.0 462.7 92.7 34.3
+button "Start" 224.7 462.7 61.3 34.3
+text "2 stops" 171.7 528.8 58.7 20.3
+button "Split" 172.0 663.0 58.0 34.7

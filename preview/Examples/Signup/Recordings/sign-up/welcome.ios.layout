@@ -1,0 +1,3 @@
+text "Welcome!" 71.0 387.0 260.0 20.3
+text "We sent a message to ada@example.com." 71.0 414.7 260.0 38.0
+button "OK" 57.0 473.0 288.0 48.0

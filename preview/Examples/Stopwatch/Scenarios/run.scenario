@@ -1,0 +1,10 @@
+# The dial is drawn with Canvas. TimelineView turns its hand only while the watch runs.
+snapshot start
+tap "Start"
+wait 1s
+not see "00:00.0"
+tap "Stop"
+see "Start"
+tap "Reset"
+see "00:00.0"
+snapshot reset

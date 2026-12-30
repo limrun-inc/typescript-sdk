@@ -13,19 +13,40 @@ npm install -g lim
 lim run
 ```
 
-This repository holds the CLI and the SDKs. [`lim preview`](#lim-preview) is coming next.
+This repository holds the CLI, the SDKs and the code of [`lim preview`](#lim-preview), which becomes a command next.
 
 [Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
 
 ## `lim preview`
 
-**iPhone and iPad apps, live in the browser.** Coming next.
+**iPhone and iPad apps, live in the browser.** The command is coming next. Until then, you can [run it from source](preview).
 
 Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
 
 ![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
 
-It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
+It needs a Mac with Xcode. When a screen needs real iOS, run the same project on a Limrun simulator with the CLI.
+
+### Preview or simulator?
+
+|                                                      | `lim preview`                                                                 | Limrun simulator                                                             |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Where it runs**                                    | On your Mac, in a Chromium browser                                            | In the cloud, on Apple's iOS Simulator (iOS 17, 18, 26 or 27; iPad 26 or 27) |
+| **Shows an edit**                                    | In about two to three seconds, on the same screen                             | After a cloud build. Hot reload can keep the app's state                     |
+| **Looks like iOS**                                   | [Close, not identical](preview/Docs/Parity.md)                                | Yes                                                                          |
+| **iPhone and iPad, landscape, dark mode, languages** | Yes                                                                           | Yes                                                                          |
+| **Agents can read the screen, tap and type**         | Yes                                                                           | Yes                                                                          |
+| **SwiftUI**                                          | [Common views and modifiers](preview/Docs/Support.md)                         | Yes                                                                          |
+| **UIKit**                                            | [Part of it](preview/Docs/Status.md)                                          | Yes                                                                          |
+| **SwiftData and Core Data**                          | Yes, but saved data is gone after an edit                                     | Yes                                                                          |
+| **Maps**                                             | Markers and lines on a plain grid, no streets                                 | Yes                                                                          |
+| **Swift packages**                                   | [Many, but no Objective-C, macros or build plugins](preview/Docs/Packages.md) | Yes                                                                          |
+| **Objective-C, React Native and Flutter**            | No                                                                            | Yes                                                                          |
+| **Camera and microphone**                            | No                                                                            | Yes: your browser's camera or a video, and a sound file                      |
+| **Location and test push notifications**             | No                                                                            | Yes                                                                          |
+| **In-app purchases**                                 | No                                                                            | [Yes](examples/ios-iap-testing)                                              |
+| **XCTest, Maestro, Appium and Detox**                | No                                                                            | Yes                                                                          |
+| **Bluetooth, NFC and motion sensors**                | No                                                                            | No, use a real iPhone                                                        |
 
 ## CLI
 
@@ -72,6 +93,12 @@ await limrun.iosInstances.delete(instance.metadata.id);
 
 Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds work the same way. The [SDK guide](docs/sdk.md) covers each of them, and [api.md](api.md) lists the API's methods.
 
+The package on npm also holds these guides and the main SDK pages of the docs, as they were when your version was released. Point your coding agent at them in your project's `AGENTS.md`:
+
+```md
+Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/README.md` and the guide it lists for the task.
+```
+
 There are also SDKs for [Go](https://github.com/limrun-inc/go-sdk), [Python](https://github.com/limrun-inc/python-sdk) and [Java](https://github.com/limrun-inc/java-sdk).
 
 ### Put a live device in your product
@@ -93,6 +120,7 @@ The [fullstack example](examples/fullstack) has both the server and the page.
 | Package                                             | What it does                                    |
 | --------------------------------------------------- | ----------------------------------------------- |
 | [`lim`](packages/cli)                               | The command line                                |
+| [`preview`](preview)                                | Shows SwiftUI apps in the browser               |
 | [`@limrun/api`](docs/sdk.md)                        | The TypeScript SDK                              |
 | [`@limrun/ui`](packages/ui)                         | React components that stream devices            |
 | [`@limrun/ai-sdk`](packages/ai-sdk)                 | Vercel AI SDK tools that let agents use devices |
