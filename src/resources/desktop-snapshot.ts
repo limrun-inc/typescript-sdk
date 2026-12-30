@@ -1,4 +1,5 @@
 import { followDaemonSnapshot } from '../internal/daemon-snapshot';
+import { type TokenSource } from '../token-source';
 
 /** A disk snapshot restore's progress, as a macOS or Windows instance reports it. */
 export interface DesktopSnapshotProgress {
@@ -42,7 +43,7 @@ export interface DesktopSnapshotPlatform {
  */
 export async function restoreDesktopSnapshot(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   { onProgress, key, restoreKeys, encryptionKey, excludePaths, timeoutMs }: DesktopSnapshotRequest,
   { defaultTimeoutMs, unavailableError }: DesktopSnapshotPlatform,
 ): Promise<DesktopSnapshotProgress> {

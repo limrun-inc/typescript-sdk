@@ -41,8 +41,14 @@ export async function startAppleIDLogin({
 }: AppleIDLoginInput): Promise<AppleIDLoginResult> {
   const relay = await openAppleRelayWebSocket(registryApiUrl, token, organizationId);
   try {
-    const srp = new AppleGsaSrpClient(accountName);
-    const initResponse = await relay.request<AppleSRPInitResponse>('srpInit', await srp.init());
+    let init = await sendSrpInit(relay, accountName);
+    if (isRepeatableInitRefusal(init.response)) {
+      // Apple refuses the first init for some accounts and accepts one sent straight after with a
+      // new key, as a browser on icloud.com does. The relay sends back the scnt from the refusal.
+      // https://github.com/icloud-photos-downloader/icloud_photos_downloader/pull/1530
+      init = await sendSrpInit(relay, accountName);
+    }
+    const { srp, response: initResponse } = init;
     if (initResponse.status < 200 || initResponse.status >= 300) {
       throw new Error(
         `Apple SRP init failed: HTTP ${initResponse.status} ${initResponse.rawBody ?? ''}`.trim(),
@@ -127,6 +133,17 @@ export async function startAppleIDLogin({
     if (error instanceof AppleRelayError) throw error;
     throw new AppleRelayError(error instanceof Error ? error.message : String(error), relay.relaySessionId);
   }
+}
+
+async function sendSrpInit(relay: AppleRelayWebSocketClient, accountName: string) {
+  const srp = new AppleGsaSrpClient(accountName);
+  const response = await relay.request<AppleSRPInitResponse>('srpInit', await srp.init());
+  return { srp, response };
+}
+
+function isRepeatableInitRefusal({ status, body }: AppleRelayResponse) {
+  if (status !== 400 || !isRecord(body) || !Array.isArray(body.serviceErrors)) return false;
+  return body.serviceErrors.some((error) => isRecord(error) && error.code === '-900007');
 }
 
 function challengeHasNoTrustedDevices(body: unknown) {

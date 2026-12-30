@@ -4,6 +4,12 @@ import { Items, type ItemsParams, PagePromise } from '../core/pagination';
 import { buildHeaders } from '../internal/headers';
 import { RequestOptions } from '../internal/request-options';
 import { path } from '../internal/utils/path';
+import {
+  followSnapshotSave,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from '../snapshot-save';
 
 /** A macOS virtual machine, streamed to the browser like a simulator. */
 export class MacosInstances extends APIResource {
@@ -51,6 +57,19 @@ export class MacosInstances extends APIResource {
   get(id: string, options?: RequestOptions): APIPromise<MacosInstance> {
     return this._client.get(path`/v1/macos_instances/${id}`, options);
   }
+
+  /** How far the save of the disk snapshot got. Empty until the instance is deleted. */
+  getSnapshot(id: string, options?: RequestOptions): APIPromise<InstanceSnapshotSave> {
+    return this._client.get(path`/v1/macos_instances/${id}/snapshot`, options);
+  }
+
+  /**
+   * Follow the save of the disk snapshot until it ends. Start before `delete`, and delete once `onOpen`
+   * is called, to see every step.
+   */
+  followSnapshot(id: string, options?: SnapshotSaveFollowOptions): Promise<SnapshotSaveFollowResult> {
+    return followSnapshotSave(this._client, 'macos_instances', id, options);
+  }
 }
 
 export type MacosInstancesItems = Items<MacosInstance>;
@@ -85,8 +104,9 @@ export namespace MacosInstance {
     terminatedAt?: string;
 
     /**
-     * Billing cutoff for a deletion requested while the region is unavailable.
-     * Absent for normal regional deletions.
+     * When the deletion started, while the instance is terminating. For a deletion
+     * requested while the region was unavailable it is also the billing cutoff, and it
+     * stays after the instance is terminated.
      */
     terminatingAt?: string;
   }
@@ -175,6 +195,7 @@ export namespace MacosInstance {
      * - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
      * - "CapacityTimeout": no instance was free when it was created, and none freed
      *   up before its wait for capacity ended.
+     * - "ProxyFailed": the proxy failed to start. See errorMessage.
      * - "Unknown": terminated for a cause the platform did not attribute, including
      *   instances that failed to get ready during creation. See errorMessage for
      *   details when available.
@@ -185,21 +206,7 @@ export namespace MacosInstance {
      * The disk snapshot save the instance runs when it terminates, under the key a client gave
      * `restoreSnapshot`. Absent until the instance is deleted.
      */
-    snapshot?: {
-      save?: {
-        phase:
-          | 'requested'
-          | 'archiving'
-          | 'uploading'
-          | 'published'
-          | 'skipped'
-          | 'failed'
-          | 'timed_out'
-          | string;
-        reason?: string;
-        message?: string;
-      };
-    };
+    snapshot?: InstanceSnapshotSave;
   }
 }
 

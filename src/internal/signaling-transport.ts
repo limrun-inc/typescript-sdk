@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { WebSocket, Data } from 'ws';
 import { nodeProxyTransport } from './proxy-transport';
 import { isNonRetryableError } from '../tunnel';
+import { currentToken, type TokenSource } from '../token-source';
 
 /**
  * Connection state of an instance's signaling WebSocket.
@@ -26,7 +27,7 @@ export interface SignalingLogger {
 export interface SignalingTransportOptions {
   /** The instance's API URL; the socket opens at its `/signaling` path. */
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   logger: SignalingLogger;
   /** Reconnect attempts after the socket drops. Defaults to 6. */
   maxReconnectAttempts?: number;
@@ -55,8 +56,10 @@ export interface SignalingTransportOptions {
  * reconnects with exponential backoff, and keepAlive. The iOS and macOS clients share it.
  */
 export interface SignalingTransport {
-  /** The signaling WebSocket URL, token included. */
-  readonly url: string;
+  /** The signaling WebSocket URL with the current token. */
+  url(): Promise<string>;
+  /** The token the latest connect used. */
+  readonly token: string;
   /**
    * Send `{type, id, ...params}` and resolve with the reply with the same `id`. A `timeoutMs` of
    * zero waits until the reply or the connection ends. Pass `id` (from {@link nextId}) to match
@@ -97,12 +100,25 @@ export function signalingUrl(apiUrl: string, token: string): string {
   return `${apiUrl.replace('https://', 'wss://').replace('http://', 'ws://')}/signaling?token=${token}`;
 }
 
+/** How long an opening handshake may take before the attempt is abandoned. */
+export const HANDSHAKE_TIMEOUT_MS = 5000;
+
+/** Whether a failed opening handshake is worth one more attempt. */
+export function isTransientHandshakeError(err: Error): boolean {
+  const code = (err as NodeJS.ErrnoException).code;
+  return (
+    ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(
+      code ?? '',
+    ) ||
+    /^(Opening handshake has timed out|socket hang up|Unexpected server response: 50[234])$/.test(err.message)
+  );
+}
+
 /**
  * Open an instance's signaling WebSocket. Resolves once it is open and `onFirstOpen` finished.
  * Only the opening handshake is retried before it resolves, once, when the failure is transient.
  */
 export function openSignalingTransport(options: SignalingTransportOptions): Promise<SignalingTransport> {
-  const url = signalingUrl(options.apiUrl, options.token);
   const logger = options.logger;
   const maxReconnectAttempts = options.maxReconnectAttempts ?? 6;
   const reconnectDelay = options.reconnectDelay ?? 1000;
@@ -110,6 +126,7 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
   const responseHandlers = options.responseHandlers ?? {};
 
   let ws: WebSocket | undefined = undefined;
+  let token = '';
   let connectionState: ConnectionState = 'connecting';
   let reconnectAttempts = 0;
   let reconnectTimeout: NodeJS.Timeout | undefined;
@@ -232,7 +249,10 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
   };
 
   const transport: SignalingTransport = {
-    url,
+    url: async () => signalingUrl(options.apiUrl, await currentToken(options.token)),
+    get token() {
+      return token;
+    },
     request,
     nextId: generateId,
     send,
@@ -285,9 +305,27 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
       }, currentDelay);
     };
 
-    const setupWebSocket = (): void => {
+    const setupWebSocket = async (): Promise<void> => {
       cleanupConnection();
       updateConnectionState('connecting');
+
+      try {
+        token = await currentToken(options.token);
+      } catch (err) {
+        if (intentionalDisconnect) return;
+        // Not a refusal by the instance, even when its text reads like one.
+        lastError = undefined;
+        logger.error((err as Error).message);
+        if (hasResolved) {
+          scheduleReconnect();
+        } else {
+          updateConnectionState('disconnected');
+          rejectConnection(err);
+        }
+        return;
+      }
+      if (intentionalDisconnect) return;
+      const url = signalingUrl(options.apiUrl, token);
 
       const proxyAgent = nodeProxyTransport.getWebSocketAgent(url);
       let opened = false;
@@ -298,7 +336,7 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
       handshakeDeadline = setTimeout(() => {
         handshakeError = Object.assign(new Error('Opening handshake has timed out'), { code: 'ETIMEDOUT' });
         socket.terminate();
-      }, 5000);
+      }, HANDSHAKE_TIMEOUT_MS);
 
       socket.on('message', (data: Data) => {
         let message: SignalingMessage;
@@ -384,14 +422,7 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
               new Error(refusal)
             : handshakeError ?? new Error('Connection closed before the client was ready');
           // Retry only the opening handshake. Once open, onFirstOpen owns its failure.
-          const code = (err as NodeJS.ErrnoException).code;
-          const transient =
-            ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN'].includes(
-              code ?? '',
-            ) ||
-            /^(Opening handshake has timed out|socket hang up|Unexpected server response: 50[234])$/.test(
-              err.message,
-            );
+          const transient = isTransientHandshakeError(err);
           if (!refusal && !opened && !retriedHandshake && maxReconnectAttempts > 0 && transient) {
             retriedHandshake = true;
             updateConnectionState('reconnecting');
@@ -449,6 +480,6 @@ export function openSignalingTransport(options: SignalingTransportOptions): Prom
       });
     };
 
-    setupWebSocket();
+    setupWebSocket().catch(rejectConnection);
   });
 }

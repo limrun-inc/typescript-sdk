@@ -21,6 +21,7 @@ export {
   type SupportTicketCreateParams,
 } from './resources/support-tickets';
 export { PagePromise } from './core/pagination';
+export { type TokenSource } from './token-source';
 export * from './instance-client';
 export * as Ios from './ios-client';
 export {
@@ -274,6 +275,20 @@ export {
   type WindowsSnapshotProgress,
   WindowsSnapshotUnavailableError,
 } from './resources/windows-instances-helpers';
+export {
+  type ChromeCreateClientParams,
+  type ChromeClient,
+  type ChromePoint,
+  type ChromeModifier,
+  type ChromeRecordingOptions,
+  type ChromeRecordingDestination,
+  type ChromeOpenUrlOptions,
+  type ChromeNetworkCaptureOptions,
+  type ChromeFileEntry,
+  type ChromeTunnelOptions,
+  chromeFilesFolder,
+  openChromeUrl,
+} from './resources/chrome-instances-helpers';
 export { type AssetUploadOptions, type EnvApi, type EnvUpdate } from './resources/daemon-client-shared';
 export {
   type SessionArtifact,
@@ -363,6 +378,7 @@ export {
   IosSnapshotRequestUnavailableError,
   IosSnapshotTimeoutError,
 } from './ios-snapshot';
+export { type InstanceSidecar, type InstanceSidecarStatus, type InstanceAdapters } from './instance-sidecar';
 export {
   followGradleSnapshot,
   isGradleRestoreTerminal,
@@ -386,7 +402,16 @@ export {
   type GradleSnapshotFollowTarget,
 } from './gradle-snapshot';
 export {
+  isSnapshotSaveTerminal,
+  SnapshotSaveGoneError,
+  SnapshotSaveTimeoutError,
+  type InstanceSnapshotSave,
+  type SnapshotSaveFollowOptions,
+  type SnapshotSaveFollowResult,
+} from './snapshot-save';
+export {
   LimrunError,
+  proxyFailureMessage,
   APIError,
   APIConnectionError,
   APIConnectionTimeoutError,

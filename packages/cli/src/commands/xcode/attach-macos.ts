@@ -1,6 +1,6 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { registerCreatedInstance } from '../../lib/config';
+import { saveFetchedInstance } from '../../lib/config';
 
 export default class XcodeAttachMacos extends BaseCommand {
   static summary = 'Attach a macOS instance to an Xcode instance';
@@ -47,7 +47,7 @@ export default class XcodeAttachMacos extends BaseCommand {
         attachInput = { apiUrl: macos.apiUrl, token: macos.token };
       } else {
         const instance = await this.client.macosInstances.get(macos.id);
-        registerCreatedInstance(instance);
+        saveFetchedInstance(instance);
         attachInput = instance;
       }
 

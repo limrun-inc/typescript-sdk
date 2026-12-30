@@ -18,6 +18,7 @@ import {
 import { BaseCommand } from '../../../base-command';
 import { creationPermissionFlag } from '../../../lib/delegated-permissions';
 import { clearLastInstanceId } from '../../../lib/config';
+import { InstanceConnectionLostError } from '../../../lib/instance-connection-lost';
 import { ProgressReporter } from '../../../lib/progress';
 import { resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../../lib/xcode-version';
 import { startAutoUploadWatcher } from '../../../lib/rbe-auto-upload';
@@ -230,8 +231,9 @@ export default class XcodeRbe extends BaseCommand {
         // resolveXcodeClient trusts a cached Xcode target without a round-trip.
         // Validate it so a stale "last instance" pointer or a deleted instance throws
         // NotFoundError here (→ withAuth clears the cache and recreates) rather than a
-        // misleading /rbe 404. instanceGone takes an instance created this run at its word.
-        if (await this.instanceGone(target)) throw this.notFound(instanceId);
+        // misleading /rbe 404. goneError takes an instance created this run at its word.
+        const gone = await this.goneError(target);
+        if (gone) throw gone;
         if (autoUpload) await this.ensureUploadPermissions(instanceId, autoUpload.assetName);
         await this.applyXcodeVersionToClient(target, client, requestedXcode);
 
@@ -691,7 +693,7 @@ export default class XcodeRbe extends BaseCommand {
           if (state === 'disconnected') {
             cleanup();
             reject(
-              new Error(
+              new InstanceConnectionLostError(
                 'Remote-execution tunnel could not be re-established after repeated attempts ' +
                   '(the instance may have been torn down or lost connectivity). ' +
                   'Re-run `lim xcode rbe` to start a fresh tunnel.',

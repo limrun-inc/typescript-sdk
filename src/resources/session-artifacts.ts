@@ -58,12 +58,25 @@ export interface SessionArtifact {
 export interface SessionLogLine {
   /**
    * Epoch milliseconds: logcat's own timestamp on Android, receipt time on
-   * iOS. Shares the clock of the recording artifact's `startedAt`, so lines
-   * can be aligned with video playback offsets.
+   * iOS, the browser's own timestamp on Chrome. Shares the clock of the
+   * recording artifact's `startedAt`, so lines can be aligned with video
+   * playback offsets.
    */
   ts: number;
 
   line: string;
+
+  /** A Chrome console line's level: `log`, `info`, `warning`, `error` or `debug`. */
+  level?: string;
+
+  /**
+   * What wrote a Chrome console line: `console` for a page's console calls, `exception` for an
+   * uncaught error, or the browser's own source, such as `network` or `security`.
+   */
+  source?: string;
+
+  /** The script or page a Chrome console line came from. */
+  url?: string;
 }
 
 export type SessionEventType = 'tap' | 'drag' | 'scroll' | 'key' | 'text' | 'command';
@@ -156,6 +169,20 @@ export interface PerformanceSample {
    * up to roughly, not exactly, the app's `cpuPercent`.
    */
   topThreads?: PerformanceThread[];
+
+  /**
+   * Frames the app drew since the last sample that carried this. Only Android samples have the
+   * three frame figures, and only while the app is on screen. They count what Android's own
+   * renderer draws, which is Views and Compose; Flutter and games draw their own frames, which
+   * are not in it. An app that hangs answers late, so its next sample covers the hang.
+   */
+  framesRendered?: number;
+
+  /** How many of those frames missed their deadline. */
+  jankyFrames?: number;
+
+  /** How long the slowest of those frames took. Absent when the app drew none. */
+  slowestFrameMs?: number;
 }
 
 /**

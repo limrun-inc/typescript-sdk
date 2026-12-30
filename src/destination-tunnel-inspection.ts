@@ -12,12 +12,15 @@ import {
   readSafeNonNegativeInteger,
   readString,
 } from './internal/destination-tunnel-wire-reader';
+import { currentToken, type TokenSource } from './token-source';
 
 export { deriveDestinationTunnelInspectionURL } from './internal/destination-tunnel-url';
 
 export interface DestinationTunnelInspectionExtension {
-  tunnelId: string;
-  selectorId: string;
+  /** Absent on a Chrome network capture, which no tunnel carries. */
+  tunnelId?: string;
+  /** Absent on a Chrome network capture, which no tunnel carries. */
+  selectorId?: string;
   error?: string;
   requestBodyTruncated?: boolean;
   responseBodyTruncated?: boolean;
@@ -88,7 +91,19 @@ export interface DestinationTunnelInspectionStream {
 export function startDestinationTunnelInspectionStream(
   remoteURL: string,
   tunnelId: string,
-  token: string,
+  token: string | TokenSource,
+  options: DestinationTunnelInspectionStreamOptions = {},
+): DestinationTunnelInspectionStream {
+  return followInspectionEvents(deriveDestinationTunnelInspectionURL(remoteURL, tunnelId), token, options);
+}
+
+/**
+ * Follow an inspection SSE feed at `url`, such as a Chrome instance's network capture. A reconnect
+ * resumes after the last event through Last-Event-ID.
+ */
+export function followInspectionEvents(
+  url: string,
+  token: string | TokenSource,
   options: DestinationTunnelInspectionStreamOptions = {},
 ): DestinationTunnelInspectionStream {
   let active = true;
@@ -141,10 +156,19 @@ export function startDestinationTunnelInspectionStream(
     lastSequence = sequence;
   };
 
-  const url = deriveDestinationTunnelInspectionURL(remoteURL, tunnelId, lastSequence, token);
   const source: EventSourceClient = createEventSource({
     url,
-    fetch: nodeProxyTransport.fetch.bind(nodeProxyTransport),
+    fetch: async (input, init) => {
+      // The feed takes its token in the query, as browsers cannot set headers on an EventSource.
+      const authorized = new URL(input);
+      try {
+        authorized.searchParams.set('token', await currentToken(token));
+      } catch (error) {
+        if (active) reportError(error as Error);
+        throw error;
+      }
+      return nodeProxyTransport.fetch(authorized, init);
+    },
     onMessage: (message) => {
       if (!active) return;
       try {
@@ -272,8 +296,8 @@ function readComplete(record: Record<string, unknown>): DestinationTunnelInspect
 }
 
 function readExtension(record: Record<string, unknown>): void {
-  readString(record, 'tunnelId');
-  readString(record, 'selectorId');
+  readOptionalString(record, 'tunnelId');
+  readOptionalString(record, 'selectorId');
   readOptionalString(record, 'error');
   readOptionalBoolean(record, 'requestBodyTruncated');
   readOptionalBoolean(record, 'responseBodyTruncated');

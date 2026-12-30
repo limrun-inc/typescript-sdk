@@ -2,12 +2,14 @@ import { Args, Flags } from '@oclif/core';
 import type { AppExitInfo, LaunchAppMode } from '@limrun/api';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
+import { onConnectionLost, untilInterrupted } from '../../lib/interrupted';
 import { formatAppExit } from '../../lib/format-app-exit';
+import { formatAppHang } from '../../lib/format-app-hang';
 
 export default class AndroidLaunchApp extends BaseCommand {
   static summary = 'Launch an app on a running Android instance';
   static description =
-    'Launch an installed app on a running Android instance by package name and watch it until it exits: when the app crashes, ANRs, or stops, the exit reason, crash details, and a recent app log tail are printed. Use `--detach` to exit right after the launch instead. Choose `ForegroundIfRunning` to bring an already-running app to the front or `RelaunchIfRunning` to restart it.';
+    'Launch an installed app on a running Android instance by package name and watch it until it exits: when the app crashes, ANRs, or stops, the exit reason, crash details, and a recent app log tail are printed. While it runs, each hang of its main thread for 1 second or more is reported on stderr. Use `--detach` to exit right after the launch instead. Choose `ForegroundIfRunning` to bring an already-running app to the front or `RelaunchIfRunning` to restart it.';
   static examples = [
     '<%= config.bin %> android launch-app com.example.app',
     '<%= config.bin %> android launch-app com.example.app --detach',
@@ -71,6 +73,10 @@ export default class AndroidLaunchApp extends BaseCommand {
             if (!flags.json) this.log(formatAppExit(info.packageName, info, logs));
             notifyAppExited({ logs, info });
           },
+          onHang: (hang) => {
+            if (flags.json) this.outputEvent({ type: 'hang', ...hang });
+            else this.logToStderr(formatAppHang(hang.packageName, hang));
+          },
         });
 
         if (flags.json) this.outputEvent({ type: 'launched', ...launchResult });
@@ -79,20 +85,16 @@ export default class AndroidLaunchApp extends BaseCommand {
             `Launched ${args.packageName}. Watching until the app exits; press Ctrl+C to stop earlier, or pass --detach to skip watching.`,
           );
 
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const finish = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', finish);
-          process.on('SIGTERM', finish);
+        await untilInterrupted((end) => {
           // An app can exit before launchApp resolves. Emit its JSON exit only
           // after the launch acknowledgement so consumers see lifecycle order.
           void appExited.then(({ logs, info }) => {
             if (flags.json) this.outputEvent({ type: 'exit', ...info, logs });
-            finish();
+            end();
           });
+          return onConnectionLost(client, () =>
+            end('Lost the connection to the instance while watching the app.'),
+          );
         });
       } finally {
         disconnect();

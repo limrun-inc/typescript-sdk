@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 import { clearLastInstanceId } from '../../lib/config';
 import { stopDaemon } from '../../lib/daemon';
 import { waitSnapshotFlag } from '../../lib/cache-flags';
-import { waitDesktopSnapshotSave } from '../../lib/desktop-snapshot';
+import { deleteFollowingSave } from '../../lib/desktop-snapshot';
 
 export default class MacosDelete extends BaseCommand {
   static summary = 'Delete a macOS instance';
@@ -35,21 +35,25 @@ export default class MacosDelete extends BaseCommand {
 
     await this.withAuth(async () => {
       const id = this.resolveMacosTarget(requestedId).id;
-      try {
-        await this.client.macosInstances.delete(id);
-      } catch (err) {
-        if (!(err instanceof NotFoundError)) {
-          throw err;
+      const remove = async () => {
+        let existed = true;
+        try {
+          await this.client.macosInstances.delete(id);
+        } catch (err) {
+          if (!(err instanceof NotFoundError)) {
+            throw err;
+          }
+          existed = false;
         }
-      }
-      stopDaemon(id);
-      clearLastInstanceId(id);
-      // The instance is held until its snapshot is saved, so the save is reported first.
-      if (
-        flags['wait-snapshot'] &&
-        !(await waitDesktopSnapshotSave('macos', this.client, id, (line) => this.info(line)))
-      ) {
-        this.error('The snapshot was not published.');
+        stopDaemon(id);
+        clearLastInstanceId(id);
+        return existed;
+      };
+      // The instance is held until its save ends, so the save is reported before the deletion.
+      if (flags['wait-snapshot']) {
+        await deleteFollowingSave('macos', this.client, id, remove, (line) => this.info(line));
+      } else {
+        await remove();
       }
       this.outputResult({ ok: true, id }, `Deleted macOS instance: ${id}`);
     });

@@ -20,9 +20,9 @@
 
 import { createEventSource, type EventSourceMessage } from 'eventsource-client';
 import { sseStreamPolicy } from '../exec-client';
-import { nodeProxyTransport } from './proxy-transport';
-import { refusesStream, sseFetch } from './sse-fetch';
+import { authorizedFetch, refusesStream, sseFetch } from './sse-fetch';
 import type { Fetch } from './builtin-types';
+import type { TokenSource } from '../token-source';
 
 /** The session stream failed for good and has been closed. */
 export class SessionStreamLostError extends Error {
@@ -49,8 +49,8 @@ const REPLAYED_EVENT = 'replayed';
 export interface SessionStreamOptions<T extends { ts: number }> {
   /** Full URL of the runtime SSE endpoint, without credentials. */
   url: string;
-  /** Instance token; sent as a bearer Authorization header. */
-  token: string;
+  /** Instance token, sent as a bearer Authorization header; a function runs for every connect. */
+  token: string | TokenSource;
   /** Called once per delivered entry, in stream order. */
   onEntry: (entry: T) => void;
   /**
@@ -88,6 +88,7 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
     options.onError?.(error);
   };
 
+  const fetchWithToken = authorizedFetch(options.token);
   // Stream health is judged at the fetch surface, where the response status
   // is visible; the library fires onConnect for error responses too, so an
   // error page held open must not read as a healthy connection. A rejected
@@ -95,7 +96,7 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
   // capture it for the give-up message and let the clock decide, so one
   // transient refusal does not kill a live stream.
   const fetchWithStreamPolicy: Fetch = async (input, init) => {
-    const response = await nodeProxyTransport.fetch(input, init);
+    const response = await fetchWithToken(input, init);
     const status = response.status;
     if (refusesStream(status)) {
       const reason =
@@ -118,7 +119,6 @@ export function streamSessionEntries<T extends { ts: number }>(options: SessionS
     fetch: sseFetch(fetchWithStreamPolicy, (err) => {
       lastStreamError = err instanceof Error ? err : new Error(String(err));
     }),
-    headers: { Authorization: `Bearer ${options.token}` },
     onConnect: () => {
       connectedAt = Date.now();
     },

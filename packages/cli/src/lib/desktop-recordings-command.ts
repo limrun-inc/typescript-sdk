@@ -1,15 +1,16 @@
 import { BaseCommand } from '../base-command';
-import { desktopIdFlag, desktopLabels, type DesktopPlatform } from './desktop-platform';
+import { desktopIdFlag, desktopLabels, type ScreenPlatform } from './desktop-platform';
 import { sessionArtifactTable } from './session-artifacts';
 
-/** The commands that persist a desktop platform's screen recordings. */
-const persistedWith: Record<DesktopPlatform, string> = {
+/** The commands that persist a platform's screen recordings. */
+const persistedWith: Record<ScreenPlatform, string> = {
   macos: '`lim macos record start --persist` or `lim macos create --record`',
   windows: '`lim windows record start --persist`',
+  chrome: '`lim chrome record start --persist`',
 };
 
 /** `lim <platform> recordings`: the instance's persisted screen recordings. */
-export function desktopRecordingsCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopRecordingsCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   return class DesktopRecordings extends BaseCommand {
     static summary = `List persisted screen recordings of a ${label} instance`;
@@ -28,7 +29,11 @@ export function desktopRecordingsCommand(platform: DesktopPlatform): typeof Base
       const { flags } = await this.parse(DesktopRecordings);
       this.setParsedFlags(flags);
       await this.withAuth(async () => {
-        const instances = platform === 'macos' ? this.client.macosInstances : this.client.windowsInstances;
+        const instances = {
+          macos: this.client.macosInstances,
+          windows: this.client.windowsInstances,
+          chrome: this.client.chromeInstances,
+        }[platform];
         const artifacts = await instances.listRecordings(this.resolvePlatformTarget(platform, flags.id).id);
         if (flags.json) {
           this.outputJson(artifacts);

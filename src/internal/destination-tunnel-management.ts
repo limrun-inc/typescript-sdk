@@ -13,6 +13,7 @@ import {
   type DestinationTunnelInspectionConfig,
   type DestinationTunnelSelectorReport,
 } from '../destination-tunnel';
+import { bearer, type TokenSource } from '../token-source';
 
 export interface DestinationTunnelStatus {
   active?: {
@@ -41,10 +42,10 @@ const MANAGEMENT_TIMEOUT_MS = 10_000;
 
 export async function getDestinationTunnelStatus(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
 ): Promise<DestinationTunnelStatus> {
   const response = await nodeProxyTransport.fetch(deriveDestinationTunnelStatusURL(apiUrl).toString(), {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: await bearer(token) },
     signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS),
   });
   if (!response.ok) {
@@ -53,7 +54,11 @@ export async function getDestinationTunnelStatus(
   return decodeDestinationTunnelStatus(await response.json());
 }
 
-export async function stopDestinationTunnel(apiUrl: string, token: string, tunnelId: string): Promise<void> {
+export async function stopDestinationTunnel(
+  apiUrl: string,
+  token: string | TokenSource,
+  tunnelId: string,
+): Promise<void> {
   if (!tunnelId.trim()) {
     throw new Error('tunnelId must not be empty');
   }
@@ -61,7 +66,7 @@ export async function stopDestinationTunnel(apiUrl: string, token: string, tunne
     deriveDestinationTunnelStopURL(apiUrl, tunnelId).toString(),
     {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: await bearer(token) },
       signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS),
     },
   );
