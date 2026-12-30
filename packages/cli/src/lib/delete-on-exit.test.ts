@@ -4,15 +4,15 @@ const settle = () => new Promise(setImmediate);
 
 describe('Ctrl-C before the command waits', () => {
   let exit: jest.SpyInstance;
-  let before: NodeJS.SignalsListener[];
+  let before: Function[];
   const ctrlC = () =>
     process
       .listeners('SIGINT')
-      .filter((listener) => !before.includes(listener as NodeJS.SignalsListener))
-      .forEach((listener) => (listener as NodeJS.SignalsListener)('SIGINT', 2));
+      .filter((listener) => !before.includes(listener))
+      .forEach((listener) => listener('SIGINT'));
 
   beforeEach(() => {
-    before = process.listeners('SIGINT') as NodeJS.SignalsListener[];
+    before = process.listeners('SIGINT');
     // The real one never returns either.
     exit = jest.spyOn(process, 'exit').mockImplementation((() => new Promise(() => {})) as never);
   });
