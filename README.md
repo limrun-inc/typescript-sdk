@@ -1,4 +1,4 @@
-![Limrun: iOS Preview, CLI and SDKs](.github/cover.png)
+![Limrun: lim preview, CLI and SDKs](.github/cover.png)
 
 # lim
 
@@ -13,7 +13,7 @@ npm install -g lim
 lim run
 ```
 
-This repository holds the CLI and the SDKs. [iOS Preview](#ios-preview), which runs SwiftUI in your browser, is coming next.
+This repository holds the CLI and the SDKs. [`lim preview`](#lim-preview) is coming next.
 
 [Quickstart](https://docs.limrun.com/quickstart) · [Docs](https://docs.limrun.com) · [Examples](examples) · [Console](https://console.limrun.com)
 
@@ -78,11 +78,13 @@ const { endpointWebSocketUrl, streamToken } = instance.status;
 
 The [fullstack example](examples/fullstack) has both the server and the page.
 
-## iOS Preview
+## `lim preview`
 
-**Coming next.** Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
+**iPhone and iPad apps, live in the browser.** Coming next.
 
-![Editing a SwiftUI row while the app updates in the browser](.github/media/ios-preview.webp)
+Save a Swift file, and the running app changes in your browser, on the screen you were on. No simulator runs. Your SwiftUI code is compiled to WebAssembly and drawn with WebGPU.
+
+![Asking Claude to change a SwiftUI app while the app updates in the browser beside the chat](.github/media/lim-preview.webp)
 
 It needs a Mac with Xcode, and it runs part of SwiftUI and UIKit. Watch this repository to hear when it lands. When a screen needs real iOS, run the same project on a simulator with the CLI.
 
