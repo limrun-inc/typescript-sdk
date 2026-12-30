@@ -1,8 +1,10 @@
 #!/bin/zsh
 # Downloads the Swift 6.4.4 toolchain and its WebAssembly SDK from swift.org into .toolchain (1.7 GB, 5.2 GB unpacked).
-# Installs nothing system-wide, and does nothing when they are there. With --check it only tells whether they are.
+# Installs nothing system-wide, and does nothing when they are there.
+# With --check and a folder it only tells whether that folder has them.
 set -e
-mkdir -p "${0:A:h:h}/.toolchain"; cd "${0:A:h:h}/.toolchain"
+home=${2:-${0:A:h:h}}
+mkdir -p "$home/.toolchain"; cd "$home/.toolchain"
 V=swift-6.4.4-RELEASE; B=https://download.swift.org/swift-6.4.4-release
 usr=pkg/$V-osx-package.pkg/Payload/usr
 # The link is made last, so it is only there when everything else is.
@@ -24,5 +26,7 @@ S
 pkgutil --expand-full dl/tc.pkg pkg
 tar xzf dl/wasm.tar.gz -C sdk
 rm -r dl
+# This compiler cannot read modules that another one built.
+rm -rf "$home"/.build/{runtime,mc}
 ln -s $usr usr
 usr/bin/swiftc --version

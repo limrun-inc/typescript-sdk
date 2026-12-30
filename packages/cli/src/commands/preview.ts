@@ -1,7 +1,7 @@
 import { spawnSync } from 'child_process';
 import { Command } from '@oclif/core';
 import prompts from 'prompts';
-import { buildPreview, hasSwiftCompiler, isPreviewBuilt, runPreview } from '../lib/preview';
+import { buildPreview, hasSwiftCompiler, isPreviewBuilt, previewUsage, runPreview } from '../lib/preview';
 
 const DOWNLOAD = 'a Swift compiler from swift.org into ~/.lim/preview (1.7 GB, 5.2 GB on disk)';
 
@@ -9,7 +9,7 @@ export default class Preview extends Command {
   static summary = 'Show a SwiftUI app in your browser while you edit it, without a simulator';
   static description = `Runs on your Mac and needs no Limrun account. It needs Xcode, and Chrome or another Chromium browser. The app updates when you save a file. It looks close to iOS, not identical, and not every app runs: for those, and for the exact look, use \`lim run\`.
 
-The first run downloads ${DOWNLOAD}. \`lim preview setup\` does only that.
+The first run downloads ${DOWNLOAD}. \`lim preview setup\` downloads and builds it without showing an app.
 
 While the preview runs, other commands use the app and print what is on its screen: describe, tap, swipe, pinch, type, set, scroll, wait-for, open-url, show, restart, info, inspect, app-log, defaults, record, screenshot and stop. \`lim preview help\` explains each one.`;
   static usage = 'preview [APP | COMMAND] [OPTIONS]';
@@ -30,9 +30,11 @@ While the preview runs, other commands use the app and print what is on its scre
   static strict = false;
 
   async run(): Promise<void> {
+    if (this.argv[0] === 'help') return this.log(previewUsage());
     const isSetup = this.argv[0] === 'setup';
     if (!isPreviewBuilt()) {
       const status = await this.prepare(isSetup);
+      if (status > 128) this.exit(status); // stopped by a signal, such as Ctrl-C
       if (status !== 0) this.error('The preview could not be built. The reason is above.', { exit: status });
     }
     if (isSetup) this.log('The preview is ready. Show an app with: lim preview ~/MyApp');

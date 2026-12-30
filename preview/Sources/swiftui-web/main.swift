@@ -5,14 +5,15 @@ import PreviewCompiler
 setvbuf(stdout, nil, _IOLBF, 0)
 
 let words = Array(CommandLine.arguments.dropFirst())
-if !Set(words).isDisjoint(with: ["--help", "-h"]) || words == ["help"] {
-    print(Arguments.usage)
-    exit(0)
-}
 do {
-    let arguments = try Arguments(words)
     let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
     let toolchain = try Toolchain.locate(executable: executable)
+    if !Set(words).isDisjoint(with: ["--help", "-h"]) || words == ["help"] {
+        // `lim` prints the same file before anything is built.
+        print(try String(contentsOf: toolchain.home.appendingPathComponent("usage.txt"), encoding: .utf8))
+        exit(0)
+    }
+    let arguments = try Arguments(words)
     let command = PreviewCommand(arguments: arguments, toolchain: toolchain)
     switch arguments.command {
     case .build: exit(command.build(to: URL(fileURLWithPath: arguments.output), optimize: true).error == nil ? 0 : 1)

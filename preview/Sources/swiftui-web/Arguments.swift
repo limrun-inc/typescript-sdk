@@ -43,54 +43,6 @@ struct Arguments {
 
     struct Problem: Error, CustomStringConvertible { let description: String }
 
-    static let usage = """
-        Compiles a SwiftUI app to WebAssembly and shows it in the browser.
-
-          lim preview [project folder, .xcodeproj or .swift file]
-                                              shows the app of this folder, or another one, and opens the page
-          lim preview serve [project folder, .xcodeproj or .swift file] [--open] [--port NUMBER] [--target NAME]
-          lim preview stop                    stops the preview of the app in the current folder
-          lim preview build <project folder, .xcodeproj or .swift file> [-o dist] [--target NAME]
-
-          --open               open the page in the browser
-          --stand-ins FOLDER   a Swift package whose targets replace modules that cannot run on the web
-
-        While it serves, these use the app and print what is on the screen. They need no open page:
-
-          lim preview describe
-          lim preview tap "Add" [--hold 1]    a name or #identifier on the screen, or a place such as 200,340
-          lim preview swipe "Kyoto" left      or right, up, down, or to another name or place
-                      [--duration 800]        milliseconds: slow drags, fast flicks
-          lim preview pinch "Map" 2 [--turn 45]  two fingers: how many times as far apart, and degrees
-          lim preview type "Oslo" [--into "City"] [--replace] [--enter]
-          lim preview set "Volume" 0.6        a slider, from 0 to 1
-          lim preview scroll [down|up|left|right] [--amount 300] [--coordinate 200,600]
-          lim preview wait-for "Saved" [--gone] [--timeout 10]
-          lim preview open-url "trips://kyoto"
-          lim preview show dark               or light, portrait, landscape, a preview, a device or a
-                                              text size: xSmall to large to xxxLarge, accessibility1 to 5
-          lim preview restart
-
-          --json               print the elements as JSON
-
-        And these tell more about it:
-
-          lim preview info                    the device, what else can be shown, and what differs from iOS
-          lim preview inspect ["Oslo"]        which of the app's views draws it, and where that is in the code.
-                                              Without a name, what a person clicked with Inspect in the page
-          lim preview app-log [-n 100] [-f]   what the app printed since it started; -f goes on
-          lim preview defaults read [KEY]     what it stored in UserDefaults
-          lim preview defaults write KEY VALUE, defaults delete KEY    seen after a restart
-          lim preview record start            films the app's screen
-          lim preview record stop [-o preview.mp4]
-          lim preview screenshot [preview.png]
-
-        Several previews can run at once, each on a port of its own. Commands use the one of the current folder:
-        the app that is there, or that was started from there. Name another with --port.
-
-        After an edit they wait for the new build. They exit with 1 if something went wrong.
-        """
-
     var command: Command
     var words: [String]
     var options: [String: String] = [:]

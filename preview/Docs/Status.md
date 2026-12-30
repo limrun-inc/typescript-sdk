@@ -1,6 +1,6 @@
 # What works and what does not
 
-As of 30 December 2026. This is an early project: it began in December 2026 and has no release yet. Everything below was tried on a Mac with Xcode 27.1 and Chrome.
+As of 30 December 2026. This is an early project: it began in December 2026. Everything below was tried on a Mac with Xcode 27.1 and Chrome.
 
 ## What works
 

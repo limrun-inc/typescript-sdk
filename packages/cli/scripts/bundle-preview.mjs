@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'preview');
 const target = path.resolve(root, '..', 'packages', 'cli', 'dist', 'preview');
-const parts = ['Package.swift', 'Runtime', 'Scripts', 'Sources', 'Web'];
+const parts = ['Package.swift', 'Runtime', 'Scripts', 'Sources', 'Web', 'usage.txt'];
 
 const files = execFileSync('git', ['ls-files', '-z', '--', ...parts], { cwd: root, encoding: 'utf8' })
   .split('\0')

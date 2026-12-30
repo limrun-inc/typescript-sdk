@@ -37,6 +37,11 @@ jobs:
         run: Scripts/setup.sh
       - name: Check formatting, layers and the support table
         run: Scripts/check.sh && git diff --exit-code
+      - name: Check that the files in the lim package are enough to build
+        run: |
+          node ../packages/cli/scripts/bundle-preview.mjs
+          ln -s $PWD/.toolchain ../packages/cli/dist/preview/.toolchain
+          cd ../packages/cli/dist/preview && .toolchain/usr/bin/swift package describe
       - name: Check that nothing got further from iOS
         if: github.event_name == 'pull_request'
         run: Scripts/check-recordings.py origin/${{ github.base_ref }}
