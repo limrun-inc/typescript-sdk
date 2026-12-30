@@ -111,6 +111,14 @@ actor Browser {
         try await settle()
     }
 
+    /// Loads the page again. A script that does it loses the page it runs in, sometimes before Chrome answers.
+    func reload() async throws {
+        guard let address = try await evaluate("location.href") as? String, let url = URL(string: address) else {
+            throw Problem(description: "The page has no address")
+        }
+        try await open(url)
+    }
+
     // MARK: Protocol
 
     private func pageSocket() async throws -> URL {

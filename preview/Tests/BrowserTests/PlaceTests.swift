@@ -65,7 +65,7 @@ import Testing
             try await page.waitFor("Nothing to set")
             try await rebuild(page)
             try await page.waitFor("Nothing to set")
-            _ = try await page.evaluate("location.reload()")
+            try await page.reload()
             try await page.waitFor("Trip 5")
         }
     }

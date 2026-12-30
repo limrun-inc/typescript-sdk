@@ -7,10 +7,19 @@ on:
     # A label can allow results further from iOS.
     types: [opened, synchronize, reopened, labeled]
     paths: [preview/**, .github/workflows/preview.yml]
+# A newer commit makes the results of the last one useless.
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   preview:
+    # The scenarios take as long as all other tests together, so they have a machine of their own.
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [--filter ScenarioTests, --skip ScenarioTests]
     runs-on: macos-26
     timeout-minutes: 30
     defaults:
@@ -33,7 +42,8 @@ jobs:
         run: Scripts/check-recordings.py origin/${{ github.base_ref }}
         env:
           ALLOW_WORSE: ${{ contains(github.event.pull_request.labels.*.name, 'allow-worse') && '1' || '' }}
-      - run: Scripts/test.sh
+      - run: Scripts/build.sh
+      - run: .toolchain/usr/bin/swift test ${{ matrix.tests }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
-        with: { name: scenarios, path: preview/.build/scenarios, include-hidden-files: true }
+        with: { name: "scenarios ${{ strategy.job-index }}", path: preview/.build/scenarios, include-hidden-files: true }

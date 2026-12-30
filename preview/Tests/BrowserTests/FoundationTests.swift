@@ -29,7 +29,7 @@ import Testing
             try await page.waitFor("Starts 0, shown 0")
             try await page.tap("Count")
             try await page.waitFor("Starts 0, shown 1")
-            _ = try await page.evaluate("location.reload()")
+            try await page.reload()
             try await page.waitFor("Starts 1, shown 1")
         }
     }
