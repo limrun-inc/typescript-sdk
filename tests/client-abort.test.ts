@@ -3,7 +3,7 @@ import http from 'http';
 import Limrun from '../src';
 
 describe('client AbortSignal handling', () => {
-  test('removes the abort listener after each completed request', async () => {
+  test('leaves no listeners on a signal shared by many requests', async () => {
     const controller = new AbortController();
     const client = new Limrun({
       apiKey: 'test-key',

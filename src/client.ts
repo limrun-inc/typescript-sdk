@@ -722,6 +722,9 @@ export class Limrun {
     controller: AbortController,
   ): Promise<Response> {
     const { signal, method, ...options } = init || {};
+    // Follows the caller's signal without adding a listener to it, so a signal shared by many
+    // requests collects none, and an abort still cancels a body that is read after this returns.
+    const fetchSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const abort = this._makeAbort(controller);
     const timeout = setTimeout(abort, ms);
 
@@ -730,9 +733,7 @@ export class Limrun {
       (typeof options.body === 'object' && options.body !== null && Symbol.asyncIterator in options.body);
 
     const fetchOptions: RequestInit = {
-      // Unlike a listener on the caller's signal, this does not pile up on a signal that outlives
-      // many requests, and it still cancels a body that is being read after this returns.
-      signal: (signal ? AbortSignal.any([signal, controller.signal]) : controller.signal) as any,
+      signal: fetchSignal as any,
       ...(isReadableBody ? { duplex: 'half' } : {}),
       method: 'GET',
       ...options,
