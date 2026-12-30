@@ -7,9 +7,10 @@ public struct GeometryProxy {
     nonisolated(unsafe) static var scrollers: [ScrollBox] = []
     private let around = GeometryProxy.scrollers
     var scroller: ScrollBox? { around.last }
-    init(rect: CGRect, insets: EdgeInsets) {
-        self.rect = rect
-        self.insets = insets
+    /// For an element that is being laid out.
+    init(of frame: CGRect) {
+        rect = frame
+        insets = SafeArea.current.insets(of: frame)
     }
     /// A rectangle as layout has it, moved by how far everything around it is scrolled.
     static func scrolled(_ r: CGRect, by scrollers: [ScrollBox]) -> CGRect {
@@ -51,16 +52,7 @@ final class GeometryElement: LayoutElement {
     override func passedV(_ a: VerticalAlignment, _ s: CGSize) -> CGFloat? { nil }
     override func compute(_ p: Proposal) -> CGSize { CGSize(width: p.width ?? 10, height: p.height ?? 10) }
     override func arrange(_ p: Proposal) {
-        let s = SafeArea.current.rect
-        let (all, insets) = (SafeArea.current.container, SafeArea.current.insets)
-        let r = frame
-        func over(_ v: CGFloat) -> CGFloat { max(0, v) }
-        let i = EdgeInsets(
-            top: r.minY <= all.minY + 0.5 ? over(s.minY - r.minY) : r.minY <= s.minY + 0.5 ? insets.top : 0,
-            leading: r.minX <= all.minX + 0.5 ? over(s.minX - r.minX) : r.minX <= s.minX + 0.5 ? insets.leading : 0,
-            bottom: r.maxY >= all.maxY - 0.5 ? over(r.maxY - s.maxY) : r.maxY >= s.maxY - 0.5 ? insets.bottom : 0,
-            trailing: r.maxX >= all.maxX - 0.5 ? over(r.maxX - s.maxX) : r.maxX >= s.maxX - 0.5 ? insets.trailing : 0)
-        kids = f(GeometryProxy(rect: frame, insets: i), ctx)
+        kids = f(GeometryProxy(of: frame), ctx)
         for k in kids {
             let z = k.measure(Proposal(frame.size))
             place(k, z, in: frame, .topLeading, Proposal(frame.size))

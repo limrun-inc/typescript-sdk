@@ -88,7 +88,7 @@ extension View {
             let last = c.slot(0, T?.none)
             let x = EffectElement(c, e)
             x.onLayout = {
-                let v = g(GeometryProxy(rect: $0.frame, insets: .init()))
+                let v = g(GeometryProxy(of: $0.frame))
                 if last.v != v {
                     last.v = v
                     Session.shared.afterCommit.append { action(v) }

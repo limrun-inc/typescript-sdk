@@ -85,7 +85,7 @@ extension View {
         wrap { c, e in
             let now = Ref(LayerProperties())
             let x = EffectElement(c, e) { $1.add(now.v) }
-            x.onLayout = { now.v = look($0, GeometryProxy(rect: $0.frame, insets: .init())) }
+            x.onLayout = { now.v = look($0, GeometryProxy(of: $0.frame)) }
             return x
         }
     }

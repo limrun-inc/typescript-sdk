@@ -12,6 +12,16 @@ struct SafeArea {
     var rect: CGRect { container.inset(insets) }
     /// The part that no bar covers, whether ignored or not.
     var clear: CGRect { rect.inset(ignored) }
+    /// How much of each side is not safe for something with this frame, as far as it reaches that side.
+    func insets(of r: CGRect) -> EdgeInsets {
+        let (s, all) = (rect, container)
+        func over(_ v: CGFloat) -> CGFloat { max(0, v) }
+        return EdgeInsets(
+            top: r.minY <= all.minY + 0.5 ? over(s.minY - r.minY) : r.minY <= s.minY + 0.5 ? insets.top : 0,
+            leading: r.minX <= all.minX + 0.5 ? over(s.minX - r.minX) : r.minX <= s.minX + 0.5 ? insets.leading : 0,
+            bottom: r.maxY >= all.maxY - 0.5 ? over(r.maxY - s.maxY) : r.maxY >= s.maxY - 0.5 ? insets.bottom : 0,
+            trailing: r.maxX >= all.maxX - 0.5 ? over(r.maxX - s.maxX) : r.maxX >= s.maxX - 0.5 ? insets.trailing : 0)
+    }
     /// Grows a rect to the container's edge wherever it already touches the safe area's edge.
     func expand(_ r: CGRect, _ edges: Edge.Set = .all) -> CGRect {
         let s = rect
