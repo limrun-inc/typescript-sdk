@@ -1,6 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { instanceProxyLine } from '../../lib/proxy';
+import { instanceProxyLine, managedProxyLine } from '../../lib/proxy';
 import { loadLastAndroidInstance } from '../../lib/config';
 
 export default class AndroidGet extends BaseCommand {
@@ -41,13 +41,14 @@ export default class AndroidGet extends BaseCommand {
         this.output(`Name: ${instance.metadata.displayName || ''}`);
         this.output(`Region: ${instance.spec.region}`);
         this.output(`State: ${instance.status.state}`);
+        if (instance.status.terminationReason === 'ProxyFailed') {
+          this.output(instance.status.errorMessage || 'The instance could not start its proxy.');
+        }
         if (instance.spec.proxy) this.output(instanceProxyLine(instance.spec.proxy));
         if ((instance.spec as { residentialProxy?: boolean }).residentialProxy) {
-          const country = (instance.spec as { proxyCountry?: string }).proxyCountry;
-          this.output(`Proxy: managed, run by Limrun (all traffic)${country ? `, exits in ${country}` : ''}`);
+          this.output(managedProxyLine((instance.spec as { proxyCountry?: string }).proxyCountry));
         }
-        if (instance.status.terminationReason)
-          this.output(`Termination Reason: ${instance.status.terminationReason}`);
+        this.outputTerminationReason(instance.status);
         this.output(`Console URL: ${this.consoleStreamUrl(instance.metadata.id)}`);
         if (instance.status.apiUrl) this.output(`API URL: ${instance.status.apiUrl}`);
         if (instance.status.adbWebSocketUrl)

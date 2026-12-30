@@ -203,9 +203,10 @@ it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape al
     },
   );
   const ipad = defaultRemoteControlAssets.ios!.modelFrames!.ipad!;
+  const ipadPro13 = defaultRemoteControlAssets.ios!.modelFrames!['ipad-pro-13']!;
   const watch = defaultRemoteControlAssets.ios!.modelFrames!.watch!;
   const frameSize = (image: HTMLImageElement) =>
-    image.getAttribute('src') === ipad.frameLandscape ? [1306, 930]
+    image.getAttribute('src') === ipadPro13.frameLandscape ? [1472, 1128]
     : image.getAttribute('src') === watch.frame ? [552, 592]
     : [930, 1306];
   vi.spyOn(HTMLImageElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
@@ -244,11 +245,17 @@ it('picks the frame of an iPad, a Watch and an iPhone SE from the video shape al
     expect(parseFloat(video.style.width)).toBeCloseTo(834);
     expect(parseFloat(video.style.height)).toBeCloseTo(1210);
 
-    // A 13-inch iPad is wider for its height, and stays inside the same opening.
+    // A 13-inch iPad, turned to landscape.
     video = await setVideoSize(2752, 2064);
-    expect(host.querySelector('img')!.getAttribute('src')).toBe(ipad.frameLandscape);
-    expect(parseFloat(video.style.width)).toBeCloseTo(1210);
-    expect(parseFloat(video.style.height)).toBeCloseTo(834);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(ipadPro13.frameLandscape);
+    expect(parseFloat(video.style.width)).toBeCloseTo(1376);
+    expect(parseFloat(video.style.height)).toBeCloseTo(1032);
+
+    // An iPad mini.
+    await setVideoSize(1488, 2266);
+    expect(host.querySelector('img')!.getAttribute('src')).toBe(
+      defaultRemoteControlAssets.ios!.modelFrames!['ipad-mini']!.frame,
+    );
 
     // A 46 mm Watch.
     video = await setVideoSize(416, 496);

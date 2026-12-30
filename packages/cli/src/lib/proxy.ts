@@ -11,8 +11,9 @@ const allTraffic = '*';
 
 /** What a macOS instance sends through a proxy that takes all traffic, and what it does not. */
 export const allTrafficNote =
-  'Every TCP connection the Mac opens to a public address goes through the proxy. UDP other than DNS ' +
-  'is dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6. If the proxy fails, ' +
+  'On macOS, Android and Chrome, every TCP connection the instance opens to a public address goes ' +
+  'through the proxy and UDP other than DNS does not leave, so QUIC falls back to TCP. A Mac and an ' +
+  'Android emulator still look up names from Limrun, and a Mac has no IPv6. If the proxy fails, ' +
   'connections fail: nothing leaves directly.';
 
 /** Checks a proxy name the way the API does: a lowercase DNS label. */
@@ -107,6 +108,11 @@ export function proxyUsername(proxy: Pick<Proxy, 'username' | 'usernameSecret'>)
 /** The proxy an instance recorded at create, as one line of `get` output. */
 export function instanceProxyLine(proxy: { name: string; domains: string[] }): string {
   return `Proxy: ${proxy.name} (${proxyTraffic(proxy.domains, ', ')})`;
+}
+
+/** The managed proxy of an instance that sends all its traffic through it, as one line of `get` output. */
+export function managedProxyLine(country?: string): string {
+  return `Proxy: managed, run by Limrun (all traffic)${country ? `, exits in ${country}` : ''}`;
 }
 
 /** Finds an organization's proxy by the name instances use. */
@@ -205,7 +211,7 @@ export const residentialProxyNote =
  * caller did not choose.
  */
 export function proxyMismatch(
-  platform: 'android' | 'ios' | 'macos',
+  platform: 'android' | 'ios' | 'macos' | 'chrome' | 'windows',
   instance: {
     metadata: { id: string };
     spec?: { proxy?: { name: string }; residentialProxy?: boolean; proxyCountry?: string };

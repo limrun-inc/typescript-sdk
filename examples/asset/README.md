@@ -7,8 +7,8 @@ on-demand via `installApp` method.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/asset
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/asset
 ```
 
 Run the example:

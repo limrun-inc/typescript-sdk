@@ -1,6 +1,7 @@
 import type { XctestCaseEvent, XctestSummaryEvent } from '../exec-client';
 import { nodeProxyTransport } from './proxy-transport';
 import { directInstanceErrorReason } from './direct-instance-errors';
+import { bearer, type TokenSource } from '../token-source';
 
 /** What `POST /xctest/run` runs: a products tree synced to the simulator earlier. */
 export type RunXctestRequest = {
@@ -27,7 +28,7 @@ export type IosXctestEvent = XctestCaseEvent | XctestSummaryEvent;
  */
 export async function* runXctestStream(
   apiUrl: string,
-  token: string,
+  token: string | TokenSource,
   request: RunXctestRequest,
   signal?: AbortSignal,
 ): AsyncGenerator<IosXctestEvent> {
@@ -44,7 +45,7 @@ export async function* runXctestStream(
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/x-ndjson',
-      Authorization: `Bearer ${token}`,
+      Authorization: await bearer(token),
     },
     body: JSON.stringify(body),
     ...(signal ? { signal } : {}),

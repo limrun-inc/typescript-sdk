@@ -152,6 +152,7 @@ it.each([
 it.each([
   ['Control-C', { code: 'KeyC', key: 'c', ctrlKey: true }, 0x08],
   ['Command-X', { code: 'KeyX', key: 'x', metaKey: true }, 0x07],
+  ['Dvorak Command-C', { code: 'KeyI', key: 'c', metaKey: true }, 0x08],
 ])(
   'starts the clipboard write inside a %s press and fills it with what the guest copied',
   async (_name, init, keyCode) => {
@@ -164,8 +165,11 @@ it.each([
       });
       expect(startedInsidePress).toBe(1);
       // The key still goes to the guest, which is what makes it copy.
-      const key = new DataView(sendControl.mock.lastCall![0] as ArrayBuffer);
-      expect([key.getUint8(1), key.getUint16(2, true)]).toEqual([MAC_INPUT_ACTION.DOWN, keyCode]);
+      const keys = sendControl.mock.calls.map(([data]) => new DataView(data as ArrayBuffer));
+      expect(keys.map((key) => [key.getUint8(1), key.getUint16(2, true)])).toContainEqual([
+        MAC_INPUT_ACTION.DOWN,
+        keyCode,
+      ]);
 
       guestCopies('copied in the guest');
       expect(await blobText(await started[0]!)).toBe('copied in the guest');
@@ -260,6 +264,58 @@ it('starts no clipboard write for an instance kind that does not report its clip
     expect(started).toEqual([]);
     guestCopies('from a guest that learned to report');
     await vi.waitFor(() => expect(written).toEqual(['from a guest that learned to report']));
+  } finally {
+    await unmount();
+  }
+});
+
+it.each([
+  ['chrome', 0],
+  // A macOS guest does not report its copies, so it may have one.
+  ['macos', 1],
+])('pastes for a clipboard without text only what a %s guest copied itself', async (kind, pastes) => {
+  let text = 'pasted before';
+  stubBrowser(WEBKIT, { ...clipboard, readText: async () => text });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { video, guestCopies, unmount } = await renderInstance(kind);
+  // How many times V went down in the guest.
+  const paste = async () => {
+    sendControl.mockClear();
+    await act(async () => {
+      video.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'KeyV', key: 'v', metaKey: true, bubbles: true }),
+      );
+    });
+    return sendControl.mock.calls
+      .map(([data]) => new DataView(data as ArrayBuffer))
+      .filter((view) => view.getUint8(0) === CONTROL_MSG_TYPE.INJECT_MAC_KEY)
+      .filter((view) => view.getUint8(1) === MAC_INPUT_ACTION.DOWN && view.getUint16(2, true) === 0x09)
+      .length;
+  };
+  try {
+    expect(await paste()).toBe(1);
+    // The viewer copied an image since, so the guest still has the text pasted before.
+    text = '';
+    expect(await paste()).toBe(pastes);
+    guestCopies('copied in the guest');
+    expect(await paste()).toBe(1);
+  } finally {
+    await unmount();
+    vi.restoreAllMocks();
+  }
+});
+
+it("gives the viewer's pointer the guest's shape until the stream takes it back", async () => {
+  const { video, unmount } = await renderChrome();
+  try {
+    const { onCursorChange } = createDeviceStream.mock.lastCall![0];
+    await act(async () => onCursorChange!('none'));
+    expect(video.style.cursor).toBe('none');
+    // The stylesheet keeps the mouse off the video, and a browser then ignores the video's pointer shape.
+    expect(video.style.pointerEvents).toBe('auto');
+    await act(async () => onCursorChange!(null));
+    expect(video.style.cursor).toBe('');
+    expect(video.style.pointerEvents).toBe('');
   } finally {
     await unmount();
   }

@@ -9,6 +9,7 @@ import { once } from 'events';
 import * as zlib from 'zlib';
 import { nodeProxyTransport } from './internal/proxy-transport';
 import { directInstanceHttpError } from './internal/direct-instance-errors';
+import { bearer, type TokenSource } from './token-source';
 
 // =============================================================================
 // Folder Sync (HTTP batch)
@@ -19,7 +20,7 @@ export type SyncLaunchMode = 'None' | 'ForegroundIfRunning' | 'RelaunchIfRunning
 
 export type FolderSyncOptions = {
   apiUrl: string;
-  token: string;
+  token: string | TokenSource;
   udid: string; // used only for local cache scoping
   /**
    * Directory for the client-side folder-sync cache.
@@ -221,7 +222,7 @@ async function httpFolderSyncBatch(
   const headers: Record<string, string> = {
     // OpenAPI route expects application/octet-stream.
     'Content-Type': 'application/octet-stream',
-    Authorization: `Bearer ${opts.token}`,
+    Authorization: await bearer(opts.token),
   };
 
   const metaBytes = Buffer.from(JSON.stringify(meta), 'utf-8');

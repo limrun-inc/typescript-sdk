@@ -8,8 +8,8 @@ It creates an iOS instance and executes a bunch of actions.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/websocket-ios
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/websocket-ios
 ```
 
 Run the example:

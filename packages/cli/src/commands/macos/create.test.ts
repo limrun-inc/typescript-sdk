@@ -54,6 +54,13 @@ function setup(flags: Record<string, unknown>) {
   return { command, create, createClient, del, guest, info, getOrUpload, list };
 }
 
+test('--quiet prints only the instance ID', async () => {
+  const { command } = setup({ quiet: true });
+  Object.assign(command, { _parsedFlags: { quiet: true } });
+  await command.run();
+  expect(command.output.mock.calls).toEqual([['macos_test']]);
+});
+
 test('--snapshot-key grants the asset permissions and restores once the instance is ready', async () => {
   const { command, create, guest, info } = setup({ 'snapshot-key': 'my-mac' });
   await command.run();

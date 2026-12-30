@@ -440,6 +440,8 @@ export class SimctlCompat {
     return this.deps.connect({
       id: instance.metadata.id,
       type: 'ios',
+      // Without metadata a given device keeps its given token: this credential may not see it.
+      ...(this.given.has(instance.metadata.id) ? {} : { metadata: instance.metadata }),
       ...(instance.status.apiUrl ? { apiUrl: instance.status.apiUrl } : {}),
       ...(instance.status.token ? { token: instance.status.token } : {}),
     });

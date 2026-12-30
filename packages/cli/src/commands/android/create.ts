@@ -8,7 +8,8 @@ import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { parseLabels } from '../../lib/formatting';
-import { registerCreatedInstance } from '../../lib/config';
+import { registerCreatedInstance, type LastAndroidInstance } from '../../lib/config';
+import { resolveAndroidConnection } from '../../lib/instance-client-factory';
 import { parseDurationSeconds } from '../../lib/duration';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
@@ -309,7 +310,7 @@ export default class AndroidCreate extends BaseCommand {
       const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
-      registerCreatedInstance(instance);
+      const target = registerCreatedInstance(instance) as LastAndroidInstance;
 
       if (wantsCaptures) {
         if (!instance.status.apiUrl) {
@@ -402,9 +403,12 @@ export default class AndroidCreate extends BaseCommand {
             this.outputJson(createdInstanceOutput(instance, consoleUrl));
             return;
           }
+          if (this.isQuietEnabled()) {
+            this.output(id);
+            return;
+          }
           if (!tunnel) {
-            // Same as --no-connect, so --quiet still prints the instance ID.
-            this.output(this.isQuietEnabled() ? id : `Created instance ${id}`);
+            this.output(`Created instance ${id}`);
             return;
           }
           this.output('');
@@ -423,9 +427,7 @@ export default class AndroidCreate extends BaseCommand {
 
         const { createInstanceClient } = await import('@limrun/api');
         const instanceClient = await createInstanceClient({
-          apiUrl: instance.status.apiUrl!,
-          adbUrl: instance.status.adbWebSocketUrl,
-          token: instanceToken(instance),
+          ...(await resolveAndroidConnection(this.client, target)),
           adbPath: flags['adb-path'],
           logLevel: this.shouldSuppressInfo() ? 'warn' : 'info',
         });
@@ -438,14 +440,12 @@ export default class AndroidCreate extends BaseCommand {
           this.logToStderr(ADB_NOT_FOUND_NOTE);
         }
         if (flags.json) this.outputJson(createdInstanceOutput(instance, consoleUrl));
+        else if (this.isQuietEnabled()) this.output(instance.metadata.id);
         else if (tunnel)
           this.output(
             `ADB tunnel started on ${tunnel.address.address}:${tunnel.address.port}. Press Ctrl+C to stop.`,
           );
-        else
-          this.output(
-            this.isQuietEnabled() ? instance.metadata.id : `Created instance ${instance.metadata.id}`,
-          );
+        else this.output(`Created instance ${instance.metadata.id}`);
         if (!tunnel) {
           if (!flags.rm) {
             instanceClient.disconnect();

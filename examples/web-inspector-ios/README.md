@@ -14,8 +14,8 @@ Use Node.js 22.12 or later and Yarn. The only required environment variable is
 `LIM_API_KEY`, your API key from [Limrun Console](https://console.limrun.com).
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/web-inspector-ios
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/web-inspector-ios
 yarn install --frozen-lockfile
 
 export LIM_API_KEY='lim_...'

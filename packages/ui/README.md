@@ -18,10 +18,14 @@ logo is omitted. Pass your own images through the `assets` prop if you want fram
 
 ## iPad and Apple Watch
 
-An iPad streams inside an iPad Pro frame in portrait and landscape, and an Apple Watch inside a Watch.
-`RemoteControl` recognizes both, and the iPhone SE, from the video's shape. Pass `deviceModel` when you
-know the model, so the iPhone frame never shows while the stream connects. Your own art for these models
-goes in `assets.ios.modelFrames`; without it they stream frameless, whatever `assets.ios.frame` holds.
+An iPad streams inside an 11-inch or 13-inch iPad Pro or an iPad mini, in portrait and landscape, and an
+Apple Watch inside a Watch. `RemoteControl` recognizes them, and the iPhone SE, from the video's shape.
+Pass `deviceModel` when you know the model, so the iPhone frame never shows while the stream connects.
+It also selects the frames a shape alone can't tell apart: `ipad-home-button`, `watch-se` and `watch-ultra`.
+
+Your own art for these models goes in `assets.ios.modelFrames`, one entry per model; without it they stream
+frameless, whatever `assets.ios.frame` holds. A 13-inch iPad uses `ipad-pro-13` and an iPad mini `ipad-mini`,
+not `ipad`. Draw each screen opening to the size in `iosModelConfig`, in `src/components/remote-control.tsx`.
 
 ## MacBook frame
 
@@ -75,6 +79,10 @@ and Safari want a click or key press in the last few seconds, which copying in t
 nobody at the viewer made, as a script in the instance makes, may be refused; the stream carries on
 either way. A page that embeds the stream in an iframe gives the frame `allow="clipboard-write"`.
 `createDeviceStream` passes the text to `onClipboardChange` and leaves the clipboard to its host.
+
+Over the stream of a Chrome instance, the viewer's pointer takes the shape that the page gives it, such as a
+hand over a link. `createDeviceStream` passes the shape to `onCursorChange` as a value for CSS `cursor`,
+and null once the stream ends.
 
 ## Reconnecting
 

@@ -1,18 +1,19 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../base-command';
 import { formatBytes } from './bytes';
-import { desktopLabels, type DesktopPlatform } from './desktop-platform';
-import { snapshotCompat, snapshotKinds } from './desktop-snapshot';
+import { desktopLabels, type ScreenPlatform } from './desktop-platform';
+import { snapshotCompat, snapshotKinds, snapshotNouns } from './desktop-snapshot';
 
 const nameArg = { name: Args.string({ required: true, description: 'Exact snapshot (asset) name.' }) };
 
 /** `lim <platform> snapshot list`: the platform's snapshot assets the credential can read. */
-export function desktopSnapshotListCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopSnapshotListCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   const kind = snapshotKinds[platform];
+  const noun = snapshotNouns[platform];
   return class DesktopSnapshotList extends BaseCommand {
     static summary = `List ${label} snapshots`;
-    static description = `List saved ${label} disk snapshots, the assets of kind ${kind} your credential can read, newest first.`;
+    static description = `List saved ${label} ${noun}s, the assets of kind ${kind} your credential can read, newest first.`;
     static examples = [
       `<%= config.bin %> ${platform} snapshot list`,
       `<%= config.bin %> ${platform} snapshot list --prefix my-`,
@@ -50,12 +51,13 @@ export function desktopSnapshotListCommand(platform: DesktopPlatform): typeof Ba
 }
 
 /** `lim <platform> snapshot get`: one snapshot asset by its exact name. */
-export function desktopSnapshotGetCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopSnapshotGetCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   const kind = snapshotKinds[platform];
+  const noun = snapshotNouns[platform];
   return class DesktopSnapshotGet extends BaseCommand {
     static summary = `Get a ${label} snapshot`;
-    static description = `Show a saved ${label} disk snapshot: its asset, the ${snapshotCompat[platform]} it restores onto, size and checksum.`;
+    static description = `Show a saved ${label} ${noun}: its asset, the ${snapshotCompat[platform]} it restores onto, size and checksum.`;
     static examples = [`<%= config.bin %> ${platform} snapshot get my-snapshot`];
 
     static args = nameArg;
@@ -91,12 +93,13 @@ export function desktopSnapshotGetCommand(platform: DesktopPlatform): typeof Bas
 }
 
 /** `lim <platform> snapshot delete`: removes one snapshot asset and its archive. */
-export function desktopSnapshotDeleteCommand(platform: DesktopPlatform): typeof BaseCommand {
+export function desktopSnapshotDeleteCommand(platform: ScreenPlatform): typeof BaseCommand {
   const label = desktopLabels[platform];
   const kind = snapshotKinds[platform];
+  const noun = snapshotNouns[platform];
   return class DesktopSnapshotDelete extends BaseCommand {
     static summary = `Delete a ${label} snapshot`;
-    static description = `Permanently delete a saved ${label} disk snapshot, its asset and archive. A running instance with this key saves it again when it terminates.`;
+    static description = `Permanently delete a saved ${label} ${noun}, its asset and archive. A running instance with this key saves it again when it terminates.`;
     static examples = [`<%= config.bin %> ${platform} snapshot delete my-snapshot`];
 
     static args = nameArg;

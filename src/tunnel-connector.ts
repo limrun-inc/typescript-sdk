@@ -70,7 +70,7 @@ export interface TunnelConnectorOptions {
   inspection?: Partial<DestinationTunnelInspectionConfig>;
   /** Take the name over from the connector that holds it now. */
   replace?: boolean;
-  /** Whether instance tunnel data resets each instance's inactivity timeout. Defaults to true. */
+  /** Whether instance tunnel data resets each instance's inactivity timeout. Unset leaves it to the server. */
   resetsInactivityTimeout?: boolean;
   /** Identifies this connector to the platform. Defaults to the OS hostname. */
   hostname?: string;
@@ -241,7 +241,9 @@ export function runTunnel(options: TunnelConnectorOptions): TunnelConnector {
       {
         selectors: attachment.selectors,
         ...(options.inspection ? { inspection: options.inspection } : {}),
-        resetsInactivityTimeout: options.resetsInactivityTimeout ?? true,
+        ...(options.resetsInactivityTimeout === undefined ?
+          {}
+        : { resetsInactivityTimeout: options.resetsInactivityTimeout }),
       },
       options.logLevel ?? 'warn',
     ),

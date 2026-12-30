@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { Parser } from '@oclif/core';
 import Limrun from '@limrun/api';
 import ChromeCreate from './create';
@@ -100,6 +103,60 @@ describe('chrome create', () => {
     expect(openInBrowser).toHaveBeenCalledWith(CONSOLE_URL);
   });
 
+  test('sends the residential proxy as the API names it, and a saved proxy by name', async () => {
+    const onProxy = (proxy: object) => () =>
+      Response.json({ ...instance, spec: { ...instance.spec, ...proxy } });
+    const managed = setup(
+      ChromeCreate,
+      ['--residential-proxy', '--no-open'],
+      onProxy({ residentialProxy: true }),
+    );
+    await managed.command.run();
+    expect(managed.calls[0]?.body).toEqual({
+      spec: { role: { permissions: [] }, proxy: 'limrun/residential' },
+    });
+
+    const saved = setup(
+      ChromeCreate,
+      ['--proxy', 'office', '--no-open'],
+      onProxy({ proxy: { id: 'proxy_1', name: 'office', domains: ['*'] } }),
+    );
+    await saved.command.run();
+    expect(saved.calls[0]?.body).toEqual({ spec: { role: { permissions: [] }, proxy: 'office' } });
+  });
+
+  test('--stealth sends its settings for the country asked for, and rejects a browser that exits elsewhere', async () => {
+    const exits = (proxyCountry: string) => () =>
+      Response.json({ ...instance, spec: { ...instance.spec, residentialProxy: true, proxyCountry } });
+    const { command, calls } = setup(
+      ChromeCreate,
+      ['--stealth', '--proxy-country', 'de', '--locale', 'en-GB', '--no-open'],
+      exits('DE'),
+    );
+    await command.run();
+    expect(calls[0]?.body).toEqual({
+      spec: {
+        role: { permissions: [] },
+        proxy: 'limrun/residential/DE',
+        hideAutomation: true,
+        timezone: 'Europe/Berlin',
+        locale: 'en-GB',
+      },
+    });
+
+    const elsewhere = setup(ChromeCreate, ['--stealth', '--proxy-country', 'DE', '--no-open'], exits('NL'));
+    await expect(elsewhere.command.run()).rejects.toThrow('exits in NL, not DE');
+    const byDefault = setup(ChromeCreate, ['--stealth', '--no-open'], exits('NL'));
+    await expect(byDefault.command.run()).rejects.toThrow('exits in NL, not US');
+    expect(byDefault.calls[0]?.body).toMatchObject({ spec: { proxy: 'limrun/residential/US' } });
+  });
+
+  test('a returned browser that is not on the proxy asked for is an error, not a success', async () => {
+    const { command } = setup(ChromeCreate, ['--proxy', 'office', '--no-open']);
+    await expect(command.run()).rejects.toThrow(`Instance ${ID} uses no proxy, not office.`);
+    expect(registerCreatedInstance).not.toHaveBeenCalled();
+  });
+
   test('--no-open leaves the browser closed', async () => {
     const { command } = setup(ChromeCreate, ['--no-open']);
     await command.run();
@@ -153,6 +210,53 @@ describe('chrome create', () => {
         },
       },
     ]);
+  });
+
+  test('a profile key restores and saves the profile, and the role lets the instance do both', async () => {
+    const { command, calls } = setup(ChromeCreate, [
+      '--snapshot-key',
+      'logged-in',
+      '--snapshot-restore-keys',
+      'logged-in,team-base',
+      '--permission',
+      'asset:name/fixtures/*:read',
+    ]);
+    await command.run();
+    expect(calls[0]?.body).toEqual({
+      spec: {
+        role: {
+          permissions: [
+            'asset:name/fixtures/*:read',
+            'asset:name/logged-in*:read',
+            'asset:name/team-base*:read',
+            'asset:name/logged-in:create',
+            'asset:name/logged-in:upload',
+            'asset:name/logged-in:update',
+          ],
+        },
+        snapshot: { key: 'logged-in', restoreKeys: ['logged-in', 'team-base'] },
+      },
+    });
+  });
+
+  test('refuses two extension zips of one name before uploading either', async () => {
+    const dirs = [
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-a-')),
+      fs.mkdtempSync(path.join(os.tmpdir(), 'ext-b-')),
+    ];
+    const zips = dirs.map((dir, i) => {
+      const zip = path.join(dir, 'extension.zip');
+      fs.writeFileSync(zip, `zip ${i}`);
+      return zip;
+    });
+    const { command, calls } = setup(ChromeCreate, [
+      '--install-extension',
+      zips[0]!,
+      '--install-extension',
+      zips[1]!,
+    ]);
+    await expect(command.run()).rejects.toThrow('Two extensions are named extension.zip');
+    expect(calls).toEqual([]);
   });
 
   test('--json returns the instance with its Console and CDP URLs, without opening the console', async () => {
@@ -212,6 +316,23 @@ describe('chrome get', () => {
     await command.run();
     expect(calls.map((call) => call.path)).toEqual([`/v1/chrome_instances/${ID}`]);
     expect(listFallback).not.toHaveBeenCalled();
+  });
+
+  test('targets the instance LIM_CHROME_INSTANCE_URL and LIM_CHROME_INSTANCE_TOKEN pin instead of listing', async () => {
+    const claims = Buffer.from(JSON.stringify({ iss: 'limrun', scopes: [`chrome:${ID}:all`] })).toString(
+      'base64url',
+    );
+    process.env['LIM_CHROME_INSTANCE_URL'] = `https://node.example.test/v1/${ID}`;
+    process.env['LIM_CHROME_INSTANCE_TOKEN'] = `lim_st_eyJhbGciOiJFZERTQSJ9.${claims}.c2ln`;
+    try {
+      const { command, calls, listFallback } = setup(ChromeGet, []);
+      await command.run();
+      expect(listFallback).not.toHaveBeenCalled();
+      expect(calls.map((call) => call.path)).toEqual([`/v1/chrome_instances/${ID}`]);
+    } finally {
+      delete process.env['LIM_CHROME_INSTANCE_URL'];
+      delete process.env['LIM_CHROME_INSTANCE_TOKEN'];
+    }
   });
 
   test('lists instances when no ID is given and none is remembered', async () => {

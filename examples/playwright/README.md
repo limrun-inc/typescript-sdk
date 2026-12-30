@@ -14,8 +14,8 @@ a `Configuration` asset.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/playwright
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/playwright
 ```
 
 ## Quick Start
