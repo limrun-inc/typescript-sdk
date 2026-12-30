@@ -76,6 +76,8 @@ function followSymlinks(filePath: string): string {
   const file = path.join(folder, path.basename(filePath));
   if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return file;
   const link = fs.readlinkSync(file);
+  // On Windows, a link such as `\builds\app.apk` stays on its own drive, not the current one.
+  if (process.platform === 'win32') return followSymlinks(path.resolve(folder, link));
   // path.join would drop `linked/..` as text, but the folder above a linked one is somewhere else.
   return followSymlinks(path.isAbsolute(link) ? link : `${folder}${path.sep}${link}`);
 }
