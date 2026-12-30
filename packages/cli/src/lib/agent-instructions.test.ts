@@ -56,14 +56,22 @@ describe('addSdkGuidesPointer', () => {
     ['.claude/CLAUDE.md', '# Claude\n', ['AGENTS.md', '.claude/CLAUDE.md']],
     ['CLAUDE.md', 'Do not write `@AGENTS.md`.\n', ['AGENTS.md', 'CLAUDE.md']],
     ['CLAUDE.md', '```md\n@AGENTS.md\n```\n', ['AGENTS.md', 'CLAUDE.md']],
-    ['CLAUDE.md', '```sh\nls\n```\n@AGENTS.md\n', ['AGENTS.md']],
     ['CLAUDE.local.md', '# Mine\n', ['AGENTS.md', 'CLAUDE.local.md']],
     ['CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md']],
-    ['.claude/CLAUDE.md', 'See @../AGENTS.md\n', ['AGENTS.md']],
+    ['.claude/CLAUDE.md', '# Claude\n@../AGENTS.md\n', ['AGENTS.md']],
     ['.claude/CLAUDE.md', '@AGENTS.md\n', ['AGENTS.md', '.claude/CLAUDE.md']],
   ])('with %s holding %j, writes %j', (file, text, expected) => {
     write(file, text);
     expect(add()).toEqual(expected.map((name) => [name, 'added']));
+  });
+
+  test('a personal import does not keep the block out of the shared CLAUDE.md', () => {
+    write('CLAUDE.md', '# Claude\n');
+    write('CLAUDE.local.md', '@AGENTS.md\n');
+    expect(add()).toEqual([
+      ['AGENTS.md', 'added'],
+      ['CLAUDE.md', 'added'],
+    ]);
   });
 
   test('writes once when CLAUDE.md links to AGENTS.md', () => {
@@ -119,7 +127,8 @@ describe('addSdkGuidesPointer', () => {
     expect(read('AGENTS.md')).toContain(`\`../${POINTER}\``);
   });
 
-  test('says so when the installed @limrun/api has no guides', () => {
+  test('says so when the installed @limrun/api has no guides, even if a parent folder has another copy', () => {
+    fs.cpSync(path.join(project, 'node_modules'), path.join(tempDir, 'node_modules'), { recursive: true });
     fs.rmSync(path.join(project, POINTER));
     expect(add()).toEqual([['AGENTS.md', 'skipped']]);
     expect(exists('AGENTS.md')).toBe(false);

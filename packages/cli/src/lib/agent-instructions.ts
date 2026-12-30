@@ -11,13 +11,11 @@ export interface InstructionsResult {
   reason?: string;
 }
 
-const GUIDES_INDEX = 'node_modules/@limrun/api/docs/README.md';
+const PACKAGE_DIR = 'node_modules/@limrun/api';
+const GUIDES_INDEX = `${PACKAGE_DIR}/docs/README.md`;
 // A start marker that lost its end marker must not pair with a later one, or the text between them is lost.
 const BLOCK_PATTERN =
   /<!-- BEGIN:limrun-sdk-guides -->(?:(?!<!-- BEGIN:limrun-sdk-guides -->)[\s\S])*?<!-- END:limrun-sdk-guides -->/;
-// Claude Code ignores imports in code blocks and code spans.
-const CODE_PATTERN = /^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1|`[^`\n]*`/gm;
-const AGENTS_IMPORT_PATTERN = /(?:^|\s)@(\S*AGENTS\.md)(?=\s|$)/g;
 
 /** Points the project's coding agents at the guides inside its installed `@limrun/api`. */
 export function addSdkGuidesPointer(projectRoot: string): InstructionsResult[] {
@@ -38,26 +36,31 @@ export function addSdkGuidesPointer(projectRoot: string): InstructionsResult[] {
 
 /** Workspaces keep a shared package in a parent folder's node_modules, so this looks upwards as Node does. */
 function findGuidesIndex(projectRoot: string): string | undefined {
-  for (let dir = projectRoot; ; dir = path.dirname(dir)) {
-    const file = path.join(dir, GUIDES_INDEX);
-    if (fs.existsSync(file)) return path.relative(projectRoot, file).split(path.sep).join('/');
+  let dir = projectRoot;
+  while (!fs.existsSync(path.join(dir, PACKAGE_DIR))) {
     if (dir === path.dirname(dir)) return undefined;
+    dir = path.dirname(dir);
   }
+  const file = path.join(dir, GUIDES_INDEX);
+  return fs.existsSync(file) ? path.relative(projectRoot, file).split(path.sep).join('/') : undefined;
 }
 
 /**
  * Claude Code reads AGENTS.md only while the project has no Claude file. Creating one would hide
- * the AGENTS.md, so only an existing one gets the block, and only when none imports AGENTS.md.
+ * the AGENTS.md, so only an existing one gets the block, unless it imports AGENTS.md.
  */
 function instructionFiles(projectRoot: string): string[] {
   const agentsFile = path.join(projectRoot, 'AGENTS.md');
-  const claudeFiles = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']
+  const claudeFile = ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']
     .map((name) => path.join(projectRoot, name))
-    .filter((file) => fs.existsSync(file));
-  const imported = claudeFiles.some((file) => importsFile(file, agentsFile));
-  return [agentsFile, ...(imported ? [] : claudeFiles.slice(0, 1))];
+    .find((file) => fs.existsSync(file));
+  return claudeFile && !importsFile(claudeFile, agentsFile) ? [agentsFile, claudeFile] : [agentsFile];
 }
 
+/**
+ * Counts only an import on a line of its own before any code block. A missed import repeats a line,
+ * but an example taken for an import would leave Claude Code without the guides.
+ */
 function importsFile(file: string, imported: string): boolean {
   let text: string;
   try {
@@ -66,7 +69,8 @@ function importsFile(file: string, imported: string): boolean {
     // Writing the block reports why the file cannot be read.
     return false;
   }
-  return [...text.replace(CODE_PATTERN, '').matchAll(AGENTS_IMPORT_PATTERN)].some(
+  const [beforeCode] = text.split(/^\s*(?:```|~~~)/m);
+  return [...beforeCode!.matchAll(/^@(\S+)\s*$/gm)].some(
     ([, target]) => path.resolve(path.dirname(file), target!) === imported,
   );
 }
@@ -93,7 +97,7 @@ function writeBlock(projectRoot: string, file: string, guidesIndex: string): Ins
       return { path: file, status: 'updated' };
     }
     // A line that someone pasted from the README already does the job.
-    if (text.includes(GUIDES_INDEX)) return { path: file, status: 'unchanged' };
+    if (text.includes(guidesIndex)) return { path: file, status: 'unchanged' };
     const gap =
       text === '' ? ''
       : text.endsWith('\n') ? eol
