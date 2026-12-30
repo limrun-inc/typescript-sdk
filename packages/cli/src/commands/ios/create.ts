@@ -13,7 +13,6 @@ import {
 import { Args, Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
-import { DeleteOnExit } from '../../lib/delete-on-exit';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
@@ -22,7 +21,12 @@ import { parseDurationSeconds } from '../../lib/duration';
 import { proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
-import { Ios, type IosSnapshotRequestStatus, type SimulatorAttachResult } from '@limrun/api';
+import {
+  Ios,
+  type IosSnapshotRequestStatus,
+  type SimulatorAttachResult,
+  type XcodeInstanceCreateParamsWithCache,
+} from '@limrun/api';
 import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instances';
 import { instanceToken } from '@limrun/api/instance-token';
 import { IOS_MODELS, IOS_OS_VERSIONS, iosDeviceSelection } from '../../lib/ios-device-selection';
@@ -198,7 +202,7 @@ export default class IosCreate extends BaseCommand {
     }),
     install: Flags.string({
       description:
-        'Local app file to upload and install automatically after creation. Repeat for multiple files.',
+        'Local .ipa, .zip or .app to upload and install automatically after creation. Repeat for multiple files.',
       multiple: true,
     }),
     'asset-ttl': Flags.string({
@@ -286,7 +290,9 @@ export default class IosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let labels: Record<string, string> | undefined;
     try {
+      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],
@@ -339,13 +345,7 @@ export default class IosCreate extends BaseCommand {
       }
     }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
-    const removal =
-      flags.rm ?
-        new DeleteOnExit(
-          (line) => this.info(line),
-          (line) => this.warn(line),
-        )
-      : undefined;
+    const removal = flags.rm ? this.deleteOnExit() : undefined;
     await this.withAuth(async () => {
       const attachTarget = flags.attach ? await this.resolveXcodeTarget(args.xcodeId) : undefined;
       const attachClient = attachTarget ? await this.resolveXcodeClient(attachTarget) : undefined;
@@ -423,7 +423,6 @@ export default class IosCreate extends BaseCommand {
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
       if (flags['snapshot-key'] && !snapshotRequest) params.spec!.snapshot = { key: flags['snapshot-key'] };
 
-      const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
@@ -431,11 +430,12 @@ export default class IosCreate extends BaseCommand {
       }
 
       const createStart = Date.now();
-      const instance = await this.client.iosInstances.create(params);
+      const create = () => this.client.iosInstances.create(params);
+      const instance = await (removal?.create(create, (id) => this.client.iosInstances.delete(id)) ??
+        create());
       const createDurationMs = Date.now() - createStart;
       const mismatch = proxyMismatch('ios', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
-      removal?.add(instance.metadata.id, () => this.client.iosInstances.delete(instance.metadata.id));
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
 
@@ -526,7 +526,7 @@ export default class IosCreate extends BaseCommand {
         }
       } else if (flags.xcode) {
         try {
-          createdXcode = await this.client.xcodeInstances.create({
+          const xcodeParams: XcodeInstanceCreateParamsWithCache = {
             wait: true,
             reuseIfExists: flags['reuse-if-exists'] || undefined,
             ...(params.metadata ? { metadata: params.metadata } : {}),
@@ -539,9 +539,10 @@ export default class IosCreate extends BaseCommand {
               ...(flags['hard-timeout'] ? { hardTimeout: flags['hard-timeout'] } : {}),
               ...(flags['inactivity-timeout'] ? { inactivityTimeout: flags['inactivity-timeout'] } : {}),
             },
-          });
-          const xcodeId = createdXcode.metadata.id;
-          removal?.add(xcodeId, () => this.client.xcodeInstances.delete(xcodeId));
+          };
+          const createXcode = () => this.client.xcodeInstances.create(xcodeParams);
+          createdXcode = await (removal?.create(createXcode, (id) => this.client.xcodeInstances.delete(id)) ??
+            createXcode());
           registerCreatedInstance(createdXcode);
           if (xcodeEncryptionKey) {
             await this.sendXcodeSnapshotKey(

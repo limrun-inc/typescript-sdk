@@ -6,7 +6,6 @@ import { fetchWhoAmI } from '../../lib/backend';
 import { sandboxIosFolder } from '../../lib/sandbox-ios-folder';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { DeleteOnExit } from '../../lib/delete-on-exit';
 import { formatXcode, resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../lib/xcode-version';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance } from '../../lib/config';
@@ -114,8 +113,10 @@ export default class XcodeCreate extends BaseCommand {
     if (cache && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
+    let labels: Record<string, string> | undefined;
     let encryptionKey: string | undefined;
     try {
+      labels = parseLabels(flags.label);
       encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
@@ -125,15 +126,8 @@ export default class XcodeCreate extends BaseCommand {
       this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
     }
 
-    const removal =
-      flags.rm ?
-        new DeleteOnExit(
-          (line) => this.info(line),
-          (line) => this.warn(line),
-        )
-      : undefined;
+    const removal = flags.rm ? this.deleteOnExit() : undefined;
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label);
       const simulator = flags.attach ? await this.client.iosInstances.get(flags['simulator-id']!) : undefined;
 
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {}) ?? [];
@@ -179,13 +173,15 @@ export default class XcodeCreate extends BaseCommand {
       }
 
       const start = Date.now();
-      const instance = await this.client.xcodeInstances.create(params);
-      removal?.add(instance.metadata.id, () => this.client.xcodeInstances.delete(instance.metadata.id));
+      const create = () => this.client.xcodeInstances.create(params);
+      const instance = await (removal?.create(create, (id) => this.client.xcodeInstances.delete(id)) ??
+        create());
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       registerCreatedInstance(instance);
       if (encryptionKey) {
         // Before an Xcode selection or an attach, which would count as work and end the restore.
-        this._instancesCreatedThisRun.add(instance.metadata.id);
+        // With --rm the sandbox is deleted when the command ends.
+        if (!removal) this._instancesCreatedThisRun.add(instance.metadata.id);
         await this.sendXcodeSnapshotKey(instance, encryptionKey);
       }
       let attachResult: SimulatorAttachResult | undefined;
@@ -228,10 +224,12 @@ export default class XcodeCreate extends BaseCommand {
             if (flags['display-name']) simParams.metadata.displayName = flags['display-name'];
             if (labels) simParams.metadata.labels = labels;
           }
-          attachedSimulator = await this.client.iosInstances.create(simParams);
+          const createSimulator = () => this.client.iosInstances.create(simParams);
+          attachedSimulator = await (removal?.create(createSimulator, (id) =>
+            this.client.iosInstances.delete(id),
+          ) ?? createSimulator());
           createdSimulator = true;
           const simulatorId = attachedSimulator.metadata.id;
-          removal?.add(simulatorId, () => this.client.iosInstances.delete(simulatorId));
           try {
             attachResult = await xcodeClient.attachSimulator(attachedSimulator);
           } catch (err) {

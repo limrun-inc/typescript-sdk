@@ -218,7 +218,7 @@ test('--connect in the foreground runs adb from --adb-path', async () => {
   jest.mocked(createInstanceClient).mockResolvedValue({
     startAdbTunnel: jest.fn().mockRejectedValue(new Error('tunnel not under test')),
   } as never);
-  const { command, create, remove } = setup({ connect: true, daemon: false, 'adb-path': '/opt/adb' });
+  const { command, create } = setup({ connect: true, daemon: false, 'adb-path': '/opt/adb' });
   create.mockResolvedValue({
     metadata: { id: 'android_test' },
     status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
@@ -353,13 +353,9 @@ describe('--rm', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
-  test('a Ctrl+C while the instance is being created still deletes it', async () => {
-    const { command, create, remove } = setup({ rm: true });
-    create.mockImplementation(async () => {
-      process.emit('SIGINT');
-      return { metadata: { id: 'android_test' }, status: { state: 'ready' } };
-    });
-    await command.run();
+  test('deletes an instance that got another proxy than asked for', async () => {
+    const { command, remove } = setup({ rm: true, proxy: 'residential' });
+    await expect(command.run()).rejects.toThrow('uses no proxy, not residential');
     expect(remove).toHaveBeenCalledWith('android_test');
   });
 });

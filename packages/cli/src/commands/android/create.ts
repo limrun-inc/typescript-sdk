@@ -7,7 +7,6 @@ import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
-import { DeleteOnExit } from '../../lib/delete-on-exit';
 import { untilInterrupted } from '../../lib/interrupted';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance, type LastAndroidInstance } from '../../lib/config';
@@ -219,7 +218,9 @@ export default class AndroidCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let labels: Record<string, string> | undefined;
     try {
+      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],
@@ -235,13 +236,7 @@ export default class AndroidCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
 
-    const removal =
-      flags.rm ?
-        new DeleteOnExit(
-          (line) => this.info(line),
-          (line) => this.warn(line),
-        )
-      : undefined;
+    const removal = flags.rm ? this.deleteOnExit() : undefined;
     await this.withAuth(async () => {
       // Upload local files first. Uploaded files are installed via their
       // signed download URL so the instance can fetch them directly without
@@ -307,7 +302,6 @@ export default class AndroidCreate extends BaseCommand {
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
 
-      const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
@@ -315,10 +309,11 @@ export default class AndroidCreate extends BaseCommand {
       }
 
       const start = Date.now();
-      const instance = await this.client.androidInstances.create(params);
+      const create = () => this.client.androidInstances.create(params);
+      const instance = await (removal?.create(create, (id) => this.client.androidInstances.delete(id)) ??
+        create());
       const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
-      removal?.add(instance.metadata.id, () => this.client.androidInstances.delete(instance.metadata.id));
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
       const target = registerCreatedInstance(instance) as LastAndroidInstance;
 
