@@ -26,7 +26,7 @@ Get an API key from [Limrun Console](https://console.limrun.com)
 export LIM_API_KEY=<lim token from Console>
 ```
 
-Build the SDK from this checkout, then install the example dependencies:
+Install the dependencies:
 
 ```bash
 yarn install

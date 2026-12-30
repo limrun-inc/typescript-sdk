@@ -20,14 +20,6 @@ rm -rf dist; mkdir dist
 # the source map for index.js.map will refer to ./src/index.ts etc
 cp -rp src README.md dist
 cp ../../LICENSE CHANGELOG.md dist
-if [ -e "bin/cli" ]; then
-  mkdir -p dist/bin
-  cp -p "bin/cli" dist/bin/;
-fi
-if [ -e "bin/migration-config.json" ]; then
-  mkdir -p dist/bin
-  cp -p "bin/migration-config.json" dist/bin/;
-fi
 # this converts the export map paths for the dist directory
 # and does a few other minor things
 node scripts/utils/make-dist-package-json.cjs > dist/package.json

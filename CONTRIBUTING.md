@@ -31,6 +31,8 @@ To use your build in another project, run `yarn link` in `packages/api/dist`, th
 
 ## Before you push
 
+From the repository root:
+
 ```sh
 yarn format
 yarn lint
