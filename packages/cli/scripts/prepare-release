@@ -17,14 +17,9 @@ pnpm pack --out release/lim.tgz
 tar -xzf release/lim.tgz -C release
 pnpm --filter lim deploy --prod --config.node-linker=hoisted --config.inject-workspace-packages=true release/deploy
 
-# npm writes the versions it finds in node_modules to package-lock.json, which oclif installs from.
 mv release/deploy/node_modules release/package/
-(
-  cd release/package
-  npm pkg delete devDependencies
-  npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-  npm ci --ignore-scripts --no-audit --no-fund
-)
+node scripts/lock-release.mjs
+(cd release/package && npm ci --ignore-scripts --no-audit --no-fund)
 
 pnpm exec tsc -p tsconfig.publish.json
 node release/package/bin/run.js --version

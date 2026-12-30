@@ -3,7 +3,7 @@ packages:
 
 # Versions of indirect dependencies with known security problems, and one copy of vite.
 overrides:
-  'minimatch@>=9': 11.0.10
+  'minimatch@>=9': 11.0.28
   'glob@>=10': 14.0.8
   vite: ^7.3.8
   '@vitest/mocker': 4.1.12
