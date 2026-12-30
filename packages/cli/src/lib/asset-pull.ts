@@ -71,8 +71,11 @@ export async function saveDownload(source: Readable, filePath: string): Promise<
 /** The file that a write to `filePath` reaches, even when that file does not exist yet. */
 function followSymlinks(filePath: string): string {
   // Unlike existsSync, statSync reports links that point at each other.
-  if (fs.statSync(filePath, { throwIfNoEntry: false })) return fs.realpathSync(filePath);
-  if (!fs.lstatSync(filePath, { throwIfNoEntry: false })?.isSymbolicLink()) return filePath;
-  const folder = fs.realpathSync(path.dirname(filePath));
-  return followSymlinks(path.resolve(folder, fs.readlinkSync(filePath)));
+  if (fs.statSync(filePath, { throwIfNoEntry: false })) return fs.realpathSync.native(filePath);
+  const folder = fs.realpathSync.native(path.dirname(filePath));
+  const file = path.join(folder, path.basename(filePath));
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return file;
+  const link = fs.readlinkSync(file);
+  // path.join would drop `linked/..` as text, but the folder above a linked one is somewhere else.
+  return followSymlinks(path.isAbsolute(link) ? link : `${folder}${path.sep}${link}`);
 }

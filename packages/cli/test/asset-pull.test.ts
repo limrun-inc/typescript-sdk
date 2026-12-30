@@ -64,6 +64,19 @@ describe('saving a download', () => {
     expect(fs.readFileSync(path.join(directory, 'builds', 'app.apk'), 'utf8')).toBe('new build');
   });
 
+  test('follows a symlink through the folder above a linked folder', async () => {
+    fs.mkdirSync(path.join(directory, 'releases', 'v2'), { recursive: true });
+    fs.symlinkSync(path.join('releases', 'v2'), path.join(directory, 'current'));
+    const link = path.join(directory, 'latest.apk');
+    fs.symlinkSync('current/../app.apk', link);
+
+    for (const build of ['first build', 'second build']) {
+      await saveDownload(Readable.from([Buffer.from(build)]), link);
+      expect(fs.readFileSync(path.join(directory, 'releases', 'app.apk'), 'utf8')).toBe(build);
+    }
+    expect(fs.existsSync(path.join(directory, 'app.apk'))).toBe(false);
+  });
+
   test('refuses symlinks that point at each other', async () => {
     const link = path.join(directory, 'app.apk');
     fs.symlinkSync('other', link);
