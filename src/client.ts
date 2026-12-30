@@ -722,9 +722,10 @@ export class Limrun {
     controller: AbortController,
   ): Promise<Response> {
     const { signal, method, ...options } = init || {};
+    // Follows the caller's signal without adding a listener to it, so a signal shared by many
+    // requests collects none, and an abort still cancels a body that is read after this returns.
+    const fetchSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const abort = this._makeAbort(controller);
-    if (signal) signal.addEventListener('abort', abort, { once: true });
-
     const timeout = setTimeout(abort, ms);
 
     const isReadableBody =
@@ -732,7 +733,7 @@ export class Limrun {
       (typeof options.body === 'object' && options.body !== null && Symbol.asyncIterator in options.body);
 
     const fetchOptions: RequestInit = {
-      signal: controller.signal as any,
+      signal: fetchSignal as any,
       ...(isReadableBody ? { duplex: 'half' } : {}),
       method: 'GET',
       ...options,
@@ -808,9 +809,29 @@ export class Limrun {
       const maxRetries = options.maxRetries ?? this.maxRetries;
       timeoutMillis = this.calculateDefaultRetryTimeoutMillis(retriesRemaining, maxRetries);
     }
-    await sleep(timeoutMillis);
+    await this.sleepWithSignal(timeoutMillis, options.signal);
 
     return this.makeRequest(options, retriesRemaining - 1, requestLogID);
+  }
+
+  private sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
+    if (signal?.aborted) {
+      return Promise.reject(new Errors.APIUserAbortError());
+    }
+    if (!signal) {
+      return sleep(ms);
+    }
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new Errors.APIUserAbortError());
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   private calculateDefaultRetryTimeoutMillis(retriesRemaining: number, maxRetries: number): number {
