@@ -111,7 +111,7 @@ jobs:
 
   packages:
     timeout-minutes: 10
-    name: ${{ matrix.package }}
+    name: ${{ matrix.name || matrix.package }}
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     permissions:
@@ -123,6 +123,7 @@ jobs:
         include:
           # The full build needs Emscripten. Its output is committed, so check the types only.
           - package: xdelta3-wasm
+            name: xdelta3-wasm (types only)
             build: yarn tsc --noEmit
     defaults:
       run:
@@ -144,11 +145,12 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      - name: Test
-        run: npm run test --if-present
-
       - name: Build
         run: ${{ matrix.build || 'yarn build' }}
+
+      # Yarn 1 cannot skip a missing script, and two packages have no tests.
+      - name: Test
+        run: npm run test --if-present
 
   # The oldest Node the SDK and CLI support. undici declares 20.18.1, so yarn 1
   # refuses to install without --ignore-engines, while npm only warns.
