@@ -77,6 +77,10 @@ Install the Limrun skills in your project, then ask your agent to build and run 
 lim skills install
 ```
 
+The skills come with `lim`, so they match its commands. After you update `lim`, run `lim skills sync` to update the skills too. It keeps any skill you edited.
+
+When a newer `lim` is out or your skills are out of date, `lim` prints one line on stderr. It stays quiet in CI and with `--json` or `--quiet`. To turn it off, set `LIM_NOTICES=false`.
+
 This works with Claude Code, Cursor and Codex. See [Set up a coding agent](https://docs.limrun.com/agents/setup).
 
 ## Commands

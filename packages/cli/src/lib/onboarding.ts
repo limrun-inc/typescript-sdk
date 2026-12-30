@@ -13,7 +13,8 @@ import {
   type AgentId,
   type PlanKind,
 } from './skills';
-import { loadRemoteSkills, type LoadedRemoteSkills } from './remote-skills';
+import { loadBundledSkills, type LoadedRemoteSkills } from './remote-skills';
+import { compareSkill, readSkill } from './skill-stamp';
 import {
   captureTelemetry,
   telemetryErrorCategory,
@@ -197,11 +198,8 @@ export async function installProjectSkills({
     skill_count: skillNames.length,
     agent_count: ONBOARDING_AGENTS.length,
   });
-  let loaded: LoadedRemoteSkills | undefined;
-  let shouldCleanup = false;
   try {
-    loaded = source ?? (await loadRemoteSkills());
-    shouldCleanup = source === undefined;
+    const loaded = source ?? loadBundledSkills();
     const results: SkillInstallResult[] = [];
     for (const skillName of skillNames) {
       const skill = loaded.skills.find((candidate) => candidate.name === skillName);
@@ -240,10 +238,6 @@ export async function installProjectSkills({
       error_category: telemetryErrorCategory(err),
     });
     throw err;
-  } finally {
-    if (shouldCleanup && loaded) {
-      loaded.cleanup();
-    }
   }
 }
 
@@ -263,8 +257,15 @@ function applySkillDecision(kind: PlanKind, sourceDir: string, targetDir: string
   if (kind === 'unchanged') {
     return 'unchanged';
   }
-  // Differing directories are updated in place; the previous content stays
-  // reviewable in the user's VCS diff.
+  // `lim run` was not asked to change skills, so it replaces only old copies. An edited one, or one
+  // that a teammate's newer lim installed, stays.
+  if (
+    kind === 'conflict' &&
+    fs.existsSync(path.join(targetDir, 'SKILL.md')) &&
+    compareSkill(readSkill(targetDir), readSkill(sourceDir)) !== 'outdated'
+  ) {
+    return 'unchanged';
+  }
   applySkillDirectoryCopy(sourceDir, targetDir);
   return kind === 'conflict' ? 'updated' : 'installed';
 }

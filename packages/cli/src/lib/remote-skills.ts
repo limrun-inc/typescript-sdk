@@ -8,7 +8,6 @@ const yaml = require('js-yaml') as { load(input: string): unknown };
 
 export const DEFAULT_SKILLS_OWNER = 'limrun-inc';
 export const DEFAULT_SKILLS_REPO = 'skills';
-export const DEFAULT_SKILLS_REF = 'main';
 const DEFAULT_CLONE_TIMEOUT_MS = 300_000;
 const CLONE_TIMEOUT_MS = (() => {
   const raw = process.env['LIM_SKILLS_CLONE_TIMEOUT_MS'];
@@ -47,7 +46,8 @@ export interface LoadedRemoteSkills {
 export interface LoadRemoteSkillsOptions {
   owner?: string;
   repo?: string;
-  ref?: string;
+  /** A release version, with or without the v prefix, or a full commit SHA. */
+  ref: string;
   cloneImpl?: (owner: string, repo: string, ref: string) => Promise<ClonedSkillsRepo>;
 }
 
@@ -234,7 +234,7 @@ function loadSkillsFromCheckout(params: {
   ref: string;
   commit: string;
   rootDir: string;
-}): LoadedRemoteSkills {
+}): Omit<LoadedRemoteSkills, 'cleanup'> {
   const { owner, repo, ref, commit, rootDir } = params;
   const skillsRoot = path.join(rootDir, 'skills');
   const catalogPath = path.join(rootDir, 'catalog.json');
@@ -279,25 +279,41 @@ function loadSkillsFromCheckout(params: {
     rootDir,
     skillsRoot,
     skills,
-    cleanup: () => cleanupSkillsTempDir(rootDir),
   };
 }
 
-export async function loadRemoteSkills(options: LoadRemoteSkillsOptions = {}): Promise<LoadedRemoteSkills> {
+/** The skills that this version of `lim` was released with; see scripts/bundle-skills.mjs. */
+export function loadBundledSkills(): LoadedRemoteSkills {
+  const rootDir = path.resolve(__dirname, '..', '..', 'bundled-skills');
+  const { ref, commit } = JSON.parse(readJsonFile(path.join(rootDir, 'source.json'))) as {
+    ref: string;
+    commit: string;
+  };
+  return {
+    ...loadSkillsFromCheckout({
+      owner: DEFAULT_SKILLS_OWNER,
+      repo: DEFAULT_SKILLS_REPO,
+      ref,
+      commit,
+      rootDir,
+    }),
+    cleanup: () => {},
+  };
+}
+
+export async function loadRemoteSkills(options: LoadRemoteSkillsOptions): Promise<LoadedRemoteSkills> {
   const owner = options.owner ?? DEFAULT_SKILLS_OWNER;
   const repo = options.repo ?? DEFAULT_SKILLS_REPO;
-  const isCommit = options.ref !== undefined && /^[a-fA-F0-9]{40}$/.test(options.ref);
-  let ref = DEFAULT_SKILLS_REF;
-  if (options.ref !== undefined) {
-    if (isCommit) {
-      ref = options.ref.toLowerCase();
-    } else if (/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.ref)) {
-      ref = `refs/tags/v${options.ref.replace(/^v/, '')}`;
-    } else {
-      throw new RemoteSkillsError(
-        'Skills ref must be a release version such as 0.1.17 or v0.1.17, or a full 40-character hexadecimal commit SHA; branch names are not accepted',
-      );
-    }
+  const isCommit = /^[a-fA-F0-9]{40}$/.test(options.ref);
+  let ref: string;
+  if (isCommit) {
+    ref = options.ref.toLowerCase();
+  } else if (/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.ref)) {
+    ref = `refs/tags/v${options.ref.replace(/^v/, '')}`;
+  } else {
+    throw new RemoteSkillsError(
+      'Skills ref must be a release version such as 0.1.17 or v0.1.17, or a full 40-character hexadecimal commit SHA; branch names are not accepted',
+    );
   }
   const cloneImpl = options.cloneImpl ?? cloneSkillsRepo;
   const cloned = await cloneImpl(owner, repo, ref);
@@ -305,13 +321,16 @@ export async function loadRemoteSkills(options: LoadRemoteSkillsOptions = {}): P
     if (isCommit && cloned.commit !== ref) {
       throw new RemoteSkillsError(`Requested skills commit ${ref}, but fetched ${cloned.commit}`);
     }
-    return loadSkillsFromCheckout({
-      owner,
-      repo,
-      ref,
-      commit: cloned.commit,
-      rootDir: cloned.rootDir,
-    });
+    return {
+      ...loadSkillsFromCheckout({
+        owner,
+        repo,
+        ref,
+        commit: cloned.commit,
+        rootDir: cloned.rootDir,
+      }),
+      cleanup: () => cleanupSkillsTempDir(cloned.rootDir),
+    };
   } catch (err) {
     cleanupSkillsTempDir(cloned.rootDir);
     throw err;
@@ -320,5 +339,4 @@ export async function loadRemoteSkills(options: LoadRemoteSkillsOptions = {}): P
 
 export const __remoteSkillsTestUtils = {
   cleanupSkillsTempDir,
-  loadSkillsFromCheckout,
 };

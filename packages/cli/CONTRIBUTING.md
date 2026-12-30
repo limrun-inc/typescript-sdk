@@ -12,7 +12,15 @@ yarn install --frozen-lockfile
 yarn build
 ```
 
-`yarn build` in `packages/cli` builds the SDK first.
+`yarn build` in `packages/cli` builds the SDK first. It also copies the agent skills from
+[limrun-inc/skills](https://github.com/limrun-inc/skills) into `bundled-skills/` when that folder is
+missing. Delete the folder to get the current skills.
+
+## Announce a feature
+
+When a release adds something people would look for, such as a new command, add it to `whatsNew` in
+`package.json` with the version that ships it. Older versions of `lim` show the newest entry when they
+say that an update is out.
 
 ## Run your changes
 
