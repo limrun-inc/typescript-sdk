@@ -28,7 +28,7 @@ jobs:
       - name: Publish to NPM
         working-directory: packages/ui
         run: |
-          npm run build
+          pnpm test
           version="$(node -p "require('./package.json').version")"
           if [[ "$version" =~ -rc([.-]|$) ]]; then
             tag="rc"

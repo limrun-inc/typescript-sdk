@@ -32,6 +32,7 @@ From a fresh checkout of `lim`, install JavaScript dependencies and
 initialize the upstream xdelta submodule:
 
 ```sh
+pnpm install
 git submodule update --init --recursive packages/xdelta3-wasm/native/xdelta
 ```
 
@@ -66,12 +67,6 @@ pnpm exec tsc
 The upstream xdelta repository is checked out as a git submodule under
 `native/xdelta` for maintainable rebuilds without copying upstream source into
 this repository.
-
-After cloning the SDK, initialize submodules before rebuilding the WASM module:
-
-```sh
-git submodule update --init --recursive
-```
 
 See `native/README.md` for the upstream URL, branch, commit, and
 update procedure.

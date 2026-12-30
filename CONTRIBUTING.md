@@ -42,12 +42,12 @@ pnpm lint
 Release Please keeps one release pull request open with the next versions and changelogs. It releases a package when a
 commit on `main` changes its folder, and the title of that commit decides the version:
 
-| Title                          | Release                   |
-| ------------------------------ | ------------------------- |
-| `feat: …`                      | Minor version             |
-| `fix: …`, `perf: …`, `docs: …` | Patch version             |
-| `chore: …`, `ci: …`, `test: …` | None                      |
-| Any other text                 | None, so the change waits |
+| Title                                         | Release                   |
+| --------------------------------------------- | ------------------------- |
+| `feat: …`                                     | Minor version             |
+| `fix: …`, `perf: …`, `docs: …`                | Patch version             |
+| `chore: …`, `ci: …`, `test: …`, `refactor: …` | None                      |
+| Any other text                                | None, so the change waits |
 
 Give your pull request such a title, and check it again when you squash: for a pull request with one commit, GitHub
 suggests the title of the commit instead.

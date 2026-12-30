@@ -29,7 +29,7 @@
   "scripts": {
     "build": "tsc && vite build",
     "prepublishOnly": "npm run build",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "repository": {
     "type": "git",
