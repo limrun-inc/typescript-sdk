@@ -3,5 +3,5 @@
 Geometry Host Graph Environment State View Animation
 Layout Drawing Shapes Text Images Gestures Interaction Accessibility Platform
 Scrolling Controls
-Lists Navigation Presentation App Photos Maps Charts
+Lists Navigation Presentation App Photos Files Maps Charts
 Unsupported

@@ -15,14 +15,14 @@ public struct PhotosPickerItem: Hashable, Sendable {
     /// Only there for apps that give the picker a photo library, which the page does not have.
     public var itemIdentifier: String? { nil }
 
-    init(_ photo: PickedPhoto) {
+    init(_ photo: PickedFile) {
         number = photo.number
         name = photo.name
         supportedContentTypes = [photo.type]
     }
     /// Nil if the photo has no type that `T` can be made from.
     public func loadTransferable<T: Transferable>(type: T.Type) async throws -> T? {
-        let photo = PickedPhoto(number: number, type: supportedContentTypes[0], name: name)
+        let photo = PickedFile(number: number, type: supportedContentTypes[0], name: name)
         let transfer = _Transfer(type: photo.type, name: name, data: try await photo.data())
         return try await T.transferRepresentation._readAny(transfer) as? T
     }
@@ -55,7 +55,7 @@ struct PhotoSelection {
     @MainActor func start(then finished: @escaping () -> Void = {}) {
         // The browser wants the picker to open while the click is still being handled, and a task starts right after.
         Task { @MainActor in
-            let photos = await PickedPhoto.pick(filter, limit: limit)
+            let photos = await PickedFile.pick(filter, limit: limit)
             if !photos.isEmpty { picked(photos.map(PhotosPickerItem.init)) }
             finished()
         }

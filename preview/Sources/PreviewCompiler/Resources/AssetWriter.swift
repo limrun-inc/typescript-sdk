@@ -17,6 +17,16 @@ struct AssetWriter {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
+    /// Browsers cannot make a picture from an SVG that has only a `viewBox`, which is all that Xcode needs.
+    /// - Returns: Nil if it has its size already.
+    static func sized(_ svg: String, _ size: CGSize) -> String? {
+        guard let tag = svg.firstMatch(of: /<svg\b[^>]*>/), !tag.0.contains(/\swidth\s*=\s*["'][\d.]+(px|pt)?["']/)
+        else { return nil }
+        let bare = tag.0.dropFirst(4).replacing(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/, with: "")
+        return svg.replacingCharacters(
+            in: tag.range, with: "<svg width=\"\(size.width)\" height=\"\(size.height)\"\(bare)")
+    }
+
     func finish() throws {
         try JSONSerialization.data(withJSONObject: ["colors": allColors, "images": allImages], options: [.sortedKeys])
             .write(to: out.appendingPathComponent("assets.json"))
@@ -54,7 +64,14 @@ struct AssetWriter {
                 return "assets/\(n).png"
             }
             let f = "\(n).\(u.pathExtension.lowercased())"
-            try fm.copyItem(at: u, to: dir.appendingPathComponent(f))
+            let place = dir.appendingPathComponent(f)
+            if u.pathExtension.lowercased() == "svg", let text = try? String(contentsOf: u, encoding: .utf8),
+                let sized = Self.sized(text, size(u))
+            {
+                try sized.write(to: place, atomically: true, encoding: .utf8)
+                return "assets/" + f
+            }
+            try fm.copyItem(at: u, to: place)
             return "assets/" + f
         }
         func json(_ u: URL) -> [String: Any] {
