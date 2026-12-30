@@ -172,7 +172,7 @@ extension CGRect {
     var hasPins: Bool { parts.contains { $0.extras.contains { $0.pin != nil } } }
     private func pinned(_ extra: Extra, _ section: CGRect) -> UICollectionViewLayoutAttributes {
         guard let pin = extra.pin, let view = collectionView else { return extra.place }
-        let (seen, own) = (view.bounds.inset(by: view.adjustedContentInset), extra.place.frame)
+        let (seen, own) = (view.bounds.inset(by: view.coveredInsets), extra.place.frame)
         var to = own
         switch pin {
         case .bottom: to.origin.y = max(section.minY, min(own.minY, seen.maxY - own.height))

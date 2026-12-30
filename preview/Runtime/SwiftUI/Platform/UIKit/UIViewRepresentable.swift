@@ -94,6 +94,20 @@ final class UIViewElement: LayoutElement {
             kids = hosts.map(\.element)
         }
     }
+    /// The view that scrolls from the top of the screen, which a navigation bar goes with.
+    var mainScroller: UIScrollView? {
+        func find(_ view: UIView, _ origin: CGPoint) -> UIScrollView? {
+            guard !view.isHidden, origin.y <= 0, view.placed.width >= frame.width - 0.5 else { return nil }
+            if let view = view as? UIScrollView { return view.isVertical ? view : nil }
+            for kid in view.subviews {
+                if let found = find(kid, CGPoint(x: origin.x + kid.placed.minX, y: origin.y + kid.placed.minY)) {
+                    return found
+                }
+            }
+            return nil
+        }
+        return find(view, .zero)
+    }
     private func hosts() -> [HostingView] {
         func inside(_ view: UIView) -> [HostingView] {
             if view.isHidden { return [] }
@@ -157,6 +171,9 @@ final class UIViewElement: LayoutElement {
                 n.add(body)
             }
             body.component = component
+            if let scroller = view as? UIScrollView {
+                scroller.header?.draw(body, CGPoint(x: frame.minX, y: frame.minY + scroller.adjustedContentInset.top))
+            }
         }
         func inner(_ slot: Int, _ contents: Contents, _ place: CGRect) {
             let kid = LayerSpec(view.number + slot, place)

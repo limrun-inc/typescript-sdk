@@ -47,6 +47,7 @@ A spec never mentions our own code, and never explains how Apple might have buil
 | [Platform/ScenePhases.md](Platform/ScenePhases.md) | Measured on iOS 27.2 |
 | [Platform/SwiftData.md](Platform/SwiftData.md) | Measured on macOS 27.2 |
 | [Platform/UIKitControllers.md](Platform/UIKitControllers.md) | Measured on iOS 27.2 |
+| [Platform/UIKitNavigation.md](Platform/UIKitNavigation.md) | Measured on iOS 27.2 |
 | [Platform/UIKitCollections.md](Platform/UIKitCollections.md) | Measured on iOS 27.2 |
 | [Platform/UIKitTables.md](Platform/UIKitTables.md) | Measured on iOS 27.2 |
 | [Platform/UIKitScrolling.md](Platform/UIKitScrolling.md) | Measured on iOS 27.2 |

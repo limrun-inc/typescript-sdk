@@ -214,7 +214,8 @@
     }
     open var clipsToBounds = false { didSet { _viewChanged(from: oldValue, to: clipsToBounds) } }
     open var contentMode = ContentMode.scaleToFill { didSet { _viewChanged(from: oldValue, to: contentMode) } }
-    private var ownTint: UIColor?
+    /// Nil where it has that of the view around it.
+    private(set) var ownTint: UIColor?
     open var tintColor: UIColor! {
         get { ownTint ?? superview?.tintColor ?? .tintColor }
         set {

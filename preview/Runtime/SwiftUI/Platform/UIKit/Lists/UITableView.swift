@@ -330,7 +330,7 @@
     }
     private func place() {
         backgroundView?.frame = CGRect(origin: contentOffset, size: placed.size)
-        let top = contentOffset.y + adjustedContentInset.top
+        let top = contentOffset.y + coveredInsets.top
         for section in sections {
             for (r, row) in section.rows.enumerated() {
                 guard let cell = row.cell else { continue }

@@ -12,7 +12,7 @@ As of 30 December 2026. This is an early project: it began in December 2026 and 
 | Framework | What works | What does not |
 | --- | --- | --- |
 | Foundation, Combine, Observation | Most of what apps use, with `URLSession` and its web sockets, `URLProtocol` for sample answers, `UserDefaults` that stay after a reload, `XMLParser` and `Timer`. Schedulers, subscribers and publishers of an app's own | What an app writes to files is gone after a reload |
-| UIKit | `UIView`, labels, images, buttons, text views, text fields, switches, sliders, segments, page dots, stack views, scroll views that scroll and zoom, tables with their cells, swipe actions, editing and snapshots, collections with flow, compositional, list and own layouts, gestures and constraints inside `UIViewRepresentable`; SwiftUI in `UIHostingController` between UIKit's views, view controllers in others, safe areas and margins; tab bar and page view controllers; `present`, alerts and action sheets; blur effects; `UIImage` and drawing | `UINavigationController` and bar buttons, most other view controllers, outlines and moving items by hand in collections |
+| UIKit | `UIView`, labels, images, buttons, text views, text fields, switches, sliders, segments, page dots, stack views, scroll views that scroll and zoom, tables with their cells, swipe actions, editing and snapshots, collections with flow, compositional, list and own layouts, gestures and constraints inside `UIViewRepresentable`; SwiftUI in `UIHostingController` between UIKit's views, view controllers in others, safe areas and margins; navigation controllers with their bar buttons, menus, large titles and searches, tab bar and page view controllers; `present`, alerts and action sheets; blur effects; `UIImage` and drawing | Styled text in text views, pickers, most other view controllers, outlines and moving items by hand in collections |
 | SwiftData | Models, relations, queries, predicates, unique values, cascades and rollback: see [Specs/Platform/SwiftData.md](../Specs/Platform/SwiftData.md) | What an app stores is gone after a reload. No migrations or history |
 | Core Data | Model files with the classes that Xcode generates, relations, `@FetchRequest`, sections, predicates, background and child contexts, batch requests, `NSFetchedResultsController`: see [Specs/Platform/CoreData.md](../Specs/Platform/CoreData.md) | What an app stores is gone after a reload. No migrations, and nothing goes to iCloud. |
 | WebKit | `WKWebView` with pages an app brings along, messages between the page and the app, and its scripts | Custom URL schemes for images and files, blocking rules, proxies |
@@ -25,6 +25,7 @@ As of 30 December 2026. This is an early project: it began in December 2026 and 
 | CryptoKit | Hashes | Keys and encryption |
 | AVKit, AVFoundation | `VideoPlayer`, `AVPlayer`, `AVPlayerLayer` and `AVAudioPlayer`, for films and sounds that the browser can play; speech with the browser's voices | The camera and code scanners: an app hears that there is none. The microphone, editing, sound engines. A film has the browser's controls |
 | Charts | `Chart` with bars, lines, areas, points, rules, rectangles and sectors, stacks, legends, axes, annotations and selection: see [Specs/Drawing/Charts.md](../Specs/Drawing/Charts.md) | Charts that scroll, logarithmic scales, functions, 3D |
+| Speech, VideoToolbox | Apps with these compile, and hear that speech is not recognized and that no decoder is there | All of the work itself |
 | MapKit | `Map` and `MKMapView` with markers, annotations, lines, circles and a camera: see [Specs/Platform/Maps.md](../Specs/Platform/Maps.md) | Streets and names: places show on a plain grid. A search finds nothing and throws. No directions |
 | AuthenticationServices | `SignInWithAppleButton` and the requests behind it, which answer as if the person closed the sheet | Apple's logo on the button, web sign-in sessions |
 | LinkPresentation | A card with a link's title and site | Pictures of the page, and titles of sites that do not let other pages read them |
@@ -67,6 +68,6 @@ On 30 December 2026, 51 open source apps were built without changing their code.
 ## What comes next
 
 1. The worst scores in [Parity.md](Parity.md): the Weather app, and Liquid Glass in dark mode.
-2. More of UIKit: `UINavigationController`, which many packages need.
+2. More of UIKit: styled text in `UITextView`, date and other pickers, `UISheetPresentationController`.
 3. `Compression`, for Lottie, and more Core Image filters.
 4. The open questions at the end of every spec.
