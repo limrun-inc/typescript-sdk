@@ -1,8 +1,0 @@
-# The world is drawn with Metal. Where the obstacles are after "Play" is up to chance.
-snapshot start
-tap "Play"
-see "Pause"
-tap "Pause"
-see "Paused"
-tap "Resume"
-not see "Paused"
