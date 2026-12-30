@@ -2,13 +2,12 @@
 
 Propose changes through a pull request. This repository uses [pnpm](https://pnpm.io/installation).
 
-| Folder                         | What it holds                                                 |
-| ------------------------------ | ------------------------------------------------------------- |
-| [`packages/api`](packages/api) | The TypeScript SDK                                            |
-| [`packages/cli`](packages/cli) | The CLI. See [its guide](packages/cli/CONTRIBUTING.md)        |
-| `packages/*`                   | The other npm packages                                        |
-| [`preview`](preview)           | The SwiftUI preview. See [its guide](preview/CONTRIBUTING.md) |
-| [`examples`](examples)         | Projects that use the published packages                      |
+| Folder                         | What it holds                                          |
+| ------------------------------ | ------------------------------------------------------ |
+| [`packages/api`](packages/api) | The TypeScript SDK                                     |
+| [`packages/cli`](packages/cli) | The CLI. See [its guide](packages/cli/CONTRIBUTING.md) |
+| `packages/*`                   | The other npm packages                                 |
+| [`examples`](examples)         | Projects that use the published packages               |
 
 ## Set up
 
