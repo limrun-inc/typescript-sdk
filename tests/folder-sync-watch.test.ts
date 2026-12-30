@@ -118,7 +118,7 @@ describe('folder sync watch mode', () => {
         // The event macOS reports late, made certain on every platform.
         fs.utimesSync(file, new Date(), new Date());
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ ok: true }));
+        setTimeout(() => res.end(JSON.stringify({ ok: true })), 300);
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

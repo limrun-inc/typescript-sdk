@@ -613,16 +613,13 @@ export async function syncFolder(
     (opts.log ?? noopLogger)(level, `syncFolder: ${msg}`);
   };
   log('debug', `setup ${localFolderPath} watch=${opts.watch} basisCacheDir=${opts.basisCacheDir}`);
-  let runs = 0;
-  let sentFiles: string | undefined;
+  let firstFiles: string | undefined;
   const syncOnce = async (reason?: string): Promise<SyncFolderResult> => {
     const start = nowMs();
-    // macOS also reports changes made just before the watch began, which the first sync already
-    // sent. Sending the same files again would reinstall the app.
-    const alreadySent = ++runs === 2 ? sentFiles : undefined;
     const result = await syncFolderOnce(localFolderPath, opts, reason, (files) => {
-      sentFiles = files;
-      return files !== alreadySent;
+      const repeated = files === firstFiles;
+      firstFiles = reason === 'startup' ? files : undefined;
+      return !repeated;
     });
     if (!result) return {};
     opts.onSyncComplete?.({
@@ -648,11 +645,14 @@ export async function syncFolder(
     try {
       await syncOnce(reason);
     } finally {
-      inFlight = false;
-      if (queued && !closed) {
-        queued = false;
-        startRun('queued-changes');
-      }
+      finishRun();
+    }
+  };
+  const finishRun = () => {
+    inFlight = false;
+    if (queued && !closed) {
+      queued = false;
+      startRun('queued-changes');
     }
   };
   const startRun = (reason: string) => {
@@ -694,7 +694,9 @@ export async function syncFolder(
       if (!filename || filename.toString() !== watchedFile) return;
       schedule(`change:${watchedFile}`);
     });
-    fsWatcher.on('error', (err) => log('error', `watch error for ${localFolderPath}: ${err.message}`));
+    fsWatcher.on('error', (err) =>
+      log('error', `watch error, later changes may not sync: ${localFolderPath}: ${err.message}`),
+    );
     watcher = { close: () => fsWatcher.close() };
   } else {
     watcher = await watchFolderTree({
@@ -724,11 +726,10 @@ export async function syncFolder(
     stop();
     throw err;
   }
-  inFlight = false;
-  if (queued) {
-    queued = false;
-    startRun('queued-changes');
-  }
+  // macOS also reports changes made just before the watch began, which the first sync already sent.
+  // Sending the same files again would reinstall the app, so firstFiles stays for a waiting run.
+  if (!queued && !debounceTimer) firstFiles = undefined;
+  finishRun();
 
   return {
     ...first,
