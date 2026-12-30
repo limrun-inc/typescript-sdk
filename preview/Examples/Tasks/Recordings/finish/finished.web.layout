@@ -1,0 +1,18 @@
+text "2 left" 342.0 73.8 40.0 20.3
+text "Tasks" 16.0 119.7 90.0 40.7
+button "All" 16.0 183.7 123.3 32.0
+button "Open" 139.3 183.7 123.3 32.0
+button "Done" 262.7 183.7 123.3 32.0
+text "All" 69.3 191.8 16.7 15.7
+text "Open" 184.3 191.8 33.3 15.7
+text "Done" 308.0 191.8 32.7 15.7
+button "Finish Buy groceries" 16.0 245.7 23.0 23.0
+text "Buy groceries" 47.0 247.0 104.7 20.3
+text "High" 350.3 250.0 27.7 14.3
+button "Finish Call the plumber" 16.0 298.7 23.0 23.0
+text "Call the plumber" 47.0 300.0 125.0 20.3
+button "Finish Water the plants" 16.0 351.7 23.0 23.0
+text "Water the plants" 47.0 353.0 125.0 20.3
+button "Finish Book flights" 16.0 404.7 23.0 23.0
+text "Book flights" 47.0 406.0 90.3 20.3
+button "Add task" 360.7 794.3 25.3 25.3

@@ -12,8 +12,8 @@ host.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/android-video-recording
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/android-video-recording
 ```
 
 Set up the example:

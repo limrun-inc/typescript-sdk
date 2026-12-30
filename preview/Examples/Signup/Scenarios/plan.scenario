@@ -1,0 +1,10 @@
+tap "Free"
+see "Company"
+snapshot plans
+film team: tap "Team"
+see "5 seats"
+see "$60.00"
+slide "Seats" to 1
+see "20 seats"
+see "$240.00"
+snapshot team

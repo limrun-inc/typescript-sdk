@@ -1,6 +1,6 @@
 {
   "name": "@limrun/apple-auth",
-  "version": "0.6.3",
+  "version": "0.6.5",
   "description": "Apple authentication, signing credentials, and App Store Connect for browsers, CLIs, and desktop apps.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -36,7 +36,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/limrun-inc/typescript-sdk.git",
+    "url": "git+https://github.com/limrun-inc/lim.git",
     "directory": "packages/apple-auth"
   },
   "license": "MIT",

@@ -1,0 +1,1 @@
+Ces phrases viennent d’un fichier dans un paquet. Ce texte vient d’un fichier dans l’app.

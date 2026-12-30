@@ -17,8 +17,8 @@ for watching changes.
 Clone this repo and enter this example folder:
 
 ```bash
-git clone https://github.com/limrun-inc/typescript-sdk.git
-cd typescript-sdk/examples/ios-hot-reload
+git clone https://github.com/limrun-inc/lim.git
+cd lim/examples/ios-hot-reload
 ```
 
 ## Build your app

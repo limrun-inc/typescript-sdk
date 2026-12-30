@@ -1,4 +1,4 @@
-![Limrun CLI](https://raw.githubusercontent.com/limrun-inc/typescript-sdk/main/.github/cover-cli.png)
+![Limrun CLI](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-cli.png)
 
 # lim
 
@@ -113,16 +113,16 @@ lim ios delete "$ID"
 
 See the [JSON output format][json] and the [GitHub Actions guide](https://docs.limrun.com/ci/github-actions).
 
-[json]: https://github.com/limrun-inc/typescript-sdk/blob/main/packages/cli/JSON_OUTPUT.md
+[json]: https://github.com/limrun-inc/lim/blob/main/packages/cli/JSON_OUTPUT.md
 
 ## Standalone binary
 
-Each CLI [release](https://github.com/limrun-inc/typescript-sdk/releases) has a [DotSlash](https://dotslash-cli.com/) file named `lim`. Commit it to your repository to give everyone the same version. The first run downloads the right build for macOS, Linux or Windows, with Node.js included.
+Each CLI [release](https://github.com/limrun-inc/lim/releases) has a [DotSlash](https://dotslash-cli.com/) file named `lim`. Commit it to your repository to give everyone the same version. The first run downloads the right build for macOS, Linux or Windows, with Node.js included.
 
 [Install DotSlash](https://dotslash-cli.com/docs/installation/), then:
 
 ```bash
-curl -LOSf https://github.com/limrun-inc/typescript-sdk/releases/download/lim-v0.87.1/lim
+curl -LOSf https://github.com/limrun-inc/lim/releases/download/lim-v0.87.1/lim
 chmod +x lim
 ./lim --version
 ```
@@ -146,4 +146,4 @@ The CLI reports which kinds of actions people use, such as logging in or startin
 
 Send feedback with `lim feedback "Your message"`, or see [Support](https://docs.limrun.com/support). To work on the CLI itself, read [CONTRIBUTING.md][contributing].
 
-[contributing]: https://github.com/limrun-inc/typescript-sdk/blob/main/packages/cli/CONTRIBUTING.md
+[contributing]: https://github.com/limrun-inc/lim/blob/main/packages/cli/CONTRIBUTING.md

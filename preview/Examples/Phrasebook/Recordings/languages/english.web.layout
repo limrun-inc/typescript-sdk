@@ -1,0 +1,17 @@
+button "English" 16.0 78.0 185.0 32.0
+button "Français" 201.0 78.0 185.0 32.0
+text "English" 85.3 86.2 46.3 15.7
+text "Français" 267.3 86.2 52.3 15.7
+text "Travel phrases" 16.0 125.0 149.3 26.3
+button "Hello, how are you?" 16.0 171.3 370.0 20.3
+text "Hello, how are you?" 56.0 171.3 148.0 20.3
+button "The bill, please" 16.0 211.7 370.0 20.3
+text "The bill, please" 56.0 211.7 114.0 20.3
+button "Where is the station?" 16.0 252.0 370.0 20.3
+text "Where is the station?" 56.0 252.0 160.0 20.3
+text "Nothing learned yet" 16.0 312.7 156.7 20.3
+text "0 of 3 phrases in 2 places" 16.0 353.0 195.3 20.3
+text "About 1,250 people say these each day." 16.0 393.3 304.3 20.3
+text "Tap a phrase to learn it." 16.0 433.7 180.0 20.3
+text "These phrases come from a file in a package. This text comes from a file in the app." 16.0 474.0 333.3 33.7
+text "Version 1.2" 16.0 824.3 65.7 15.7

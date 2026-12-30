@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+yarn build
+node scripts/utils/bundle-guides.mjs
+cd dist
+
+VERSION="$(jq -r -e '.version' ./package.json)"
+TAG="latest"
+# Prereleases keep their own channel, including the first published version.
+if [[ "$VERSION" =~ -([a-zA-Z][a-zA-Z0-9]*) ]]; then
+  TAG="${BASH_REMATCH[1]}"
+fi
+
+npm publish --tag "$TAG"

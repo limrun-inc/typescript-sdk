@@ -1,0 +1,5 @@
+drag "Lisbon" by -110 0
+tap "Delete"
+not see "Lisbon"
+see "3 trips"
+snapshot deleted

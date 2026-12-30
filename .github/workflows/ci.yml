@@ -44,7 +44,15 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Check build
-        run: ./scripts/build
+        run: yarn --cwd packages/api build
+
+      - name: Bundle the guides as a release does
+        run: node packages/api/scripts/utils/bundle-guides.mjs
+
+      - name: Check package contents
+        working-directory: packages/api/dist
+        run: npm pack --dry-run
+
   test:
     timeout-minutes: 10
     name: test
@@ -62,7 +70,7 @@ jobs:
         run: ./scripts/bootstrap
 
       - name: Run tests
-        run: ./scripts/test
+        run: yarn --cwd packages/api test
 
   cli:
     timeout-minutes: 10
@@ -79,11 +87,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK
+        run: yarn --cwd packages/api build
 
       - name: Install CLI dependencies
         working-directory: packages/cli
@@ -109,6 +117,49 @@ jobs:
         working-directory: packages/cli
         run: npm pack --dry-run
 
+  packages:
+    timeout-minutes: 10
+    name: ${{ matrix.name || matrix.package }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ai-sdk, apple-auth, detox, device-install, play-auth, ui]
+        include:
+          # The full build needs Emscripten. Its output is committed, so check the types only.
+          - package: xdelta3-wasm
+            name: xdelta3-wasm (types only)
+            build: yarn tsc --noEmit
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      # Detox compiles against the SDK in this repository, not the published one.
+      - name: Build SDK
+        if: matrix.package == 'detox'
+        working-directory: .
+        run: ./scripts/bootstrap && yarn --cwd packages/api build
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build
+        run: ${{ matrix.build || 'yarn build' }}
+
+      # Yarn 1 cannot skip a missing script, and two packages have no tests.
+      - name: Test
+        run: npm run test --if-present
+
   # The oldest Node the SDK and CLI support. undici declares 20.18.1, so yarn 1
   # refuses to install without --ignore-engines, while npm only warns.
   node-minimum:
@@ -126,14 +177,14 @@ jobs:
         with:
           node-version: '20.9.0'
 
-      - name: Bootstrap root SDK
+      - name: Bootstrap
         run: ./scripts/bootstrap --ignore-engines
 
-      - name: Build root SDK
-        run: ./scripts/build
+      - name: Build SDK
+        run: yarn --cwd packages/api build
 
       - name: Run SDK tests
-        run: ./scripts/test
+        run: yarn --cwd packages/api test
 
       - name: Install CLI dependencies
         working-directory: packages/cli

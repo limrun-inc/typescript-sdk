@@ -1,0 +1,6 @@
+tap "Istanbul"
+film open: tap "Book for $820.00"
+see "Book this trip?"
+snapshot asking
+film close: tap "Cancel"
+not see "Book this trip?"
