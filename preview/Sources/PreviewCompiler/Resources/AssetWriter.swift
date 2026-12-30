@@ -148,7 +148,8 @@ struct AssetWriter {
                     "light": try copy(u), "w": z.width, "h": z.height, "template": false,
                 ]
             case "ttf", "otf":
-                if OwnFonts.areIn(u) { fonts.add(u, copiedTo: try copy(u)) }
+                let found = OwnFonts.descriptors(u)
+                if !found.isEmpty { fonts.add(found, copiedTo: try copy(u)) }
             default: continue
             }
         }

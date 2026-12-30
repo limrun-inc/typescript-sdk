@@ -6,14 +6,17 @@ public final class UIFont: NSObject, @unchecked Sendable {
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
         public static let ultraLight = Self(-0.8), thin = Self(-0.6), light = Self(-0.4), regular = Self(0),
             medium = Self(0.23), semibold = Self(0.3), bold = Self(0.4), heavy = Self(0.56), black = Self(0.62)
-        /// As a browser counts them.
+        private static let steps: [Self] = [
+            ultraLight, thin, light, regular, medium, semibold, bold, heavy, black,
+        ]
+        /// As a browser counts them, from 100 to 900.
         var number: Int {
-            let steps: [(Self, Int)] = [
-                (.ultraLight, 100), (.thin, 200), (.light, 300), (.regular, 400), (.medium, 500), (.semibold, 600),
-                (.bold, 700), (.heavy, 800), (.black, 900),
-            ]
-            return steps.min { abs($0.0.rawValue - rawValue) < abs($1.0.rawValue - rawValue) }!.1
+            let closest = Self.steps.indices.min {
+                abs(Self.steps[$0].rawValue - rawValue) < abs(Self.steps[$1].rawValue - rawValue)
+            }!
+            return (closest + 1) * 100
         }
+        init(number: Int) { self = Self.steps[min(max(number / 100, 1), 9) - 1] }
     }
     public struct Width: RawRepresentable, Hashable, Sendable {
         public let rawValue: CGFloat
@@ -59,7 +62,7 @@ public final class UIFont: NSObject, @unchecked Sendable {
     convenience init(_ face: FontFace) { self.init(face, .system(face)) }
     public convenience init?(name: String, size: CGFloat) {
         guard let metrics = FontMetrics.named(name) else { return nil }
-        self.init(.exactly(metrics.name, size: size <= 0 ? 12 : size), metrics)
+        self.init(FontFace(size: size <= 0 ? 12 : size, family: .named(metrics.name)), metrics)
     }
     public convenience init(descriptor: UIFontDescriptor, size: CGFloat) {
         var face = descriptor.font.face
@@ -174,8 +177,13 @@ public final class UIFontDescriptor: NSObject, @unchecked Sendable {
             // Another font of the same family.
             let wanted = traits.rawValue & 3
             let names = FontMetrics.names(in: font.familyName).compactMap(FontMetrics.named)
-            guard let found = names.first(where: { $0.traits & 3 == wanted }) else { return nil }
-            return UIFontDescriptor(UIFont(.exactly(found.name, size: font.pointSize), found))
+            let now = font.metrics
+            let weight = wanted & 2 != 0 ? UIFont.Weight.bold.rawValue : now.traits & 2 != 0 ? 0 : now.weight
+            guard
+                let found = names.filter({ $0.traits & 3 == wanted })
+                    .min(by: { abs($0.weight - weight) < abs($1.weight - weight) })
+            else { return nil }
+            return UIFontDescriptor(UIFont(FontFace(size: font.pointSize, family: .named(found.name)), found))
         }
         return with {
             $0.isItalic = traits.contains(.traitItalic)
@@ -210,8 +218,7 @@ public final class UIFontMetrics: NSObject, @unchecked Sendable {
 extension Font {
     public init(_ font: CTFont) {
         let face = font.face
-        self.init(
-            size: face.size, line: Font.lineHeight(face.size), w: Weight(v: face.weight), weightSet: !face.isExact)
+        self.init(size: face.size, line: Font.lineHeight(face.size), w: Weight(v: face.weight), weightSet: true)
         switch face.family {
         case .system: break
         case .serif: d = .serif
@@ -219,6 +226,7 @@ extension Font {
         case .monospaced: d = .monospaced
         case .named(let n):
             name = n
+            weightSet = false
             line = font.lineHeight + font.leading
         }
         it = face.isItalic

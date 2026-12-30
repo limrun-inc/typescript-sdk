@@ -4,6 +4,7 @@ import { app, element, enter, showError } from './app.js'
 import { configure, isFramed, update, view } from './device.js'
 import { describe } from './elements.js'
 import { draw, isSupported, loadSymbols } from './gpu.js'
+import { loadOwnFonts } from './own-fonts.js'
 import { hideBefore, keepPlace, showBefore } from './place.js'
 import { followPointer } from './pointer.js'
 import { ask, call, fetchForApp, take } from './services.js'
@@ -64,7 +65,7 @@ async function start() {
   }
   followPointer()
   const fonts = [...document.fonts].map((font) => font.load().catch(console.warn))
-  const [response] = await Promise.all([download(), loadSymbols(), ...fonts])
+  const [response] = await Promise.all([download(), loadSymbols(), loadOwnFonts(), ...fonts])
   if (!response.ok) {
     return showError(element('error').textContent || 'app.wasm is missing. The last build did not finish.')
   }

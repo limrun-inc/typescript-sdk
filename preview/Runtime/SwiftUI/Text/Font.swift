@@ -41,9 +41,13 @@ public struct Font: Hashable, Sendable {
         return font
     }
     static func lineHeight(_ s: CGFloat) -> CGFloat { (s * 1.1934 * 3).rounded(.up) / 3 }
+    /// The name of the font that shows. For the app's own fonts the weight and slant decide which one that is.
+    private var file: String? {
+        name.map { FontMetrics.own($0, weight: weightSet ? w : nil, isItalic: it)?.name ?? $0 }
+    }
     /// From the baseline to the top, and from there to the bottom.
-    var ascent: CGFloat { size * FontMetrics.reach(name).ascent }
-    private var letters: CGFloat { size * (FontMetrics.reach(name).ascent + FontMetrics.reach(name).descent) }
+    var ascent: CGFloat { size * FontMetrics.reach(file).ascent }
+    private var letters: CGFloat { size * (FontMetrics.reach(file).ascent + FontMetrics.reach(file).descent) }
     var height: CGFloat { (letters * 3 - 0.001).rounded(.up) / 3 }
     /// What styles leave between lines. With larger text it can be less than nothing.
     var leading: CGFloat { if case .style = growth { line - letters } else { 0 } }
@@ -58,8 +62,10 @@ public struct Font: Hashable, Sendable {
     }
     public func bold() -> Font { weight(.emphasized) }
     mutating func set(_ weight: Weight) {
+        let old = height
         w = weight == .emphasized ? emphasizedWeight : weight
         weightSet = true
+        if name != nil { line += height - old }
     }
     /// Specs/Text/Bold.md has the measurements.
     private var emphasizedWeight: Weight {
@@ -111,10 +117,7 @@ public struct Font: Hashable, Sendable {
         case .rounded: f.family = .rounded
         case .monospaced: f.family = .monospaced
         }
-        if let name {
-            f.family = .named(name)
-            f.isExact = !weightSet
-        }
+        if let file { f.family = .named(file) }
         f.isItalic = it
         f.hasEvenDigits = mono
         f.hasSmallCaps = caps

@@ -13,11 +13,16 @@ import Layers
             selection = clamped(selection)
         }
     }
-    package var prompt = "", lineHeight: CGFloat = 22, color = RGBA.black
-    /// A prompt with looks of its own, and how high it is.
-    package var hint: ((CGFloat) -> (contents: TextContents, height: CGFloat))?
-    /// The color of a prompt that is not a placeholder like in other fields.
-    package var promptColor: RGBA?
+    package var lineHeight: CGFloat = 22, color = RGBA.black
+    package struct Prompt {
+        package var contents: TextContents, height: CGFloat
+        package init(_ contents: TextContents, height: CGFloat) {
+            self.contents = contents
+            self.height = height
+        }
+    }
+    /// What shows while there is no text, for the width of the field. `label` says it to screen readers.
+    package var prompt: ((CGFloat) -> Prompt)?
     package var input = Semantics.Input(face: FontFace(size: 17))
     /// Room around the text, as text editors keep.
     package var inset = CGSize.zero
@@ -167,15 +172,16 @@ import Layers
     /// How tall the field is with everything in it.
     override package func sizeThatFits(width: CGFloat?, height: CGFloat?) -> CGSize {
         let w = width ?? 120
-        if text.isEmpty, let hint {
-            return CGSize(width: w, height: max(lineHeight, hint(w - 2 * inset.width).height) + 2 * inset.height)
+        let room = w - 2 * inset.width
+        // A prompt has one line, and makes only a field of one line taller, also while there is text.
+        guard input.isMultiline else {
+            return CGSize(width: w, height: max(lineHeight, prompt?(room).height ?? 0) + 2 * inset.height)
         }
-        guard input.isMultiline else { return CGSize(width: w, height: lineHeight) }
-        let lines = max(1, lay(text.isEmpty ? prompt : shown, w - 2 * inset.width).lines.count)
+        let lines = max(1, lay(shown, room).lines.count)
         return CGSize(width: w, height: CGFloat(lines) * lineHeight + 2 * inset.height)
     }
     override package func layout(_ timing: Timing?) {
-        var s = Semantics(.field, label: label ?? prompt)
+        var s = Semantics(.field, label: label ?? "")
         s.value = text
         s.isEnabled = appearance.isEnabled
         s.input = input
@@ -184,24 +190,19 @@ import Layers
         layer.update { $0.clip = .rectangle }
         inside.update { $0.frame = CGRect(origin: .zero, size: size) }
         let written = written(size.width)
-        let place = CGRect(x: inset.width, y: inset.height, width: written.width, height: written.height)
+        // What is lower than its line, or than a field of one line, stands in the middle of it.
+        func top(_ height: CGFloat) -> CGFloat {
+            let room = input.isMultiline ? lineHeight : size.height - 2 * inset.height
+            return inset.height + max(0, (room - height) / 2)
+        }
+        let place = CGRect(x: inset.width, y: top(written.height), width: written.width, height: written.height)
         words.update {
             $0.frame = place
             $0.opacity = appearance.isEnabled ? 1 : 0.5
-            if text.isEmpty, let hint = hint?(place.width) {
-                $0.frame.size.height = hint.height
-                $0.contents = .text(hint.contents)
-            } else if text.isEmpty {
-                var hint = lay(prompt, place.width)
-                if !input.isMultiline {
-                    hint = TextLayout(
-                        [TextRun(prompt, input.face)], width: place.width, lines: 1, lineHeight: lineHeight,
-                        textHeight: input.face.lineHeight, ascent: input.face.ascent)
-                }
-                $0.frame.size.height = CGFloat(max(1, hint.lines.count)) * lineHeight
-                $0.contents = .text(
-                    TextContents(
-                        hint, fill: .color(promptColor ?? appearance.pick(.placeholder)), alignment: input.alignment))
+            if text.isEmpty, let prompt = prompt?(place.width) {
+                $0.frame.origin.y = top(prompt.height)
+                $0.frame.size.height = prompt.height
+                $0.contents = .text(prompt.contents)
             } else {
                 $0.contents = .text(TextContents(written.layout, fill: .color(color), alignment: written.alignment))
             }

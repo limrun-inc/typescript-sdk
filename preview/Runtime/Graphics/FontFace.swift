@@ -3,10 +3,8 @@ import Foundation
 /// Everything that decides which glyphs a text gets.
 package struct FontFace: Hashable, Sendable {
     package enum Family: Hashable, Sendable { case system, serif, rounded, monospaced, named(String) }
-    package var size: CGFloat, family = Family.system
-    package var weight = 400 { didSet { isExact = false } }
-    /// Whether a named font stays the one that was named. With a weight it is another one of its family.
-    package var isExact = false
+    /// A font of the app comes with its own weight and slant, so those here change nothing about it.
+    package var size: CGFloat, weight = 400, family = Family.system
     package var isItalic = false, hasSmallCaps = false
     /// Gives every digit the same width, so that numbers do not move when they change.
     package var hasEvenDigits = false
@@ -17,11 +15,6 @@ package struct FontFace: Hashable, Sendable {
         self.size = size
         self.weight = weight
         self.family = family
-    }
-    package static func exactly(_ name: String, size: CGFloat) -> FontFace {
-        var face = FontFace(size: size, family: .named(name))
-        face.isExact = true
-        return face
     }
 
     /// How far a line reaches above and below its baseline, as a share of the size. These are San Francisco's.
@@ -40,6 +33,6 @@ package struct FontFace: Hashable, Sendable {
             case .named(let n): "=" + n
             }
         return
-            "\(isItalic ? "italic" : "normal")|\(isExact ? 0 : weight)|\(size)|\(width)|\(hasSmallCaps ? 1 : 0)|\(tracking)|\(name)"
+            "\(isItalic ? "italic" : "normal")|\(weight)|\(size)|\(width)|\(hasSmallCaps ? 1 : 0)|\(tracking)|\(name)"
     }
 }

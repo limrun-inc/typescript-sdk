@@ -7,6 +7,7 @@ import Videos
     @Test func appsKeepTheirOwnLook() async throws {
         try await withApp("Tests/Apps/Branding") { page in
             try await page.waitFor("bold 72, family 40, file 24, full 72, medium 72, semibold 72, thin 24")
+            try await page.waitFor("large 40, small 22, typed 40, vertical 22")
             try await page.waitFor("all 0 0, keyboard 62 34, plain 62 34, top 0 34")
             try await page.waitFor("row 44, late 20, bar 0, fine false, hovers false")
 

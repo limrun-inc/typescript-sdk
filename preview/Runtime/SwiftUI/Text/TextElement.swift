@@ -128,10 +128,10 @@ final class TextElement: LayoutElement {
     }
     override func compute(_ p: Proposal) -> CGSize { fit(p).0 }
     /// For a field that shows this while it is empty.
-    func asHint(width: CGFloat, lines: Int?) -> (contents: TextContents, height: CGFloat) {
-        let layout = lay(max(1, width), lines)
-        let contents = TextContents(layout, fill: paint.fill, alignment: env.f.align.fraction)
-        return (contents, CGFloat(max(1, layout.lines.count)) * line)
+    func asPrompt(width: CGFloat) -> TextInput.Prompt {
+        return TextInput.Prompt(
+            TextContents(lay(max(1, width), 1), fill: paint.fill, alignment: env.f.align.fraction),
+            height: min(font.line, height))
     }
 
     /// The size, how much the text shrinks, and its lines.

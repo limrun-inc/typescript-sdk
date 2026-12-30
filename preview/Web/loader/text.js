@@ -22,12 +22,12 @@ export function setFont(context, request) {
   if (context._request === request) return
   context._request = request
   const [style, weight, size, width, smallCaps, tracking, name] = request.split('|')
-  const own = name.startsWith('=') ? ownFont(name.slice(1), weight, style === 'italic') : undefined
+  const own = name.startsWith('=') ? ownFont(name.slice(1)) : undefined
   if (own) {
-    context.font = `${own.axis} ${size}px '${own.family}', ${system}`
+    context.font = `${own.weight} ${size}px '${own.family}', ${system}`
   } else {
     const family = name.startsWith('=') ? `'${name.slice(1).replaceAll("'", '')}', ${system}` : families[name]
-    context.font = `${style} ${weight === '0' ? 400 : weight} ${size}px ${family}`
+    context.font = `${style} ${weight} ${size}px ${family}`
   }
   context.letterSpacing = `${tracking}px`
   context.fontVariantCaps = smallCaps === '1' ? 'small-caps' : 'normal'

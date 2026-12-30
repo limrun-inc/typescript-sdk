@@ -7,8 +7,9 @@ struct FontMetrics: Equatable {
     /// `UIFont` makes these larger than `CTFont` does.
     var extra = 0.0
 
-    /// How heavy it is on the scale of Core Text, which only the app's own fonts say.
+    /// How heavy it is on the scale of `UIFont.Weight`, which only the app's own fonts say.
     var weight = 0.0
+    var isOwn = false
 
     /// Every font of iOS and of the app, by its name in small letters.
     nonisolated(unsafe) private static let all: [String: FontMetrics] = {
@@ -24,7 +25,10 @@ struct FontMetrics: Equatable {
                 font.extra = 0.15
                 font.ascent -= 0.15
             }
-            if parts.count > 9 { font.weight = Double(parts[9]) ?? 0 }
+            if parts.count > 9 {
+                font.weight = Double(parts[9]) ?? 0
+                font.isOwn = true
+            }
             all[font.name.lowercased()] = font
         }
         return all
@@ -49,6 +53,30 @@ struct FontMetrics: Equatable {
             (abs($0.weight), $0.traits, $0.name.count) < (abs($1.weight), $1.traits, $1.name.count)
         }
         return family.first ?? all.values.first { $0.fullName.lowercased() == name }
+    }
+
+    private struct Wish: Hashable { let name: String, weight: Font.Weight?, isItalic: Bool }
+    nonisolated(unsafe) private static var choices: [Wish: FontMetrics?] = [:]
+    /// Which of the app's own fonts shows for a name, or nil if the app has none of that name. Specs/Text/OwnFonts.md has
+    /// the rule.
+    static func own(_ name: String, weight: Font.Weight?, isItalic: Bool) -> FontMetrics? {
+        let wish = Wish(name: name, weight: weight, isItalic: isItalic)
+        if let known = choices[wish] { return known }
+        let choice = choose(wish)
+        choices[wish] = .some(choice)
+        return choice
+    }
+    private static func choose(_ wish: Wish) -> FontMetrics? {
+        guard let named = named(wish.name), named.isOwn else { return nil }
+        let isItalic = wish.isItalic || named.traits & 1 == 1
+        if wish.weight == nil, isItalic == (named.traits & 1 == 1) { return named }
+        let wanted = wish.weight.map { UIFont.Weight(number: $0.v).rawValue } ?? named.weight
+        let family = all.values.filter { $0.isOwn && $0.family == named.family }
+        let slanted = family.filter { ($0.traits & 1 == 1) == isItalic }
+        // Of two that are as close, the heavier one.
+        return (slanted.isEmpty ? family : slanted).min {
+            (abs($0.weight - wanted), -$0.weight, $0.name) < (abs($1.weight - wanted), -$1.weight, $1.name)
+        }
     }
 
     /// Small letters get a little lower between 17 and 28 pt.

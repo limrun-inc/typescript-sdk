@@ -7,6 +7,7 @@ import WebKit
 
 struct Branding: View {
     @State private var widths: [String: Int] = [:]
+    @State private var heights: [String: Int] = [:]
     @State private var insets: [String: String] = [:]
     @State private var page = ""
     @State private var text = ""
@@ -23,6 +24,10 @@ struct Branding: View {
             ("bold", Text("AAAA").font(.custom("Blocks-Light", size: 20)).bold()),
         ]
     }
+    private func field(_ name: String, _ text: Binding<String>, _ prompt: Text) -> some View {
+        TextField("", text: text, prompt: prompt)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { heights[name] = Int($0) }
+    }
     private func note(_ name: String) -> some View {
         Color.clear.onGeometryChange(for: EdgeInsets.self, of: \.safeAreaInsets) {
             insets[name] = "\(Int($0.top)) \(Int($0.bottom))"
@@ -33,7 +38,7 @@ struct Branding: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(fonts, id: \.0) { name, text in
                 text.onGeometryChange(for: CGFloat.self, of: \.size.width) { widths[name] = Int($0.rounded()) }
             }
@@ -42,7 +47,12 @@ struct Branding: View {
             Text(page)
             TextField("", text: $text, prompt: Text("████").foregroundStyle(.red))
             TextField("", text: $text, prompt: Text("████")).foregroundStyle(.blue)
-            TextField("", text: $text, prompt: Text("████").font(.largeTitle).foregroundStyle(.green))
+            field("large", $text, Text("████").font(.largeTitle).foregroundStyle(.green))
+            field("typed", .constant("Typed"), Text("████").font(.largeTitle)).lineLimit(1)
+            field("small", $text, Text("small").font(.caption))
+            TextField("", text: $text, prompt: Text(String(repeating: "long ", count: 40)), axis: .vertical)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { heights["vertical"] = Int($0) }
+            Text(told(heights))
             WebPage { page = $0 }.frame(height: 100)
             Spacer()
         }
@@ -83,6 +93,11 @@ struct WebPage: UIViewRepresentable {
               const style = document.createElement('style')
               style.textContent = '@media (any-pointer: coarse) and (hover: none) { #late { width: 20px } }'
               document.head.append(style)
+              const older = document.querySelector('style')
+              older.sheet.insertRule('@media (hover: hover) { #late { width: 98px } }', older.sheet.cssRules.length)
+              const box = document.createElement('div')
+              box.innerHTML = '<style>@media ( HOVER : hover ) { #late { width: 97px } }</style>'
+              document.body.append(box)
               setTimeout(() => {
                 const width = (id) => document.getElementById(id).offsetWidth
                 const hovers = document.getElementById('late').offsetHeight === 99

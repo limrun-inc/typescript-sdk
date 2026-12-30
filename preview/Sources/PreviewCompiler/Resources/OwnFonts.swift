@@ -7,16 +7,16 @@ struct OwnFonts {
     private var styles = ""
     private var lines: [String] = []
 
-    static func areIn(_ file: URL) -> Bool { !descriptors(file).isEmpty }
-    /// A variable font has one for each of its named instances.
-    private static func descriptors(_ file: URL) -> [CTFontDescriptor] {
+    /// The fonts in a file. A variable font has one for each of its named instances.
+    static func descriptors(_ file: URL) -> [CTFontDescriptor] {
         CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor] ?? []
     }
 
-    mutating func add(_ file: URL, copiedTo place: String) {
+    /// - Parameter place: Where the page finds the file with these fonts.
+    mutating func add(_ descriptors: [CTFontDescriptor], copiedTo place: String) {
         let family = "own " + place
         var weights = "1 1000"
-        for descriptor in Self.descriptors(file) {
+        for descriptor in descriptors {
             // For a size of 1000, as in fonts/ios.txt.
             let font = CTFontCreateWithFontDescriptor(descriptor, 1000, nil)
             let traits = CTFontCopyTraits(font) as NSDictionary
@@ -24,7 +24,8 @@ struct OwnFonts {
             let kinds = CTFontGetSymbolicTraits(font).rawValue & (1 | 2 | 1024)
             var axis = 400.0
             if let own = Self.weightAxis(font) {
-                weights = "\(Int(own.least)) \(Int(own.most))"
+                // Style sheets know weights from 1 to 1000.
+                weights = "\(Int(max(1, own.least))) \(Int(max(1, min(1000, own.most.rounded(.up)))))"
                 axis = own.value
             }
             let heights = [
@@ -34,7 +35,8 @@ struct OwnFonts {
             let names = [CTFontCopyPostScriptName(font), CTFontCopyFamilyName(font), CTFontCopyFullName(font)]
             lines.append(
                 (names.map { $0 as String } + heights.map { String(format: "%.0f", $0) }
-                    + ["\(kinds)", "\(weight)", family, "\(Int(axis))"]).joined(separator: "\t"))
+                    + ["\(kinds)", "\(weight)", family, "\(Int(min(max(1, axis.rounded()), 1000)))"]).joined(
+                        separator: "\t"))
         }
         styles += "@font-face{font-family:\"\(family)\";font-weight:\(weights);src:url(\(place))}\n"
     }

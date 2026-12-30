@@ -204,11 +204,11 @@ import Components
     }
     private func prepare() {
         let font = font ?? .systemFont(ofSize: 17)
-        field.prompt = placeholder ?? ""
         // One line as tall as the field puts the text in the middle of it.
         field.lineHeight = max(font.lineHeight, words.bounds.height)
         field.color = (textColor ?? .label).color.rgba(currentTraits)
         field.appearance = appearance
+        field.label = placeholder ?? ""
         var input = Semantics.Input(face: font.face)
         input.isSecure = isSecureTextEntry
         input.alignment = textAlignment == .center ? 0.5 : textAlignment == .right ? 1 : 0
@@ -218,6 +218,14 @@ import Components
         input.capitalizes = autocapitalizationType != .none
         input.corrects = autocorrectionType != .no
         field.input = input
+        field.prompt = { [placeholder, face = font.face, lineHeight = field.lineHeight, appearance] in
+            let layout = TextLayout(
+                [TextRun(placeholder ?? "", face)], width: $0, lines: 1, lineHeight: lineHeight,
+                textHeight: face.lineHeight, ascent: face.ascent)
+            return TextInput.Prompt(
+                TextContents(layout, fill: .color(appearance.pick(.placeholder)), alignment: input.alignment),
+                height: lineHeight)
+        }
     }
 
     /// The part that shows the text, between the views at the sides.
