@@ -46,7 +46,10 @@ export async function downloadFileToLocalPath(
   }
 }
 
-/** Replaces the contents of `localPath`, following a symlink and keeping the file's permissions. */
+/**
+ * Replaces the contents of `localPath`, following a symlink and keeping the file's permissions.
+ * The rename needs write access to the folder as well as to the file.
+ */
 async function replaceFile(source: AsyncIterable<Buffer>, localPath: string): Promise<void> {
   const existing = await fs.promises.stat(localPath).catch((err) => {
     if (err.code !== 'ENOENT') throw err;
@@ -57,9 +60,11 @@ async function replaceFile(source: AsyncIterable<Buffer>, localPath: string): Pr
       await writeFileAtomically(source, localPath);
     } else {
       // The symlink points at a file that does not exist yet.
-      await replaceFile(source, path.resolve(path.dirname(localPath), link));
+      await replaceFile(source, path.resolve(await fs.promises.realpath(path.dirname(localPath)), link));
     }
   } else if (existing.isFile()) {
+    // A rename would replace even a read-only file.
+    await fs.promises.access(localPath, fs.constants.W_OK);
     await writeFileAtomically(source, await fs.promises.realpath(localPath), existing.mode & 0o777);
   } else {
     // A device or a pipe, such as /dev/null, is written to; a rename would replace it.

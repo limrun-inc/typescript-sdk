@@ -85,6 +85,15 @@ describe('downloadFileToLocalPath', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  posixTest('refuses to replace a read-only file', async () => {
+    const file = path.join(directory, 'recording.mp4');
+    fs.writeFileSync(file, 'previous', { mode: 0o444 });
+    await expect(downloadFileToLocalPath(`${baseUrl}/ok`, 'token', file)).rejects.toMatchObject({
+      code: 'EACCES',
+    });
+    expect(fs.readFileSync(file, 'utf8')).toBe('previous');
+  });
+
   posixTest('creates the file a symlink points at', async () => {
     const link = path.join(directory, 'latest.mp4');
     fs.symlinkSync('recording.mp4', link);

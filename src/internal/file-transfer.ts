@@ -187,7 +187,7 @@ export async function writeFileAtomically(
     dir,
     `.lim-pull-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
-  const handle = await fs.promises.open(temporary, 'wx', mode ?? 0o644);
+  const handle = await fs.promises.open(temporary, 'wx', mode ?? 0o666);
   try {
     try {
       // The umask narrows the mode a file is created with.
