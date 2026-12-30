@@ -87,7 +87,7 @@ This builds the app on a cloud Mac and opens it on a simulator that you can use 
 2. That SwiftUI does the layout, gestures, navigation and animation, and draws every pixel with WebGPU.
 3. A small script in the page passes your taps and keys to the app.
 
-Tests play 13 sample apps on iOS and in Chrome, and compare the pictures and animations. No Apple code, fonts or artwork are used: see the [clean-room rules](Docs/CleanRoom.md).
+Tests play 13 sample apps on iOS and in Chrome, and compare the pictures and animations. The runtime holds no Apple code or fonts: see the [clean-room rules](Docs/CleanRoom.md). The recordings from iOS, in `Examples` and `Devices`, show Apple's fonts and symbols. They are only there for comparison, and the license does not cover what belongs to Apple.
 
 ## Learn more
 

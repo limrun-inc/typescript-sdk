@@ -8,6 +8,7 @@ Allowed:
 
 - Apple's public documentation, WWDC sessions, sample code and articles, read to learn what an API does. Do not copy their code or text.
 - Running public SwiftUI on a simulator or a device, and measuring what it draws. `Conformance/` does this.
+- Running Apple's developer tools, such as `momc`, on our own files and comparing what they write.
 - What the open-source Swift project publishes: the compiler, the standard library, Foundation and Observation.
 - Web standards and browser documentation.
 
