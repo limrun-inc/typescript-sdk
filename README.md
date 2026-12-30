@@ -1,4 +1,4 @@
-![Limrun: lim preview, CLI and SDKs](.github/cover.png)
+![Limrun: lim preview. iPhone and iPad apps, live in the browser.](.github/cover.png)
 
 # lim
 
@@ -6,7 +6,7 @@
 [![@limrun/api on npm](https://img.shields.io/npm/v/@limrun/api.svg?label=@limrun/api)](https://npmjs.org/package/@limrun/api)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black.svg)](LICENSE)
 
-Build, run and test mobile and desktop apps from any computer, by hand or with a coding agent. `lim` is the command line for [Limrun](https://limrun.com), which runs simulators, emulators and build machines in the cloud:
+Build, run and test mobile and desktop apps, by hand or with a coding agent. `lim` is the command line for [Limrun](https://limrun.com), which runs simulators, emulators and build machines in the cloud:
 
 ```bash
 npm install -g lim
