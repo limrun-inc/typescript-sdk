@@ -1,13 +1,15 @@
 extension View {
-    /// Runs something that the browser shows, each time that `isPresented` turns true.
+    /// Runs something that the browser shows, each time that `isPresented` turns true. What it returns tells the app, which
+    /// may then present again.
     private func browser(
-        _ isPresented: Binding<Bool>, _ work: @escaping @MainActor () async -> Void
+        _ isPresented: Binding<Bool>, _ work: @escaping @MainActor () async -> () -> Void
     ) -> some View {
         onChange(of: isPresented.wrappedValue, initial: true) { _, isOn in
             guard isOn else { return }
             Task { @MainActor in
-                await work()
+                let tell = await work()
                 isPresented.wrappedValue = false
+                tell()
             }
         }
     }
@@ -20,8 +22,8 @@ extension View {
             do {
                 let files = try await PickedFile.copies(
                     of: allowedContentTypes, limit: allowsMultipleSelection ? 0 : 1)
-                if files.isEmpty { onCancellation() } else { onCompletion(.success(files)) }
-            } catch { onCompletion(.failure(error)) }
+                return files.isEmpty ? onCancellation : { onCompletion(.success(files)) }
+            } catch { return { onCompletion(.failure(error)) } }
         }
     }
     public func fileImporter(
@@ -49,8 +51,8 @@ extension View {
             do {
                 let files = try await files()
                 for file in files { try await PickedFile.save(file) }
-                if !files.isEmpty { done(.success(files)) }
-            } catch { done(.failure(error)) }
+                return { if !files.isEmpty { done(.success(files)) } }
+            } catch { return { done(.failure(error)) } }
         }
     }
     public func fileExporter<D: FileDocument>(
@@ -100,6 +102,11 @@ extension View {
     // A download is one file, so a document that is a folder cannot be one.
     guard let data = made.regularFileContents else { throw CocoaError(.fileWriteUnknown) }
     var name = name ?? made.preferredFilename ?? "Untitled"
-    if let ending = type.preferredFilenameExtension, !name.lowercased().hasSuffix("." + ending) { name += "." + ending }
+    // Titles make names, and may have what a name cannot.
+    name = name.split { $0 == "/" || $0.isNewline }.joined(separator: "-")
+    let endings = type.tags[.filenameExtension] ?? []
+    if let ending = endings.first, !endings.contains((name as NSString).pathExtension.lowercased()) {
+        name += "." + ending
+    }
     return try PickedFile.newFile(name, data)
 }

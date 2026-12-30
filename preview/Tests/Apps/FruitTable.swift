@@ -64,7 +64,9 @@ final class Fruits: UITableViewController, UISearchResultsUpdating {
             UIAction(title: "Remove", attributes: .destructive) { _ in },
         ])
         navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in self?.add() }),
+            UIBarButtonItem(
+                systemItem: .add, primaryAction: UIAction { [weak self] _ in self?.add() },
+                menu: UIMenu(children: [UIAction(title: "Basket") { [weak self] _ in self?.title = "Held" }])),
             UIBarButtonItem(title: "More", image: UIImage(systemName: "ellipsis.circle"), menu: menu),
         ]
     }

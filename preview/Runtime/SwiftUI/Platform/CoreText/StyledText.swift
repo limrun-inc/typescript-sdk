@@ -177,7 +177,9 @@ struct StyledLayout {
         func round(_ n: CGFloat) -> CGFloat { isRounded ? n.rounded() : n }
         /// The lines that a part of the string takes.
         func wrap(_ part: Range<Int>, _ limit: CGFloat, atMost most: Int? = nil) -> [CTLine] {
-            let texts = runs.map { run in
+            // Text views do this for every paragraph and every key.
+            let first = runs.firstIndex { $0.range.location + $0.range.length > part.lowerBound } ?? runs.count
+            let texts = runs[first...].prefix { $0.range.location < part.upperBound }.map { run in
                 var text = run.text
                 let own = (run.range.location..<run.range.location + run.range.length).clamped(to: part)
                 text.text = String(decoding: source[own], as: UTF16.self)
@@ -189,7 +191,8 @@ struct StyledLayout {
                     let begin = at
                     let pieces = $0.pieces.map { piece in
                         defer { at += piece.text.utf16.count }
-                        return CTLine.Piece(run: piece.run, text: piece.text, x: piece.x, width: piece.width, start: at)
+                        return CTLine.Piece(
+                            run: first + piece.run, text: piece.text, x: piece.x, width: piece.width, start: at)
                     }
                     return CTLine(runs, pieces, NSRange(location: begin, length: at - begin))
                 }

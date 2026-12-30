@@ -247,7 +247,9 @@
     open var accessibilityElements: [Any]?
     open func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
     open func accessibilityElement(at index: Int) -> Any? { accessibilityElements?[index] }
-    open var accessibilityCustomActions: [UIAccessibilityCustomAction]?
+    open var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        didSet { Host.warn("Screen readers do not hear of accessibilityCustomActions yet") }
+    }
     /// What a double tap of a screen reader does. False means a tap in the middle.
     open func accessibilityActivate() -> Bool { false }
     open func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { true }

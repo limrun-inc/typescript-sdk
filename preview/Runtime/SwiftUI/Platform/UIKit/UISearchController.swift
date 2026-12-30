@@ -83,6 +83,11 @@ extension UISearchControllerDelegate {
     }
     public required init?(coder: NSCoder) { nil }
 
+    /// Someone closed the search.
+    func cancel() {
+        searchBar.delegate?.searchBarCancelButtonClicked(searchBar)
+        isActive = false
+    }
     /// Someone typed.
     func type(_ text: String) {
         guard text != searchBar.text ?? "" else { return }

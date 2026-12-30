@@ -33,9 +33,10 @@ import Videos
                 HTMLAnchorElement.prototype.click = function () { window.savedName = this.download }
                 """)
             try await page.tap("Save")
-            try await page.waitFor("Saved Note.txt")
+            try await page.waitFor("Saved Notes 1-2.txt")
             #expect(
-                try await page.evaluate("window.savedName + ': ' + window.saved") as? String == "Note.txt: Written here"
+                try await page.evaluate("window.savedName + ': ' + window.saved") as? String
+                    == "Notes 1-2.txt: Written here"
             )
 
             try await page.pick([try file("c.json", "{}")]) { try await page.tap("Pick") }

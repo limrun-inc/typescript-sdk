@@ -18,7 +18,7 @@ import Components
         textStorage.changed = { [weak self] in self?.changed() }
         self.textContainer.changed = { [weak self] in self?.changed() }
         field.write = { [weak self] _ in self.map { $0.written($0.placed.width) } }
-        field.changed = { [weak self] in self?.typed($0) }
+        field.typed = { [weak self] in self?.typed($0) }
         field.selected = { [weak self] in self?.selectionMoved() }
         field.focused = { [weak self] on in
             guard let self else { return }
@@ -42,8 +42,14 @@ import Components
     }
     private func replaceAll(_ new: NSAttributedString) {
         typingAttributes = looks
-        textStorage.replaceCharacters(in: whole, with: new)
-        select(NSRange(location: new.length, length: 0))
+        replace(whole, with: new)
+    }
+    /// The caret goes behind the new text.
+    private func replace(_ range: NSRange, with new: NSAttributedString) {
+        // A shorter text moves the caret already.
+        let old = field.selection
+        textStorage.replaceCharacters(in: range, with: new)
+        select(NSRange(location: range.location + new.length, length: 0), from: old)
     }
     private var whole: NSRange { NSRange(location: 0, length: textStorage.length) }
     /// What a new text looks like: like the end of the old one.
@@ -92,21 +98,19 @@ import Components
 
     // MARK: Editing
 
-    /// What a person typed. The delegate still sees the old text, may refuse the change and may make one of its own.
-    private func typed(_ new: String) {
-        let old = textStorage.string
-        let (range, added) = TextInput.change(from: old, to: new, at: field.selection)
-        field.text = old
-        guard isEditable, delegate?.textView(self, shouldChangeTextIn: range, replacementText: added) ?? true else {
+    /// The delegate may refuse what a person typed, and may make a change of its own.
+    private func typed(_ edit: TextInput.Edit) {
+        guard isEditable,
+            delegate?.textView(self, shouldChangeTextIn: edit.range, replacementText: edit.words) ?? true
+        else {
             field.select(field.selection)
             return changed()
         }
-        put(added, in: range)
+        put(edit.words, in: edit.range)
         _invalidate()
     }
     private func put(_ words: String, in range: NSRange) {
-        textStorage.replaceCharacters(in: range, with: NSAttributedString(string: words, attributes: typingAttributes))
-        select(NSRange(location: range.location + words.utf16.count, length: 0))
+        replace(range, with: NSAttributedString(string: words, attributes: typingAttributes))
         scrollRangeToVisible(selectedRange)
         delegate?.textViewDidChange(self)
     }
@@ -124,12 +128,11 @@ import Components
 
     open var selectedRange: NSRange {
         get { NSRange(location: field.selection.lowerBound, length: field.selection.count) }
-        set { select(newValue) }
+        set { select(newValue, from: field.selection) }
     }
-    private func select(_ range: NSRange) {
-        guard range != selectedRange else { return }
+    private func select(_ range: NSRange, from old: Range<Int>) {
         field.select(range.location..<range.location + range.length)
-        selectionMoved()
+        if field.selection != old { selectionMoved() }
     }
     private func selectionMoved() {
         if textStorage.length > 0 {

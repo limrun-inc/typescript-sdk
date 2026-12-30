@@ -20,7 +20,8 @@ struct AssetWriter {
     /// Browsers cannot make a picture from an SVG that has only a `viewBox`, which is all that Xcode needs.
     /// - Returns: Nil if it has its size already.
     static func sized(_ svg: String, _ size: CGSize) -> String? {
-        guard let tag = svg.firstMatch(of: /<svg\b[^>]*>/), !tag.0.contains(/\swidth\s*=\s*["'][\d.]+(px|pt)?["']/)
+        guard let tag = svg.firstMatch(of: /<svg(?=[\s>])[^>]*>/),
+            !tag.0.contains(/\swidth\s*=\s*["'][\d.]+(px|pt)?["']/)
         else { return nil }
         let bare = tag.0.dropFirst(4).replacing(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/, with: "")
         return svg.replacingCharacters(

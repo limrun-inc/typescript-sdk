@@ -57,18 +57,26 @@
     /// Whether it comes to the screen for the first time, or leaves it for good.
     open internal(set) var isMovingToParent = false, isMovingFromParent = false
     open var isEditing = false
-    open func setEditing(_ editing: Bool, animated: Bool) { isEditing = editing }
+    open func setEditing(_ editing: Bool, animated: Bool) {
+        isEditing = editing
+        nameEditButton()
+    }
     /// Says "Edit" or "Done", and turns editing on and off.
     open private(set) lazy var editButtonItem: UIBarButtonItem = {
         let button = UIBarButtonItem(systemItem: .edit)
-        button.primaryAction = UIAction { [weak self, weak button] _ in
+        button.primaryAction = UIAction { [weak self] _ in
             guard let self else { return }
             setEditing(!isEditing, animated: true)
-            button?.title = isEditing ? "Done" : "Edit"
-            button?.style = isEditing ? .prominent : .plain
         }
+        editButton = button
+        nameEditButton()
         return button
     }()
+    private weak var editButton: UIBarButtonItem?
+    private func nameEditButton() {
+        editButton?.title = isEditing ? "Done" : "Edit"
+        editButton?.style = isEditing ? .prominent : .plain
+    }
     open lazy var tabBarItem: UITabBarItem! = UITabBarItem(title: title, image: nil)
     open var modalPresentationStyle = PresentationStyle.automatic
     open private(set) var children: [UIViewController] = []
@@ -93,40 +101,51 @@
     /// The view came to the screen, or left it.
     func isShown(_ on: Bool) {
         // A navigation controller knows more: it tells its controllers itself.
-        guard on != isUp, !isInNavigation else { return }
-        if on {
-            isUp = true
+        if isInNavigation { return }
+        // Those inside have views of their own, which tell them.
+        if on, begins(.appearing) {
             viewWillAppear(false)
-            Session.shared.afterCommit.append { [weak self] in self?.viewDidAppear(false) }
+            Session.shared.afterCommit.append { [weak self] in
+                if let self, ends(.appearing) { viewDidAppear(false) }
+            }
             _invalidate()
-        } else {
-            isUp = false
+        } else if !on, begins(.disappearing) {
             viewWillDisappear(false)
-            viewDidDisappear(false)
+            if ends(.disappearing) { viewDidDisappear(false) }
         }
     }
     /// Whether it is a screen of a navigation controller.
     var isInNavigation: Bool { parent?.isNavigation ?? false }
     var isNavigation: Bool { false }
-    /// Whether it knows that it is on the screen.
-    private var isUp = false
+    /// What it was told last. Its view and a navigation controller further out may both tell it.
+    private enum Presence { case hidden, appearing, shown, disappearing }
+    private var presence = Presence.hidden
+    private func begins(_ new: Presence) -> Bool {
+        let isUp = presence == .appearing || presence == .shown
+        guard isUp != (new == .appearing) else { return false }
+        presence = new
+        return true
+    }
+    private func ends(_ step: Presence) -> Bool {
+        guard presence == step else { return false }
+        presence = step == .appearing ? .shown : .hidden
+        return true
+    }
     private var shownChildren: [UIViewController] { children.filter(\.isViewLoaded) }
     func appear(_ animated: Bool) {
-        isUp = true
-        viewWillAppear(animated)
+        if begins(.appearing) { viewWillAppear(animated) }
         for child in shownChildren { child.appear(animated) }
     }
     func appeared(_ animated: Bool) {
-        viewDidAppear(animated)
+        if ends(.appearing) { viewDidAppear(animated) }
         for child in shownChildren { child.appeared(animated) }
     }
     func disappear(_ animated: Bool) {
-        isUp = false
-        viewWillDisappear(animated)
+        if begins(.disappearing) { viewWillDisappear(animated) }
         for child in shownChildren { child.disappear(animated) }
     }
     func disappeared(_ animated: Bool) {
-        viewDidDisappear(animated)
+        if ends(.disappearing) { viewDidDisappear(animated) }
         for child in shownChildren { child.disappeared(animated) }
     }
     open func viewWillAppear(_ animated: Bool) {}

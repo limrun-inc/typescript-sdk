@@ -234,10 +234,16 @@ async function loadImage(id, url, width, height, found) {
     await image.decode()
     if (width > 0 && url.endsWith('.svg')) {
       // Drawings are sharp at any size, but as a bitmap they would have their own.
-      const drawn = drawing(width, height)
-      drawn.drawImage(image, 0, 0, width, height)
+      // Magnified, they can ask for more than a texture may have.
+      const scale = Math.min(1, 4096 / Math.max(width, height))
+      const size = [width, height].map((n) => Math.max(1, Math.round(n * scale)))
+      const drawn = drawing(...size)
+      drawn.drawImage(image, 0, 0, ...size)
       if (textures.get(id)?.loading !== token) return
-      setImage(id, drawn.canvas, width, height)
+      const texture = createTexture(...size)
+      upload(drawn, texture, 0, 0, ...size)
+      textures.set(id, texture)
+      groups.clear()
       return enter(() => app.exports.ui_redraw())
     }
     const small = width > 0 && width < image.naturalWidth && height < image.naturalHeight

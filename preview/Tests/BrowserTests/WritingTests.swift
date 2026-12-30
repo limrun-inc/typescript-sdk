@@ -16,6 +16,7 @@ import Testing
                 "typed font: 0+1=16.0 1+1=30.0 2+3=16.0", "styled: 0+2=10.0 2+3=20.0", "fresh: 0+5=20.0",
                 "indent 0: 14.0 7.0 2.0 21.1", "indent 39: 14.0 45.2 2.0 21.1", "content: 240.0x157.0",
                 "caret inset: 11.0 0.0 2.0 21.1", "content: 240.0x24.0",
+                #"deleted below the caret: select 2+0, change -> "So""#,
             ] { #expect(said.contains(line), "\(line)") }
 
             try await page.tap("Start list")

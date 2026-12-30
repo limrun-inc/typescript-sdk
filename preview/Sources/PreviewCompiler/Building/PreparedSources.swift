@@ -30,10 +30,13 @@ struct PreparedSources {
         }
         let overrides = found.messages.needed
         // An app may have a type `Speech`, and means that one with `Speech.start`.
-        let ownTypes = rewriters.reduce(into: Set()) { $0.formUnion($1.found.types) }.intersection(SourceRewriter.ours)
+        let ownTypes = rewriters.reduce(into: Set()) { $0.formUnion($1.found.outermostTypes) }.intersection(
+            SourceRewriter.ours)
         for (index, file) in files.enumerated() {
             var rewriter = rewriters[index]
-            if !overrides.isDisjoint(with: rewriter.found.messages.all) || !ownTypes.isEmpty {
+            if !overrides.isDisjoint(with: rewriter.found.messages.all)
+                || ownTypes.contains(where: { rewriter.source.contains($0 + ".") })
+            {
                 rewriter = SourceRewriter(
                     file: index, source: rewriter.source, isIOS: isIOS, overrides: overrides, clashes: clashes,
                     generated: generated, ownTypes: ownTypes)

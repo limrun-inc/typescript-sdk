@@ -55,6 +55,10 @@ import Testing
             try await page.tap(page.place(named: "More"))
             try await page.tap("First")
             try await page.waitFor("Chosen")
+            // A button with an action and a menu keeps the menu for a finger that stays.
+            try await page.drag(from: page.place(named: "Add"), by: .zero, after: 600)
+            try await page.tap("Basket")
+            try await page.waitFor("Held")
             try await page.tap(page.place(named: "Add"))
             try await page.waitFor("New fruit")
             try await page.tap(page.place(named: "Done"))

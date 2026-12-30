@@ -21,6 +21,10 @@ public final class NSTextStorage: NSMutableAttributedString, @unchecked Sendable
         super.replaceCharacters(in: range, with: text)
         change()
     }
+    public override func deleteCharacters(in range: NSRange) {
+        super.deleteCharacters(in: range)
+        change()
+    }
     public override func setAttributes(_ all: [NSAttributedString.Key: Any]?, range: NSRange) {
         super.setAttributes(all, range: range)
         change()

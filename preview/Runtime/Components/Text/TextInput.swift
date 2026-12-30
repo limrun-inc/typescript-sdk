@@ -6,8 +6,12 @@ import Layers
 /// field in the page takes the typing: only the page has keyboards, dictation and paste.
 @MainActor package final class TextInput: Component {
     package var text = "" {
-        // The page puts the caret into the text that it knows.
-        didSet { if text != oldValue { responder.semantics?.value = text } }
+        didSet {
+            guard text != oldValue else { return }
+            // The page puts the caret into the text that it knows.
+            responder.semantics?.value = text
+            selection = clamped(selection)
+        }
     }
     package var prompt = "", lineHeight: CGFloat = 22, color = RGBA.black
     /// The color of a prompt that is not a placeholder like in other fields.
@@ -17,6 +21,15 @@ import Layers
     package var inset = CGSize.zero
     /// Breaks text in several styles into lines of a width. Nil gives all of it the face of `input`.
     package var write: ((CGFloat) -> WrittenText?)?
+    /// What someone typed.
+    package struct Edit {
+        /// What it replaces, and with what.
+        package var range: NSRange, words: String
+        /// The whole text after it.
+        package var text: String
+    }
+    /// Takes over what someone typed while `text` is still the old one. Nil lets the text change.
+    package var typed: ((Edit) -> Void)?
     package var changed: (String) -> Void = { _ in }, focused: (Bool) -> Void = { _ in }, submitted: (() -> Void)?
     package private(set) var isFocused = false
 
@@ -57,7 +70,12 @@ import Layers
         }
         responder.setRecognizers(recognizers)
     }
+    private func clamped(_ range: Range<Int>) -> Range<Int> {
+        let length = text.utf16.count
+        return min(max(0, range.lowerBound), length)..<min(max(0, range.upperBound), length)
+    }
     private func move(to new: Range<Int>) {
+        let new = clamped(new)
         guard new != selection else { return }
         selection = new
         selected()
@@ -69,7 +87,7 @@ import Layers
         SemanticTree.shared.ask("focus", layer, "\(selection.lowerBound)\u{1F}\(selection.upperBound)")
     }
     package func select(_ range: Range<Int>) {
-        selection = range
+        selection = clamped(range)
         if isFocused { focus() }
     }
     /// The field with the caret.
@@ -79,9 +97,13 @@ import Layers
     private func received(_ name: String, _ value: String) {
         switch name {
         case "input":
-            text = value
             SemanticTree.shared.heard(value, layer)
-            changed(value)
+            if let typed {
+                typed(edit(to: value))
+            } else {
+                text = value
+                changed(value)
+            }
         case "select":
             let ends = value.split(separator: ",").compactMap { Int($0) }
             if ends.count == 2 { move(to: min(ends[0], ends[1])..<max(ends[0], ends[1])) }
@@ -98,17 +120,16 @@ import Layers
     }
 
     /// What someone did to get from one text to another. The page only reports the whole text.
-    /// - Parameter selection: Where the caret was.
-    package static func change(from old: String, to new: String, at selection: Range<Int>) -> (NSRange, String) {
-        let (old, new) = (Array(old.utf16), Array(new.utf16))
-        func part(_ range: Range<Int>) -> (NSRange, String)? {
+    private func edit(to text: String) -> Edit {
+        let (old, new) = (Array(self.text.utf16), Array(text.utf16))
+        func part(_ range: Range<Int>) -> Edit? {
             let count = new.count - old.count + range.count
             guard range.upperBound <= old.count, count >= 0, range.lowerBound + count <= new.count else { return nil }
             let added = new[range.lowerBound..<range.lowerBound + count]
             guard old[..<range.lowerBound] + added + old[range.upperBound...] == new[...] else { return nil }
-            return (
-                NSRange(location: range.lowerBound, length: range.count), String(decoding: added, as: UTF16.self)
-            )
+            return Edit(
+                range: NSRange(location: range.lowerBound, length: range.count),
+                words: String(decoding: added, as: UTF16.self), text: text)
         }
         if new.count >= old.count - selection.count, let typed = part(selection) { return typed }
         let deleted = old.count - new.count
@@ -119,9 +140,8 @@ import Layers
         }
         let start = zip(old, new).prefix { $0 == $1 }.count
         let end = zip(old[start...].reversed(), new[start...].reversed()).prefix { $0 == $1 }.count
-        return part(start..<old.count - end) ?? (
-            NSRange(location: 0, length: old.count), String(decoding: new, as: UTF16.self)
-        )
+        return part(start..<old.count - end)
+            ?? Edit(range: NSRange(location: 0, length: old.count), words: text, text: text)
     }
 
     // MARK: Drawing

@@ -157,6 +157,7 @@ extension UINavigationControllerDelegate {
     override var isNavigation: Bool { true }
     override func isShown(_ on: Bool) {
         super.isShown(on)
+        guard on != isOnScreen else { return }
         isOnScreen = on
         guard on else {
             top?.disappear(false)
@@ -275,7 +276,7 @@ private struct NavigationPage: View {
         info.search = Search(
             text: Binding(get: { search.searchBar.text ?? "" }, set: search.type),
             prompt: search.searchBar.placeholder ?? "Search",
-            shown: Binding(get: { search.isActive }, set: { search.isActive = $0 }),
+            shown: Binding(get: { search.isActive }, set: { $0 ? search.isActive = true : search.cancel() }),
             placement: item.preferredSearchBarPlacement == .stacked ? .navigationBarDrawer : .automatic)
         info.searchSubmitted.append { search.searchBar.delegate?.searchBarSearchButtonClicked(search.searchBar) }
     }
@@ -315,20 +316,10 @@ private struct BarButton: View {
         } else {
             Group {
                 if let menu = item.menu {
-                    if item.primaryAction == nil, item.action == nil {
-                        Menu {
-                            MenuContent(elements: menu.children)
-                        } label: {
-                            label
-                        }
-                    } else {
-                        Menu {
-                            MenuContent(elements: menu.children)
-                        } label: {
-                            label
-                        } primaryAction: {
-                            item.press()
-                        }
+                    Menu(primary: item.primaryAction == nil && item.action == nil ? nil : item.press) {
+                        MenuContent(elements: menu.children)
+                    } label: {
+                        label
                     }
                 } else if item.style == .prominent {
                     Button {

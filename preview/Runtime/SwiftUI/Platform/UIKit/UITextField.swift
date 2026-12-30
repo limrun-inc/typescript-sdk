@@ -52,7 +52,7 @@ import Components
         back.isUserInteractionEnabled = false
         addSubview(back)
         addSubview(words)
-        field.changed = { [weak self] in self?.typed($0) }
+        field.typed = { [weak self] in self?.typed($0) }
         field.focused = { [weak self] in self?.focused($0) }
         field.submitted = { [weak self] in
             guard let self, delegate?.textFieldShouldReturn(self) ?? true else { return }
@@ -63,15 +63,11 @@ import Components
 
     // MARK: Editing
 
-    private func typed(_ new: String) {
-        let old = words.last
-        let (range, added) = TextInput.change(from: old, to: new, at: field.selection)
-        // A delegate still sees the old text. It may refuse the change and write a text of its own.
-        field.text = old
-        guard delegate?.textField(self, shouldChangeCharactersIn: range, replacementString: added) ?? true else {
-            return changed()
-        }
-        field.text = new
+    /// A delegate may refuse the change and write a text of its own.
+    private func typed(_ edit: TextInput.Edit) {
+        guard delegate?.textField(self, shouldChangeCharactersIn: edit.range, replacementString: edit.words) ?? true
+        else { return changed() }
+        field.text = edit.text
         changed()
         sendActions(for: .editingChanged)
         delegate?.textFieldDidChangeSelection(self)
@@ -124,7 +120,6 @@ import Components
     }
     private var showsClear: Bool { shows(clearButtonMode) && !field.text.isEmpty }
     private func changed() {
-        words.last = field.text
         invalidateIntrinsicContentSize()
         setNeedsLayout()
         _viewChanged()
@@ -228,8 +223,6 @@ import Components
     /// The part that shows the text, between the views at the sides.
     private final class Words: UIView {
         let field = TextInput()
-        /// The text before the page reports a change.
-        var last = ""
         override var component: Component? {
             (superview as? UITextField)?.prepare()
             return field

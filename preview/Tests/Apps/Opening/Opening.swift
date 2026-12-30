@@ -45,6 +45,9 @@ private struct Files: View {
     var body: some View {
         VStack(spacing: 20) {
             Image("Badge").resizable().frame(width: 200, height: 100)
+            // So large that its pixels fit into no texture.
+            Image("Badge").resizable().frame(width: 20, height: 10).scaleEffect(300).frame(width: 40, height: 20)
+                .clipped()
             Text(said)
             Button("Open") { opens = true }
             Button("Save") { saves = true }
@@ -56,7 +59,7 @@ private struct Files: View {
             }
             said = texts?.joined(separator: ", ") ?? "Failed"
         }
-        .fileExporter(isPresented: $saves, document: Note(), contentType: .plainText, defaultFilename: "Note") {
+        .fileExporter(isPresented: $saves, document: Note(), contentType: .plainText, defaultFilename: "Notes 1/2") {
             result in
             said = "Saved " + ((try? result.get().lastPathComponent) ?? "nothing")
         }

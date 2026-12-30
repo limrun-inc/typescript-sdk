@@ -128,7 +128,7 @@ struct PackageGraph {
         if targets[Encryption.module] == nil {
             // Every app can share what is fetched for one.
             let folder = toolchain.home.appendingPathComponent(".build/apps/CryptoKit-packages")
-            let own = try PackageGraph([Encryption.package], toolchain: toolchain, folder: folder)
+            let own = try PackageGraph(Encryption.packages, toolchain: toolchain, folder: folder)
             targets.merge(own.targets) { old, _ in old }
         }
         for user in users { targets[user.name]?.dependencies.append(Encryption.module) }

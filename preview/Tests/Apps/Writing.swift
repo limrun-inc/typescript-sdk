@@ -146,6 +146,12 @@ final class Writer: NSObject, UITextViewDelegate {
         note("caret empty", caret(0))
         note("content", say(view.contentSize))
         note("has text", view.hasText)
+        view.text = "Short"
+        hear("deleted below the caret") {
+            view.textStorage.deleteCharacters(in: NSRange(location: 1, length: 4))
+            view.insertText("o")
+        }
+        note("selected", view.selectedRange)
         return lines
     }
     private func sizes() -> String {

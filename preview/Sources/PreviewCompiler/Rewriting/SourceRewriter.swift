@@ -40,6 +40,8 @@ struct Findings {
     /// Every module a file names after `import`.
     var imports = Set<String>()
     var types = Set<String>()
+    /// Those outside every other type.
+    var outermostTypes = Set<String>()
     /// What to put after `import` for each public type of the module, by its name: `struct`, for example.
     var publicTypes: [String: String] = [:]
     /// Names that a file looks up while it runs, with `dlsym`.
@@ -187,10 +189,12 @@ final class SourceRewriter: SyntaxVisitor {
 
     /// What only says something to Objective-C or to Interface Builder.
     private static let objectiveC: Set<String> = [
-        "convention", "objc", "objcMembers", "nonobjc", "IBAction", "IBOutlet", "IBInspectable", "IBDesignable",
+        "objc", "objcMembers", "nonobjc", "IBAction", "IBOutlet", "IBInspectable", "IBDesignable",
     ]
     override func visit(_ n: AttributeSyntax) -> SyntaxVisitorContinueKind {
         if Self.objectiveC.contains(n.attributeName.trimmedDescription) { put(n, "") }
+        // The other kind, `@convention(c)`, means the same here.
+        if n.trimmedDescription.contains(/^@convention\(\s*block/) { put(n, "") }
         if n.attributeName.trimmedDescription == "UIApplicationDelegateAdaptor" { makeDelegate(n) }
         if n.attributeName.trimmedDescription == "Query" { query(n) }
         if n.attributeName.trimmedDescription == "Guide", found.imports.contains("FoundationModels") { put(n, "") }
@@ -413,10 +417,9 @@ final class SourceRewriter: SyntaxVisitor {
         // Only what is outside every other type can be imported by its name.
         var parent = n.parent
         while let p = parent, !p.is(MemberBlockSyntax.self), !p.is(CodeBlockSyntax.self) { parent = p.parent }
-        guard parent == nil, !isOff, modifiers.contains(where: { ["public", "open"].contains($0.name.text) }) else {
-            return
-        }
-        found.publicTypes[name] = kind
+        guard parent == nil, !isOff else { return }
+        found.outermostTypes.insert(name)
+        if modifiers.contains(where: { ["public", "open"].contains($0.name.text) }) { found.publicTypes[name] = kind }
     }
     override func visit(_ n: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
         if let mark = attribute("NSManaged", n.attributes) { manage(n, mark) }
