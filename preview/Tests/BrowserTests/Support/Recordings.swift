@@ -16,7 +16,6 @@ struct Example: Sendable, CustomTestStringConvertible {
         let environment = ProcessInfo.processInfo.environment
         let chosen = environment["EXAMPLES"]?.split(separator: " ").map(String.init) ?? []
         let files = FileManager.default
-        let part = (environment["PART"] ?? "").split(separator: "/").compactMap { Int($0) }
         let names = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
         let all = names.sorted().flatMap { name -> [Example] in
             let scenarios = folder.appendingPathComponent("\(name)/Scenarios")
@@ -25,7 +24,9 @@ struct Example: Sendable, CustomTestStringConvertible {
                 .map { Example(name: name, scenario: $0) }
                 .filter { chosen.isEmpty || chosen.contains(name) || chosen.contains($0.testDescription) }
         }
-        guard part.count == 2 else { return all }
+        guard let text = environment["PART"], !text.isEmpty else { return all }
+        let part = text.split(separator: "/").compactMap { Int($0) }
+        precondition(part.count == 2 && part[0] >= 1 && part[0] <= part[1], "PART is \(text), not something like 1/2")
         return all.enumerated().filter { $0.offset % part[1] == part[0] - 1 }.map(\.element)
     }()
 

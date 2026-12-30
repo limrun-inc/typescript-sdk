@@ -20,10 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: scenarios 1, tests: --filter ScenarioTests, part: 1/2 }
-          - { name: scenarios 2, tests: --filter ScenarioTests, part: 2/2 }
-          - { name: browser A to G, tests: "--filter 'BrowserTests\\.[A-G]'" }
-          - { name: everything else, tests: "--skip ScenarioTests --skip 'BrowserTests\\.[A-G]'" }
+          - { name: scenarios 1, tests: "--filter 'BrowserTests[.]ScenarioTests'", part: 1/2 }
+          - { name: scenarios 2, tests: "--filter 'BrowserTests[.]ScenarioTests'", part: 2/2 }
+          - { name: browser A to G, tests: "--filter 'BrowserTests[.][A-G]'" }
+          - { name: everything else, tests: "--skip 'BrowserTests[.](ScenarioTests|[A-G])'" }
     name: preview (${{ matrix.name }})
     runs-on: macos-26
     timeout-minutes: 30
