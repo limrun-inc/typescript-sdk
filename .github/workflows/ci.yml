@@ -109,6 +109,47 @@ jobs:
         working-directory: packages/cli
         run: npm pack --dry-run
 
+  packages:
+    timeout-minutes: 10
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ai-sdk, apple-auth, detox, device-install, play-auth, ui]
+        include:
+          # The full build needs Emscripten. Its output is committed, so check the types only.
+          - package: xdelta3-wasm
+            build: yarn tsc --noEmit
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      # Detox compiles against the SDK in this repository, not the published one.
+      - name: Build root SDK
+        if: matrix.package == 'detox'
+        working-directory: .
+        run: ./scripts/bootstrap && ./scripts/build
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Test
+        run: npm run test --if-present
+
+      - name: Build
+        run: ${{ matrix.build || 'yarn build' }}
+
   # The oldest Node the SDK and CLI support. undici declares 20.18.1, so yarn 1
   # refuses to install without --ignore-engines, while npm only warns.
   node-minimum:
