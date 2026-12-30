@@ -8,6 +8,12 @@ This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the
 npm install @limrun/api
 ```
 
+The package also holds the main SDK pages of the docs, as they were when your version was released. Point your coding agent at them in your project's `AGENTS.md`:
+
+```md
+Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/README.md` and the guide it lists for the task.
+```
+
 ## Workload identity federation
 
 Authenticate with a JWT from your identity provider after an organization admin
@@ -183,7 +189,7 @@ An existing signed URL still works with
 `upload: { signedUploadUrl: 'https://storage.example/upload' }` and needs no asset
 grants on the workload. Fetch download URLs through `client.assets` with the
 caller's read permission after the upload completes. See the
-[Xcode example](../../examples/xcode-sandbox) for a complete build and download flow.
+[Xcode example](https://github.com/limrun-inc/lim/tree/main/examples/xcode-sandbox) for a complete build and download flow.
 
 ## Disk snapshots
 
@@ -276,7 +282,7 @@ const mac = await client.macosInstances.create({
 ```
 
 To show and control its desktop in a React app, pass the instance's stream URL and
-token to `RemoteControl` from [`@limrun/ui`](../ui):
+token to `RemoteControl` from [`@limrun/ui`](https://github.com/limrun-inc/lim/tree/main/packages/ui):
 
 ```tsx
 import { RemoteControl } from '@limrun/ui';
@@ -373,7 +379,7 @@ const win = await client.windowsInstances.create({
 });
 ```
 
-Its stream works with `RemoteControl` from [`@limrun/ui`](../ui) as a macOS instance's does.
+Its stream works with `RemoteControl` from [`@limrun/ui`](https://github.com/limrun-inc/lim/tree/main/packages/ui) as a macOS instance's does.
 To work inside the guest, create a client for the instance. It runs PowerShell as the logged-on user,
 moves files and folders in and out, turns on SSH for a public key and forwards local ports into the
 guest, and drives the screen:
@@ -432,7 +438,7 @@ const page = browser.contexts()[0]!.pages()[0]!;
 await page.goto('https://example.com');
 ```
 
-People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](../ui),
+People watch and control the same browser through `RemoteControl` from [`@limrun/ui`](https://github.com/limrun-inc/lim/tree/main/packages/ui),
 given `status.endpointWebSocketUrl` and `status.streamToken`.
 
 To drive the screen as a person would, create a client for the instance. It takes the mouse and
@@ -800,4 +806,4 @@ If you are interested in other runtime environments, please open or upvote an is
 
 ## Contributing
 
-See [the contributing documentation](../../CONTRIBUTING.md).
+See [the contributing documentation](https://github.com/limrun-inc/lim/blob/main/CONTRIBUTING.md).

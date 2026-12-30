@@ -36,6 +36,10 @@ calls it uses do.
 `README.md` is the front page of the repository. It shows what each tool does and links on.
 Document SDK features in `packages/api/README.md`, which is also the page of `@limrun/api` on npm.
 
+`@limrun/api` also ships `api.md` and, in its `docs` folder, a set of pages from docs.limrun.com.
+`packages/api/scripts/utils/bundle-guides.mjs` lists those pages and reads them during a release. Change a
+page in the docs, never here. In `packages/api/README.md`, use full URLs for every link except `api.md`.
+
 ## Keep the CLI README short
 
 `packages/cli/README.md` is the page people see on npm. It covers installing, a first run and where to read

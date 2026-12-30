@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 yarn build
+node scripts/utils/bundle-guides.mjs
 cd dist
 
 VERSION="$(jq -r -e '.version' ./package.json)"

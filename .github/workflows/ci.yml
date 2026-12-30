@@ -45,6 +45,14 @@ jobs:
 
       - name: Check build
         run: yarn --cwd packages/api build
+
+      - name: Bundle the guides as a release does
+        run: node packages/api/scripts/utils/bundle-guides.mjs
+
+      - name: Check package contents
+        working-directory: packages/api/dist
+        run: npm pack --dry-run
+
   test:
     timeout-minutes: 10
     name: test
