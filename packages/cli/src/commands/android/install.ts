@@ -58,9 +58,6 @@ export default class AndroidInstall extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android install only supports Android instances');
-      }
 
       const showProgress = shouldShowInstallProgress(flags);
       let downloadUrl: string | undefined;

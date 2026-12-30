@@ -39,9 +39,6 @@ export default class AndroidScreenshot extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android screenshot only supports Android instances');
-      }
 
       let screenshot: any;
       if (await ensureDaemonSession(resolvedInstance)) {

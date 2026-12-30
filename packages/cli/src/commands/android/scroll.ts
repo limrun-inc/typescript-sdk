@@ -45,9 +45,6 @@ export default class AndroidScroll extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android scroll only supports Android instances');
-      }
 
       const target = buildAndroidTarget(flags);
 

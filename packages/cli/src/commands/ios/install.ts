@@ -70,9 +70,6 @@ export default class IosInstall extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios install only supports iOS instances');
-      }
 
       const showProgress = shouldShowInstallProgress(flags);
       let downloadUrl: string | undefined;

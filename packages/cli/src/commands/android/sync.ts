@@ -1,4 +1,5 @@
 import { Args, Flags } from '@oclif/core';
+import { watchUntilInterrupted } from '../../lib/interrupted';
 import { BaseCommand } from '../../base-command';
 import { getAndroidInstanceClient } from '../../lib/instance-client-factory';
 import { formatDurationMs } from '../../lib/duration';
@@ -95,31 +96,8 @@ export default class AndroidSync extends BaseCommand {
 
       if (flags.watch && result.stopWatching) {
         if (!flags.json) this.output('Watching for changes. Press Ctrl+C to stop.');
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          let shuttingDown = false;
-          const shutdown = () => {
-            if (shuttingDown) return;
-            shuttingDown = true;
-            clearInterval(keepAlive);
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
-            void (async () => {
-              try {
-                await result.stopWatching!();
-              } catch (err) {
-                this.warn(
-                  `Failed to stop APK watcher cleanly: ${err instanceof Error ? err.message : String(err)}`,
-                );
-              } finally {
-                disconnect();
-                resolve();
-              }
-            })();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await watchUntilInterrupted(result.stopWatching, (line) => this.warn(line));
+        disconnect();
       } else {
         disconnect();
       }

@@ -38,9 +38,6 @@ export default class IosPressKey extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios press-key only supports iOS instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         await sendSessionCommand(id, 'press-key', [args.key, flags.modifier]);

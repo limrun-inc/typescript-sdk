@@ -35,9 +35,6 @@ export default class AndroidTapElement extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android tap-element only supports Android instances');
-      }
 
       const selector = buildAndroidSelector(flags);
       if (!selector) {
