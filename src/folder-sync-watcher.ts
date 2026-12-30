@@ -33,6 +33,8 @@ export async function watchFolderTree(opts: FolderSyncWatcherOptions): Promise<W
     }
     opts.onChange(relativePath ? `change:${relativePath}` : 'change');
   });
+  // Without a listener, an error such as the folder being deleted would end the process.
+  watcher.on('error', (err) => log('error', `stopped watching ${rootPath}: ${err.message}`));
   log('debug', `watchFolderTree(recursive): ${rootPath}`);
   return { close: () => watcher.close() };
 }

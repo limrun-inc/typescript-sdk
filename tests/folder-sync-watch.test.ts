@@ -2,6 +2,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { watchFolderTree } from '../src/folder-sync-watcher';
 import { syncFolder, type FolderSyncOptions } from '@limrun/api/folder-sync';
 
 type WireMeta = {
@@ -103,6 +104,26 @@ describe('folder sync watch mode', () => {
       await first?.stopWatching?.();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('logs a watcher error instead of ending the process', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'app.txt'), 'one');
+    const watch = jest.spyOn(fs, 'watch');
+    const log = jest.fn();
+    try {
+      const handle = await watchFolderTree({
+        rootPath: tmpDir,
+        log,
+        ignoreFn: () => false,
+        onChange: () => {},
+      });
+      const watcher = watch.mock.results[0]!.value as fs.FSWatcher;
+      expect(() => watcher.emit('error', new Error('folder is gone'))).not.toThrow();
+      expect(log).toHaveBeenCalledWith('error', expect.stringContaining('folder is gone'));
+      handle.close();
+    } finally {
+      watch.mockRestore();
     }
   });
 });

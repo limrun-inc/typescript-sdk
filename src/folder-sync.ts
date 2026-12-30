@@ -686,6 +686,7 @@ export async function syncFolder(
       if (!filename || filename.toString() !== watchedFile) return;
       schedule(`change:${watchedFile}`);
     });
+    fsWatcher.on('error', (err) => log('error', `stopped watching ${localFolderPath}: ${err.message}`));
     watcher = { close: () => fsWatcher.close() };
   } else {
     watcher = await watchFolderTree({
@@ -698,10 +699,7 @@ export async function syncFolder(
     });
   }
 
-  let first: SyncFolderResult;
-  try {
-    first = await syncOnce('startup');
-  } catch (err) {
+  const stop = () => {
     closed = true;
     queued = false;
     if (debounceTimer) {
@@ -709,10 +707,17 @@ export async function syncFolder(
       debounceTimer = undefined;
     }
     watcher.close();
+  };
+
+  let first: SyncFolderResult;
+  try {
+    first = await syncOnce('startup');
+  } catch (err) {
+    stop();
     throw err;
   }
   inFlight = false;
-  if (queued && !closed) {
+  if (queued) {
     queued = false;
     startRun('queued-changes');
   }
@@ -720,13 +725,7 @@ export async function syncFolder(
   return {
     ...first,
     stopWatching: async () => {
-      closed = true;
-      queued = false;
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = undefined;
-      }
-      watcher.close();
+      stop();
       await activeRun;
     },
   };
