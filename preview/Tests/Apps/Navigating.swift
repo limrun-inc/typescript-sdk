@@ -59,6 +59,14 @@ struct Navigating: View {
                     }
                 }
                 step("Show") { _ in heard.isHidden = false }
+                step("Blink") { navigation in
+                    navigation.pushViewController(Page("M"), animated: true)
+                    soon {
+                        heard.isHidden = true
+                        navigation.popViewController(animated: false)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { heard.isHidden = false }
+                    }
+                }
                 step("Inside") { hear($0.children.compactMap(\.title).joined(separator: ", ")) }
             }.buttonStyle(.bordered).font(.caption)
         }

@@ -41,6 +41,9 @@ extension UINavigationControllerDelegate {
     private var change: Bool?
     /// Another change waits until the last one has been shown, and its controllers hear nothing before.
     private var isMoving = false
+    /// What comes after the movement that runs, and which one that is.
+    private var ending: (() -> Void)?
+    private var movement = 0
     /// Those that know that they are in here.
     private var told: [UIViewController] = []
 
@@ -142,7 +145,8 @@ extension UINavigationControllerDelegate {
             shown = stack
             _invalidate()
         }
-        let done = { [self] in
+        movement += 1
+        ending = { [self] in
             defer { settle() }
             old?.disappeared(animated)
             if let old, old.isMovingFromParent {
@@ -154,11 +158,17 @@ extension UINavigationControllerDelegate {
             finish(new)
             delegate?.navigationController(self, didShow: new, animated: animated)
         }
+        let done = { [self, movement] in if movement == self.movement { end() } }
         if animated {
             withAnimation(.nav, {}, completion: done)
         } else {
             Session.shared.afterCommit.append(done)
         }
+    }
+    private func end() {
+        let last = ending
+        ending = nil
+        last?()
     }
     private func settle() {
         isMoving = false
@@ -181,7 +191,9 @@ extension UINavigationControllerDelegate {
         guard on else {
             top?.disappear(false)
             top?.disappeared(false)
-            return top = nil
+            top = nil
+            // Off the screen, a movement is over at once.
+            return end()
         }
         tell()
         shown = controllers

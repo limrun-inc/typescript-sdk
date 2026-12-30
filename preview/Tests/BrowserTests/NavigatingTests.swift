@@ -62,6 +62,13 @@ import Testing
             try await press("Inside", "Page A, Page L")
             try await page.tap("Root")
             try await page.waitFor("Inside A")
+            // Or came back before that movement would have ended: the controller that is there hears nothing of it.
+            try await page.tap("Blink")
+            try await page.advance(milliseconds: 1500)
+            try await page.waitFor("Inside A")
+            let blink = try await page.texts().first { $0.hasPrefix("M>nav") } ?? ""
+            #expect(blink.hasSuffix("A++ 116") && blink.contains("M>>nil"), "\(blink)")
+            try await press("Inside", "Page A")
 
             let inside = try await page.place(of: "Inside A")
             try await page.tap("Bar")
