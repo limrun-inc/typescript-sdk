@@ -1,12 +1,15 @@
 name: Publish @limrun/ui
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 permissions:
   id-token: write # Required for OIDC
   contents: read
 jobs:
   publish:
     name: publish
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'ui-v')
     runs-on: ubuntu-24.04
 
     steps:
