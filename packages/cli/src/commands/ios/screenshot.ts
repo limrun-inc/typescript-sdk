@@ -54,9 +54,6 @@ export default class IosScreenshot extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios screenshot only supports iOS instances');
-      }
 
       const options: ScreenshotOptions = {
         format: flags.format as ScreenshotOptions['format'],

@@ -2,9 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
 import * as zlib from 'zlib';
-import * as tarStream from 'tar-stream';
 
 import { nodeProxyTransport } from './proxy-transport';
+import { readTar } from './tar';
 import { bearer, type TokenSource } from '../token-source';
 
 /** The Content-Type of a folder an instance sends as a tar. */
@@ -215,37 +215,25 @@ export async function writeFileAtomically(
  * files, folders and symlinks are skipped.
  */
 export async function unpackTar(source: AsyncIterable<Buffer>, dir: string): Promise<void> {
-  const extract = tarStream.extract();
-  const input = Readable.from(source);
-  input.on('error', (err) => extract.destroy(err));
-  input.pipe(extract);
   const links: { name: string; target: string }[] = [];
-  const folders: { path: string; mode: number; mtime: Date | undefined }[] = [];
-  try {
-    for await (const entry of extract) {
-      const header = entry.header;
-      const name = entryName(header.name);
-      const dst = name === '' ? dir : path.join(dir, ...name.split('/'));
-      const mode = (header.mode ?? 0o644) & 0o7777;
-      if (header.type === 'file' || header.type === 'contiguous-file') {
-        if (name === '') throw new Error('the tar has a file entry for its own folder');
-        await makeDirs(dir, path.posix.dirname(name));
-        await writeEntry(dst, entry as unknown as AsyncIterable<Buffer>, mode, header.mtime);
-        continue;
-      }
-      entry.resume();
-      if (name === '') continue;
-      if (header.type === 'directory') {
-        await makeDirs(dir, name);
-        folders.push({ path: dst, mode, mtime: header.mtime });
-      } else if (header.type === 'symlink') {
-        if (!header.linkname) throw new Error(`the tar has a symlink "${name}" without a target`);
-        links.push({ name, target: header.linkname });
-      }
+  const folders: { path: string; mode: number; mtime: Date }[] = [];
+  for await (const entry of readTar(source)) {
+    const name = entryName(entry.name);
+    const dst = name === '' ? dir : path.join(dir, ...name.split('/'));
+    if (entry.type === 'file') {
+      if (name === '') throw new Error('the tar has a file entry for its own folder');
+      await makeDirs(dir, path.posix.dirname(name));
+      await writeEntry(dst, entry.body, entry.mode, entry.mtime);
+      continue;
     }
-  } finally {
-    input.unpipe(extract);
-    input.destroy();
+    if (name === '') continue;
+    if (entry.type === 'directory') {
+      await makeDirs(dir, name);
+      folders.push({ path: dst, mode: entry.mode, mtime: entry.mtime });
+    } else if (entry.type === 'symlink') {
+      if (!entry.linkname) throw new Error(`the tar has a symlink "${name}" without a target`);
+      links.push({ name, target: entry.linkname });
+    }
   }
 
   for (const link of links) {
@@ -258,7 +246,7 @@ export async function unpackTar(source: AsyncIterable<Buffer>, dir: string): Pro
   // read-only folder could not be written into.
   for (const folder of folders.reverse()) {
     await fs.promises.chmod(folder.path, folder.mode | 0o700);
-    if (folder.mtime) await fs.promises.utimes(folder.path, folder.mtime, folder.mtime).catch(() => {});
+    await fs.promises.utimes(folder.path, folder.mtime, folder.mtime).catch(() => {});
   }
 }
 
@@ -308,16 +296,16 @@ async function writeEntry(
   dst: string,
   chunks: AsyncIterable<Buffer>,
   mode: number,
-  mtime: Date | undefined,
+  mtime: Date,
 ): Promise<void> {
   await removeEntry(dst);
   // 'wx' fails rather than follow a symlink that appeared at dst.
   const handle = await fs.promises.open(dst, 'wx', mode | 0o200);
   try {
-    for await (const chunk of chunks) await handle.write(chunk);
+    for await (const chunk of chunks) await handle.writeFile(chunk);
   } finally {
     await handle.close();
   }
   if ((mode & 0o200) === 0) await fs.promises.chmod(dst, mode);
-  if (mtime) await fs.promises.utimes(dst, mtime, mtime).catch(() => {});
+  await fs.promises.utimes(dst, mtime, mtime).catch(() => {});
 }

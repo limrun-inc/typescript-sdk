@@ -1,5 +1,6 @@
 import path from 'path';
 import { Args, Flags } from '@oclif/core';
+import { watchUntilInterrupted } from './interrupted';
 import { BaseCommand } from '../base-command';
 import { syncFlags } from './sync-flags';
 import { compileIgnorePatterns } from './ignore-patterns';
@@ -97,31 +98,8 @@ export function desktopSyncCommand(platform: DesktopPlatform): typeof BaseComman
         }
         if (!flags.json)
           this.output(`Watching for changes into ${result.destination}. Press Ctrl+C to stop.`);
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          let shuttingDown = false;
-          const shutdown = () => {
-            if (shuttingDown) return;
-            shuttingDown = true;
-            clearInterval(keepAlive);
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
-            void (async () => {
-              try {
-                await result.stopWatching!();
-              } catch (err) {
-                this.warn(
-                  `Failed to stop the watcher cleanly: ${err instanceof Error ? err.message : String(err)}`,
-                );
-              } finally {
-                client.disconnect();
-                resolve();
-              }
-            })();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await watchUntilInterrupted(result.stopWatching, (line) => this.warn(line));
+        client.disconnect();
       });
     }
   };

@@ -41,9 +41,6 @@ export default class AndroidPressKey extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android press-key only supports Android instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         await sendSessionCommand(id, 'press-key', [args.key, flags.modifier]);

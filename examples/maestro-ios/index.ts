@@ -52,21 +52,22 @@ if (instance.status.signedStreamUrl) {
 }
 let lim: Ios.InstanceClient | undefined;
 try {
-  if (!instance.status.apiUrl || !instance.status.targetHttpPortUrlPrefix) {
-    throw new Error('Necessary URLs are missing');
+  const { apiUrl, targetHttpPortUrlPrefix, token } = instance.status;
+  if (!apiUrl || !targetHttpPortUrlPrefix || !token) {
+    throw new Error('Missing apiUrl, targetHttpPortUrlPrefix or token on iOS instance');
   }
   lim = await Ios.createInstanceClient({
-    apiUrl: instance.status.apiUrl,
-    token: instance.status.token,
+    apiUrl,
+    token,
   });
   console.log('Device UDID:', lim.deviceInfo.udid);
   // targetHttpPortUrlPrefix allows us to append any port to the URL to connect to that port
   // on the simulator and the patched Maestro runner listens on MAESTRO_RUNNER_PORT.
-  const runnerUrl = instance.status.targetHttpPortUrlPrefix + String(MAESTRO_RUNNER_PORT);
+  const runnerUrl = targetHttpPortUrlPrefix + String(MAESTRO_RUNNER_PORT);
 
   // The runner may crash during the test and launchMode in initialAssets is effective only for
   // the first installation. So, we make sure the runner is running before the test starts.
-  if (!(await isMaestroRunnerRunning(runnerUrl, instance.status.token))) {
+  if (!(await isMaestroRunnerRunning(runnerUrl, token))) {
     console.log('Runner is not running, launching it...');
     // The patched runner listens on MAESTRO_RUNNER_PORT by default, so launching it is enough.
     const launch = await lim
@@ -75,7 +76,7 @@ try {
     if (launch.code !== 0) {
       throw new Error(`Failed to launch the Maestro runner (exit code ${launch.code}): ${launch.stderr}`);
     }
-    if (!(await waitForMaestroRunner(runnerUrl, instance.status.token))) {
+    if (!(await waitForMaestroRunner(runnerUrl, token))) {
       throw new Error('The Maestro runner did not become ready in time.');
     }
     console.log('Runner launched');

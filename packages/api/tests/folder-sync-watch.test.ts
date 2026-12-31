@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -233,20 +234,20 @@ describe('folder sync watch mode', () => {
   });
 
   test('logs a watcher error instead of ending the process', async () => {
-    fs.writeFileSync(path.join(tmpDir, 'app.txt'), 'one');
-    const watch = jest.spyOn(fs, 'watch');
+    // Not a real watcher: Node 20.9 on Linux throws outside the test when a folder is deleted
+    // right after its watch starts.
+    const watcher = Object.assign(new EventEmitter(), { close: () => {} });
+    const watch = jest.spyOn(fs, 'watch').mockReturnValue(watcher as unknown as fs.FSWatcher);
     const log = jest.fn();
     try {
-      const handle = await watchFolderTree({
+      await watchFolderTree({
         rootPath: tmpDir,
         log,
         ignoreFn: () => false,
         onChange: () => {},
       });
-      const watcher = watch.mock.results[0]!.value as fs.FSWatcher;
       expect(() => watcher.emit('error', new Error('folder is gone'))).not.toThrow();
       expect(log).toHaveBeenCalledWith('error', expect.stringContaining('folder is gone'));
-      handle.close();
     } finally {
       watch.mockRestore();
     }

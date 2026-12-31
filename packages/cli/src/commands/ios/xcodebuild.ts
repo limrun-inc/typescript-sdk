@@ -41,9 +41,6 @@ export default class IosXcodebuild extends BaseCommand {
 
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios xcodebuild only supports iOS instances');
-      }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
       try {

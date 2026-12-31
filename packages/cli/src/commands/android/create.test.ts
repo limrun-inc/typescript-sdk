@@ -64,8 +64,9 @@ function setup(flags: Record<string, unknown>) {
     warn: jest.fn(),
     logToStderr: jest.fn(),
   });
-  Object.defineProperty(command, 'client', { value: { androidInstances: { create } } });
-  return { command, create };
+  const remove = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(command, 'client', { value: { androidInstances: { create, delete: remove } } });
+  return { command, create, remove };
 }
 
 test('--tunnel names the private tunnel in the instance spec', async () => {
@@ -234,12 +235,12 @@ describe('--connect in the foreground without adb', () => {
     const missing = Object.assign(new Error('spawn adb ENOENT'), { code: 'ENOENT' });
     const direct = { startAdbTunnel: jest.fn().mockRejectedValue(missing), disconnect: jest.fn() };
     jest.mocked(createInstanceClient).mockResolvedValue(direct as never);
-    const { command, create } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
+    const { command, create, remove } = setup({ connect: true, daemon: false, 'adb-path': 'adb', ...flags });
     create.mockResolvedValue({
       metadata: { id: 'android_test' },
       status: { state: 'ready', apiUrl: 'https://api.example.test', token: 't' },
     });
-    return { command, direct };
+    return { command, direct, remove };
   }
 
   test('notes it, prints the instance and returns', async () => {
@@ -259,7 +260,7 @@ describe('--connect in the foreground without adb', () => {
       return process;
     }) as typeof process.on);
     try {
-      const { command, direct } = foreground({ rm: true });
+      const { command, direct, remove } = foreground({ rm: true });
       const running = command.run();
       for (let i = 0; i < 20 && !command.info.mock.calls.some(([m]: [string]) => m.startsWith('Press')); i++)
         await new Promise(setImmediate);
@@ -269,6 +270,7 @@ describe('--connect in the foreground without adb', () => {
       handlers['SIGTERM']!();
       await running;
       expect(direct.disconnect).toHaveBeenCalled();
+      expect(remove).toHaveBeenCalledWith('android_test');
     } finally {
       on.mockRestore();
     }
@@ -329,5 +331,31 @@ describe('--proxy managed', () => {
     const { command, create } = withSaved({ proxy: 'mine', 'proxy-country': 'DE' }, ['mine']);
     await expect(command.run()).rejects.toThrow('applies to --proxy managed only');
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('--rm', () => {
+  test('without a tunnel, waits for Ctrl+C and then deletes the instance', async () => {
+    const { command, remove } = setup({ rm: true });
+    command.info.mockImplementation((line: string) => {
+      if (!line.startsWith('Press Ctrl+C')) return;
+      expect(remove).not.toHaveBeenCalled();
+      process.emit('SIGINT');
+    });
+    await command.run();
+    expect(remove).toHaveBeenCalledWith('android_test');
+  });
+
+  test('deletes the instance when a later step fails', async () => {
+    const { command, remove } = setup({ rm: true, record: true });
+    // The instance of setup has no apiUrl, so its captures cannot start.
+    await expect(command.run()).rejects.toThrow('cannot start captures');
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  test('deletes an instance that got another proxy than asked for', async () => {
+    const { command, remove } = setup({ rm: true, proxy: 'residential' });
+    await expect(command.run()).rejects.toThrow('uses no proxy, not residential');
+    expect(remove).toHaveBeenCalledWith('android_test');
   });
 });

@@ -1,3 +1,9 @@
 {
-  "packages/api": "0.110.1"
+  "packages/api": "0.110.3",
+  "packages/cli": "0.91.1",
+  "packages/ui": "0.34.2",
+  "packages/ai-sdk": "0.4.2",
+  "packages/apple-auth": "0.6.5",
+  "packages/play-auth": "0.4.1",
+  "packages/device-install": "0.3.1"
 }

@@ -29,9 +29,6 @@ export default class IosToggleKeyboard extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios toggle-keyboard only supports iOS instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         await sendSessionCommand(id, 'toggle-keyboard');

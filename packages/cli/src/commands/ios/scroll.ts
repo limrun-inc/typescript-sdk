@@ -55,9 +55,6 @@ export default class IosScroll extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios scroll only supports iOS instances');
-      }
 
       const momentum = parseMomentum(flags.momentum);
       const coordinate = flags.coordinate ? parsePointFlag(flags.coordinate, '--coordinate') : undefined;

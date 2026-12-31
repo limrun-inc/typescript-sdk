@@ -28,8 +28,8 @@ jobs:
       - name: Update npm
         run: npm install -g npm@11
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Build
         env:
@@ -93,7 +93,7 @@ jobs:
       # Computes size/digest for each tarball and attaches the generated
       # DotSlash file (named "lim") to the release created above.
       - name: Generate and upload DotSlash file
-        uses: facebook/dotslash-publish-release@v1
+        uses: facebook/dotslash-publish-release@2539c4d8ae00a42773306c8731d2dd3724d979d2 # v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
