@@ -10,10 +10,11 @@ It has two components:
 
 ## Quick Start
 
-Clone this repo and enter this example folder:
+Clone this repo and enter it:
 
 ```bash
 git clone https://github.com/limrun-inc/lim.git
+cd lim
 ```
 
 1. Get an API Key from `Limrun Console` > `Settings` page [here](https://console.limrun.com/settings).

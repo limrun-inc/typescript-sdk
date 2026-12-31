@@ -21,8 +21,8 @@ const instance = await limrun.iosInstances.create({
     },
   },
 });
-if (!instance.status.apiUrl) {
-  throw new Error('API URL is missing');
+if (!instance.status.apiUrl || !instance.status.token) {
+  throw new Error('Missing apiUrl or token on iOS instance');
 }
 const client = await Ios.createInstanceClient({
   apiUrl: instance.status.apiUrl,
