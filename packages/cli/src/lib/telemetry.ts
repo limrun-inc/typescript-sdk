@@ -259,6 +259,7 @@ export function buildTelemetryRequest(
     schema_version: TELEMETRY_SCHEMA_VERSION,
     source: 'cli',
     cli_version: CLI_VERSION,
+    nodejs_version: process.version,
     os: process.platform,
     $process_person_profile: false,
     ...sanitized,
