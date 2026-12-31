@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.110.4](https://github.com/limrun-inc/lim/compare/v0.110.3...v0.110.4) (2026-12-31)
+
+
+### Documentation
+
+* give every npm package a cover and a clear intro ([#1128](https://github.com/limrun-inc/lim/issues/1128)) ([a8ebc98](https://github.com/limrun-inc/lim/commit/a8ebc98e1032c10c1f76c6ada68b4776ae96f5f8))
+
 ## [0.110.3](https://github.com/limrun-inc/lim/compare/v0.110.2...v0.110.3) (2026-12-31)
 
 

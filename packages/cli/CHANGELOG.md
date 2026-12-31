@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.92.1](https://github.com/limrun-inc/lim/compare/lim-v0.92.0...lim-v0.92.1) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @limrun/api bumped to 0.110.4
+    * @limrun/apple-auth bumped to 0.6.6
+    * @limrun/play-auth bumped to 0.4.2
+
 ## [0.92.0](https://github.com/limrun-inc/lim/compare/lim-v0.91.1...lim-v0.92.0) (2026-12-31)
 
 
