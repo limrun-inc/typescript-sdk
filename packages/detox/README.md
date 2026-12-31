@@ -1,14 +1,15 @@
-# Limrun Detox
+![Limrun Detox](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-detox.png)
 
-Limrun integration helpers and a Detox third-party driver for running Detox
-against apps on Limrun remote iOS simulators.
+# @limrun/detox
+
+Run your [Detox](https://wix.github.io/Detox/) tests on [Limrun](https://limrun.com) iOS simulators in the cloud. The package holds a Detox driver and the helpers that connect it to a simulator.
+
+[Guide](https://docs.limrun.com/testing/detox) · [Example](https://github.com/limrun-inc/lim/tree/main/examples/detox-ios) · [Console](https://console.limrun.com)
+
+## Install
 
 ```sh
 npm install --save-dev @limrun/detox@next
 ```
 
-This package is coupled to Detox 20.x internals and should be versioned with
-that compatibility in mind.
-
-For a runnable Expo Go example, see `examples/detox-ios` in the
-`limrun-inc/lim` repository.
+It is built on the internals of Detox 20.x, so use it with that version.

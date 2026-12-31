@@ -1,10 +1,16 @@
+![Limrun Xdelta3 WASM](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-xdelta3-wasm.png)
+
 # @limrun/xdelta3-wasm
 
-Streaming xdelta3/VCDIFF encoder backed by WebAssembly.
+Makes a small patch that turns an old version of a file into a new one, with [xdelta3](https://github.com/jmacd/xdelta) compiled to WebAssembly. [`@limrun/api`](https://www.npmjs.com/package/@limrun/api) uses it to upload only what changed in a file.
 
-This package wraps upstream xdelta3's streaming encoder API rather than the
-one-shot `xd3_encode_memory` helper, so callers can encode large files without
-copying the whole source, target, and maximum patch output into WASM memory.
+It reads and writes in chunks, so a large file never has to fit in WASM memory.
+
+## Install
+
+```sh
+npm install @limrun/xdelta3-wasm
+```
 
 ## API
 

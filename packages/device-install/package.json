@@ -1,7 +1,7 @@
 {
   "name": "@limrun/device-install",
   "version": "0.3.1",
-  "description": "Browser WebUSB pairing and installation primitives for iOS devices.",
+  "description": "Install signed iOS apps on a real iPhone from the browser, over USB or with a QR code.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

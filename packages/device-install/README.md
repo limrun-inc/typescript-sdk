@@ -1,14 +1,12 @@
-# Install to a real iPhone over WebUSB or OTA
+![Limrun Device Install](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-device-install.png)
 
-Install a signed iOS app onto a physical iPhone that's plugged into the user's
-own computer — straight from the browser, no Mac and no Xcode on their machine.
-The browser talks to the iPhone over WebUSB; Limrun's **registry** runs the
-native pairing and install on its side and relays the USB traffic over a
-WebSocket.
+# @limrun/device-install
 
-`@limrun/device-install` ships the browser primitives and React hooks; your app owns the UI.
-There is no prebuilt wizard, so you decide how much of the flow to expose and
-how the steps look in your product.
+Install a signed iOS app on a real iPhone from the browser, over USB or with a QR code. Your users don't need a Mac or Xcode. Over USB, the browser talks to the iPhone with WebUSB, and [Limrun](https://limrun.com)'s **registry** does the pairing and the install.
+
+[Example](https://github.com/limrun-inc/lim/tree/main/examples/device-install) · [Sign iOS builds](https://docs.limrun.com/ios/sign-and-distribute) · [Console](https://console.limrun.com)
+
+It ships browser functions and React hooks, and you build the UI.
 
 The flow:
 
@@ -26,12 +24,9 @@ Only steps 1, 2, and 4 happen in the browser. The build is a backend concern:
 your UI calls your backend, and your backend drives the Xcode sandbox with
 `@limrun/api` using the stored signing secrets.
 
-> **Want to see it working first?** A runnable pair-and-install reference with
-> access-token minting lives in
-> [`examples/device-install`](../../examples/device-install); a minimal
-> single-page version lives in [`demo`](./demo). For the
-> Apple sign-in + secret store + backend build flow, see
-> [`examples/publish-to-stores`](../../examples/publish-to-stores).
+> **Want to see it working first?** A minimal single-page version lives in [`demo`](https://github.com/limrun-inc/lim/tree/main/packages/device-install/demo).
+> For the Apple sign-in + secret store + backend build flow, see
+> [`examples/publish-to-stores`](https://github.com/limrun-inc/lim/tree/main/examples/publish-to-stores).
 
 ## Requirements
 
@@ -298,7 +293,7 @@ pnpm exec vite demo
 Open the printed `http://localhost` URL in Chrome or Edge, paste a registry URL
 and token (an access token or, for local experiments, an API key), then pair
 and install an asset by name.
-[`examples/device-install`](../../examples/device-install) is the same
+[`examples/device-install`](https://github.com/limrun-inc/lim/tree/main/examples/device-install) is the same
 flow with a backend that mints access tokens so the API key stays
 server-side.
 
@@ -345,4 +340,5 @@ can't be amended locally — regenerate it through the Apple flow.
 
 ## Next steps
 
-Provision an Xcode sandbox, sync source, and produce signed IPAs. Drive a simulator for the same app: taps, screenshots, logs, recordings. Build every PR and post a live preview link from a GitHub workflow.
+- [Build on an Xcode sandbox](https://docs.limrun.com/ios/sign-and-distribute) and produce signed IPAs.
+- [Automate the same app on a simulator](https://docs.limrun.com/ios/automate-apps): taps, screenshots, logs and recordings.

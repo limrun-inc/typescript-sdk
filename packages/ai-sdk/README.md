@@ -1,6 +1,12 @@
+![Limrun AI SDK](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-ai-sdk.png)
+
 # @limrun/ai-sdk
 
-[Vercel AI SDK](https://ai-sdk.dev) tools that drive Limrun iOS simulators, Android emulators, and macOS virtual machines. Pick one of two ways to use them:
+[Vercel AI SDK](https://ai-sdk.dev) tools that let your agent use [Limrun](https://limrun.com) iOS simulators, Android emulators and macOS virtual machines in the cloud.
+
+[Guide](https://docs.limrun.com/agents/ai-sdk) · [Console](https://console.limrun.com)
+
+Pick one of two ways to use them:
 
 - **Your code owns the device**: `iosTools(client)`, `androidTools(client)`, and `macosTools(client)` bind every tool to one device your code created. The model never sees an instance ID or your API key, so it can act only on that device. Use it for test runners and backend jobs.
 - **The agent owns the devices**: `limrunTools()` lets the model create, list, drive, and delete devices across your organization. Use it for agents that decide which devices they need, such as software factories.

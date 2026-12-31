@@ -1,18 +1,61 @@
-# TypeScript SDK
+![Limrun TypeScript SDK](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-api.png)
 
-This is the guide to [`@limrun/api`](https://npmjs.org/package/@limrun/api), the client for the Limrun API. [api.md](api.md) lists the API's methods, and [docs.limrun.com](https://docs.limrun.com) explains the products.
+# @limrun/api
 
-## Installation
+`@limrun/api` is the TypeScript SDK for [Limrun](https://limrun.com). It starts iOS simulators, Android emulators, macOS and Windows virtual machines, Chrome browsers, and Xcode and Gradle builds in the cloud, and controls them from your code.
+
+[Quickstart](https://docs.limrun.com/quickstart) · [SDK docs](https://docs.limrun.com/reference/sdk) · [API methods](api.md) · [Examples](https://github.com/limrun-inc/lim/tree/main/examples) · [Console](https://console.limrun.com)
+
+## Install
 
 ```sh
 npm install @limrun/api
 ```
+
+Set `LIM_API_KEY` to a key from the [console](https://console.limrun.com/api-keys).
 
 The package also holds the main SDK pages of the docs, as they were when your version was released. Point your coding agent at them in your project's `AGENTS.md`:
 
 ```md
 Before you write code with `@limrun/api`, read `node_modules/@limrun/api/docs/README.md` and the guide it lists for the task.
 ```
+
+## Usage
+
+Start an iOS simulator, open a page and take a screenshot:
+
+```ts
+import Limrun, { Ios } from '@limrun/api';
+
+const limrun = new Limrun();
+const instance = await limrun.iosInstances.create({ wait: true });
+
+try {
+  const ios = await Ios.createInstanceClient({
+    apiUrl: instance.status.apiUrl!,
+    token: instance.status.token!,
+  });
+  await ios.openUrl('https://example.com');
+  const { base64 } = await ios.screenshot();
+  ios.disconnect();
+} finally {
+  await limrun.iosInstances.delete(instance.metadata.id);
+}
+```
+
+### Request & Response types
+
+This library includes TypeScript definitions for all request params and response fields. You may import and use them like so:
+
+<!-- prettier-ignore -->
+```ts
+import Limrun from '@limrun/api';
+
+const limrun = new Limrun();
+const androidInstance: Limrun.AndroidInstance = await limrun.androidInstances.create({ wait: true });
+```
+
+Documentation for each method, request param, and response field are available in docstrings and will appear on hover in most modern editors.
 
 ## Workload identity federation
 
@@ -91,40 +134,6 @@ const android = await createInstanceClient({
   },
 });
 ```
-
-## Usage
-
-The full API of this library can be found in [api.md](api.md).
-
-<!-- prettier-ignore -->
-```js
-import Limrun from '@limrun/api';
-
-const client = new Limrun({
-  apiKey: process.env['LIM_API_KEY'], // This is the default and can be omitted
-});
-
-const androidInstance = await client.androidInstances.create({ wait: true });
-
-console.log(androidInstance.metadata);
-```
-
-### Request & Response types
-
-This library includes TypeScript definitions for all request params and response fields. You may import and use them like so:
-
-<!-- prettier-ignore -->
-```ts
-import Limrun from '@limrun/api';
-
-const client = new Limrun({
-  apiKey: process.env['LIM_API_KEY'], // This is the default and can be omitted
-});
-
-const androidInstance: Limrun.AndroidInstance = await client.androidInstances.create({ wait: true });
-```
-
-Documentation for each method, request param, and response field are available in docstrings and will appear on hover in most modern editors.
 
 ## Workload permissions
 
