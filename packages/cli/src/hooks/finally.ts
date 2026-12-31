@@ -4,10 +4,14 @@ import { captureTelemetryInBackground } from '../lib/telemetry';
 
 // oclif runs this after every command, whether it succeeded or failed, so each invocation sends at
 // most one cli_command_completed event.
-const hook: Hook.Finally = async function ({ id, Command, argv, error }) {
+const hook: Hook.Finally = async function ({ id, Command, argv, error, config }) {
+  // oclif gives an alias a copy of its command with the alias as the ID, so look the command itself up.
+  const original = config
+    .getPluginsList()
+    .flatMap((plugin) => plugin.commands)
+    .find((command) => [...command.aliases, ...(command.hiddenAliases ?? [])].includes(Command?.id ?? ''));
   const properties = commandTelemetryProperties({
-    // `id` is the name as typed, which may be an alias.
-    id: Command?.id ?? id,
+    id: original?.id ?? id,
     commandFlags: Command?.flags,
     argv,
     error,
