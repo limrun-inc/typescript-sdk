@@ -168,6 +168,10 @@ export async function restoreDesktopSnapshot(
   }
   const seconds = Math.round((Date.now() - started) / 1000);
   const why = (result.reason && restoreReasons(platform)[result.reason]) ?? result.message ?? result.reason;
+  // What a restore could not put back, such as files the guest refused.
+  const warnIncomplete = () => {
+    if (result.phase === 'restored' && result.message) warn(`Disk snapshot: ${result.message}.`);
+  };
   if (earlier) {
     info(
       result.phase === 'restored' ?
@@ -178,10 +182,12 @@ export async function restoreDesktopSnapshot(
           why ? `: ${why}` : ''
         }. Nothing more is restored.`,
     );
+    warnIncomplete();
     return result;
   }
   if (result.phase === 'restored') {
     info(`Disk snapshot: restored ${result.key ?? ''} in ${seconds}s.`.replace('  ', ' '));
+    warnIncomplete();
   } else {
     info(
       `Disk snapshot: ${result.phase === 'skipped' ? 'nothing restored' : 'restore failed'}${
