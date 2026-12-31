@@ -6,7 +6,7 @@ import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import {
   desktopSnapshotFromFlags,
   desktopSnapshotPermissions,
@@ -200,7 +200,8 @@ export default class MacosCreate extends BaseCommand {
     // A macOS snapshot is an asset: the instance's role grants it, and the CLI restores it once the
     // instance is ready and names the key the instance saves under at termination.
     const snapshot = desktopSnapshotFromFlags(flags);
-    if (snapshot && flags['reuse-if-exists']) {
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
+    if (snapshot && reuseIfExists) {
       this.info('A reused instance keeps the permissions it was created with.');
     }
     const wantsCaptures = flags.record || Boolean(flags['app-logs']) || flags.events || flags.perf;
@@ -251,7 +252,6 @@ export default class MacosCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
 
-    const labels = parseLabels(flags.label, (line) => this.warn(line));
     await this.withAuth(async () => {
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
@@ -277,7 +277,7 @@ export default class MacosCreate extends BaseCommand {
       if (requested.note) this.info(requested.note);
       const params: MacosInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           role: {
             permissions: [

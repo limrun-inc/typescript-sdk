@@ -13,7 +13,7 @@ import {
 import { Args, Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { formatDurationMs } from '../../lib/duration';
@@ -290,7 +290,7 @@ export default class IosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    const labels = parseLabels(flags.label, (line) => this.warn(line));
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
@@ -363,7 +363,7 @@ export default class IosCreate extends BaseCommand {
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: IosInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
           role: {
@@ -527,7 +527,7 @@ export default class IosCreate extends BaseCommand {
         try {
           const xcodeParams: XcodeInstanceCreateParamsWithCache = {
             wait: true,
-            reuseIfExists: flags['reuse-if-exists'] || undefined,
+            reuseIfExists,
             ...(params.metadata ? { metadata: params.metadata } : {}),
             spec: {
               envFromSecret: parseSecretEnv(flags['env-from-secret']),
