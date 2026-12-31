@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { telemetryDisabledInConfig } from './config';
 import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from './telemetry-config';
 import { TELEMETRY_REQUEST_ENV, type TelemetryRequest } from './telemetry-send';
 
@@ -159,9 +160,14 @@ export function envFlagSet(value: string | undefined): boolean {
   return Boolean(normalized && normalized !== '0' && normalized !== 'false');
 }
 
-export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+/** True when an env var turns telemetry off, whatever `lim telemetry enable` saved. */
+export function telemetryDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   // DO_NOT_TRACK is the cross-tool opt-out that many developer tools honor.
   return envFlagSet(env['LIM_DISABLE_TELEMETRY']) || envFlagSet(env['DO_NOT_TRACK']);
+}
+
+export function telemetryDisabled(): boolean {
+  return telemetryDisabledByEnv() || telemetryDisabledInConfig();
 }
 
 function looksSensitive(value: string): boolean {

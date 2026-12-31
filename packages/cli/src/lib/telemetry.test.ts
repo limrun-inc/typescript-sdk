@@ -9,7 +9,7 @@ import {
   resetTelemetryIdentity,
   sanitizeTelemetryProperties,
   setTelemetryUser,
-  telemetryDisabled,
+  telemetryDisabledByEnv,
   telemetryDistinctId,
 } from './telemetry';
 import { sendTelemetryRequest } from './telemetry-send';
@@ -190,11 +190,11 @@ describe('CLI telemetry', () => {
   });
 
   it('honors DO_NOT_TRACK except when it says tracking is allowed', () => {
-    expect(telemetryDisabled({ DO_NOT_TRACK: '1' })).toBe(true);
-    expect(telemetryDisabled({ DO_NOT_TRACK: 'true' })).toBe(true);
-    expect(telemetryDisabled({ DO_NOT_TRACK: '0' })).toBe(false);
-    expect(telemetryDisabled({ DO_NOT_TRACK: 'false' })).toBe(false);
-    expect(telemetryDisabled({})).toBe(false);
+    expect(telemetryDisabledByEnv({ DO_NOT_TRACK: '1' })).toBe(true);
+    expect(telemetryDisabledByEnv({ DO_NOT_TRACK: 'true' })).toBe(true);
+    expect(telemetryDisabledByEnv({ DO_NOT_TRACK: '0' })).toBe(false);
+    expect(telemetryDisabledByEnv({ DO_NOT_TRACK: 'false' })).toBe(false);
+    expect(telemetryDisabledByEnv({})).toBe(false);
   });
 
   it('sends from a detached process that carries the prepared request', () => {
