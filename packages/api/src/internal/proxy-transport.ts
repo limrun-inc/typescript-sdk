@@ -1,8 +1,8 @@
-import type { Agent as HttpAgent } from 'http';
+import { Agent as HttpAgent, type ClientRequestArgs } from 'http';
 import net from 'net';
+import type { Duplex } from 'stream';
 import tls from 'tls';
 
-import { HttpsProxyAgent } from 'https-proxy-agent';
 import { getProxyForUrl } from 'proxy-from-env';
 import { EnvHttpProxyAgent } from 'undici';
 
@@ -14,6 +14,7 @@ import type { Fetch } from './builtin-types';
 // instance-side artifact upload that takes longer.
 const longRequestTimeouts = { headersTimeout: 3_600_000, bodyTimeout: 3_600_000 };
 const maxConnectResponseHeaderBytes = 64 * 1024;
+const websocketProxyTimeoutMs = 30_000;
 
 export interface TcpConnectOptions {
   /** Host actually sent to connect(2), or in the CONNECT authority. */
@@ -77,11 +78,12 @@ class NodeProxyTransport {
       return undefined;
     }
 
-    let agent = this.websocketAgents.get(proxyUrl);
+    const secure = new URL(url).protocol === 'wss:';
+    const key = `${secure} ${proxyUrl}`;
+    let agent = this.websocketAgents.get(key);
     if (!agent) {
-      const createdAgent = new HttpsProxyAgent(proxyUrl);
-      this.websocketAgents.set(proxyUrl, createdAgent);
-      agent = createdAgent;
+      agent = new ProxyTunnelAgent(proxyUrl, secure);
+      this.websocketAgents.set(key, agent);
     }
 
     return agent;
@@ -128,6 +130,49 @@ class NodeProxyTransport {
 }
 
 export const nodeProxyTransport = new NodeProxyTransport();
+
+/** An agent whose connections are CONNECT tunnels through a proxy, with TLS inside when `secure`. */
+class ProxyTunnelAgent extends HttpAgent {
+  // Node refuses a request whose protocol is not its agent's.
+  readonly protocol: string;
+
+  constructor(
+    private readonly proxyUrl: string,
+    private readonly secure: boolean,
+  ) {
+    super();
+    this.protocol = secure ? 'https:' : 'http:';
+  }
+
+  override createConnection(
+    options: ClientRequestArgs,
+    callback?: (error: Error | null, stream: Duplex) => void,
+  ): null {
+    connectThroughProxy(this.proxyUrl, {
+      host: options.host!,
+      port: Number(options.port),
+      proxyLookupProtocol: this.secure ? 'https:' : 'http:',
+      timeoutMs: websocketProxyTimeoutMs,
+    }).then(
+      ({ socket }) => {
+        socket.allowHalfOpen = false;
+        callback?.(null, this.secure ? tls.connect({ ...options, socket } as tls.ConnectionOptions) : socket);
+        // The tunnel comes paused; the request is listening by the time this takes effect.
+        socket.resume();
+      },
+      (error: NodeJS.ErrnoException & { status?: number }) => {
+        if (error.status === undefined) return callback?.(error, undefined as never);
+        // Callers decide whether to retry by the status of a refused upgrade, so the proxy's
+        // refusal reaches them as one.
+        const refusal = new net.Socket({ readable: true, writable: false });
+        callback?.(null, refusal);
+        refusal.push(`HTTP/1.1 ${error.status} Proxy Refused\r\nContent-Length: 0\r\n\r\n`);
+        refusal.push(null);
+      },
+    );
+    return null;
+  }
+}
 
 function connectDirect(options: TcpConnectOptions): Promise<TcpConnectResult> {
   return new Promise((resolve, reject) => {
@@ -281,9 +326,12 @@ function connectThroughProxy(proxyUrlString: string, options: TcpConnectOptions)
       const statusCode = Number(statusMatch[1]);
       if (statusCode < 200 || statusCode >= 300) {
         fail(
-          codedError(
-            `proxy CONNECT failed with status ${statusCode}`,
-            statusCode === 407 ? 'EPROXYAUTH' : 'EPROXYCONNECT',
+          Object.assign(
+            codedError(
+              `proxy CONNECT failed with status ${statusCode}`,
+              statusCode === 407 ? 'EPROXYAUTH' : 'EPROXYCONNECT',
+            ),
+            { status: statusCode },
           ),
         );
         return;
