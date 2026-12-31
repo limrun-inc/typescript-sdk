@@ -1,6 +1,6 @@
 {
-  "packages/api": "0.110.2",
-  "packages/cli": "0.91.0",
+  "packages/api": "0.110.3",
+  "packages/cli": "0.91.1",
   "packages/ui": "0.34.2",
   "packages/ai-sdk": "0.4.2",
   "packages/apple-auth": "0.6.5",
