@@ -1,5 +1,4 @@
 // Builds the cli_command_completed event that the oclif finally hook sends once per invocation.
-import path from 'node:path';
 import { detectAgent } from './agent';
 import { envFlagSet, telemetryErrorCategory, type TelemetryProperties } from './telemetry';
 
@@ -11,6 +10,7 @@ export interface CompletedCommand {
   argv: string[];
   error: Error | undefined;
   durationMs: number;
+  shell?: string;
   env?: NodeJS.ProcessEnv;
   stdoutIsTTY?: boolean;
 }
@@ -74,24 +74,6 @@ function sampleRate(run: CompletedCommand, exitCode: number): number {
   return looped && exitCode === 0 ? 0.1 : 1;
 }
 
-// Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
-// to send. Anything that does not look like one may carry a value and is reported as `unknown`.
-const ERROR_CODE = /^[a-z][a-z0-9_]{1,47}$/;
-const ERROR_CLASS = /^[A-Z][A-Za-z]{1,47}Error$/;
-
-function commandErrorCategory(error: Error): string {
-  // oclif's flag and argument parse failures carry the parse result.
-  if ('parse' in error) return 'usage';
-  // Our own codes, such as `not_authenticated`, and the instance's, such as `no_focused_element`.
-  const code = (error as { code?: unknown }).code;
-  if (typeof code === 'string' && ERROR_CODE.test(code)) return code;
-  const category = telemetryErrorCategory(error);
-  if (category !== 'unknown') return category;
-  // this.error() raises an oclif CLIError: the command itself refused, as with a missing instance.
-  if ('oclif' in error) return 'command';
-  return ERROR_CLASS.test(error.name) && error.name !== 'Error' ? error.name : 'unknown';
-}
-
 /** A short identifier such as `zsh` or `iTerm.app`, or undefined when the value could be anything. */
 function plainToken(value: string | undefined): string | undefined {
   return value && /^[A-Za-z0-9._-]{1,32}$/.test(value) ? value : undefined;
@@ -102,7 +84,8 @@ function operationName(run: CompletedCommand): string {
   // Without a matched command, oclif answered a flag such as --version, printed a topic's help, or
   // rejected an unknown command.
   if (run.error) return 'unknown';
-  return run.id?.startsWith('--') ? run.id.slice(2) : 'help';
+  // The ID is then whatever was typed first, even `--api-key=<key>`, so it is never sent.
+  return run.id === '--version' ? 'version' : 'help';
 }
 
 /** Properties of the cli_command_completed event; send it when `Math.random() < sample_rate`. */
@@ -116,7 +99,7 @@ export function commandTelemetryProperties(
     flags: usedFlagNames(run.argv, run.commandFlags),
     outcome: exitCode === 0 ? 'succeeded' : 'failed',
     exit_code: exitCode,
-    error_category: run.error && exitCode !== 0 ? commandErrorCategory(run.error) : undefined,
+    error_category: run.error && exitCode !== 0 ? telemetryErrorCategory(run.error) : undefined,
     duration_ms: Math.round(run.durationMs),
     agent: detectAgent(env) ?? 'none',
     is_ci: envFlagSet(env['CI']),
@@ -124,7 +107,7 @@ export function commandTelemetryProperties(
     // bin/run.js counts lim processes in LIM_DEPTH, so above 1 means another lim started this one.
     is_nested: Number(env['LIM_DEPTH']) > 1,
     arch: process.arch,
-    shell: plainToken(env['SHELL'] && path.basename(env['SHELL'])),
+    shell: plainToken(run.shell),
     terminal: plainToken(env['TERM_PROGRAM']),
     sample_rate: sampleRate(run, exitCode),
   };

@@ -11,19 +11,15 @@ export const TELEMETRY_REQUEST_ENV = 'LIM_TELEMETRY_REQUEST';
 // limit still bounds how long each sender process stays alive.
 const SEND_TIMEOUT_MS = 3000;
 
-export async function sendTelemetryRequest(
-  request: TelemetryRequest,
-  options: { fetcher?: typeof fetch; timeoutMs?: number } = {},
-): Promise<boolean> {
+export async function sendTelemetryRequest(request: TelemetryRequest): Promise<void> {
   try {
-    const response = await (options.fetcher ?? fetch)(request.url, {
+    await fetch(request.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: request.body,
-      signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
-    return response.ok;
   } catch {
-    return false;
+    // Offline or blocked: the event is lost.
   }
 }

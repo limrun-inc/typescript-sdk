@@ -92,7 +92,8 @@ import type { XcodeInstance } from '@limrun/api/resources/xcode-instances';
 import { type IosInstance } from '@limrun/api/resources/ios-instances';
 import { formatXcode, resolveRequestedXcodeVersion, type RequestedXcodeVersion } from './lib/xcode-version';
 import type { TunnelCommandIO } from './lib/tunnel-command';
-import { cliUserAgent } from './lib/agent';
+import { cliUserAgent, detectAgent } from './lib/agent';
+import { telemetryDisabled } from './lib/telemetry';
 import { projectSnapshotConfig } from './lib/snapshot-project';
 
 const VERSION = require('../package.json').version;
@@ -252,7 +253,7 @@ export abstract class BaseCommand extends Command {
         apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
         baseURL,
         stsBaseURL: stsBaseURL(),
-        userAgent: cliUserAgent(VERSION),
+        userAgent: cliUserAgent(VERSION, telemetryDisabled() ? undefined : detectAgent()),
         ...(this.shouldSuppressInfo() ? { logLevel: 'warn' as const } : {}),
       });
     }

@@ -20,7 +20,7 @@ describe('detectAgent', () => {
   });
 
   it('appends the agent to the API User-Agent', () => {
-    expect(cliUserAgent('0.70.0', { CODEX_THREAD_ID: 't' })).toBe('lim/0.70.0 Agent/codex');
-    expect(cliUserAgent('0.70.0', {})).toBe('lim/0.70.0');
+    expect(cliUserAgent('0.70.0', 'codex')).toBe('lim/0.70.0 Agent/codex');
+    expect(cliUserAgent('0.70.0', undefined)).toBe('lim/0.70.0');
   });
 });

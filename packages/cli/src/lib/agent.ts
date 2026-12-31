@@ -27,7 +27,6 @@ export function detectAgent(env: NodeJS.ProcessEnv = process.env): string | unde
 }
 
 /** The User-Agent for API calls. The agent token lets the API count CLI usage by agent. */
-export function cliUserAgent(version: string, env: NodeJS.ProcessEnv = process.env): string {
-  const agent = detectAgent(env);
+export function cliUserAgent(version: string, agent: string | undefined): string {
   return agent ? `lim/${version} Agent/${agent}` : `lim/${version}`;
 }

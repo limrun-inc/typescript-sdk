@@ -27,7 +27,8 @@ describe('commandTelemetryProperties', () => {
       ],
       error: undefined,
       durationMs: 812.4,
-      env: { CLAUDECODE: '1', LIM_DEPTH: '2', SHELL: '/bin/zsh', TERM_PROGRAM: 'iTerm.app' },
+      shell: 'zsh',
+      env: { CLAUDECODE: '1', LIM_DEPTH: '2', TERM_PROGRAM: 'iTerm.app' },
       stdoutIsTTY: false,
     });
 
@@ -118,6 +119,19 @@ describe('commandTelemetryProperties', () => {
         env: {},
       }),
     ).toMatchObject({ outcome: 'succeeded', exit_code: 0, error_category: undefined });
+  });
+
+  it('never sends what was typed before --help', () => {
+    const properties = commandTelemetryProperties({
+      id: '--api-key=lim_secret',
+      commandFlags: undefined,
+      argv: ['--help'],
+      error: undefined,
+      durationMs: 5,
+      env: {},
+    });
+    expect(properties).toMatchObject({ operation: 'help', flags: [] });
+    expect(JSON.stringify(properties)).not.toContain('lim_secret');
   });
 
   it('reports error codes and class names, never text that could carry a value', () => {

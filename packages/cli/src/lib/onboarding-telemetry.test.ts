@@ -84,7 +84,7 @@ describe('onboarding skills telemetry', () => {
       entrypoint: 'onboarding',
       skill_count: 1,
       agent_count: 2,
-      error_category: 'unknown',
+      error_category: 'OnboardingError',
     });
     expect(JSON.stringify(telemetry.mock.calls)).not.toContain('private-skill-name');
   });

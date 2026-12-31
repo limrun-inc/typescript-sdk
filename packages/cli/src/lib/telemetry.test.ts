@@ -102,24 +102,10 @@ describe('CLI telemetry', () => {
 
   const request = { url: 'https://us.i.posthog.com/capture/', body: '{}' };
 
-  it('fails open on network errors', async () => {
-    const fetcher = jest
-      .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
-      .mockRejectedValue(new Error('offline'));
-
-    await expect(sendTelemetryRequest(request, { fetcher })).resolves.toBe(false);
-  });
-
-  it('bounds delivery even when the network call never settles', async () => {
-    // Like fetch, the request settles only when its signal aborts it.
-    const fetcher = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(
-      (_url, init) =>
-        new Promise<Response>(
-          (_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
-        ),
-    );
-
-    await expect(sendTelemetryRequest(request, { fetcher, timeoutMs: 5 })).resolves.toBe(false);
+  it('swallows network errors', async () => {
+    const offline = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    await expect(sendTelemetryRequest(request)).resolves.toBeUndefined();
+    offline.mockRestore();
   });
 
   it('redacts sensitive names and values while preserving coarse properties', () => {

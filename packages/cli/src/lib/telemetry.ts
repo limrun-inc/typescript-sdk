@@ -199,11 +199,20 @@ export function sanitizeTelemetryProperties(
   return sanitized;
 }
 
+// Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
+// to send. Anything that does not look like one may carry a value and is reported as `unknown`.
+const ERROR_CODE = /^[a-z][a-z0-9_]{1,47}$/;
+const ERROR_CLASS = /^[A-Z][A-Za-z]{1,47}Error$/;
+
 export function telemetryErrorCategory(error: unknown): string {
   if (!error || typeof error !== 'object') {
     return 'unknown';
   }
+  // oclif's flag and argument parse failures carry the parse result.
+  if ('parse' in error) return 'usage';
   const value = error as { name?: unknown; code?: unknown; status?: unknown };
+  // Our own codes, such as `not_authenticated`, and the instance's, such as `no_focused_element`.
+  if (typeof value.code === 'string' && ERROR_CODE.test(value.code)) return value.code;
   if (value.name === 'AbortError' || value.name === 'TimeoutError') return 'timeout';
   if (value.code === 'EACCES' || value.code === 'EPERM') return 'permission';
   if (['ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'ENOTFOUND'].includes(String(value.code))) {
@@ -215,7 +224,9 @@ export function telemetryErrorCategory(error: unknown): string {
   if (value.status === 429) return 'rate_limited';
   if (typeof value.status === 'number' && value.status >= 400 && value.status < 500) return 'validation';
   if (typeof value.status === 'number' && value.status >= 500) return 'server';
-  return 'unknown';
+  // this.error() raises an oclif CLIError: the command itself refused, as with a missing instance.
+  if ('oclif' in error) return 'command';
+  return typeof value.name === 'string' && ERROR_CLASS.test(value.name) ? value.name : 'unknown';
 }
 
 function captureUrl(endpoint: string): URL | undefined {
@@ -276,7 +287,13 @@ export function buildTelemetryRequest(
   }
   return {
     url: url.toString(),
-    body: JSON.stringify({ api_key: projectKey, event, properties: payloadProperties }),
+    body: JSON.stringify({
+      api_key: projectKey,
+      event,
+      // Each event has its own sender process, so events can arrive out of order.
+      timestamp: new Date().toISOString(),
+      properties: payloadProperties,
+    }),
   };
 }
 
@@ -297,6 +314,8 @@ export function captureTelemetryInBackground(
       // Without it Windows opens a console window for every command.
       windowsHide: true,
       stdio: 'ignore',
+      // Windows cannot delete a folder that a process runs in, so stay out of the user's.
+      cwd: path.dirname(process.execPath),
       env: { ...process.env, [TELEMETRY_REQUEST_ENV]: JSON.stringify(request) },
     });
     child.on('error', () => {});
