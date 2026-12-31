@@ -1,5 +1,5 @@
 import type { Hook } from '@oclif/core';
-import { dueNotices, noticesAllowed } from './lib/notices';
+import { dueNotices, noticesAllowed } from '../lib/notices';
 
 /** Runs after every command, since agents often read only the end of the output. */
 const showNotices: Hook<'finally'> = async function ({ id, argv, config }) {

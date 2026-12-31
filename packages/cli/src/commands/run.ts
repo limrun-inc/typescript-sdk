@@ -25,7 +25,11 @@ import {
   type SampleKind,
   type SkillInstallResult,
 } from '../lib/onboarding';
-import { captureTelemetry, telemetryErrorCategory, type TelemetryProperties } from '../lib/telemetry';
+import {
+  captureTelemetryInBackground,
+  telemetryErrorCategory,
+  type TelemetryProperties,
+} from '../lib/telemetry';
 import { gradleSnapshotFlags, snapshotFlags } from '../lib/cache-flags';
 import { gradleSnapshotConfig, gradleSnapshotPermissions, wantsRestore } from '../lib/cache';
 import type { MacosInstance } from '@limrun/api/resources/macos-instances';
@@ -147,7 +151,7 @@ export default class Run extends BaseCommand {
       if (flags['ios-id'] && this.platform !== 'ios') this.error('--ios-id requires the iOS platform.');
       if (this.platform === 'windows') {
         await this.runWindows(flags['install-url'], instanceId, flags['api-key']);
-        await captureTelemetry(
+        captureTelemetryInBackground(
           'cli_run_completed',
           this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
         );
@@ -161,7 +165,7 @@ export default class Run extends BaseCommand {
       else this.iosInstanceId = instanceId;
       const project = this.projectForPlatform(detection, androidDir);
       projectKind = project?.kind ?? 'sample';
-      await captureTelemetry('cli_run_started', {
+      captureTelemetryInBackground('cli_run_started', {
         project_kind: projectKind,
         platform: this.platform,
         quiet,
@@ -199,12 +203,12 @@ export default class Run extends BaseCommand {
         await this.runSampleFlow();
       }
 
-      await captureTelemetry(
+      captureTelemetryInBackground(
         'cli_run_completed',
         this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
       );
     } catch (err) {
-      await captureTelemetry('cli_run_failed', {
+      captureTelemetryInBackground('cli_run_failed', {
         ...this.runTelemetryProperties(startedAt, projectKind, flow, quiet),
         failure_stage: this.runFailureStage,
         error_category: telemetryErrorCategory(err),

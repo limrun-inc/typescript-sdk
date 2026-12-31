@@ -5,6 +5,14 @@ on:
       - '**'
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to a branch stops the run of the previous one.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   lint:
     timeout-minutes: 10
@@ -18,52 +26,26 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
-      - name: Check types
+      - name: Lint
         run: ./scripts/lint
-
-  build:
-    timeout-minutes: 5
-    name: build
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-
-      - name: Bootstrap
-        run: ./scripts/bootstrap
-
-      - name: Check build
-        run: pnpm --filter @limrun/api build
-
-      - name: Bundle the guides as a release does
-        run: node packages/api/scripts/utils/bundle-guides.mjs
-
-      - name: Check package contents
-        working-directory: packages/api/dist
-        run: npm pack --dry-run
 
   test:
     timeout-minutes: 10
-    name: test
+    name: test (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second one is the oldest Node the SDK and CLI support.
+        node: ['24', '20.9.0']
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -71,23 +53,26 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node }}
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Run tests
         run: pnpm --filter @limrun/api test
 
   cli:
     timeout-minutes: 10
-    name: cli
+    name: cli (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    permissions:
-      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second one is the oldest Node the SDK and CLI support.
+        node: ['24', '20.9.0']
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -95,12 +80,12 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
       - name: Build CLI and the packages it uses
         run: pnpm --filter lim... build
@@ -121,20 +106,9 @@ jobs:
 
   packages:
     timeout-minutes: 10
-    name: ${{ matrix.name || matrix.package }}
+    name: packages
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [ai-sdk, apple-auth, detox, device-install, play-auth, ui]
-        include:
-          # The full build needs Emscripten. Its output is committed, so check the types only.
-          - package: xdelta3-wasm
-            name: xdelta3-wasm (types only)
-            build: pnpm --filter @limrun/xdelta3-wasm exec tsc --noEmit
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -142,51 +116,27 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
 
-      - name: Bootstrap
-        run: ./scripts/bootstrap
+      - name: Install dependencies
+        run: pnpm install
 
-      # The dots also build the packages it uses from this repository.
-      - name: Build
-        run: ${{ matrix.build || format('pnpm --filter @limrun/{0}... build', matrix.package) }}
+      # The full xdelta3-wasm build needs Emscripten. Its output is committed, so check the types only.
+      - name: Check the types of xdelta3-wasm
+        run: pnpm --filter @limrun/xdelta3-wasm exec tsc --noEmit
 
+      - name: Build every package but the CLI
+        run: pnpm --filter '!lim' --filter '!@limrun/xdelta3-wasm' build
+
+      # The SDK has a job of its own.
       - name: Test
-        run: pnpm --filter @limrun/${{ matrix.package }} --if-present test
+        run: pnpm --filter '!lim' --filter '!@limrun/api' --if-present test
 
-  # The oldest Node the SDK and CLI support.
-  node-minimum:
-    timeout-minutes: 15
-    name: node-minimum
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Bundle the guides as a release does
+        run: node packages/api/scripts/utils/bundle-guides.mjs
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '20.9.0'
-
-      - name: Bootstrap
-        run: ./scripts/bootstrap
-
-      - name: Build SDK and CLI
-        run: pnpm --filter lim... build
-
-      - name: Run SDK tests
-        run: pnpm --filter @limrun/api test
-
-      - name: Test CLI
-        run: pnpm --filter lim test
-
-      - name: Smoke test lim
-        working-directory: packages/cli
-        run: node bin/run.js --version && node bin/run.js run --help
+      - name: Check the contents of the SDK package
+        working-directory: packages/api/dist
+        run: npm pack --dry-run

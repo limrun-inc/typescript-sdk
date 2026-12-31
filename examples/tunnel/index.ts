@@ -16,13 +16,14 @@ const androidInstance = await limrun.androidInstances.create({ wait: true });
 console.log(`Instance ${androidInstance.metadata.id} created`);
 console.timeEnd('create');
 
-if (!androidInstance.status.apiUrl || !androidInstance.status.adbWebSocketUrl) {
-  throw new Error('Missing apiUrl or adbWebSocketUrl on Android instance');
+const { apiUrl, adbWebSocketUrl, token } = androidInstance.status;
+if (!apiUrl || !adbWebSocketUrl || !token) {
+  throw new Error('Missing apiUrl, adbWebSocketUrl or token on Android instance');
 }
 const client = await createInstanceClient({
-  apiUrl: androidInstance.status.apiUrl,
-  adbUrl: androidInstance.status.adbWebSocketUrl,
-  token: androidInstance.status.token,
+  apiUrl,
+  adbUrl: adbWebSocketUrl,
+  token,
 });
 
 const assembler = new DestinationTunnelHARAssembler();

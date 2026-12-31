@@ -10,8 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@limrun/apple-auth": "^0.6.0",
-    "@limrun/play-auth": "^0.3.1",
+    "@limrun/apple-auth": "^0.6.5",
+    "@limrun/play-auth": "^0.4.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

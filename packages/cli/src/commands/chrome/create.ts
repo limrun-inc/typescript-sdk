@@ -9,7 +9,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { desktopSnapshotFromFlags, desktopSnapshotPermissions } from '../../lib/desktop-snapshot';
 import { registerCreatedInstance } from '../../lib/config';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 
@@ -207,7 +207,8 @@ export default class ChromeCreate extends BaseCommand {
       'snapshot-key': flags['snapshot-key'],
       'snapshot-restore-keys': flags['snapshot-restore-keys'],
     });
-    if (snapshot && flags['reuse-if-exists']) {
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
+    if (snapshot && reuseIfExists) {
       this.info('A reused instance keeps the profile and permissions it was created with.');
     }
     // Each zip is uploaded as an asset named after its file, so two zips of one name would replace
@@ -239,7 +240,6 @@ export default class ChromeCreate extends BaseCommand {
       for (const url of flags['install-extension-url'] ?? []) {
         initialAssets.push({ kind: 'Extension', source: 'URL', url });
       }
-      const labels = parseLabels(flags.label);
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
@@ -255,7 +255,7 @@ export default class ChromeCreate extends BaseCommand {
       if (proxy.note) this.info(proxy.note);
       const params: ChromeInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           role: {
             permissions: [

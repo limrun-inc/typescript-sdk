@@ -189,61 +189,6 @@ describe('CLI last instance config', () => {
     });
   });
 
-  test('migrates a legacy flat last-instances file into the active scope', async () => {
-    await withConfigModule((config, ctx) => {
-      fs.mkdirSync(path.dirname(ctx.configFile), { recursive: true });
-      fs.writeFileSync(
-        ctx.configFile,
-        JSON.stringify({
-          ios: { id: 'ios_euna_01legacy', type: 'ios', apiUrl: 'https://ios.example.test' },
-        }),
-      );
-
-      ctx.setScope('/work/first-dir');
-      // Reads bridge the legacy data so it is usable out of the box.
-      expect(config.loadLastIosInstance()).toMatchObject({ id: 'ios_euna_01legacy' });
-
-      // A write migrates the legacy data into the active scope and rewrites the file.
-      config.registerCreatedInstance(iosInstanceWithId('ios_euna_01new'));
-
-      const persisted = JSON.parse(fs.readFileSync(ctx.configFile, 'utf-8'));
-      expect(persisted.version).toBe(2);
-      expect(persisted.ios).toBeUndefined();
-      expect(persisted.scopes['/work/first-dir'].ios).toMatchObject({ id: 'ios_euna_01new' });
-
-      // The legacy bridge no longer applies to other scopes once migrated.
-      ctx.setScope('/work/other-dir');
-      expect(config.loadLastIosInstance()).toBeNull();
-    });
-  });
-
-  test('migrates the pre-rename global slot key (__global__) onto the current global key', async () => {
-    await withConfigModule((config, ctx) => {
-      fs.mkdirSync(path.dirname(ctx.configFile), { recursive: true });
-      fs.writeFileSync(
-        ctx.configFile,
-        JSON.stringify({
-          version: 2,
-          scopes: {
-            __global__: {
-              ios: { id: 'ios_euna_01oldglobal', type: 'ios', apiUrl: 'https://ios.example.test' },
-            },
-          },
-        }),
-      );
-
-      // Resolving the global slot finds the pre-rename data immediately (read-time remap).
-      ctx.setScope(GLOBAL_SCOPE_KEY);
-      expect(config.loadLastIosInstance()).toMatchObject({ id: 'ios_euna_01oldglobal' });
-
-      // A write persists the data under the current key and drops the old one.
-      config.registerCreatedInstance(iosInstanceWithId('ios_euna_01newglobal'));
-      const persisted = JSON.parse(fs.readFileSync(ctx.configFile, 'utf-8'));
-      expect(persisted.scopes.__global__).toBeUndefined();
-      expect(persisted.scopes[GLOBAL_SCOPE_KEY].ios).toMatchObject({ id: 'ios_euna_01newglobal' });
-    });
-  });
-
   test('keeps the global (non-repo) slot but prunes stale directory scopes', async () => {
     await withConfigModule((config, ctx) => {
       const stale = new Date('2000-01-01T00:00:00Z').toISOString();

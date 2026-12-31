@@ -38,9 +38,6 @@ export default class AndroidElementTree extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android element-tree only supports Android instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         const tree = await sendSessionCommand(

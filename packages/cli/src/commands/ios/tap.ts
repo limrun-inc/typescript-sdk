@@ -36,9 +36,6 @@ export default class IosTap extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios tap only supports iOS instances');
-      }
 
       if (!flags.display && (await ensureDaemonSession(resolvedInstance))) {
         await sendSessionCommand(id, 'tap', [args.x, args.y]);

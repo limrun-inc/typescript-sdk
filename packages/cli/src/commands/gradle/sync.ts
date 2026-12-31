@@ -1,5 +1,6 @@
 import { Args, Flags } from '@oclif/core';
 import type { GradleSyncOptions } from '@limrun/api';
+import { watchUntilInterrupted } from '../../lib/interrupted';
 import { BaseCommand } from '../../base-command';
 import { syncFlags } from '../../lib/sync-flags';
 import { compileIgnorePatterns } from '../../lib/ignore-patterns';
@@ -80,32 +81,7 @@ export default class GradleSync extends BaseCommand {
 
       if (flags.watch && result.stopWatching) {
         if (!flags.json) this.output('Watching for changes. Press Ctrl+C to stop.');
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          let shuttingDown = false;
-          const shutdown = () => {
-            if (shuttingDown) return;
-            shuttingDown = true;
-            clearInterval(keepAlive);
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
-            void (async () => {
-              try {
-                await result.stopWatching!();
-              } catch (err) {
-                this.warn(
-                  `Failed to stop source watcher cleanly: ${
-                    err instanceof Error ? err.message : String(err)
-                  }`,
-                );
-              } finally {
-                resolve();
-              }
-            })();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await watchUntilInterrupted(result.stopWatching, (line) => this.warn(line));
       }
     });
   }

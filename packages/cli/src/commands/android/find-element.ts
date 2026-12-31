@@ -51,9 +51,6 @@ export default class AndroidFindElement extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android find-element only supports Android instances');
-      }
 
       const selector = buildAndroidSelector(flags);
       if (!selector) {

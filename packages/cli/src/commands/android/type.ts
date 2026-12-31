@@ -37,9 +37,6 @@ export default class AndroidType extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android type only supports Android instances');
-      }
 
       const target = buildAndroidTarget(flags);
 

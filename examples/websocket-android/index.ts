@@ -24,8 +24,8 @@ const instance = await limrun.androidInstances.create({
 
 console.timeEnd('create');
 
-if (!instance.status.apiUrl) {
-  throw new Error('Missing apiUrl on Android instance');
+if (!instance.status.apiUrl || !instance.status.token) {
+  throw new Error('Missing apiUrl or token on Android instance');
 }
 
 const client = await createInstanceClient({

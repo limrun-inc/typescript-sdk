@@ -23,9 +23,10 @@ lim proxy create everything --url https://gate.example.com:7000 \
   --username acct --password-secret provider/password --all-traffic
 ```
 
-Set `LIM_API_KEY`, install dependencies, and run with the proxy's name:
+Set `LIM_API_KEY` and run with the proxy's name:
 
 ```sh
+npm install
 npm run selected-domains -- residential
 npm run all-traffic -- everything
 ```

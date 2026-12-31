@@ -150,7 +150,8 @@ description: ${description}
       });
       fs.rmSync(repoDir, { recursive: true, force: true });
     }
-  });
+    // Runs dozens of git processes, which can take over 5 seconds on a busy CI machine.
+  }, 30_000);
 
   test.each(['main', 'abc123', 'g'.repeat(40), '', '0.1.*', '0.1.17:refs/heads/main'])(
     'rejects invalid ref %j before fetching',

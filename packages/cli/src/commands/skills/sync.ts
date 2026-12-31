@@ -2,7 +2,7 @@ import path from 'node:path';
 import { Command, Flags } from '@oclif/core';
 import { findInstalledSkills, isReplaceable, type InstalledSkill } from '../../lib/installed-skills';
 import { applySkillDirectoryCopy } from '../../lib/skills';
-import { captureTelemetry } from '../../lib/telemetry';
+import { captureTelemetryInBackground } from '../../lib/telemetry';
 
 type SyncStatus = 'updated' | 'unchanged' | 'edited' | 'newer' | 'npx';
 
@@ -50,7 +50,7 @@ export default class SkillsSync extends Command {
         this.log(`${relative.startsWith('..') ? dir : relative}  ${NOTES[status]}`);
       }
     }
-    await captureTelemetry('skills_synced', {
+    captureTelemetryInBackground('skills_synced', {
       skill_count: results.length,
       updated_count: results.filter(({ status }) => status === 'updated').length,
     });

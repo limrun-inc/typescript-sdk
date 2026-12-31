@@ -6,7 +6,7 @@ The CLI lives in `packages/cli` and builds on the SDK in `packages/api`. Both us
 
 ```bash
 # From the repository root
-./scripts/bootstrap
+pnpm install
 pnpm --filter lim... build
 ```
 
