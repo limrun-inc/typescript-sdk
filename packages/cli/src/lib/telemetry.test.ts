@@ -175,11 +175,12 @@ describe('CLI telemetry', () => {
     });
   });
 
-  it('honors DO_NOT_TRACK except when it says tracking is allowed', () => {
+  it('honors any LIM_DISABLE_TELEMETRY, and DO_NOT_TRACK unless it allows tracking', () => {
     expect(telemetryDisabledByEnv({ DO_NOT_TRACK: '1' })).toBe(true);
     expect(telemetryDisabledByEnv({ DO_NOT_TRACK: 'true' })).toBe(true);
     expect(telemetryDisabledByEnv({ DO_NOT_TRACK: '0' })).toBe(false);
     expect(telemetryDisabledByEnv({ DO_NOT_TRACK: 'false' })).toBe(false);
+    expect(telemetryDisabledByEnv({ LIM_DISABLE_TELEMETRY: '0' })).toBe(true);
     expect(telemetryDisabledByEnv({})).toBe(false);
   });
 

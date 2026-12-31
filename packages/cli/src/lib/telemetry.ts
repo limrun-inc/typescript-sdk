@@ -162,8 +162,9 @@ export function envFlagSet(value: string | undefined): boolean {
 
 /** True when an env var turns telemetry off, whatever `lim telemetry enable` saved. */
 export function telemetryDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  // DO_NOT_TRACK is the cross-tool opt-out that many developer tools honor.
-  return envFlagSet(env['LIM_DISABLE_TELEMETRY']) || envFlagSet(env['DO_NOT_TRACK']);
+  // Any value of our own variable opts out, even 0. DO_NOT_TRACK is the cross-tool opt-out that many
+  // developer tools honor, and there 0 allows tracking.
+  return Boolean(env['LIM_DISABLE_TELEMETRY']) || envFlagSet(env['DO_NOT_TRACK']);
 }
 
 export function telemetryDisabled(): boolean {
