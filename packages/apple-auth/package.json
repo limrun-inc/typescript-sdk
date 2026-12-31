@@ -12,8 +12,7 @@
     "THIRD_PARTY_NOTICES"
   ],
   "publishConfig": {
-    "access": "public",
-    "tag": "latest"
+    "access": "public"
   },
   "exports": {
     ".": {
@@ -30,7 +29,6 @@
   },
   "scripts": {
     "build": "tsc && vite build",
-    "lint": "eslint .",
     "prepublishOnly": "npm run build",
     "test": "vitest run"
   },
@@ -57,11 +55,9 @@
     "@types/react": "^19.1.12",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react-swc": "^4.0.1",
-    "eslint": "^9.39.1",
     "jsdom": "^29.1.1",
     "react": "^19.1.1",
     "typescript": "5.8.3",
-    "typescript-eslint": "8.31.1",
     "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
     "vitest": "^4.1.11"

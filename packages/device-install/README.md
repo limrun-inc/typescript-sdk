@@ -28,10 +28,10 @@ your UI calls your backend, and your backend drives the Xcode sandbox with
 
 > **Want to see it working first?** A runnable pair-and-install reference with
 > access-token minting lives in
-> [`examples/device-install`](../../../../examples/device-install); a minimal
-> single-page version lives in [`src/device-install/demo`](./demo). For the
+> [`examples/device-install`](../../examples/device-install); a minimal
+> single-page version lives in [`demo`](./demo). For the
 > Apple sign-in + secret store + backend build flow, see
-> [`examples/publish-to-stores`](../../../../examples/publish-to-stores).
+> [`examples/publish-to-stores`](../../examples/publish-to-stores).
 
 ## Requirements
 
@@ -93,7 +93,7 @@ those assets, and `applerelay:*:connect` opens the Apple relay for the
 returned when it was created. The registry checks revocation on subsequent
 requests after propagation. Tokens can only install from assets; the registry
 rejects `{ url }` sources for them. See the
-[permission reference](https://docs.limrun.com/docs/reference/permissions)
+[permission reference](https://docs.limrun.com/access/permissions)
 for supported grants and revocation limits.
 `examples/device-install/backend` is a complete minting backend you can copy.
 
@@ -290,15 +290,15 @@ expire after one hour by default (maximum four hours).
 The demo is a standalone Vite page covering pair → install:
 
 ```bash
-cd packages/ui
-npm install
-npx vite src/device-install/demo
+pnpm install
+cd packages/device-install
+pnpm exec vite demo
 ```
 
-Open the printed `https://localhost` URL in Chrome or Edge, paste a registry URL
+Open the printed `http://localhost` URL in Chrome or Edge, paste a registry URL
 and token (an access token or, for local experiments, an API key), then pair
 and install an asset by name.
-[`examples/device-install`](../../../../examples/device-install) is the same
+[`examples/device-install`](../../examples/device-install) is the same
 flow with a backend that mints access tokens so the API key stays
 server-side.
 
