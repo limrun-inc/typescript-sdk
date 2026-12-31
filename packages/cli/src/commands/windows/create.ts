@@ -99,7 +99,7 @@ export default class WindowsCreate extends BaseCommand {
     }
 
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label);
+      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),

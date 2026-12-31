@@ -218,9 +218,8 @@ export default class AndroidCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    let labels: Record<string, string> | undefined;
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     try {
-      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],

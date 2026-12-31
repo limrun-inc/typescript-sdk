@@ -1,6 +1,8 @@
 import { parseLabels } from './formatting';
 
-test('a label without a key and value is refused instead of dropped', () => {
-  expect(parseLabels(['env=prod', 'url=a=b', 'empty='])).toEqual({ env: 'prod', url: 'a=b', empty: '' });
-  expect(() => parseLabels(['env:prod'])).toThrow('Invalid --label "env:prod": use key=value.');
+test('a label that is not key=value is left out with a warning', () => {
+  const warnings: string[] = [];
+  const labels = parseLabels(['env=prod', 'env:dev', 'url=a=b', 'empty='], (line) => warnings.push(line));
+  expect(labels).toEqual({ env: 'prod', url: 'a=b', empty: '' });
+  expect(warnings).toEqual(['Ignored --label "env:dev": use key=value.']);
 });

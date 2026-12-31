@@ -113,10 +113,9 @@ export default class XcodeCreate extends BaseCommand {
     if (cache && flags['reuse-if-exists']) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
-    let labels: Record<string, string> | undefined;
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     let encryptionKey: string | undefined;
     try {
-      labels = parseLabels(flags.label);
       encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));

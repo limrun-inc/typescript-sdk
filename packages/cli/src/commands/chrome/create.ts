@@ -239,7 +239,7 @@ export default class ChromeCreate extends BaseCommand {
       for (const url of flags['install-extension-url'] ?? []) {
         initialAssets.push({ kind: 'Extension', source: 'URL', url });
       }
-      const labels = parseLabels(flags.label);
+      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
