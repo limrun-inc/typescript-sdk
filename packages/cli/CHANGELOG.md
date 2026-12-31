@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.91.1](https://github.com/limrun-inc/lim/compare/lim-v0.91.0...lim-v0.91.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **cli:** warn about an invalid --label instead of failing ([#1124](https://github.com/limrun-inc/lim/issues/1124)) ([53c29f3](https://github.com/limrun-inc/lim/commit/53c29f3c3588f5a1424155c35b098bc13fcbdf7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @limrun/api bumped to 0.110.3
+
 ## [0.91.0](https://github.com/limrun-inc/lim/compare/lim-v0.90.6...lim-v0.91.0) (2026-12-31)
 
 

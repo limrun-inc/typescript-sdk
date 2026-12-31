@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.110.3](https://github.com/limrun-inc/lim/compare/v0.110.2...v0.110.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **cli:** warn about an invalid --label instead of failing ([#1124](https://github.com/limrun-inc/lim/issues/1124)) ([53c29f3](https://github.com/limrun-inc/lim/commit/53c29f3c3588f5a1424155c35b098bc13fcbdf7c))
+
 ## [0.110.2](https://github.com/limrun-inc/lim/compare/v0.110.1...v0.110.2) (2026-12-31)
 
 
