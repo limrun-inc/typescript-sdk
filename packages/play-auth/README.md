@@ -1,13 +1,19 @@
+![Limrun Play Auth](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-play-auth.png)
+
 # @limrun/play-auth
 
-Headless building blocks for publishing an AAB asset from the Limrun
-registry to Google Play, with browser and Desktop OAuth sign-in. No UI ships
-here; embedders render their own buttons and dialogs around the hook,
-same as `device-install`.
+Sign people in with Google and publish their Android apps to Google Play. It takes an AAB from your [Limrun](https://limrun.com) asset storage, and works in browsers, CLIs and desktop apps. You draw the buttons and dialogs, and the package does the rest.
 
-The Google access token is minted in the browser via Google Identity
-Services (token model, no client secret) and sent to the registry once
-per publish. Limrun never stores it.
+[Publish to the stores](https://docs.limrun.com/platform/publish-to-stores) · [Example](https://github.com/limrun-inc/lim/tree/main/examples/publish-to-stores) · [Console](https://console.limrun.com)
+
+## Install
+
+```sh
+npm install @limrun/play-auth
+```
+
+In the browser, Google Identity Services issues the Google access token, without a client secret. The token is sent to
+Limrun's registry once per publish. Limrun never stores it.
 
 ## Browser requirements
 

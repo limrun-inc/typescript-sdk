@@ -1,10 +1,35 @@
-# Limrun React Components
+![Limrun React Components](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-ui.png)
 
-`@limrun/ui` contains the React components needed to embed Limrun instances
-in web applications. It exports `RemoteControl` plus accessibility snapshot
-types and helpers for building inspect, search, and agent interfaces.
+# @limrun/ui
 
-See [examples](../../examples/) to see how it can be used.
+React components that show a live [Limrun](https://limrun.com) device in your web app. People can watch an iOS simulator, an Android emulator, a macOS or Windows virtual machine or a Chrome browser, and tap and type in it.
+
+[Embed a device](https://docs.limrun.com/platform/embed-simulator) · [Fullstack example](https://github.com/limrun-inc/lim/tree/main/examples/fullstack) · [Console](https://console.limrun.com)
+
+## Install
+
+```sh
+npm install @limrun/ui
+```
+
+It works with React 18 and 19.
+
+## Show a device
+
+Create the instance on your server with [`@limrun/api`](https://www.npmjs.com/package/@limrun/api), so your API key never reaches the browser. Then pass its stream URL and token to `RemoteControl`:
+
+```tsx
+import { RemoteControl } from '@limrun/ui';
+
+// From instance.status on your server
+type DeviceProps = { endpointWebSocketUrl: string; streamToken: string };
+
+export function Device({ endpointWebSocketUrl, streamToken }: DeviceProps) {
+  return <RemoteControl url={endpointWebSocketUrl} token={streamToken} />;
+}
+```
+
+The package also exports accessibility snapshot types and helpers for building inspect, search and agent interfaces.
 
 ## Frameless embeds
 

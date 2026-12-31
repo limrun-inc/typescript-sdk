@@ -1,10 +1,20 @@
+![Limrun Apple Auth](https://raw.githubusercontent.com/limrun-inc/lim/main/.github/cover-apple-auth.png)
+
 # @limrun/apple-auth
 
-Primitives for signing in with an Apple Account and managing Apple Developer
-and App Store Connect resources through Limrun's Apple relay. Use the same
-package import in secure browser contexts, Node.js 18 or later, and the Node
-process of a desktop app. Crypto and WebSocket implementations are selected
-automatically; you do not need to install browser globals.
+Sign people in with their Apple Account, create the certificates and profiles that sign their iOS apps, and manage App Store Connect. It works in browsers, Node.js 18 or later and desktop apps, and connects to Apple through [Limrun](https://limrun.com).
+
+[Publish to the stores](https://docs.limrun.com/platform/publish-to-stores) · [Example](https://github.com/limrun-inc/lim/tree/main/examples/publish-to-stores) · [Console](https://console.limrun.com)
+
+## Install
+
+```sh
+npm install @limrun/apple-auth
+```
+
+You don't need to install browser globals: the package picks the crypto and WebSocket code for the place it runs in.
+
+## What is in it
 
 The package exports Apple login, teams, bundle IDs, certificates,
 provisioning profiles, App Store Connect API keys and app records, signing
