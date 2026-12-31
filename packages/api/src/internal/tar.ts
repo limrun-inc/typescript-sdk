@@ -43,8 +43,7 @@ export async function* readTar(source: AsyncIterable<Buffer>): AsyncGenerator<Ta
   };
 
   try {
-    let shared: Extension = {};
-    let own: Extension = {};
+    let extension: Extension = {};
     for (;;) {
       const header = await exactly(BLOCK);
       if (header.every((byte) => byte === 0)) {
@@ -60,23 +59,23 @@ export async function* readTar(source: AsyncIterable<Buffer>): AsyncGenerator<Ta
         if (size > MAX_EXTENSION_BYTES) throw new Error('the tar has an oversized extension header');
         const data = await exactly(size);
         await exactly(padding(size));
-        if (flag === 'x') own = { ...own, ...parsePax(data) };
-        else if (flag === 'g') shared = { ...shared, ...parsePax(data) };
-        else own[flag === 'L' ? 'path' : 'linkpath'] = text(data, 0, data.length);
+        if (flag === 'x') extension = { ...extension, ...parsePax(data) };
+        // 'g' speaks for every later entry, which a name or a size cannot.
+        else if (flag !== 'g') extension[flag === 'L' ? 'path' : 'linkpath'] = text(data, 0, data.length);
         continue;
       }
 
-      const extension = { ...shared, ...own };
-      own = {};
+      const { path, linkpath, size: longSize } = extension;
+      extension = {};
       // GNU's own format has other fields where ustar has the prefix.
       const prefix = header.toString('latin1', 257, 263) === 'ustar\0' ? text(header, 345, 155) : '';
-      const name = extension.path ?? (prefix && `${prefix}/`) + text(header, 0, 100);
+      const name = path || (prefix && `${prefix}/`) + text(header, 0, 100);
       const type =
         flag === '5' || (flag === '0' && name.endsWith('/')) ? 'directory'
         : flag === '0' || flag === '7' ? 'file'
         : flag === '2' ? 'symlink'
         : 'other';
-      const size = type === 'directory' ? 0 : extension.size ?? number(header, 124);
+      const size = type === 'directory' ? 0 : longSize ?? number(header, 124);
       let left = size;
       const read = async (): Promise<Buffer> => {
         const bytes = await some(left);
@@ -88,7 +87,7 @@ export async function* readTar(source: AsyncIterable<Buffer>): AsyncGenerator<Ta
         type,
         mode: octal(header, 100, 8) & 0o7777,
         mtime: new Date(number(header, 136) * 1000),
-        linkname: extension.linkpath ?? text(header, 157, 100),
+        linkname: linkpath || text(header, 157, 100),
         body: (async function* () {
           while (left > 0) yield await read();
         })(),
@@ -145,7 +144,10 @@ function parsePax(data: Buffer): Extension {
     }
     const key = data.toString('utf8', space + 1, equals);
     const value = data.toString('utf8', equals + 1, end - 1);
-    if (key === 'path' || key === 'linkpath') extension[key] = value;
+    if (key === 'path' || key === 'linkpath') {
+      if (value.includes('\0')) throw new Error('the tar has a corrupt extension header');
+      extension[key] = value;
+    }
     if (key === 'size') {
       extension.size = Number(value);
       if (!Number.isSafeInteger(extension.size) || extension.size < 0) {
