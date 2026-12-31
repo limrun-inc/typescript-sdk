@@ -4,6 +4,6 @@
     "noEmit": true,
     "rootDir": ".."
   },
-  "include": ["."],
+  "include": [".", "../src"],
   "exclude": []
 }
