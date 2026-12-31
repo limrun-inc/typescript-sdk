@@ -18,11 +18,11 @@ const AGENT_ENV: ReadonlyArray<[agent: string, matches: (env: NodeJS.ProcessEnv)
 
 /** The agent's name, or undefined when a person or a script runs the CLI. */
 export function detectAgent(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  // AI_AGENT names the agent outright. Claude Code appends its version after an underscore
-  // (`claude-code_2-1-334_agent`), so only the part before it is the name. It lands in a
-  // User-Agent, so it must be a plain token.
-  const [declared = ''] = (env['AI_AGENT'] ?? '').trim().split('_');
-  if (/^[a-zA-Z0-9-]{1,64}$/.test(declared)) return declared.toLowerCase();
+  // AI_AGENT names the agent outright. Claude Code appends its version
+  // (`claude-code_2-1-334_agent`), which is dropped to keep one name across releases. It lands in
+  // a User-Agent, so it must be a plain token.
+  const declared = (env['AI_AGENT'] ?? '').trim().replace(/_\d[\d-]*_agent$/, '');
+  if (/^[a-zA-Z0-9_-]{1,64}$/.test(declared)) return declared.toLowerCase();
   return AGENT_ENV.find(([, matches]) => matches(env))?.[0];
 }
 

@@ -7,7 +7,7 @@ export interface CompletedCommand {
   /** What oclif resolved the first argument to: a command ID such as `ios:tap`, a topic, or `--version`. */
   id: string | undefined;
   /** The matched command's declared flags; undefined when no command matched. */
-  commandFlags: Record<string, { char?: string; type?: string }> | undefined;
+  commandFlags: Record<string, { char?: string; type?: string; aliases?: string[] }> | undefined;
   argv: string[];
   error: Error | undefined;
   durationMs: number;
@@ -20,15 +20,17 @@ export interface CompletedCommand {
 // flag is dropped, since it may be a value that starts with a dash.
 function usedFlagNames(argv: string[], flags: CompletedCommand['commandFlags']): string[] {
   if (!flags) return [];
-  const declared = (name: string) => Object.prototype.hasOwnProperty.call(flags, name);
+  // An alias such as --cache-key counts as the flag it stands for.
+  const declaredFlag = (name: string) =>
+    Object.keys(flags).find((key) => key === name || flags[key]?.aliases?.includes(name));
   const names = new Set<string>();
   for (const token of argv) {
     if (token === '--') break;
     if (token.startsWith('--')) {
       const [name = ''] = token.slice(2).split('=');
-      const flag = name.startsWith('no-') && !declared(name) ? name.slice(3) : name;
-      if (declared(flag)) names.add(flag);
-    } else if (/^-[a-zA-Z]+$/.test(token)) {
+      const flag = declaredFlag(name) ?? (name.startsWith('no-') ? declaredFlag(name.slice(3)) : undefined);
+      if (flag) names.add(flag);
+    } else if (token.startsWith('-')) {
       for (const char of token.slice(1)) {
         const name = Object.keys(flags).find((key) => flags[key]?.char === char);
         if (!name) break;
@@ -44,6 +46,8 @@ function usedFlagNames(argv: string[], flags: CompletedCommand['commandFlags']):
 function commandExitCode(error: Error | undefined): number {
   if (!error) return 0;
   const exit = (error as { oclif?: { exit?: unknown } }).oclif?.exit;
+  // bin/run.js turns the -1 of a killed remote process into 255 after this hook.
+  if (exit === -1) return 255;
   return typeof exit === 'number' ? exit : 1;
 }
 
@@ -91,7 +95,7 @@ export function commandTelemetryProperties(
   const exitCode = commandExitCode(run.error);
   return {
     operation: operationName(run),
-    flags: usedFlagNames(run.argv, run.commandFlags).join(','),
+    flags: usedFlagNames(run.argv, run.commandFlags),
     outcome: exitCode === 0 ? 'succeeded' : 'failed',
     exit_code: exitCode,
     error_category: run.error && exitCode !== 0 ? commandErrorCategory(run.error) : undefined,

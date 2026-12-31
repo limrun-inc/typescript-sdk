@@ -161,6 +161,12 @@ describe('CLI telemetry', () => {
     expect(JSON.stringify(body.properties)).not.toContain('/Users/alice');
   });
 
+  it('keeps a long list of flag names but drops a list holding a sensitive value', () => {
+    const flags = Array.from({ length: 30 }, (_, index) => `snapshot-key-${index}`);
+    expect(sanitizeTelemetryProperties({ flags })).toEqual({ flags });
+    expect(sanitizeTelemetryProperties({ flags: ['id', '/Users/alice'] })).toEqual({});
+  });
+
   it('keeps only coarse lim run lifecycle properties', () => {
     expect(
       sanitizeTelemetryProperties({

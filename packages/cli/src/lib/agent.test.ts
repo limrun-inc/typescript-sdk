@@ -3,6 +3,7 @@ import { cliUserAgent, detectAgent } from './agent';
 describe('detectAgent', () => {
   it('keeps one name per agent across releases that put their version in AI_AGENT', () => {
     expect(detectAgent({ AI_AGENT: 'claude-code_2-1-334_agent' })).toBe('claude-code');
+    expect(detectAgent({ AI_AGENT: 'github_copilot_vscode_agent' })).toBe('github_copilot_vscode_agent');
   });
 
   it('prefers AI_AGENT and ignores one that is not a plain token', () => {

@@ -22,7 +22,7 @@ export type TelemetryEvent =
   | 'cli_run_failed'
   | 'cli_command_completed';
 
-export type TelemetryProperty = string | number | boolean;
+export type TelemetryProperty = string | number | boolean | string[];
 export type TelemetryProperties = Record<string, TelemetryProperty | undefined>;
 export type TelemetryCapture = (event: TelemetryEvent, properties?: TelemetryProperties) => void;
 
@@ -183,7 +183,8 @@ export function sanitizeTelemetryProperties(
       value === undefined ||
       blockedPropertyName.test(key) ||
       (typeof value === 'number' && !Number.isFinite(value)) ||
-      (typeof value === 'string' && looksSensitive(value))
+      (typeof value === 'string' && looksSensitive(value)) ||
+      (Array.isArray(value) && value.some(looksSensitive))
     ) {
       continue;
     }

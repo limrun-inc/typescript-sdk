@@ -10,9 +10,21 @@ describe('commandTelemetryProperties', () => {
         daemon: {},
         quiet: { char: 'q', type: 'boolean' },
         name: { char: 'n', type: 'option' },
+        tail: { char: 't', type: 'option' },
+        'snapshot-key': { type: 'option', aliases: ['cache-key'] },
       },
       // `-qnjfoo` sets --name to `jfoo`, so its tail is a value, not flags.
-      argv: ['--id=ios_secret_value', '--json', '--no-daemon', '-qnjfoo', '--constructor', '--', '--id'],
+      argv: [
+        '--id=ios_secret_value',
+        '--json',
+        '--no-daemon',
+        '-qnjfoo',
+        '-t2',
+        '--cache-key=secret',
+        '--constructor',
+        '--',
+        '--id',
+      ],
       error: undefined,
       durationMs: 812.4,
       env: { CLAUDECODE: '1', LIM_DEPTH: '2', SHELL: '/bin/zsh', TERM_PROGRAM: 'iTerm.app' },
@@ -21,7 +33,7 @@ describe('commandTelemetryProperties', () => {
 
     expect(properties).toMatchObject({
       operation: 'ios tap',
-      flags: 'daemon,id,json,name,quiet',
+      flags: ['daemon', 'id', 'json', 'name', 'quiet', 'snapshot-key', 'tail'],
       outcome: 'succeeded',
       exit_code: 0,
       duration_ms: 812,
@@ -82,6 +94,18 @@ describe('commandTelemetryProperties', () => {
         env: {},
       }),
     ).toMatchObject({ operation: 'version', outcome: 'succeeded' });
+
+    const killed = Object.assign(new Error('killed'), { oclif: { exit: -1 } });
+    expect(
+      commandTelemetryProperties({
+        id: 'macos:run',
+        commandFlags: {},
+        argv: [],
+        error: killed,
+        durationMs: 5,
+        env: {},
+      }),
+    ).toMatchObject({ outcome: 'failed', exit_code: 255 });
 
     const exitZero = Object.assign(new Error('EEXIT: 0'), { oclif: { exit: 0 } });
     expect(
