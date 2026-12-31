@@ -1,6 +1,6 @@
 {
   "name": "@limrun/ui",
-  "version": "0.34.2",
+  "version": "0.34.3",
   "description": "React components that show a live Limrun iOS simulator, Android emulator, virtual machine or browser in your web app.",
   "publishConfig": {
     "access": "public"
