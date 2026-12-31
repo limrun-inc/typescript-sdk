@@ -7,6 +7,7 @@ import { inheritedFlags, startDetached } from '../../lib/detached';
 import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
+import { untilInterrupted } from '../../lib/interrupted';
 import { parseLabels } from '../../lib/formatting';
 import { registerCreatedInstance, type LastAndroidInstance } from '../../lib/config';
 import { resolveAndroidConnection } from '../../lib/instance-client-factory';
@@ -217,7 +218,9 @@ export default class AndroidCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let labels: Record<string, string> | undefined;
     try {
+      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],
@@ -233,6 +236,7 @@ export default class AndroidCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
 
+    const removal = flags.rm ? this.deleteOnExit() : undefined;
     await this.withAuth(async () => {
       // Upload local files first. Uploaded files are installed via their
       // signed download URL so the instance can fetch them directly without
@@ -298,7 +302,6 @@ export default class AndroidCreate extends BaseCommand {
       if (tunnelHeadersFromSecret) params.spec!.tunnelHeadersFromSecret = tunnelHeadersFromSecret;
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
 
-      const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
@@ -306,7 +309,9 @@ export default class AndroidCreate extends BaseCommand {
       }
 
       const start = Date.now();
-      const instance = await this.client.androidInstances.create(params);
+      const create = () => this.client.androidInstances.create(params);
+      const instance = await (removal?.create(create, (id) => this.client.androidInstances.delete(id)) ??
+        create());
       const mismatch = proxyMismatch('android', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
       const consoleUrl = this.consoleStreamUrl(instance.metadata.id);
@@ -349,25 +354,6 @@ export default class AndroidCreate extends BaseCommand {
         if (await openInBrowser(consoleUrl)) {
           this.info('Opened the console in your browser.');
         }
-      }
-
-      if (flags.rm) {
-        const cleanup = async () => {
-          try {
-            await this.client.androidInstances.delete(instance.metadata.id);
-            this.info(`${instance.metadata.id} is deleted`);
-          } catch (e) {
-            this.info(`Failed to delete instance: ${e}`);
-          }
-        };
-        process.on('SIGINT', async () => {
-          await cleanup();
-          process.exit(0);
-        });
-        process.on('SIGTERM', async () => {
-          await cleanup();
-          process.exit(0);
-        });
       }
 
       if (flags.connect) {
@@ -454,15 +440,7 @@ export default class AndroidCreate extends BaseCommand {
           // --rm still waits, so Ctrl+C deletes the instance.
           this.info('Press Ctrl+C to delete the instance.');
         }
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
+        await (removal ? removal.interrupted() : untilInterrupted(() => {}));
 
         tunnel?.close();
         instanceClient.disconnect();
@@ -474,7 +452,11 @@ export default class AndroidCreate extends BaseCommand {
         } else {
           this.output(`Created instance ${instance.metadata.id}`);
         }
+        if (removal) {
+          this.info('Press Ctrl+C to delete the instance.');
+          await removal.interrupted();
+        }
       }
-    });
+    }).finally(() => removal?.end());
   }
 }

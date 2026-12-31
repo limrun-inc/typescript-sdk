@@ -56,6 +56,7 @@ import {
   setSessionAutoStart,
 } from './lib/instance-client-factory';
 import { deleteCreatedInstance } from './lib/instance-cleanup';
+import { DeleteOnExit } from './lib/delete-on-exit';
 import { defaultSleep as sleep } from '@limrun/api';
 import { formatBytes } from './lib/bytes';
 import type { MacosClient } from '@limrun/api/resources/macos-instances-helpers';
@@ -351,6 +352,14 @@ export abstract class BaseCommand extends Command {
 
   protected isQuietEnabled(): boolean {
     return Boolean(this.parsedFlags?.quiet);
+  }
+
+  /** For --rm: deletes what the command creates when it ends. */
+  protected deleteOnExit(): DeleteOnExit {
+    return new DeleteOnExit(
+      (line) => this.info(line),
+      (line) => this.warn(line),
+    );
   }
 
   protected shouldSuppressInfo(): boolean {

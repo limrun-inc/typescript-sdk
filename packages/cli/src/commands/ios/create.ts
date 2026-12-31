@@ -2,7 +2,7 @@ import { createdInstanceOutput } from '../../lib/create-output';
 import { secretEnvFlags } from '../../lib/secret-env-flags';
 import { parseSecretEnv } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
-import path from 'path';
+import { uploadApp } from '../../lib/app-upload';
 import { xcodeSnapshotFlags, xcodeSnapshotMessage, xcodeSnapshotOptions } from '../../lib/cache-flags';
 import {
   checkSnapshotEncryptionKey,
@@ -21,7 +21,12 @@ import { parseDurationSeconds } from '../../lib/duration';
 import { proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { assertDistinctHeaderNames, parseHeaderSecrets, parseTunnelHeaders } from '../../lib/tunnel-headers';
 import { startPersistedCaptures } from '../../lib/session-captures';
-import { Ios, type IosSnapshotRequestStatus, type SimulatorAttachResult } from '@limrun/api';
+import {
+  Ios,
+  type IosSnapshotRequestStatus,
+  type SimulatorAttachResult,
+  type XcodeInstanceCreateParamsWithCache,
+} from '@limrun/api';
 import { type IosInstanceCreateParams } from '@limrun/api/resources/ios-instances';
 import { instanceToken } from '@limrun/api/instance-token';
 import { IOS_MODELS, IOS_OS_VERSIONS, iosDeviceSelection } from '../../lib/ios-device-selection';
@@ -197,7 +202,7 @@ export default class IosCreate extends BaseCommand {
     }),
     install: Flags.string({
       description:
-        'Local app file to upload and install automatically after creation. Repeat for multiple files.',
+        'Local .ipa, .zip or .app to upload and install automatically after creation. Repeat for multiple files.',
       multiple: true,
     }),
     'asset-ttl': Flags.string({
@@ -285,7 +290,9 @@ export default class IosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
+    let labels: Record<string, string> | undefined;
     try {
+      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],
@@ -338,6 +345,7 @@ export default class IosCreate extends BaseCommand {
       }
     }
     const hasKeychainInitialAssets = Boolean(flags.keychain?.length || flags['keychain-url']?.length);
+    const removal = flags.rm ? this.deleteOnExit() : undefined;
     await this.withAuth(async () => {
       const attachTarget = flags.attach ? await this.resolveXcodeTarget(args.xcodeId) : undefined;
       const attachClient = attachTarget ? await this.resolveXcodeClient(attachTarget) : undefined;
@@ -347,14 +355,7 @@ export default class IosCreate extends BaseCommand {
       const uploadedAssetUrls: string[] = [];
       if (flags.install) {
         for (const filePath of flags.install) {
-          const resolved = path.resolve(filePath);
-          const name = path.basename(resolved);
-          this.info(`Uploading ${name}...`);
-          const asset = await this.client.assets.getOrUpload({
-            path: resolved,
-            name,
-            ttl: flags['asset-ttl'],
-          });
+          const asset = await uploadApp(this.client, filePath, flags['asset-ttl'], (line) => this.info(line));
           uploadedAssetUrls.push(asset.signedDownloadUrl);
         }
         this.info(`Successfully uploaded ${flags.install.length} file(s)`);
@@ -422,7 +423,6 @@ export default class IosCreate extends BaseCommand {
       if (flags['blocked-domain']) params.spec!.blockedDomains = flags['blocked-domain'];
       if (flags['snapshot-key'] && !snapshotRequest) params.spec!.snapshot = { key: flags['snapshot-key'] };
 
-      const labels = parseLabels(flags.label);
       if (flags['display-name'] || labels) {
         params.metadata = {};
         if (flags['display-name']) params.metadata.displayName = flags['display-name'];
@@ -430,7 +430,9 @@ export default class IosCreate extends BaseCommand {
       }
 
       const createStart = Date.now();
-      const instance = await this.client.iosInstances.create(params);
+      const create = () => this.client.iosInstances.create(params);
+      const instance = await (removal?.create(create, (id) => this.client.iosInstances.delete(id)) ??
+        create());
       const createDurationMs = Date.now() - createStart;
       const mismatch = proxyMismatch('ios', instance, proxy.proxy, proxy.country);
       if (mismatch) this.error(mismatch);
@@ -456,13 +458,7 @@ export default class IosCreate extends BaseCommand {
           const failure = `Simulator snapshot restore failed: ${
             err instanceof Error ? err.message : String(err)
           }`;
-          if (flags.rm) {
-            await this.client.iosInstances.delete(instance.metadata.id).then(
-              () => this.info(`${instance.metadata.id} is deleted`),
-              (e) => this.info(`Failed to delete instance: ${e}`),
-            );
-            this.error(failure);
-          }
+          if (removal) this.error(failure);
           // It runs and bills, so name it and leave the choice to the caller.
           this.error(
             `${failure}\n` +
@@ -515,22 +511,6 @@ export default class IosCreate extends BaseCommand {
         }
       }
       let createdXcode: Awaited<ReturnType<typeof this.client.xcodeInstances.create>> | undefined;
-      const cleanup = async () => {
-        try {
-          await this.client.iosInstances.delete(instance.metadata.id);
-          this.info(`${instance.metadata.id} is deleted`);
-        } catch (e) {
-          this.info(`Failed to delete instance: ${e}`);
-        }
-        if (createdXcode) {
-          try {
-            await this.client.xcodeInstances.delete(createdXcode.metadata.id);
-            this.info(`${createdXcode.metadata.id} is deleted`);
-          } catch (e) {
-            this.info(`Failed to delete instance: ${e}`);
-          }
-        }
-      };
       let attachResult: SimulatorAttachResult | undefined;
       let attachDurationMs: number | undefined;
       let attachedXcodeId: string | undefined;
@@ -542,14 +522,11 @@ export default class IosCreate extends BaseCommand {
           attachedXcodeId = attachTarget.id;
         } catch (err) {
           this.info(`Created iOS instance ${instance.metadata.id}, but attach failed.`);
-          if (flags.rm) {
-            await cleanup();
-          }
           throw err;
         }
       } else if (flags.xcode) {
         try {
-          createdXcode = await this.client.xcodeInstances.create({
+          const xcodeParams: XcodeInstanceCreateParamsWithCache = {
             wait: true,
             reuseIfExists: flags['reuse-if-exists'] || undefined,
             ...(params.metadata ? { metadata: params.metadata } : {}),
@@ -562,7 +539,10 @@ export default class IosCreate extends BaseCommand {
               ...(flags['hard-timeout'] ? { hardTimeout: flags['hard-timeout'] } : {}),
               ...(flags['inactivity-timeout'] ? { inactivityTimeout: flags['inactivity-timeout'] } : {}),
             },
-          });
+          };
+          const createXcode = () => this.client.xcodeInstances.create(xcodeParams);
+          createdXcode = await (removal?.create(createXcode, (id) => this.client.xcodeInstances.delete(id)) ??
+            createXcode());
           registerCreatedInstance(createdXcode);
           if (xcodeEncryptionKey) {
             await this.sendXcodeSnapshotKey(
@@ -588,12 +568,8 @@ export default class IosCreate extends BaseCommand {
           // The sandbox is useless without the attach; never leak a billed
           // one. Reuse only matches this command's own labels, so a reused
           // instance is part of the same workflow and fine to delete too.
-          if (createdXcode) {
+          if (createdXcode && !removal) {
             await this.client.xcodeInstances.delete(createdXcode.metadata.id).catch(() => {});
-            createdXcode = undefined;
-          }
-          if (flags.rm) {
-            await cleanup();
           }
           throw err;
         }
@@ -678,19 +654,10 @@ export default class IosCreate extends BaseCommand {
         this.output(instance.metadata.id);
       }
 
-      if (flags.rm) {
+      if (removal) {
         this.info('Instance running. Press Ctrl+C to stop and delete.');
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          const shutdown = () => {
-            clearInterval(keepAlive);
-            resolve();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
-        await cleanup();
+        await removal.interrupted();
       }
-    });
+    }).finally(() => removal?.end());
   }
 }
