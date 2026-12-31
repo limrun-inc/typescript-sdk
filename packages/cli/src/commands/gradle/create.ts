@@ -77,8 +77,8 @@ export default class GradleCreate extends BaseCommand {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
 
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),

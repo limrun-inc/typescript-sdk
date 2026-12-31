@@ -224,6 +224,7 @@ export default class ChromeCreate extends BaseCommand {
       extensionNames.add(name);
     }
 
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     await this.withAuth(async () => {
       const initialAssets: NonNullable<ChromeInstanceCreateParams.Spec['initialAssets']> = [];
       for (const file of flags['install-extension'] ?? []) {
@@ -239,7 +240,6 @@ export default class ChromeCreate extends BaseCommand {
       for (const url of flags['install-extension-url'] ?? []) {
         initialAssets.push({ kind: 'Extension', source: 'URL', url });
       }
-      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),

@@ -98,8 +98,8 @@ export default class WindowsCreate extends BaseCommand {
       this.info('A reused instance keeps the permissions it was created with.');
     }
 
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),

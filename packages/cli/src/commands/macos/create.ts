@@ -251,8 +251,8 @@ export default class MacosCreate extends BaseCommand {
       this.error(error instanceof Error ? error.message : String(error));
     }
 
+    const labels = parseLabels(flags.label, (line) => this.warn(line));
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label, (line) => this.warn(line));
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
