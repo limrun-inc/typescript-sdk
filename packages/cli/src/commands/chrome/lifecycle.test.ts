@@ -80,6 +80,12 @@ beforeEach(() => {
 });
 
 describe('chrome create', () => {
+  test('opts into CAPTCHA solving explicitly', async () => {
+    const { command, calls } = setup(ChromeCreate, ['--solve-captchas', '--no-open']);
+    await command.run();
+    expect(calls[0]?.body).toEqual({ spec: { role: { permissions: [] }, solveCaptchas: true } });
+  });
+
   test('waits for a browser with no delegated permissions and prints how to drive it', async () => {
     const { command, calls, output } = setup(ChromeCreate, []);
     await command.run();

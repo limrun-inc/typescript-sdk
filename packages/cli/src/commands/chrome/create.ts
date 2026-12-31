@@ -69,6 +69,12 @@ export default class ChromeCreate extends BaseCommand {
         'instance must attach to before it becomes ready.',
       exclusive: ['proxy', 'residential-proxy', 'stealth'],
     }),
+    'solve-captchas': Flags.boolean({
+      description:
+        'Automatically interact with supported CAPTCHA challenges. Sends challenge images to DeepInfra ' +
+        'when recognition is needed. Customer input takes priority. Disabled by default.',
+      default: false,
+    }),
     stealth: Flags.boolean({
       description:
         'Make websites less likely to block the browser. It uses the residential proxy that Limrun runs, ' +
@@ -271,6 +277,7 @@ export default class ChromeCreate extends BaseCommand {
           ...(flags.timezone && { timezone: flags.timezone }),
           ...(initialAssets.length > 0 && { initialAssets }),
           ...(flags.tunnel && { tunnel: flags.tunnel }),
+          ...(flags['solve-captchas'] ? { solveCaptchas: true } : {}),
           ...(flags.stealth ? { stealth: true, proxyCountry: proxy.country }
           : proxy.proxy ? { proxy: proxy.proxy }
           : {}),

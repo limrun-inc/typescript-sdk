@@ -597,3 +597,18 @@ test('a Chrome tunnel dials the instance with its token and inspects by default'
     await new Promise<void>((resolve) => relay.close(() => resolve()));
   }
 });
+
+test.each([true, false, undefined])('Chrome CAPTCHA option preserves %s on the wire', async (enabled) => {
+  let sent: { spec?: { solveCaptchas?: boolean } } = {};
+  const client = new Limrun({
+    apiKey: 'key',
+    baseURL: 'https://api.example.test',
+    fetch: async (_input, init) => {
+      sent = JSON.parse(init!.body as string);
+      return Response.json(instance);
+    },
+  });
+  await client.chromeInstances.create({ spec: enabled === undefined ? {} : { solveCaptchas: enabled } });
+  expect(sent.spec?.solveCaptchas).toBe(enabled);
+  expect(Object.prototype.hasOwnProperty.call(sent.spec ?? {}, 'solveCaptchas')).toBe(enabled !== undefined);
+});
