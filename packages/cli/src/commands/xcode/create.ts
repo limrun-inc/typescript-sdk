@@ -7,7 +7,7 @@ import { sandboxIosFolder } from '../../lib/sandbox-ios-folder';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 import { formatXcode, resolveRequestedXcodeVersion, xcodeVersionFlags } from '../../lib/xcode-version';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { registerCreatedInstance } from '../../lib/config';
 import { formatSimulatorAttachResult, simulatorAttachJson } from '../../lib/simulator-attach';
 import { wantsRestore } from '../../lib/cache';
@@ -110,18 +110,17 @@ export default class XcodeCreate extends BaseCommand {
     }
 
     const cache = this.cacheConfigFromFlags();
-    if (cache && flags['reuse-if-exists']) {
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
+    if (cache && reuseIfExists) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
-    let labels: Record<string, string> | undefined;
     let encryptionKey: string | undefined;
     try {
-      labels = parseLabels(flags.label);
       encryptionKey = this.xcodeSnapshotEncryptionKey(cache, { creates: true });
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
-    if (encryptionKey && flags['reuse-if-exists']) {
+    if (encryptionKey && reuseIfExists) {
       // A reused sandbox may already have built without the key.
       this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
     }
@@ -140,7 +139,7 @@ export default class XcodeCreate extends BaseCommand {
         const ios = await fetchWhoAmI(this.client).then(sandboxIosFolder, () => undefined);
         if (ios) {
           delegatedPermissions.push(ios.permission);
-          if (!flags['reuse-if-exists']) iosName = ios.name;
+          if (!reuseIfExists) iosName = ios.name;
         } else {
           this.info(
             "The sandbox gets no iOS permission, so it cannot create simulators. Pass --permission 'ios:name/<folder>/*:all' with a folder you hold to give it one.",
@@ -149,7 +148,7 @@ export default class XcodeCreate extends BaseCommand {
       }
       const params: XcodeInstanceCreateParamsWithCache = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           ...(cache ? { cache } : {}),
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
@@ -212,7 +211,7 @@ export default class XcodeCreate extends BaseCommand {
           });
           const simParams: IosInstanceCreateParams = {
             wait: true,
-            reuseIfExists: flags['reuse-if-exists'] || undefined,
+            reuseIfExists,
             spec: { role: { permissions: [] } },
           };
           if (flags.region) simParams.spec!.region = flags.region;

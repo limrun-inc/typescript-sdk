@@ -8,7 +8,7 @@ import { Flags } from '@oclif/core';
 import { openInBrowser } from '../../lib/browser';
 import { BaseCommand } from '../../base-command';
 import { untilInterrupted } from '../../lib/interrupted';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { registerCreatedInstance, type LastAndroidInstance } from '../../lib/config';
 import { resolveAndroidConnection } from '../../lib/instance-client-factory';
 import { parseDurationSeconds } from '../../lib/duration';
@@ -218,9 +218,8 @@ export default class AndroidCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    let labels: Record<string, string> | undefined;
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
     try {
-      labels = parseLabels(flags.label);
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
         flags['tunnel-header-from-secret'],
@@ -261,7 +260,7 @@ export default class AndroidCreate extends BaseCommand {
       const delegatedPermissions = delegatedPermissionsFromFlags(this.parsedFlags ?? {});
       const params: AndroidInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
           role: { permissions: delegatedPermissions ?? [] },

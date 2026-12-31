@@ -4,7 +4,7 @@ import { parseSecretEnv, parseSecretFiles } from '../../lib/secret-env';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { registerCreatedInstance, type LastGradleInstance } from '../../lib/config';
 import { type GradleInstanceCreateParams } from '@limrun/api/resources/gradle-instances';
 import { gradleSnapshotConfig, gradleSnapshotPermissions, wantsRestore } from '../../lib/cache';
@@ -73,12 +73,12 @@ export default class GradleCreate extends BaseCommand {
     const config = this.cacheConfigFromFlags('gradle');
     const request = this.gradleSnapshotRequestFromFlags(config);
     const snapshot = request ? undefined : gradleSnapshotConfig(config);
-    if (snapshot && flags['reuse-if-exists']) {
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
+    if (snapshot && reuseIfExists) {
       this.info('A reused instance keeps the snapshot configuration it was created with.');
     }
 
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label);
       const metadata = {
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
         ...(labels && { labels }),
@@ -87,7 +87,7 @@ export default class GradleCreate extends BaseCommand {
       const tunnel = this.autoCreateTunnel();
       const params: GradleInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           envFromSecret: parseSecretEnv(flags['env-from-secret']),
           fileFromSecret: parseSecretFiles(flags['file-from-secret']),
