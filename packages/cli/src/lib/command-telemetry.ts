@@ -4,7 +4,7 @@ import { detectAgent } from './agent';
 import { envFlagSet, telemetryErrorCategory, type TelemetryProperties } from './telemetry';
 
 export interface CompletedCommand {
-  /** What oclif resolved the first argument to: a command ID such as `ios:tap`, a topic, or `--version`. */
+  /** The matched command's ID, such as `ios:tap`; otherwise the first argument, a topic or `--version`. */
   id: string | undefined;
   /** The matched command's declared flags; undefined when no command matched. */
   commandFlags: Record<string, { char?: string; type?: string; aliases?: string[] }> | undefined;
@@ -51,10 +51,26 @@ function commandExitCode(error: Error | undefined): number {
   return typeof exit === 'number' ? exit : 1;
 }
 
-// Agents run status and read commands in tight loops, so an event for every success would flood
-// analytics. Successes are sampled and carry sample_rate, so counts scale back up; failures always
-// send.
-const SUCCESS_SAMPLE_RATE = 0.1;
+// Agents run these in tight loops: looking an instance up, reading its screen or logs, touching and
+// typing, and passing a command through. An event for every success would flood analytics.
+const LOOPED_COMMAND = new RegExp(
+  '^(?:android|chrome|gradle|ios|macos|windows|xcode|session):(?:' +
+    [
+      'get|list|ls|list-apps|lsof|info|status|tunnel:status',
+      'screenshot|element-tree|find-element',
+      'ax:.+|tap|tap-element|type|press-key|scroll|swipe|drag|perform',
+      'app-logs?|console-logs?|syslog|logcat|logs|events',
+      'adb-shell|simctl|xcrun|run',
+    ].join('|') +
+    ')$',
+);
+
+/** The share of a command's runs that send an event. Events carry it, so counts scale back up. */
+function sampleRate(run: CompletedCommand, exitCode: number): number {
+  // Bazel runs this one by itself, on every build.
+  if (run.id === 'bazel:credentials:get') return 0;
+  return exitCode === 0 && LOOPED_COMMAND.test(run.id ?? '') ? 0.1 : 1;
+}
 
 // Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
 // to send. Anything that does not look like one may carry a value and is reported as `unknown`.
@@ -108,6 +124,6 @@ export function commandTelemetryProperties(
     arch: process.arch,
     shell: plainToken(env['SHELL'] && path.basename(env['SHELL'])),
     terminal: plainToken(env['TERM_PROGRAM']),
-    sample_rate: exitCode === 0 ? SUCCESS_SAMPLE_RATE : 1,
+    sample_rate: sampleRate(run, exitCode),
   };
 }

@@ -144,25 +144,26 @@ describe('commandTelemetryProperties', () => {
     expect(category(new Error('plain'))).toBe('unknown');
   });
 
-  it('sends every failure and a sample of successes', () => {
-    const failed = commandTelemetryProperties({
-      id: 'ios:tap',
-      commandFlags: {},
-      argv: [],
-      error: new Error('boom'),
-      durationMs: 1,
-      env: {},
-    });
-    const succeeded = commandTelemetryProperties({
-      id: 'ios:tap',
-      commandFlags: {},
-      argv: [],
-      error: undefined,
-      durationMs: 1,
-      env: {},
-    });
+  it('samples only the successes of commands that agents run in loops', () => {
+    const rate = (id: string, error?: Error) =>
+      commandTelemetryProperties({ id, commandFlags: {}, argv: [], error, durationMs: 1, env: {} })
+        .sample_rate;
 
-    expect(failed.sample_rate).toBe(1);
-    expect(succeeded.sample_rate).toBe(0.1);
+    for (const id of ['ios:tap', 'ios:ax:tree', 'android:get', 'macos:run', 'ios:tunnel:status']) {
+      expect(rate(id)).toBe(0.1);
+      expect(rate(id, new Error('boom'))).toBe(1);
+    }
+    // The same words outside an instance's topic, or inside a longer name, always send.
+    for (const id of [
+      'ios:create',
+      'xcode:build',
+      'run',
+      'asset:list',
+      'ios:set-instance',
+      'ios:snapshot:list',
+    ]) {
+      expect(rate(id)).toBe(1);
+    }
+    expect(rate('bazel:credentials:get', new Error('boom'))).toBe(0);
   });
 });

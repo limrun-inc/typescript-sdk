@@ -6,7 +6,8 @@ import { captureTelemetryInBackground } from '../lib/telemetry';
 // most one cli_command_completed event.
 const hook: Hook.Finally = async function ({ id, Command, argv, error }) {
   const properties = commandTelemetryProperties({
-    id,
+    // `id` is the name as typed, which may be an alias.
+    id: Command?.id ?? id,
     commandFlags: Command?.flags,
     argv,
     error,
