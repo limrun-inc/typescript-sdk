@@ -33,9 +33,6 @@ export default class IosLsof extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios lsof only supports iOS instances');
-      }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
       try {

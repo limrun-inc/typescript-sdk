@@ -90,9 +90,6 @@ YAML example:
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios perform only supports iOS instances');
-      }
 
       const actions = await readActions(flags);
       const timeoutMs = estimateTimeoutMs(actions, flags.timeout);
