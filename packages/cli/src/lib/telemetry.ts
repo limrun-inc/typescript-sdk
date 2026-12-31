@@ -1,12 +1,14 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { telemetryDisabledInConfig } from './config';
 import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from './telemetry-config';
+import { TELEMETRY_REQUEST_ENV, type TelemetryRequest } from './telemetry-send';
 
 const CLI_VERSION = require('../../package.json').version as string;
 const TELEMETRY_SCHEMA_VERSION = 1;
-const DEFAULT_SEND_TIMEOUT_MS = 750;
 // Version 1 never recorded a user, so its ID may be linked to an account the file cannot name.
 const INSTALLATION_FILE_VERSION = 2;
 
@@ -19,19 +21,11 @@ export type TelemetryEvent =
   | 'cli_run_started'
   | 'cli_run_completed'
   | 'cli_run_failed'
-  | 'instance_create_requested'
-  | 'build_requested';
+  | 'cli_command_completed';
 
-export type TelemetryProperty = string | number | boolean;
+export type TelemetryProperty = string | number | boolean | string[];
 export type TelemetryProperties = Record<string, TelemetryProperty | undefined>;
-export type TelemetryCapture = (
-  event: TelemetryEvent,
-  properties?: TelemetryProperties,
-) => Promise<boolean> | boolean;
-export interface TelemetryIntent {
-  event: Extract<TelemetryEvent, 'instance_create_requested' | 'build_requested'>;
-  properties: TelemetryProperties;
-}
+export type TelemetryCapture = (event: TelemetryEvent, properties?: TelemetryProperties) => void;
 
 interface InstallationIdOptions {
   filePath?: string;
@@ -41,9 +35,7 @@ interface InstallationIdOptions {
 interface CaptureOptions extends InstallationIdOptions {
   endpoint?: string;
   projectKey?: string;
-  fetcher?: typeof fetch;
   installationId?: string;
-  timeoutMs?: number;
 }
 
 interface InstallationState {
@@ -162,8 +154,21 @@ export function resetTelemetryIdentity(options: Pick<InstallationIdOptions, 'fil
   }
 }
 
-export function telemetryDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env['LIM_DISABLE_TELEMETRY']);
+/** True for an env var set to anything but empty, "0" or "false", as DO_NOT_TRACK and CI are read. */
+export function envFlagSet(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return Boolean(normalized && normalized !== '0' && normalized !== 'false');
+}
+
+/** True when an env var turns telemetry off, whatever `lim telemetry enable` saved. */
+export function telemetryDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  // Any value of our own variable opts out, even 0. DO_NOT_TRACK is the cross-tool opt-out that many
+  // developer tools honor, and there 0 allows tracking.
+  return Boolean(env['LIM_DISABLE_TELEMETRY']) || envFlagSet(env['DO_NOT_TRACK']);
+}
+
+export function telemetryDisabled(): boolean {
+  return telemetryDisabledByEnv() || telemetryDisabledInConfig();
 }
 
 function looksSensitive(value: string): boolean {
@@ -185,7 +190,8 @@ export function sanitizeTelemetryProperties(
       value === undefined ||
       blockedPropertyName.test(key) ||
       (typeof value === 'number' && !Number.isFinite(value)) ||
-      (typeof value === 'string' && looksSensitive(value))
+      (typeof value === 'string' && looksSensitive(value)) ||
+      (Array.isArray(value) && value.some(looksSensitive))
     ) {
       continue;
     }
@@ -194,11 +200,20 @@ export function sanitizeTelemetryProperties(
   return sanitized;
 }
 
+// Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
+// to send. Anything that does not look like one may carry a value and is reported as `unknown`.
+const ERROR_CODE = /^[a-z][a-z0-9_]{1,47}$/;
+const ERROR_CLASS = /^[A-Z][A-Za-z]{1,47}Error$/;
+
 export function telemetryErrorCategory(error: unknown): string {
   if (!error || typeof error !== 'object') {
     return 'unknown';
   }
+  // oclif's flag and argument parse failures carry the parse result.
+  if ('parse' in error) return 'usage';
   const value = error as { name?: unknown; code?: unknown; status?: unknown };
+  // Our own codes, such as `not_authenticated`, and the instance's, such as `no_focused_element`.
+  if (typeof value.code === 'string' && ERROR_CODE.test(value.code)) return value.code;
   if (value.name === 'AbortError' || value.name === 'TimeoutError') return 'timeout';
   if (value.code === 'EACCES' || value.code === 'EPERM') return 'permission';
   if (['ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'ENOTFOUND'].includes(String(value.code))) {
@@ -210,42 +225,9 @@ export function telemetryErrorCategory(error: unknown): string {
   if (value.status === 429) return 'rate_limited';
   if (typeof value.status === 'number' && value.status >= 400 && value.status < 500) return 'validation';
   if (typeof value.status === 'number' && value.status >= 500) return 'server';
-  return 'unknown';
-}
-
-export function telemetryIntentForCommand(
-  commandId: string,
-  flags: Record<string, unknown>,
-): TelemetryIntent | undefined {
-  const [noun, verb] = commandId.split(/[: ]+/).filter(Boolean);
-  if (
-    noun &&
-    verb === 'create' &&
-    ['ios', 'android', 'xcode', 'gradle', 'macos', 'windows', 'chrome'].includes(noun)
-  ) {
-    const createKind =
-      (noun === 'xcode' && flags['ios']) || (noun === 'ios' && flags['xcode']) ? 'ios_with_xcode' : noun;
-    return {
-      event: 'instance_create_requested',
-      properties: {
-        platform: noun,
-        create_kind: createKind,
-        region_selected: typeof flags['region'] === 'string',
-        reuse_requested: Boolean(flags['reuse-if-exists']),
-      },
-    };
-  }
-  if (verb === 'build' && (noun === 'xcode' || noun === 'gradle')) {
-    return {
-      event: 'build_requested',
-      properties: {
-        build_system: noun,
-        detached: Boolean(flags['detach']),
-        explicit_target: typeof flags['id'] === 'string',
-      },
-    };
-  }
-  return undefined;
+  // this.error() raises an oclif CLIError: the command itself refused, as with a missing instance.
+  if ('oclif' in error) return 'command';
+  return typeof value.name === 'string' && ERROR_CLASS.test(value.name) ? value.name : 'unknown';
 }
 
 function captureUrl(endpoint: string): URL | undefined {
@@ -263,13 +245,14 @@ function captureUrl(endpoint: string): URL | undefined {
   }
 }
 
-export async function captureTelemetry(
+/** The PostHog capture request for one event, or undefined when telemetry is off or unconfigured. */
+export function buildTelemetryRequest(
   event: TelemetryEvent,
   properties: TelemetryProperties = {},
   options: CaptureOptions = {},
-): Promise<boolean> {
+): TelemetryRequest | undefined {
   if (telemetryDisabled()) {
-    return false;
+    return undefined;
   }
 
   const projectKey =
@@ -277,14 +260,14 @@ export async function captureTelemetry(
   const endpoint = options.endpoint ?? process.env['LIM_POSTHOG_HOST'] ?? DEFAULT_POSTHOG_HOST;
   const url = endpoint ? captureUrl(endpoint) : undefined;
   if (!projectKey || !url) {
-    return false;
+    return undefined;
   }
 
   let distinctId: string;
   try {
     distinctId = options.installationId ?? telemetryDistinctId(options);
   } catch {
-    return false;
+    return undefined;
   }
 
   const sanitized = sanitizeTelemetryProperties(properties);
@@ -295,6 +278,7 @@ export async function captureTelemetry(
     schema_version: TELEMETRY_SCHEMA_VERSION,
     source: 'cli',
     cli_version: CLI_VERSION,
+    nodejs_version: process.version,
     os: process.platform,
     $process_person_profile: false,
     ...sanitized,
@@ -302,35 +286,42 @@ export async function captureTelemetry(
   if (isTid(organizationTid)) {
     payloadProperties['$groups'] = { organization: organizationTid };
   }
+  return {
+    url: url.toString(),
+    body: JSON.stringify({
+      api_key: projectKey,
+      event,
+      // Each event has its own sender process, so events can arrive out of order.
+      timestamp: new Date().toISOString(),
+      properties: payloadProperties,
+    }),
+  };
+}
 
-  const controller = new AbortController();
-  const timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS);
-  let timeout: NodeJS.Timeout | undefined;
+/**
+ * Sends the event from a detached child process, so the command exits without waiting for
+ * PostHog. Agents run the CLI in tight loops, so even a fast send would add up.
+ */
+export function captureTelemetryInBackground(
+  event: TelemetryEvent,
+  properties: TelemetryProperties = {},
+  spawner: typeof spawn = spawn,
+): void {
+  const request = buildTelemetryRequest(event, properties);
+  if (!request) return;
   try {
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        controller.abort();
-        reject(new Error('telemetry send timed out'));
-      }, timeoutMs);
-      timeout.unref?.();
+    const child = spawner(process.execPath, [path.join(__dirname, 'telemetry-sender.js')], {
+      detached: true,
+      // Without it Windows opens a console window for every command.
+      windowsHide: true,
+      stdio: 'ignore',
+      // Windows cannot delete a folder that a process runs in, so stay out of the user's.
+      cwd: path.dirname(process.execPath),
+      env: { ...process.env, [TELEMETRY_REQUEST_ENV]: JSON.stringify(request) },
     });
-    const response = await Promise.race([
-      (options.fetcher ?? fetch)(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: projectKey,
-          event,
-          properties: payloadProperties,
-        }),
-        signal: controller.signal,
-      }),
-      timeoutPromise,
-    ]);
-    return response.ok;
+    child.on('error', () => {});
+    child.unref();
   } catch {
-    return false;
-  } finally {
-    if (timeout) clearTimeout(timeout);
+    // Telemetry must never affect the CLI command.
   }
 }

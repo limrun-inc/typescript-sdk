@@ -4,7 +4,7 @@ import process from 'process';
 import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 import { writeConfig, CONFIG_KEYS } from './config';
 import {
-  captureTelemetry,
+  captureTelemetryInBackground,
   loginAnonymousId,
   setTelemetryUser,
   telemetryErrorCategory,
@@ -105,11 +105,11 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     hostname = computerName(),
     log = console.log,
   } = options;
-  const telemetry = options.telemetry ?? captureTelemetry;
+  const telemetry = options.telemetry ?? captureTelemetryInBackground;
   const anonymousId = options.anonymousId ?? loginAnonymousId();
 
   try {
-    await emitTelemetry(telemetry, 'cli_auth_started', { auth_method: 'browser' });
+    telemetry('cli_auth_started', { auth_method: 'browser' });
     const deadline = Date.now() + (options.timeoutMs ?? LOGIN_CALLBACK_TIMEOUT_MS);
     const session = await createSession(
       fetcher,
@@ -168,7 +168,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       new Error('Login timed out waiting for browser authorization. Run `lim login` again to retry.')
     );
   } catch (err) {
-    await emitTelemetry(telemetry, 'cli_auth_failed', {
+    telemetry('cli_auth_failed', {
       auth_method: 'browser',
       error_category: telemetryErrorCategory(err),
     });
@@ -293,16 +293,4 @@ export async function responseMessage(response: Response): Promise<string> {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function emitTelemetry(
-  telemetry: TelemetryCapture,
-  event: Parameters<TelemetryCapture>[0],
-  properties: Parameters<TelemetryCapture>[1],
-): Promise<void> {
-  try {
-    await telemetry(event, properties);
-  } catch {
-    // Analytics must never change authentication behavior.
-  }
 }

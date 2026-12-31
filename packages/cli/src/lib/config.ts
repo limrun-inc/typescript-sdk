@@ -20,6 +20,7 @@ export const CONFIG_KEYS = {
   apiKey: 'api-key',
   apiEndpoint: 'api-endpoint',
   consoleEndpoint: 'console-endpoint',
+  telemetry: 'telemetry',
 } as const;
 
 const DEFAULTS: Record<string, string> = {
@@ -74,6 +75,16 @@ export function writeConfig(partial: Partial<Record<string, string>>): void {
   const raw = readRawConfig();
   Object.assign(raw, partial);
   writeRawConfig(raw);
+}
+
+/** Whether `lim telemetry disable` turned usage reports off on this machine. */
+export function telemetryDisabledInConfig(): boolean {
+  try {
+    return readRawConfig()[CONFIG_KEYS.telemetry] === 'disabled';
+  } catch {
+    // A config that cannot be read may hold the opt-out, so nothing is sent.
+    return true;
+  }
 }
 
 export function clearApiKey(): void {

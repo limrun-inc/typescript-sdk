@@ -60,7 +60,8 @@
     },
     "helpClass": "./dist/help.js",
     "hooks": {
-      "command_not_found": "./dist/command-not-found.js"
+      "command_not_found": "./dist/command-not-found.js",
+      "finally": "./dist/hooks/finally"
     },
     "topicSeparator": " ",
     "topics": {
@@ -153,6 +154,9 @@
       },
       "proxy": {
         "description": "Send chosen domains, or all of a macOS instance's traffic, through your own proxy"
+      },
+      "telemetry": {
+        "description": "Turn the CLI's usage reports on or off"
       },
       "tunnel": {
         "description": "Manage and run private tunnels that instances name at create time"
