@@ -30,15 +30,17 @@ import Limrun, { Ios } from '@limrun/api';
 const limrun = new Limrun();
 const instance = await limrun.iosInstances.create({ wait: true });
 
-const ios = await Ios.createInstanceClient({
-  apiUrl: instance.status.apiUrl!,
-  token: instance.status.token!,
-});
-await ios.openUrl('https://example.com');
-const { base64 } = await ios.screenshot();
-
-ios.disconnect();
-await limrun.iosInstances.delete(instance.metadata.id);
+try {
+  const ios = await Ios.createInstanceClient({
+    apiUrl: instance.status.apiUrl!,
+    token: instance.status.token!,
+  });
+  await ios.openUrl('https://example.com');
+  const { base64 } = await ios.screenshot();
+  ios.disconnect();
+} finally {
+  await limrun.iosInstances.delete(instance.metadata.id);
+}
 ```
 
 ### Request & Response types
@@ -49,11 +51,8 @@ This library includes TypeScript definitions for all request params and response
 ```ts
 import Limrun from '@limrun/api';
 
-const client = new Limrun({
-  apiKey: process.env['LIM_API_KEY'], // This is the default and can be omitted
-});
-
-const androidInstance: Limrun.AndroidInstance = await client.androidInstances.create({ wait: true });
+const limrun = new Limrun();
+const androidInstance: Limrun.AndroidInstance = await limrun.androidInstances.create({ wait: true });
 ```
 
 Documentation for each method, request param, and response field are available in docstrings and will appear on hover in most modern editors.

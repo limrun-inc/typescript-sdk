@@ -6,9 +6,7 @@ Install a signed iOS app on a real iPhone from the browser, over USB or with a Q
 
 [Example](https://github.com/limrun-inc/lim/tree/main/examples/device-install) · [Sign iOS builds](https://docs.limrun.com/ios/sign-and-distribute) · [Console](https://console.limrun.com)
 
-`@limrun/device-install` ships the browser primitives and React hooks; your app owns the UI.
-There is no prebuilt wizard, so you decide how much of the flow to expose and
-how the steps look in your product.
+It ships browser functions and React hooks, and you build the UI.
 
 The flow:
 
@@ -26,11 +24,8 @@ Only steps 1, 2, and 4 happen in the browser. The build is a backend concern:
 your UI calls your backend, and your backend drives the Xcode sandbox with
 `@limrun/api` using the stored signing secrets.
 
-> **Want to see it working first?** A runnable pair-and-install reference with
-> access-token minting lives in
-> [`examples/device-install`](https://github.com/limrun-inc/lim/tree/main/examples/device-install); a minimal
-> single-page version lives in [`demo`](https://github.com/limrun-inc/lim/tree/main/packages/device-install/demo). For the
-> Apple sign-in + secret store + backend build flow, see
+> **Want to see it working first?** A minimal single-page version lives in [`demo`](https://github.com/limrun-inc/lim/tree/main/packages/device-install/demo).
+> For the Apple sign-in + secret store + backend build flow, see
 > [`examples/publish-to-stores`](https://github.com/limrun-inc/lim/tree/main/examples/publish-to-stores).
 
 ## Requirements
