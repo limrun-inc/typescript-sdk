@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.92.0](https://github.com/limrun-inc/lim/compare/lim-v0.91.1...lim-v0.92.0) (2026-12-31)
+
+
+### Features
+
+* **cli:** send one telemetry event per command ([#834](https://github.com/limrun-inc/lim/issues/834)) ([70c71fd](https://github.com/limrun-inc/lim/commit/70c71fdc90002f3e8e9b2cdda04956f2f5e7f9b3))
+
+
+### Bug Fixes
+
+* **cli:** handle links, interrupts and Windows colons in asset pull ([#1104](https://github.com/limrun-inc/lim/issues/1104)) ([1812c8c](https://github.com/limrun-inc/lim/commit/1812c8c176e377b134c2a7da448fef90c5e0605e))
+* **cli:** warn when a disk snapshot restore is incomplete ([#1127](https://github.com/limrun-inc/lim/issues/1127)) ([e132dcc](https://github.com/limrun-inc/lim/commit/e132dcc46b2606c9a3ef85fc16d612255cf424dd))
+
 ## [0.91.1](https://github.com/limrun-inc/lim/compare/lim-v0.91.0...lim-v0.91.1) (2026-12-31)
 
 
