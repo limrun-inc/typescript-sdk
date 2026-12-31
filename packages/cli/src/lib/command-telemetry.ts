@@ -56,11 +56,11 @@ function commandExitCode(error: Error | undefined): number {
 const LOOPED_COMMAND = new RegExp(
   '^(?:android|chrome|gradle|ios|macos|windows|xcode|session):(?:' +
     [
-      'get|list|ls|list-apps|lsof|info|status|tunnel:status',
+      'get|list|ls|list-apps|lsof|info|status|tunnel:status|clipboard:get|permission:get',
       'screenshot|element-tree|find-element',
       'ax:.+|tap|tap-element|type|press-key|scroll|swipe|drag|perform',
-      'app-logs?|console-logs?|syslog|logcat|logs|events',
-      'adb-shell|simctl|xcrun|run',
+      'app-logs?|console-logs?|syslog|logcat|logs',
+      'adb-shell|simctl|xcrun|defaults|run',
     ].join('|') +
     ')$',
 );
@@ -69,7 +69,9 @@ const LOOPED_COMMAND = new RegExp(
 function sampleRate(run: CompletedCommand, exitCode: number): number {
   // Bazel runs this one by itself, on every build.
   if (run.id === 'bazel:credentials:get') return 0;
-  return exitCode === 0 && LOOPED_COMMAND.test(run.id ?? '') ? 0.1 : 1;
+  // Without a matched command this was a help or version screen, whatever its ID.
+  const looped = run.commandFlags && LOOPED_COMMAND.test(run.id ?? '');
+  return looped && exitCode === 0 ? 0.1 : 1;
 }
 
 // Error codes and class names come from a fixed vocabulary, never from a message, so they are safe
