@@ -256,6 +256,7 @@ export default class IosCreate extends BaseCommand {
       );
     }
     this.setParsedFlags(flags);
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
     const xcodeSnapshot = xcodeSnapshotOptions(flags);
     let cache: ReturnType<typeof parseSnapshotConfig>;
     let xcodeEncryptionKey: string | undefined;
@@ -272,7 +273,7 @@ export default class IosCreate extends BaseCommand {
         creates: true,
         flag: 'xcode-snapshot-encryption-key',
       });
-      if (xcodeEncryptionKey && flags['reuse-if-exists']) {
+      if (xcodeEncryptionKey && reuseIfExists) {
         this.error('--xcode-snapshot-encryption-key cannot be combined with --reuse-if-exists.');
       }
     } catch (error) {
@@ -290,7 +291,6 @@ export default class IosCreate extends BaseCommand {
     const captureTtlSeconds = wantsCaptures ? parseDurationSeconds(flags['persist-ttl']) : 0;
     let tunnelHeaders: Record<string, string> | undefined;
     let tunnelHeadersFromSecret: Record<string, string> | undefined;
-    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
     try {
       tunnelHeaders = parseTunnelHeaders(flags['tunnel-header']);
       tunnelHeadersFromSecret = parseHeaderSecrets(
@@ -325,7 +325,7 @@ export default class IosCreate extends BaseCommand {
       snapshotRequest = { key: flags['snapshot-key'], encryptionKey: flags['snapshot-encryption-key'] };
       // Reuse matches labels, not snapshots, so it can return a simulator already in use that
       // never restored this one; the restore would then replace its state.
-      if (flags['reuse-if-exists']) {
+      if (reuseIfExists) {
         this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
       }
       // Initial apps and keychains land before the simulator is ready, and the restore runs after,

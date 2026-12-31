@@ -120,7 +120,7 @@ export default class XcodeCreate extends BaseCommand {
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
     }
-    if (encryptionKey && flags['reuse-if-exists']) {
+    if (encryptionKey && reuseIfExists) {
       // A reused sandbox may already have built without the key.
       this.error('--snapshot-encryption-key cannot be combined with --reuse-if-exists.');
     }
