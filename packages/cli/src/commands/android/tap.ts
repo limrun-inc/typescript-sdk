@@ -35,9 +35,6 @@ export default class AndroidTap extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android tap only supports Android instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         await sendSessionCommand(id, 'tap', [args.x, args.y]);

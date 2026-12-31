@@ -9,13 +9,7 @@ import { AGENTS, applySkillDirectoryCopy, targetSkillDir, type AgentId } from '.
 import { isReplaceable, projectNpxSkills } from './installed-skills';
 import { loadBundledSkills, type LoadedRemoteSkills } from './remote-skills';
 import { compareSkill, readSkill } from './skill-stamp';
-import {
-  captureTelemetry,
-  telemetryErrorCategory,
-  type TelemetryCapture,
-  type TelemetryEvent,
-  type TelemetryProperties,
-} from './telemetry';
+import { captureTelemetryInBackground, telemetryErrorCategory, type TelemetryCapture } from './telemetry';
 
 const execFileAsync = promisify(execFile);
 
@@ -185,9 +179,9 @@ export async function installProjectSkills({
   projectRoot,
   skillNames,
   source,
-  telemetry = captureTelemetry,
+  telemetry = captureTelemetryInBackground,
 }: InstallProjectSkillsOptions): Promise<SkillInstallResult[]> {
-  await emitOnboardingTelemetry(telemetry, 'skills_install_started', {
+  telemetry('skills_install_started', {
     entrypoint: 'onboarding',
     skill_count: skillNames.length,
     agent_count: ONBOARDING_AGENTS.length,
@@ -220,7 +214,7 @@ export async function installProjectSkills({
         });
       }
     }
-    await emitOnboardingTelemetry(telemetry, 'skills_install_succeeded', {
+    telemetry('skills_install_succeeded', {
       entrypoint: 'onboarding',
       skill_count: skillNames.length,
       agent_count: ONBOARDING_AGENTS.length,
@@ -230,25 +224,13 @@ export async function installProjectSkills({
     });
     return results;
   } catch (err) {
-    await emitOnboardingTelemetry(telemetry, 'skills_install_failed', {
+    telemetry('skills_install_failed', {
       entrypoint: 'onboarding',
       skill_count: skillNames.length,
       agent_count: ONBOARDING_AGENTS.length,
       error_category: telemetryErrorCategory(err),
     });
     throw err;
-  }
-}
-
-async function emitOnboardingTelemetry(
-  telemetry: TelemetryCapture,
-  event: TelemetryEvent,
-  properties: TelemetryProperties,
-): Promise<void> {
-  try {
-    await telemetry(event, properties);
-  } catch {
-    // Analytics must never change onboarding behavior.
   }
 }
 

@@ -40,8 +40,8 @@ const instance = await lim.iosInstances.create({
   reuseIfExists: true,
   metadata: { labels: { name: 'ios-iap-testing-example' } },
 });
-if (!instance.status.apiUrl) {
-  throw new Error('API URL is missing from instance status');
+if (!instance.status.apiUrl || !instance.status.token) {
+  throw new Error('Missing apiUrl or token on iOS instance');
 }
 const streamUrl = `https://console.limrun.com/stream/${instance.metadata.id}`;
 console.log(`Instance ready: ${streamUrl}`);

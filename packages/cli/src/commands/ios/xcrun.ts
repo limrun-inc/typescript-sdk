@@ -42,9 +42,6 @@ export default class IosXcrun extends BaseCommand {
 
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios xcrun only supports iOS instances');
-      }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
       try {

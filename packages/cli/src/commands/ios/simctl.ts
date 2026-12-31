@@ -84,9 +84,6 @@ export default class IosSimctl extends BaseCommand {
       const id = resolvedInstance.id;
       const envFromSecret = parseSecretEnv(flags['env-from-secret']);
       await this.ensureSecretPermissions(id, envFromSecret);
-      if (false) {
-        this.error('ios simctl only supports iOS instances');
-      }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
       const remoteArgs = [...rawArgs];

@@ -29,9 +29,6 @@ export default class IosSyslog extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveIosInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('ios syslog only supports iOS instances');
-      }
 
       const { client, disconnect } = await getIosInstanceClient(this.client, resolvedInstance);
 

@@ -2,6 +2,7 @@ import http from 'http';
 import https from 'https';
 import net from 'net';
 import tls from 'tls';
+import WebSocket, { WebSocketServer } from 'ws';
 import { nodeProxyTransport } from '../src/internal/proxy-transport';
 import { testCa, testCertificate, testPrivateKey } from './fixtures/tls';
 
@@ -177,6 +178,87 @@ describe('TCP proxy transport', () => {
         timeoutMs: 50,
       }),
     ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+  });
+
+  test.each(['ws', 'wss'])('tunnels a %s connection through the proxy', async (scheme) => {
+    const origin =
+      scheme === 'wss' ?
+        https.createServer({ key: testPrivateKey, cert: testCertificate })
+      : http.createServer();
+    origin.on('connection', trackSocket);
+    new WebSocketServer({ server: origin }).on('connection', (ws, request) => {
+      ws.on('message', (data) => ws.send(`${request.headers.authorization} ${request.headers.host} ${data}`));
+    });
+    servers.push(origin);
+    const originPort = await listen(origin);
+    const authorities: Array<string | undefined> = [];
+    const proxyPort = await startConnectProxy((request) => {
+      authorities.push(request.url);
+      return { status: 200, targetPort: originPort };
+    });
+    process.env['HTTP_PROXY'] = process.env['HTTPS_PROXY'] = `http://127.0.0.1:${proxyPort}`;
+
+    const url = `${scheme}://localhost:${originPort}`;
+    for (let i = 0; i < 2; i++) {
+      const ws = new WebSocket(url, {
+        agent: nodeProxyTransport.getWebSocketAgent(url)!,
+        headers: { Authorization: 'Bearer t' },
+        ca: testCa,
+        handshakeTimeout: 1000,
+      });
+      const reply = await new Promise((resolve, reject) => {
+        ws.once('open', () => ws.send('hi'));
+        ws.once('message', (data) => resolve(String(data)));
+        ws.once('error', reject);
+      });
+      ws.terminate();
+      expect(reply).toBe(`Bearer t localhost:${originPort} hi`);
+    }
+    expect(authorities).toEqual([`localhost:${originPort}`, `localhost:${originPort}`]);
+  });
+
+  test("checks the origin's certificate through the proxy", async () => {
+    const origin = https.createServer({ key: testPrivateKey, cert: testCertificate });
+    origin.on('connection', trackSocket);
+    servers.push(origin);
+    const originPort = await listen(origin);
+    const proxyPort = await startConnectProxy(() => ({ status: 200, targetPort: originPort }));
+    process.env['HTTPS_PROXY'] = `http://127.0.0.1:${proxyPort}`;
+
+    const url = `wss://localhost:${originPort}`;
+    const ws = new WebSocket(url, { agent: nodeProxyTransport.getWebSocketAgent(url)! });
+    const error = await new Promise<NodeJS.ErrnoException>((resolve) => ws.once('error', resolve));
+    expect(error.code).toMatch(/UNABLE_TO|SELF_SIGNED/);
+  });
+
+  test.each([407, 502])('reports a proxy that answers %s as a refused upgrade', async (status) => {
+    const proxyPort = await startConnectProxy(() => ({ status }));
+    process.env['HTTPS_PROXY'] = `http://127.0.0.1:${proxyPort}`;
+
+    const url = 'wss://service.example/signaling';
+    const connect = () =>
+      new WebSocket(url, { agent: nodeProxyTransport.getWebSocketAgent(url)!, handshakeTimeout: 1000 });
+    const error = await new Promise<Error>((resolve) => connect().once('error', resolve));
+    expect(error.message).toBe(`Unexpected server response: ${status}`);
+
+    const ws = connect();
+    const response = await new Promise<http.IncomingMessage>((resolve) =>
+      ws.once('unexpected-response', (_request, answer) => resolve(answer)),
+    );
+    expect(response.statusCode).toBe(status);
+    await new Promise((resolve) => response.resume().once('end', resolve));
+  });
+
+  test('reports a proxy that cannot be reached with its code', async () => {
+    const closed = net.createServer();
+    const port = await listen(closed);
+    await closeServer(closed);
+    process.env['HTTP_PROXY'] = `http://127.0.0.1:${port}`;
+
+    const url = 'ws://service.example';
+    const ws = new WebSocket(url, { agent: nodeProxyTransport.getWebSocketAgent(url)! });
+    const error = await new Promise<NodeJS.ErrnoException>((resolve) => ws.once('error', resolve));
+    expect(error.code).toBe('ECONNREFUSED');
   });
 
   async function startOrigin(greeting: string): Promise<number> {

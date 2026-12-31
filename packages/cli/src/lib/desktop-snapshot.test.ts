@@ -135,6 +135,22 @@ describe('restoreDesktopSnapshot', () => {
     ]);
   });
 
+  it.each([
+    ['this restore', [{ phase: 'extracting' }]],
+    ['an earlier restore', []],
+  ])('warns about files that %s could not put back', async (_, before) => {
+    const warnings: string[] = [];
+    const message = 'the snapshot is restored, but 1 file or folder could not be written: /Library/a';
+    await restoreDesktopSnapshot(
+      'macos',
+      guest([...before, { phase: 'restored', key: 'my-mac', message }]),
+      { key: 'my-mac' },
+      () => {},
+      (line) => warnings.push(line),
+    );
+    expect(warnings).toEqual([`Disk snapshot: ${message}.`]);
+  });
+
   it('reports how an earlier restore ended', async () => {
     const lines: string[] = [];
     await restoreDesktopSnapshot(

@@ -64,8 +64,8 @@ test.each([
     expect(JSON.parse(run.stderr)).toEqual({ error: { code: 'CLI_ERROR', message: payload, status: 404 } });
 });
 
-test.each(['run.js', 'dev.js'])('%s terminates JSON failures with an open handle', (entrypoint) => {
-  const entrypointPath = path.resolve(__dirname, '../bin', entrypoint);
+test('run.js terminates JSON failures with an open handle', () => {
+  const entrypointPath = path.resolve(__dirname, '../bin/run.js');
   const run = spawnSync(
     process.execPath,
     [

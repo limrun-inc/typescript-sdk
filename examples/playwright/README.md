@@ -27,6 +27,7 @@ cd lim/examples/playwright
    ```
 1. Run the test.
    ```bash
+   npm install
    npm run start
    ```
 

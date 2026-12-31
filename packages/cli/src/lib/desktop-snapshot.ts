@@ -178,9 +178,7 @@ export async function restoreDesktopSnapshot(
           why ? `: ${why}` : ''
         }. Nothing more is restored.`,
     );
-    return result;
-  }
-  if (result.phase === 'restored') {
+  } else if (result.phase === 'restored') {
     info(`Disk snapshot: restored ${result.key ?? ''} in ${seconds}s.`.replace('  ', ' '));
   } else {
     info(
@@ -189,6 +187,8 @@ export async function restoreDesktopSnapshot(
       }. The instance starts without it.`,
     );
   }
+  // What the restore could not put back, such as files the guest refused.
+  if (result.phase === 'restored' && result.message) warn(`Disk snapshot: ${result.message}.`);
   return result;
 }
 

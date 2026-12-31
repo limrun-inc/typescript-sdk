@@ -4,9 +4,10 @@ This example starts an Android destination tunnel, follows its inspection SSE
 stream, assembles body chunks into browser-compatible HAR entries, and asks the
 instance to persist the completed network log for 72 hours.
 
-Set `LIM_API_KEY`, install dependencies, and run:
+Set `LIM_API_KEY` and run:
 
 ```sh
+npm install
 npm start
 ```
 

@@ -21,6 +21,5 @@
     "outDir": "dist"
   },
   "include": ["src"],
-  "exclude": ["**/*.test.ts", "**/*.test.tsx", "node_modules", "dist"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "node_modules", "dist"]
 }

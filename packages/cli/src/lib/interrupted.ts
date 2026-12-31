@@ -65,6 +65,19 @@ export function untilInterrupted(
   });
 }
 
+/** Keeps a `sync --watch` running until Ctrl-C or a stop request, and then stops its watcher. */
+export async function watchUntilInterrupted(
+  stopWatching: () => void | Promise<void>,
+  warn: (line: string) => void,
+): Promise<void> {
+  await untilInterrupted(() => {});
+  try {
+    await stopWatching();
+  } catch (error) {
+    warn(`Failed to stop the watcher cleanly: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * Calls `lost` once the client has given up reconnecting, until the returned function is called. A
  * client also reports `disconnected` right before it schedules its next try, so this looks again

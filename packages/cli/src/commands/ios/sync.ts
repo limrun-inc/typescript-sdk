@@ -1,4 +1,5 @@
 import { Args, Flags } from '@oclif/core';
+import { watchUntilInterrupted } from '../../lib/interrupted';
 import { BaseCommand } from '../../base-command';
 import { getIosInstanceClient } from '../../lib/instance-client-factory';
 import { formatDurationMs } from '../../lib/duration';
@@ -89,34 +90,9 @@ export default class IosSync extends BaseCommand {
 
       if (flags.watch && result.stopWatching) {
         if (!flags.json) this.output('Watching for changes. Press Ctrl+C to stop.');
-        await new Promise<void>((resolve) => {
-          const keepAlive = setInterval(() => {}, 1 << 30);
-          let shuttingDown = false;
-          const shutdown = () => {
-            if (shuttingDown) return;
-            shuttingDown = true;
-            clearInterval(keepAlive);
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
-            void (async () => {
-              try {
-                await result.stopWatching!();
-              } catch (err) {
-                this.warn(
-                  `Failed to stop app watcher cleanly: ${err instanceof Error ? err.message : String(err)}`,
-                );
-              } finally {
-                disconnect();
-                resolve();
-              }
-            })();
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-        });
-      } else {
-        disconnect();
+        await watchUntilInterrupted(result.stopWatching, (line) => this.warn(line));
       }
+      disconnect();
     });
   }
 }

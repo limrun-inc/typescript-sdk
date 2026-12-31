@@ -43,9 +43,7 @@ describe('onboarding skills telemetry', () => {
   });
 
   it('records start and success with counts only', async () => {
-    const telemetry = jest
-      .fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>()
-      .mockResolvedValue(true);
+    const telemetry = jest.fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>();
 
     const results = await installProjectSkills({
       projectRoot,
@@ -71,9 +69,7 @@ describe('onboarding skills telemetry', () => {
   });
 
   it('records a categorized failure without exposing the missing skill name', async () => {
-    const telemetry = jest
-      .fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>()
-      .mockResolvedValue(true);
+    const telemetry = jest.fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>();
 
     await expect(
       installProjectSkills({
@@ -88,7 +84,7 @@ describe('onboarding skills telemetry', () => {
       entrypoint: 'onboarding',
       skill_count: 1,
       agent_count: 2,
-      error_category: 'unknown',
+      error_category: 'OnboardingError',
     });
     expect(JSON.stringify(telemetry.mock.calls)).not.toContain('private-skill-name');
   });

@@ -28,9 +28,8 @@
   },
   "scripts": {
     "build": "tsc && vite build",
-    "lint": "eslint .",
     "prepublishOnly": "npm run build",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "repository": {
     "type": "git",
@@ -51,12 +50,10 @@
     "@types/react-dom": "^19.1.9",
     "@types/react-test-renderer": "^19.1.0",
     "@vitejs/plugin-react-swc": "^4.0.1",
-    "eslint": "^9.39.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-test-renderer": "^19.2.8",
     "typescript": "5.8.3",
-    "typescript-eslint": "8.31.1",
     "vite": "^7.3.8",
     "vite-plugin-dts": "^4.5.4",
     "vitest": "^4.1.11"

@@ -19,6 +19,6 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
-    "@limrun/api": "^0.80.0"
+    "@limrun/api": "^0.110.1"
   }
 }

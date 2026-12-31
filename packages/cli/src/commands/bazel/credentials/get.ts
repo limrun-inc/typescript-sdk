@@ -17,7 +17,9 @@ export default class BazelCredentialsGet extends BaseCommand {
     // Bazel sends {"uri": ...}; every plane URI takes the same credentials.
     await readStdin();
     if (!this.usesWorkloadIdentity() && !readConfig().apiKey) {
-      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.');
+      this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.', {
+        code: 'not_authenticated',
+      });
     }
     try {
       process.stdout.write(JSON.stringify(await bazelCredentials(this.client)));

@@ -27,8 +27,8 @@ const instance = await lim.iosInstances.create({
     },
   },
 });
-if (!instance.status.apiUrl) {
-  throw new Error('API URL is missing');
+if (!instance.status.apiUrl || !instance.status.token) {
+  throw new Error('Missing apiUrl or token on iOS instance');
 }
 console.log(`You can access the instance at https://console.limrun.com/stream/${instance.metadata.id}`);
 

@@ -1,8 +1,12 @@
-# Runs release-please in-repo to version and release the SDK.
-# It opens a versioned release PR for releasable commits on main; merging that
-# PR creates the tag and GitHub release, and publish-npm.yml publishes from the
-# release event. The app token (not GITHUB_TOKEN) is required so the PRs and
-# releases it creates trigger CI and the publish workflow.
+# Keeps one release pull request open with the next version and changelog of every package in
+# release-please-config.json. Merging it creates a tag and a GitHub release for each package, and
+# each release starts the publish workflow of its package. The CLI is the exception: run
+# publish-cli.yaml by hand once the packages it uses are on npm. The app token (not GITHUB_TOKEN) is required
+# so that the pull requests and releases start other workflows.
+#
+# The node-workspace plugin releases the CLI whenever a package it uses gets a new version. The
+# plugin also counts dev dependencies, so ai-sdk, which only tests against the SDK, has the
+# release type "simple" to stay out of it.
 name: Release Please
 on:
   push:
@@ -32,7 +36,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open release PR or create the release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.release-token.outputs.token }}
           config-file: release-please-config.json

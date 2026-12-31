@@ -8,7 +8,7 @@ import { loadBundledSkills, type LoadedRemoteSkills } from './remote-skills';
 import { readSkill } from './skill-stamp';
 
 jest.mock('./remote-skills', () => ({ loadBundledSkills: jest.fn() }));
-jest.mock('./telemetry', () => ({ captureTelemetry: jest.fn() }));
+jest.mock('./telemetry', () => ({ captureTelemetryInBackground: jest.fn() }));
 
 const NAME = 'limrun-xcode';
 const DAY = 24 * 60 * 60 * 1000;

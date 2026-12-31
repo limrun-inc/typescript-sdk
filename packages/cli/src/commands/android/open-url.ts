@@ -36,9 +36,6 @@ export default class AndroidOpenUrl extends BaseCommand {
     await this.withAuth(async () => {
       const resolvedInstance = this.resolveAndroidInstance(flags.id);
       const id = resolvedInstance.id;
-      if (false) {
-        this.error('android open-url only supports Android instances');
-      }
 
       if (await ensureDaemonSession(resolvedInstance)) {
         await sendSessionCommand(id, 'open-url', [args.url]);

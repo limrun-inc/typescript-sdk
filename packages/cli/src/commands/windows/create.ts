@@ -5,7 +5,7 @@ import { openInBrowser } from '../../lib/browser';
 import { createdInstanceOutput } from '../../lib/create-output';
 import { delegatedPermissionsFromFlags } from '../../lib/delegated-permissions';
 import { registerCreatedInstance } from '../../lib/config';
-import { parseLabels } from '../../lib/formatting';
+import { labelsAndReuse } from '../../lib/labels';
 import { managedProxyFlagHelp, proxyMismatch, requestedProxy, savedProxyNames } from '../../lib/proxy';
 import { desktopSnapshotFlags } from '../../lib/cache-flags';
 import {
@@ -94,12 +94,12 @@ export default class WindowsCreate extends BaseCommand {
     // A Windows snapshot is an asset: the instance's role grants it, and the CLI restores it once the
     // instance is ready and names the key the instance saves under at termination.
     const snapshot = desktopSnapshotFromFlags(flags);
-    if (snapshot && flags['reuse-if-exists']) {
+    const { labels, reuseIfExists } = labelsAndReuse(flags, (line) => this.warn(line));
+    if (snapshot && reuseIfExists) {
       this.info('A reused instance keeps the permissions it was created with.');
     }
 
     await this.withAuth(async () => {
-      const labels = parseLabels(flags.label);
       const metadata = {
         ...(flags.name && { name: flags.name }),
         ...(flags['display-name'] && { displayName: flags['display-name'] }),
@@ -109,7 +109,7 @@ export default class WindowsCreate extends BaseCommand {
       if (requested.note) this.info(requested.note);
       const params: WindowsInstanceCreateParams = {
         wait: true,
-        reuseIfExists: flags['reuse-if-exists'] || undefined,
+        reuseIfExists,
         spec: {
           role: {
             permissions: [

@@ -49,12 +49,17 @@ function splitActionFields(raw: string): string[] {
   return fields;
 }
 
-function parseScalarValue(value: string): unknown {
+/** Fields that are text whatever they look like: text=007123 types those six characters. */
+const STRING_FIELDS = new Set(['text', 'key', 'url']);
+
+function parseScalarValue(key: string, value: string): unknown {
   const trimmed = value.trim();
+  const quoted = trimmed.startsWith('"') && trimmed.endsWith('"');
+  if (STRING_FIELDS.has(key) && !quoted) return value;
   if (
+    quoted ||
     (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-    (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
   ) {
     try {
       return JSON.parse(trimmed);
@@ -87,7 +92,7 @@ function parseAction(raw: string, index: number): PerformActionInput {
       throw new Error(`Action ${index + 1} contains an empty key`);
     }
 
-    action[key] = parseScalarValue(value);
+    action[key] = parseScalarValue(key, value);
   }
 
   if (typeof action.type !== 'string' || action.type.length === 0) {

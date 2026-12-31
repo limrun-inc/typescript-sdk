@@ -9,7 +9,10 @@ jest.mock('../../lib/remote-skills', () => ({
   loadBundledSkills: jest.fn(),
   loadRemoteSkills: jest.fn(),
 }));
-jest.mock('../../lib/telemetry', () => ({ captureTelemetry: jest.fn(), telemetryErrorCategory: jest.fn() }));
+jest.mock('../../lib/telemetry', () => ({
+  captureTelemetryInBackground: jest.fn(),
+  telemetryErrorCategory: jest.fn(),
+}));
 
 describe('skills install --ref', () => {
   let rootDir: string;
