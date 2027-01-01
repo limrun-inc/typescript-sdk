@@ -40,7 +40,8 @@ import {
   type LastWindowsInstance,
   type LastChromeInstance,
 } from './lib/config';
-import { usesWorkloadIdentity } from './lib/load-env';
+import { needsGitHubActionsToken, usesWorkloadIdentity } from './lib/load-env';
+import { githubActionsToken } from './lib/github-actions-token';
 import { isLoginRequiredError, login } from './lib/auth';
 import { getScopeKey, isGlobalScopeKey, setScopeOverride } from './lib/scope';
 import { envInstanceTarget, instanceTypeFromId, type ManualInstanceType } from './lib/set-instance';
@@ -251,6 +252,7 @@ export abstract class BaseCommand extends Command {
       // re-login.
       this._client = new Limrun({
         apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
+        workloadToken: !apiKey && needsGitHubActionsToken() ? githubActionsToken : undefined,
         baseURL,
         stsBaseURL: stsBaseURL(),
         userAgent: cliUserAgent(VERSION, telemetryDisabled() ? undefined : detectAgent()),
