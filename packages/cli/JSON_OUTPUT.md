@@ -36,6 +36,24 @@ it includes `user` with `id` and `email`, and `memberships` with `organizationId
 are included. An empty permission array means no grants. Explicit `--json`
 produces the same output.
 
+## Workload identity
+
+`lim permissions list --json` returns an array of resources with actions, targets, examples,
+`nameActions`, `apiKeyActions`, and `workloadIdentityActions`. An empty action array means that
+credential cannot grant the resource. `permissions describe RESOURCE` returns one entry.
+`permissions validate GRANT` checks syntax offline and reports credential compatibility.
+The server checks authority and evaluates claim templates.
+
+`lim workload-identity setup PROVIDER --json` returns the organization ID, provider, binding,
+actions taken, binding ID and instructions. With `--dry-run`, the result describes the plan,
+including `requiresUpdate` and the previous binding if one exists. A new binding has no ID yet.
+No write occurs during a preview. Provider and binding list commands return arrays. Get, create
+and update return a resource. Binding writes also return instructions. Delete returns
+`{"ok":true,"id":"..."}`. Use `binding instructions ID` to retrieve the audience and instructions.
+
+On failure, check stderr for `error.suggestions`. A partial setup may include `error.providerId`
+or `error.bindingId`. If setting the GitHub variable fails, the binding remains saved.
+
 ## Instance and asset resources
 
 | Commands                                                                          | JSON result                                                                                                                               |

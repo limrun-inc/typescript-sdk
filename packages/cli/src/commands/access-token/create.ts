@@ -18,7 +18,8 @@ export default class AccessTokenCreate extends BaseCommand {
     json: BaseCommand.baseFlags.json,
     quiet: BaseCommand.baseFlags.quiet,
     permission: Flags.string({
-      description: 'Permission in resource:target:action form. Repeat for each permission.',
+      description:
+        'Permission in resource:target:action form. Repeat for each permission. See lim permissions list.',
       required: true,
       multiple: true,
     }),

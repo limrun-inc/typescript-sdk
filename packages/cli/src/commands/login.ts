@@ -7,7 +7,8 @@ const VERSION = require('../../package.json').version;
 export default class Login extends BaseCommand {
   static summary = 'Log in to Limrun';
   static description =
-    'Open your browser to authenticate with Limrun and store the resulting API key locally for future CLI commands.';
+    'Open your browser to authenticate with Limrun and store the resulting API key locally for future CLI commands. ' +
+    'To configure external workloads, an organization admin can select Manage workload identity during approval.';
   static examples = [
     '<%= config.bin %> login',
     {

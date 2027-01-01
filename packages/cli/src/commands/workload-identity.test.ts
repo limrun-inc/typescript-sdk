@@ -1,0 +1,271 @@
+import Limrun from '@limrun/api';
+import { Parser } from '@oclif/core';
+import { COMMANDS } from './workload-identity';
+import { resources, validate, grants } from '../lib/permissions';
+import { instructions } from '../lib/workload-identity/instructions';
+import { repository, setVariable } from '../lib/workload-identity/github';
+
+jest.mock('../lib/workload-identity/github', () => ({ repository: jest.fn(), setVariable: jest.fn() }));
+const repo = { repo: 'acme/ios', branch: 'main', ownerId: '123', repoId: '456' };
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(repository).mockResolvedValue(repo);
+});
+function fixture() {
+  const calls: { method: string; path: string; data: Record<string, unknown> }[] = [];
+  const rows = new Map<string, Record<string, unknown>>();
+  const status = { deny: false, bindingFailure: false };
+  const client = new Limrun({
+    apiKey: 'lim_test',
+    baseURL: 'https://api.example.test',
+    maxRetries: 0,
+    fetch: async (input, opts) => {
+      const path = new URL(String(input)).pathname,
+        method = opts?.method ?? 'GET',
+        data = JSON.parse(String(opts?.body ?? '{}'));
+      calls.push({ method, path, data });
+      if (status.deny) return Response.json({ message: 'Not an administrator' }, { status: 403 });
+      if (path === '/v1/whoami') return Response.json({ organization: { id: 'org_example' } });
+      const parts =
+        /^\/v1\/organizations\/org_example\/federation_(providers|bindings)(?:\/([a-z0-9_]+))?$/.exec(path);
+      if (!parts) throw Error('Unexpected path ' + path);
+      const provider = parts[1] === 'providers',
+        id = parts[2] ?? (provider ? 'federationprovider_01' : 'binding_01');
+      if (method === 'GET')
+        return parts[2] ?
+            Response.json(rows.get(id) ?? {}, { status: rows.has(id) ? 200 : 404 })
+          : Response.json({ items: [...rows.values()].filter((row) => 'issuer' in row === provider) });
+      if (method === 'DELETE') {
+        rows.delete(id);
+        return new Response(null, { status: 204 });
+      }
+      if (status.bindingFailure && !provider)
+        return Response.json({ message: 'insufficient permission' }, { status: 403 });
+      const row = { id, ...data, createdAt: '2026-12-31' };
+      rows.set(id, row);
+      return Response.json(row, { status: method === 'POST' ? 201 : 200 });
+    },
+  });
+  async function run(action: string, ...argv: string[]) {
+    const C = COMMANDS['workload-identity:' + action]!;
+    const output = jest.fn();
+    const command = Object.assign(Object.create(C.prototype), {
+      parse: () => Parser.parse(argv, { flags: C.flags, args: C.args }),
+      outputJson: output,
+      output,
+      setParsedFlags: jest.fn(),
+      isJsonEnabled: () => argv.includes('--json'),
+    });
+    Object.defineProperty(command, 'client', { value: client });
+    await command.run();
+    expect(output).toHaveBeenCalledTimes(1);
+    return output.mock.calls[0]![0];
+  }
+  return { calls, run, rows, status, writes: () => calls.filter((c) => c.method !== 'GET') };
+}
+
+test('the offline reference matches the new workload grants and excludes administrative permissions', () => {
+  expect(resources).toHaveLength(24);
+  for (const item of resources) expect(item.description).toBeTruthy();
+  expect(resources.filter((r) => !r.workloadIdentityActions.length).map((r) => r.resource)).toEqual([
+    'apikey',
+    'billing',
+    'member',
+    'organization',
+  ]);
+  for (const r of resources)
+    for (const a of r.workloadIdentityActions)
+      expect(validate(`${r.resource}:*:${a}`, true).workloadIdentity).toBe(true);
+  expect(grants(undefined, true)).toHaveLength(7);
+  expect(validate('ios:*:stream')).toMatchObject({ apiKey: false, workloadIdentity: true });
+  expect(validate('asset:name/ci/${assertion.repository_id}/*:all')).toMatchObject({
+    requiresServerValidation: true,
+  });
+  expect(validate('asset:name/build:ios/app.ipa:read').apiKey).toBe(true);
+  expect(validate('ios:ios_euna_01h455vb4pex5vsknk084sn02q:control')).toMatchObject({
+    workloadIdentity: true,
+  });
+});
+test.each([
+  '*:*:all',
+  'member:*:all',
+  'nosuch:*:all',
+  'analytics:*:all',
+  'idtoken:*:read',
+  'support:*:delete',
+  'ios:name/../test:all',
+  'asset:invalid:read',
+  'xcode:name/ci/*:work',
+  'device:name/path:install',
+  'invalid',
+])('reject %s before network access', async (line) => {
+  const f = fixture();
+  await expect(f.run('setup:github', '--permission', line, '--json')).rejects.toMatchObject({
+    suggestions: expect.any(Array),
+  });
+  expect(f.calls).toHaveLength(0);
+});
+test('setup previews, creates, reuses, and changes grants only with --update', async () => {
+  const f = fixture();
+  const args = [
+    '--permission',
+    'proxy:*:connect',
+    '--permission',
+    'idtoken:*:create',
+    '--permission',
+    'support:*:all',
+    '--set-github-variable',
+    '--json',
+  ];
+  const preview = await f.run('setup:github', ...args, '--dry-run');
+  expect(preview.provider.condition).toBe("assertion.repository_owner_id == '123'");
+  expect(preview.binding.condition).toBe(
+    "assertion.repository_id == '456' && assertion.ref == 'refs/heads/main'",
+  );
+  expect(f.writes()).toHaveLength(0);
+  expect(setVariable).not.toHaveBeenCalled();
+  const result = await f.run('setup:github', ...args);
+  expect(result.bindingId).toBe('binding_01');
+  expect(result.instructions.code).toContain('${{ vars.LIMRUN_BINDING_ID }}');
+  expect(result.binding.permissions).toEqual(['proxy:*:connect', 'idtoken:*:create', 'support:*:all']);
+  expect(setVariable).toHaveBeenCalledWith(repo.repo, result.bindingId);
+  expect(await f.run('setup:github', ...args)).toMatchObject({
+    providerAction: 'reuse',
+    bindingAction: 'reuse',
+  });
+  await expect(f.run('setup:github', '--all-products')).rejects.toMatchObject({ code: 'UPDATE_REQUIRED' });
+  expect(f.writes().map((r) => r.method)).toEqual(['POST', 'POST']);
+  expect(await f.run('setup:github', '--all-products', '--update', '--quiet')).toBe('binding_01');
+  expect(f.writes().at(-1)?.method).toBe('PUT');
+  expect(f.rows.get('binding_01')?.permissions).toEqual(grants(undefined, true));
+});
+test('an existing provider or binding with different trust is never silently changed', async () => {
+  const f = fixture();
+  await f.run('setup:github', '--all-products');
+  const b = f.rows.get('binding_01')!;
+  b.enabled = false;
+  await expect(f.run('setup:github', '--all-products', '--update')).rejects.toMatchObject({
+    code: 'CONFIGURATION_CONFLICT',
+  });
+  b.enabled = true;
+  f.rows.get('federationprovider_01')!.condition = 'false';
+  await expect(f.run('setup:github', '--all-products', '--update')).rejects.toMatchObject({
+    code: 'CONFIGURATION_CONFLICT',
+  });
+  expect(f.writes()).toHaveLength(2);
+});
+test('management commands preserve fields on update, render instructions and handle 204 deletes', async () => {
+  const f = fixture();
+  const p = await f.run(
+    'provider:create',
+    '--issuer',
+    'https://token.actions.githubusercontent.com',
+    '--name',
+    'team',
+    '--condition',
+    "assertion.repository_owner == 'acme'",
+    '--jwks-url',
+    'https://keys.example.com',
+    '--json',
+  );
+  expect(p.enabled).toBe(true);
+  expect(await f.run('provider:list', '--json')).toEqual([p]);
+  expect(await f.run('provider:get', p.id, '--json')).toEqual(p);
+  await f.run('provider:update', p.id, '--audience', 'custom -- value');
+  const b = await f.run(
+    'binding:create',
+    '--name',
+    'smoke',
+    '--provider-id',
+    p.id,
+    '--condition',
+    'true',
+    '--permission',
+    'support:*:read',
+    '--json',
+  );
+  expect(b.instructions.code).toContain('LIMRUN_WORKLOAD_IDENTITY_AUDIENCE: "custom -- value"');
+  expect(await f.run('binding:list', '--json')).toHaveLength(1);
+  expect(await f.run('binding:get', b.id, '--json')).toMatchObject({ enabled: true, providerId: p.id });
+  expect(await f.run('binding:update', b.id, '--no-enabled', '--json')).toMatchObject({
+    enabled: false,
+    permissions: ['support:*:read'],
+  });
+  expect(await f.run('binding:instructions', b.id, '--json')).toMatchObject({
+    bindingId: b.id,
+    enabled: false,
+  });
+  await f.run('binding:delete', b.id);
+  await f.run('provider:delete', p.id);
+  expect(f.rows.size).toBe(0);
+});
+test('guidance for failed approval and recovery from ambiguous writes', async () => {
+  const f = fixture();
+  f.status.deny = true;
+  await expect(f.run('provider:list')).rejects.toMatchObject({
+    code: 'FEDERATION_ACCESS_DENIED',
+    suggestions: expect.arrayContaining([expect.stringContaining('Manage workload identity')]),
+  });
+  f.status.deny = false;
+  f.status.bindingFailure = true;
+  await expect(f.run('setup:github', '--all-products')).rejects.toMatchObject({
+    providerId: 'federationprovider_01',
+    code: 'BINDING_SAVE_FAILED',
+  });
+  f.status.bindingFailure = false;
+  expect(await f.run('setup:github', '--all-products', '--json')).toMatchObject({
+    providerAction: 'reuse',
+    bindingAction: 'create',
+  });
+});
+test.each([
+  ['gitlab', ['--namespace-id', '12', '--project-id', '34', '--branch', 'main'], 'id_tokens:'],
+  [
+    'kubernetes',
+    [
+      '--issuer',
+      'https://k.example.com',
+      '--jwks-url',
+      'https://k.example.com/keys',
+      '--namespace',
+      'ci',
+      '--service-account',
+      'bot',
+    ],
+    'serviceAccountToken:',
+  ],
+  [
+    'aws',
+    ['--issuer', 'https://team.tokens.sts.global.api.aws', '--role-arn', 'arn:aws:iam::123456789012:role/ci'],
+    'aws sts',
+  ],
+  ['gcp', ['--service-account', '12345'], 'Metadata-Flavor'],
+  ['e2b', ['--project-id', 'proj', '--template-id', 'ci'], 'X-Limrun-Subject-Token'],
+  [
+    'oidc',
+    [
+      '--name',
+      'ci',
+      '--issuer',
+      'https://example.com',
+      '--jwks-url',
+      'https://example.com/keys',
+      '--provider-condition',
+      "assertion.tenant == 'team'",
+      '--condition',
+      "assertion.sub == 'ci'",
+    ],
+    'TOKEN_FILE',
+  ],
+] as const)('setup and rediscover %s instructions', async (kind, argv, needle) => {
+  const f = fixture();
+  const result = await f.run('setup:' + kind, ...argv, '--all-products', '--json');
+  const guide = await f.run('binding:instructions', result.bindingId, '--json');
+  expect(guide.instructions.code).toContain(needle);
+  expect(guide.instructions).toEqual(result.instructions);
+});
+test('escape GitHub expressions in audiences', () => {
+  expect(instructions('github', '${{ secrets.EXAMPLE }}', { id: 'binding_test' }).code).not.toContain(
+    '${{ secrets.EXAMPLE }}',
+  );
+});

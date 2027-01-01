@@ -18,6 +18,9 @@ async function handleJsonError(error, argv = process.argv.slice(2)) {
             { reason: 'ProxyFailed' }
           : {}),
           ...(typeof error?.status === 'number' ? { status: error.status } : {}),
+          ...(Array.isArray(error?.suggestions) ? { suggestions: error.suggestions } : {}),
+          ...(typeof error?.bindingId === 'string' ? { bindingId: error.bindingId } : {}),
+          ...(typeof error?.providerId === 'string' ? { providerId: error.providerId } : {}),
           ...(typeof error?.written === 'string' ? { written: error.written } : {}),
         },
       }) + '\n',

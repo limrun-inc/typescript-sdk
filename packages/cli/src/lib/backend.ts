@@ -18,7 +18,7 @@ function rethrow(err: unknown, context: string): never {
   if (isLoginRequiredError(err) || !(err instanceof APIError)) {
     throw err;
   }
-  throw new Error(`${context}: ${err.message}`);
+  throw Object.assign(new Error(`${context}: ${err.message}`), { cause: err });
 }
 
 /**
