@@ -45,13 +45,25 @@ export function parseEnv(content: string): Record<string, string> {
   return env;
 }
 
+function hasWorkloadToken(): boolean {
+  return Boolean(
+    process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN']?.trim() ||
+      process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE']?.trim() ||
+      /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? ''),
+  );
+}
+
 export function usesWorkloadIdentity(): boolean {
   return Boolean(
-    !process.env['LIM_API_KEY'] &&
-      (process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] ||
-        process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] ||
-        /^(1|true)$/i.test(process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED']?.trim() ?? '') ||
-        process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
+    !process.env['LIM_API_KEY'] && (hasWorkloadToken() || process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']),
+  );
+}
+
+export function needsGitHubActionsToken(): boolean {
+  return Boolean(
+    process.env['GITHUB_ACTIONS'] === 'true' &&
+      process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID']?.trim() &&
+      !hasWorkloadToken(),
   );
 }
 

@@ -180,6 +180,7 @@ describe('workload identity selection', () => {
   const originalEnv = process.env;
   beforeEach(() => {
     process.env = { ...originalEnv };
+    delete process.env['GITHUB_ACTIONS'];
     delete process.env['LIM_API_KEY'];
     process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] = '/tmp/workload.jwt';
     process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID'] = 'binding_test';
@@ -237,6 +238,133 @@ describe('workload identity selection', () => {
   it('fails on incomplete federation configuration instead of using a saved login', () => {
     delete process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'];
     expect(() => makeCommand().getClient()).toThrow('workloadTokenFile');
+  });
+});
+
+describe('GitHub Actions workload identity', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', {
+      GITHUB_ACTIONS: 'true',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://actions.example.test/idtoken?job=42',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'runner-secret',
+      LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: 'binding_ci',
+    });
+    readConfigMock.mockReturnValue({
+      apiKey: 'lim_saved_login',
+      apiEndpoint: 'https://api.example.test',
+      consoleEndpoint: 'https://console.example.test',
+    });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('requests a fresh GitHub token on each exchange and caches the Limrun session between them', async () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const identities: string[] = [];
+    const sessions: string[] = [];
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const auth = new Headers(init?.headers).get('authorization');
+      if (String(url).startsWith('https://actions.example.test/')) {
+        expect(String(url)).toBe('https://actions.example.test/idtoken?job=42&audience=limrun');
+        expect(init?.redirect).toBe('error');
+        expect(auth).toBe('Bearer runner-secret');
+        return Response.json({ value: `jwt-${identities.length + 1}` });
+      }
+      if (String(url) === 'https://sts.limrun.com/v1/access_tokens') {
+        const form = new URLSearchParams(String(init?.body));
+        expect(form.get('audience')).toBe('binding_ci');
+        identities.push(form.get('subject_token')!);
+        return Response.json({
+          access_token: `session-${identities.length}`,
+          token_type: 'Bearer',
+          expires_in: 300,
+        });
+      }
+      sessions.push(auth!);
+      return Response.json({ items: [] });
+    });
+    const client = makeCommand().getClient();
+    expect(fetcher).not.toHaveBeenCalled();
+    await client.iosInstances.list();
+    await client.iosInstances.list();
+    clock.mockReturnValue(now + 301_000);
+    await client.iosInstances.list();
+    expect(identities).toEqual(['jwt-1', 'jwt-2']);
+    expect(sessions).toEqual(['Bearer session-1', 'Bearer session-1', 'Bearer session-2']);
+    expect(fetcher).toHaveBeenCalledTimes(7);
+  });
+
+  it('sends a custom audience only to GitHub and refuses an invalid response without printing it', async () => {
+    process.env['LIMRUN_WORKLOAD_IDENTITY_AUDIENCE'] = 'https://ci.example/a?x=1&y=2';
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('secret response'));
+    await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow(
+      'GitHub Actions OIDC response did not contain an identity token',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetcher.mock.calls[0]![0]));
+    expect(url.searchParams.get('audience')).toBe(process.env['LIMRUN_WORKLOAD_IDENTITY_AUDIENCE']);
+  });
+
+  it.each(['ACTIONS_ID_TOKEN_REQUEST_URL', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN'])(
+    'explains the required permission when %s is missing',
+    async (key) => {
+      delete process.env[key];
+      const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+      await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow('id-token: write');
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never sends the runner credential over HTTP', async () => {
+    process.env['ACTIONS_ID_TOKEN_REQUEST_URL'] = 'http://actions.example.test/idtoken';
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow('invalid OIDC request URL');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('stops at a rejected OIDC request', async () => {
+    const fetcher = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('secret response', { status: 403 }));
+    await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow(
+      'GitHub Actions OIDC token request returned HTTP 403',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not opt in without a binding or override an explicit API key', () => {
+    expect(makeCommand({ 'api-key': 'lim_explicit' }).getClient().apiKey).toBe('lim_explicit');
+    process.env['LIM_API_KEY'] = 'lim_env';
+    expect(makeCommand().getClient().apiKey).toBe('lim_env');
+    delete process.env['LIM_API_KEY'];
+    delete process.env['LIMRUN_WORKLOAD_IDENTITY_BINDING_ID'];
+    expect(makeCommand().getClient().apiKey).toBe('lim_saved_login');
+  });
+
+  it.each([
+    ['LIMRUN_WORKLOAD_IDENTITY_TOKEN', 'explicit.jwt'],
+    ['LIMRUN_WORKLOAD_IDENTITY_TOKEN_INJECTED', 'true'],
+  ])('prefers %s to GitHub discovery', async (key, value) => {
+    process.env[key] = value;
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 400 }));
+    await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow(
+      'Workload token exchange returned HTTP 400',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, exchange] = fetcher.mock.calls[0]!;
+    expect(url).toBe('https://sts.limrun.com/v1/access_tokens');
+    expect(new URLSearchParams(String(exchange?.body)).get('subject_token')).toBe(
+      value === 'true' ? null : value,
+    );
+  });
+
+  it('reports an unreadable explicit token file instead of falling back to GitHub', async () => {
+    process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN_FILE'] = '/missing/workload.jwt';
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+    await expect(makeCommand().getClient().iosInstances.list()).rejects.toThrow('ENOENT');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
 

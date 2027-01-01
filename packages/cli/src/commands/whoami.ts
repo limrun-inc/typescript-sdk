@@ -3,7 +3,11 @@ import { fetchWhoAmI } from '../lib/backend';
 
 export default class Whoami extends BaseCommand {
   static summary = 'Show your authenticated identity and permissions as JSON';
-  static description = 'Ask Limrun which identity, organization, and permissions your credential represents.';
+  static description =
+    'Ask Limrun which identity, organization, and permissions your credential represents.\n\n' +
+    'In GitHub Actions, grant the job id-token: write and set LIMRUN_WORKLOAD_IDENTITY_BINDING_ID. ' +
+    'Without an explicit API key or workload token, lim requests and renews GitHub OIDC tokens automatically. ' +
+    'Set LIMRUN_WORKLOAD_IDENTITY_AUDIENCE if your provider uses an audience other than limrun.';
   static examples = ['<%= config.bin %> whoami'];
   static flags = {
     'api-key': BaseCommand.baseFlags['api-key'],
