@@ -3,7 +3,7 @@ import catalog from './permission-catalog.json';
 export const reference = 'lim permissions list';
 export const products = catalog.filter((r) => r.instance).map((r) => r.resource);
 export const loginHelp =
-  'Run lim login as an organization admin and select Manage workload identity. Approve the permissions you intend to grant. Unset LIM_API_KEY in your shell and .env if it overrides the login.';
+  'Run lim login outside CI as an organization admin. Keep Manage workload identity checked (the default) and approve the permissions the job needs. Unset LIM_API_KEY in your shell and .env if it overrides the login.';
 
 export function fail(
   code: string,

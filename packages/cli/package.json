@@ -69,7 +69,7 @@
         "description": "Look up all resources, targets and actions without logging in"
       },
       "workload-identity": {
-        "description": "Configure external workloads without API keys. Choose github, gitlab, kubernetes, gcp, aws, e2b or oidc. Start with lim workload-identity setup github --help. Run lim permissions list for grants. An admin must approve Manage workload identity during lim login."
+        "description": "Recommended for CI/CD. Connect external workloads without storing API keys. Choose github, gitlab, kubernetes, gcp, aws, e2b or oidc. Start with lim workload-identity setup github --help. Run lim permissions list for grants. During lim login, Manage workload identity is checked by default for organization admins."
       },
       "workload-identity:provider": {
         "description": "Manage trusted issuers, signing keys, audiences and owner conditions"

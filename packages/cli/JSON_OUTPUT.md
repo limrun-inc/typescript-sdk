@@ -38,6 +38,11 @@ produces the same output.
 
 ## Workload identity
 
+`lim login --json` emits an `approval_required` event with `url`, `phrase`, `expiresAt`,
+and `workloadIdentityHint`. Show the user the link, phrase, and hint together.
+The hint explains the admin default for CI/CD setup. The `logged_in` event confirms
+sign-in only. It does not indicate which permissions the user approved.
+
 `lim permissions list --json` returns an array of resources with actions, targets, examples,
 `nameActions`, `apiKeyActions`, and `workloadIdentityActions`. An empty action array means that
 credential cannot grant the resource. `permissions describe RESOURCE` returns one entry.
