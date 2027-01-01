@@ -9,7 +9,7 @@ Run your [Detox](https://wix.github.io/Detox/) tests on [Limrun](https://limrun.
 ## Install
 
 ```sh
-npm install --save-dev @limrun/detox@next
+npm install --save-dev @limrun/detox
 ```
 
 It is built on the internals of Detox 20.x, so use it with that version.
