@@ -16,6 +16,15 @@ const auth = {
 };
 abstract class ManagementCommand extends BaseCommand {
   static baseFlags = auth as unknown as typeof BaseCommand.baseFlags;
+
+  protected override setParsedFlags(flags: Record<string, unknown>) {
+    super.setParsedFlags(flags);
+    if (this.usesWorkloadIdentity())
+      fail('ADMIN_LOGIN_REQUIRED', 'A workload cannot manage its own identity provider or bindings.', [
+        'Run setup outside the workload. Unset LIMRUN_WORKLOAD_IDENTITY_BINDING_ID and workload token variables, including those in .env.',
+        loginHelp,
+      ]);
+  }
 }
 const text = (description: string, required = false) => Flags.string({ description, required });
 const grantFlags = {
@@ -168,8 +177,10 @@ function setupCommand(kind: Kind): Command.Class {
           `Provider: ${result.provider.name} (${result.providerAction})`,
           `Binding: ${result.binding.name} (${result.bindingAction})`,
           `Permissions: ${result.binding.permissions.join(', ')}`,
-          ...(desired.usesIds === false ?
-            ['GitHub IDs unavailable. Trust uses exact, case-sensitive owner and repository names.']
+          ...(result.usesIds === false ?
+            [
+              'Trust uses case-sensitive GitHub names. Review the binding after renames because names can be reused.',
+            ]
           : []),
           ...(variable ? [`Set LIMRUN_BINDING_ID on ${desired.repo}.`] : []),
           showInstructions(result.instructions, result.bindingId, result.provider.audience),

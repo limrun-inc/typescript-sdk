@@ -3,7 +3,7 @@ import catalog from './permission-catalog.json';
 export const reference = 'lim permissions list';
 export const products = catalog.filter((r) => r.instance).map((r) => r.resource);
 export const loginHelp =
-  'Run lim login as an organization admin and select Manage workload identity. Approve the permissions you intend to grant. Unset LIM_API_KEY if it overrides the login.';
+  'Run lim login as an organization admin and select Manage workload identity. Approve the permissions you intend to grant. Unset LIM_API_KEY in your shell and .env if it overrides the login.';
 
 export function fail(
   code: string,
@@ -86,6 +86,11 @@ export function validate(permission: string, binding = false) {
   }
   const row = describe(resource);
   const help = `Run lim permissions describe ${resource}.`;
+  if (row.instance && action === 'create' && target !== '*')
+    fail('INVALID_TARGET', 'Instance creation needs a wildcard target.', [
+      `Use '${resource}:*:create' or scope creation to a folder with '${resource}:name/ci/*:all'.`,
+      help,
+    ]);
   if (binding && !row.workloadIdentityActions.length)
     fail('UNSUPPORTED_RESOURCE', `Workload bindings cannot grant ${resource}.`, [hint]);
   const actions = target.startsWith('name/') ? row.nameActions : row.actions;

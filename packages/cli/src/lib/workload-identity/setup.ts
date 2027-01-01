@@ -60,6 +60,29 @@ export type SetupOptions = {
 export async function setup(api: Management, kind: Kind, desired: Preset, opts: SetupOptions) {
   checkConfig(desired.provider);
   const [providers, bindings] = await Promise.all([api.providers.list(), api.bindings.list()]);
+  const names = desired.nameTrust;
+  const saved = providers.find((p) => p.name === desired.provider.name);
+  if (desired.usesIds === false && saved?.condition.startsWith('assertion.repository_owner_id == ')) {
+    fail('GITHUB_IDS_REQUIRED', 'The existing GitHub provider requires numeric IDs.', [
+      'Authenticate gh with read access to this repository, then rerun setup to verify the owner and repository IDs.',
+    ]);
+  }
+  // Keep an exact name-based pair when gh first becomes available. New bindings still prefer IDs.
+  if (
+    names &&
+    desired.usesIds &&
+    saved?.condition === names.owner &&
+    bindings.some(
+      (b) => b.providerId === saved.id && b.name === desired.name && b.condition === names.binding,
+    )
+  ) {
+    desired = {
+      ...desired,
+      provider: { ...desired.provider, condition: names.owner },
+      condition: names.binding,
+      usesIds: false,
+    };
+  }
   const previous = matchProvider(providers, desired.provider);
   const config: Binding = {
     name: desired.name,

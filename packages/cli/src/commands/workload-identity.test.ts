@@ -53,7 +53,6 @@ function fixture() {
       parse: () => Parser.parse(argv, { flags: C.flags, args: C.args }),
       outputJson: output,
       output,
-      setParsedFlags: jest.fn(),
       isJsonEnabled: () => argv.includes('--json'),
     });
     Object.defineProperty(command, 'client', { value: client });
@@ -94,6 +93,7 @@ test.each([
   'idtoken:*:read',
   'support:*:delete',
   'ios:name/../test:all',
+  'ios:ios_euna_01h455vb4pex5vsknk084sn02q:create',
   'asset:invalid:read',
   'xcode:name/ci/*:work',
   'device:name/path:install',
@@ -104,6 +104,42 @@ test.each([
     suggestions: expect.any(Array),
   });
   expect(f.calls).toHaveLength(0);
+});
+test('management refuses ambient workload credentials before contacting the API', async () => {
+  const env: NodeJS.ProcessEnv = { ...process.env, LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: 'binding_01' };
+  delete env['LIM_API_KEY'];
+  const saved = jest.replaceProperty(process, 'env', env);
+  try {
+    const f = fixture();
+    await expect(f.run('binding:list')).rejects.toMatchObject({ code: 'ADMIN_LOGIN_REQUIRED' });
+    expect(f.calls).toHaveLength(0);
+    await f.run('binding:list', '--api-key', 'lim_test');
+    expect(f.calls).toHaveLength(2);
+  } finally {
+    saved.restore();
+  }
+});
+test('GitHub keeps exact name trust when gh becomes available', async () => {
+  const f = fixture();
+  jest.mocked(repository).mockResolvedValueOnce({ repo: repo.repo, branch: repo.branch });
+  const first = await f.run('setup:github', '--all-products', '--json');
+  expect(first.usesIds).toBe(false);
+  expect(await f.run('setup:github', '--all-products', '--json')).toMatchObject({
+    usesIds: false,
+    providerAction: 'reuse',
+    bindingAction: 'reuse',
+    binding: first.binding,
+  });
+  expect(f.writes()).toHaveLength(2);
+});
+test('GitHub requires verification to reuse numeric trust when gh becomes unavailable', async () => {
+  const f = fixture();
+  await f.run('setup:github', '--all-products');
+  jest.mocked(repository).mockResolvedValueOnce({ repo: repo.repo, branch: repo.branch });
+  await expect(f.run('setup:github', '--all-products', '--update')).rejects.toMatchObject({
+    code: 'GITHUB_IDS_REQUIRED',
+  });
+  expect(f.writes()).toHaveLength(2);
 });
 test('setup previews, creates, reuses, and changes grants only with --update', async () => {
   const f = fixture();

@@ -34,6 +34,7 @@ export type Preset = {
   condition: string;
   repo?: string;
   usesIds?: boolean;
+  nameTrust?: { owner: string; binding: string };
 };
 function short(value: string) {
   return Buffer.byteLength(value) <= 128 ?
@@ -78,23 +79,23 @@ export async function preset(kind: Kind, f: Options): Promise<Preset> {
     case 'github': {
       const { repo, branch, ownerId, repoId } = await repository(f.repo, f.branch);
       const owner = repo.split('/')[0]!;
-      const trust =
-        ownerId ?
-          `assertion.repository_owner_id == ${literal(ownerId)}`
-        : `assertion.repository_owner == ${literal(owner)}`;
-      const workload =
-        repoId ? `assertion.repository_id == ${literal(repoId)}` : `assertion.repository == ${literal(repo)}`;
+      const ref = `assertion.ref == ${literal('refs/heads/' + branch)}`;
+      const nameTrust = {
+        owner: `assertion.repository_owner == ${literal(owner)}`,
+        binding: `assertion.repository == ${literal(repo)} && ${ref}`,
+      };
       return {
         ...build(
           owner,
           repo + '@' + branch,
           issuers.github,
           issuers.github + '/.well-known/jwks',
-          trust,
-          `${workload} && assertion.ref == ${literal('refs/heads/' + branch)}`,
+          ownerId ? `assertion.repository_owner_id == ${literal(ownerId)}` : nameTrust.owner,
+          repoId ? `assertion.repository_id == ${literal(repoId)} && ${ref}` : nameTrust.binding,
         ),
         repo,
         usesIds: Boolean(repoId),
+        nameTrust,
       };
     }
     case 'gitlab': {
