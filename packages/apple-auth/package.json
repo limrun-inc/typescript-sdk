@@ -40,7 +40,7 @@
   "license": "MIT",
   "dependencies": {
     "node-forge": "^1.5.0",
-    "ws": "^8.21.1"
+    "ws": "^8.23.4"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
