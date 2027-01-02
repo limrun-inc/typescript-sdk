@@ -22,7 +22,7 @@ function rethrow(err: unknown, context: string): never {
 }
 
 /**
- * Resolves the organization the API key acts for. `lim login` keys are
+ * Resolves the organization the credential acts for. `lim login` sessions are
  * organization tokens, so `organization` is the normal path; hand-set
  * user API keys fall back to the user's default organization, which
  * /v1/whoami nests inside `user`.

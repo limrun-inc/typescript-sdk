@@ -1,3 +1,4 @@
+import { hasSession, sessionClient } from './lib/session';
 import { instanceToken } from '@limrun/api/instance-token';
 import { type GradleInstance } from '@limrun/api/resources/gradle-instances';
 import { secretReadPermissions, permissionCovers } from './lib/secret-env';
@@ -243,6 +244,7 @@ export abstract class BaseCommand extends Command {
         process.env['LIM_API_KEY'] ||
         (this.usesWorkloadIdentity() ? null : config.apiKey);
       const baseURL = config.apiEndpoint;
+      const device = !apiKey && !this.usesWorkloadIdentity() && hasSession(baseURL);
 
       // Without a key, still hand out a client: instance-credential paths
       // (createClient with an instance apiUrl + token) never send the
@@ -250,8 +252,10 @@ export abstract class BaseCommand extends Command {
       // A management call with the placeholder gets a 403 marked
       // "unauthenticated:", which withAuth turns into login guidance or a
       // re-login.
-      this._client = new Limrun({
-        apiKey: (apiKey as string) || (this.usesWorkloadIdentity() ? null : 'unauthenticated'),
+      const Client = device ? sessionClient(baseURL) : Limrun;
+      this._client = new Client({
+        apiKey: (apiKey as string) || (this.usesWorkloadIdentity() || device ? null : 'unauthenticated'),
+        ...(device ? { defaultHeaders: { Authorization: null } } : {}),
         workloadToken: !apiKey && needsGitHubActionsToken() ? githubActionsToken : undefined,
         baseURL,
         stsBaseURL: stsBaseURL(),
@@ -534,7 +538,7 @@ export abstract class BaseCommand extends Command {
         const config = readConfig();
         // Without any stored or passed credential the user never logged in;
         // "session expired" would be wrong and auto-login a surprise.
-        if (!this.parsedFlags?.['api-key'] && !config.apiKey) {
+        if (!this.parsedFlags?.['api-key'] && !config.apiKey && !hasSession(config.apiEndpoint)) {
           this.error(
             'Not authenticated. Run `lim login` locally. For CI/CD, see `lim workload-identity setup --help`. You can also set LIM_API_KEY or pass --api-key.',
             {
@@ -544,7 +548,7 @@ export abstract class BaseCommand extends Command {
         }
         // An explicit key (--api-key, LIM_API_KEY) stays in use after a login,
         // so logging in cannot fix its rejection.
-        if (this.parsedFlags?.['api-key']) {
+        if (this.parsedFlags?.['api-key'] || process.env['LIM_API_KEY']) {
           this.error('The API key was rejected; it may be revoked or expired.');
         }
         // The browser login flow logs through this.info and blocks on a

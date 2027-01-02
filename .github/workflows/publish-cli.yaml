@@ -7,7 +7,25 @@ permissions:
   id-token: write
 
 jobs:
+  session-helper:
+    permissions:
+      contents: read
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - run: |
+          for arch in arm64 x86_64; do
+            swiftc -O -target "$arch-apple-macosx12.0" packages/cli/scripts/session.swift -o "$arch-helper"
+          done
+          lipo -create arm64-helper x86_64-helper -output lim-session
+          codesign -s - --force lim-session
+      - uses: actions/upload-artifact@v4
+        with:
+          name: session-helper
+          path: lim-session
+
   publish:
+    needs: session-helper
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -36,6 +54,12 @@ jobs:
           LIM_POSTHOG_PROJECT_KEY: ${{ secrets.LIMRUN_POSTHOG_PROJECT_KEY }}
           LIM_POSTHOG_HOST: ${{ vars.LIMRUN_POSTHOG_HOST || 'https://l.limrun.com' }}
         run: pnpm --filter lim... build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: session-helper
+          path: packages/cli/bin
+      - run: chmod +x packages/cli/bin/lim-session
 
       - name: Prepare the npm package and the folder to bundle
         run: ./packages/cli/scripts/prepare-release

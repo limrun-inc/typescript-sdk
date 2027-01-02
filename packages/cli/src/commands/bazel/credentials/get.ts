@@ -1,3 +1,4 @@
+import { hasSession } from '../../../lib/session';
 import { APIError } from '@limrun/api';
 import { BaseCommand } from '../../../base-command';
 import { bazelCredentials } from '../../../lib/bazel-setup';
@@ -16,7 +17,7 @@ export default class BazelCredentialsGet extends BaseCommand {
   async run(): Promise<void> {
     // Bazel sends {"uri": ...}; every plane URI takes the same credentials.
     await readStdin();
-    if (!this.usesWorkloadIdentity() && !readConfig().apiKey) {
+    if (!this.usesWorkloadIdentity() && !readConfig().apiKey && !hasSession(readConfig().apiEndpoint)) {
       this.error('Not authenticated: run `lim login`, or set LIM_API_KEY in CI.', {
         code: 'not_authenticated',
       });

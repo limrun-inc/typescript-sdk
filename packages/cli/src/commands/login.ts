@@ -11,7 +11,7 @@ const workloadIdentityHint =
 export default class Login extends BaseCommand {
   static summary = 'Log in to Limrun';
   static description =
-    'Open your browser to authenticate with Limrun and store the resulting API key locally for future CLI commands. ' +
+    'Open your browser to authenticate with Limrun and save a device session for future CLI commands. ' +
     workloadIdentityHint;
   static examples = [
     '<%= config.bin %> login',

@@ -101,6 +101,8 @@ To publish to TestFlight, the App Store or Google Play, see [Connect your store 
 
 ## Use it in CI and scripts
 
+`lim login` saves a [device session](https://docs.limrun.com/security/sessions). Review the approval phrase in the browser. The CLI renews the session automatically until 14 days pass without a refresh. Run `lim logout` to sign out, or revoke a lost device from **Settings → Devices & sessions**.
+
 For CI/CD, use [workload identity federation](https://docs.limrun.com/access/workload-identity-federation) so jobs get short-lived access without a stored API key. As an organization admin, run `lim login` locally, leave **Manage workload identity** checked, then run `lim workload-identity setup --help`. Verify the job's access with `lim whoami --json`. If your runner can't issue an OIDC token, store a scoped [API key](https://console.limrun.com/api-keys) as a secret and set `LIM_API_KEY` in the job.
 
 Commands use the last instance you created in the current Git repository. In scripts, pass `--id` so each command uses the instance you mean, and `--json` to get output you can parse:

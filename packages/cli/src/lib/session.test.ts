@@ -1,0 +1,109 @@
+import { createPublicKey, verify } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import { join } from 'node:path';
+import { createKey, sessionClient, storeSession } from './session';
+import { digest, publicKey } from './dpop';
+import { loginWithOptions } from './auth';
+
+const api = 'https://api.example.test';
+
+test('signed SDK calls share a refresh and bind each proof to its own URL, method and grant', async () => {
+  const home = mkdtempSync(join(os.tmpdir(), 'lim-session-'));
+  const dir = jest.spyOn(os, 'homedir').mockReturnValue(home);
+  const grant = {
+    token_type: 'DPoP' as const,
+    session_id: 'one',
+    expires_in: 5,
+    refresh_token: 'lim_dr_test',
+    access_token: 'lim_dp_first',
+  };
+  const calls = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    expect(new URLSearchParams(String(init?.body)).get('refresh_token')).toBe('lim_dr_test');
+    expect(new Headers(init?.headers).get('DPoP')).toBeTruthy();
+    return Response.json({ ...grant, expires_in: 900, access_token: 'lim_dp_second' });
+  });
+  try {
+    const ref = createKey(false);
+    storeSession(api, ref, grant);
+    const Client = sessionClient(api);
+    const client = new Client({ baseURL: api, apiKey: null, defaultHeaders: { Authorization: null } });
+    const build = (path: string) => client.buildRequest({ method: 'get', path });
+    const results = await Promise.all([build('/v1/whoami?x=1'), build('/v1/whoami?x=2')]);
+    expect(calls).toHaveBeenCalledTimes(1);
+    const ids = new Set<string>();
+    for (const result of results) {
+      const headers = new Headers(result.req.headers);
+      expect(headers.get('Authorization')).toBe('DPoP lim_dp_second');
+      const [head, body, sig] = headers.get('DPoP')!.split('.');
+      const jwk = JSON.parse(Buffer.from(head, 'base64url').toString()).jwk;
+      expect(jwk).toEqual(publicKey({ ...ref, sign: async () => new Uint8Array() }));
+      expect(
+        verify(
+          'sha256',
+          Buffer.from(head + '.' + body),
+          { key: createPublicKey({ format: 'jwk', key: jwk }), dsaEncoding: 'ieee-p1363' },
+          Buffer.from(sig, 'base64url'),
+        ),
+      ).toBe(true);
+      const claims = JSON.parse(Buffer.from(body, 'base64url').toString());
+      expect(claims).toMatchObject({
+        htm: 'GET',
+        htu: api + '/v1/whoami',
+        ath: await digest('lim_dp_second'),
+      });
+      ids.add(claims.jti);
+    }
+    expect(ids.size).toBe(2);
+    expect(new Headers((await build('https://example.org/v1/whoami')).req.headers).has('Authorization')).toBe(
+      false,
+    );
+  } finally {
+    calls.mockRestore();
+    dir.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('loopback login ignores wrong state and redeems the code with its verifier', async () => {
+  let device: Record<string, string> = {};
+  const sessionWriter = jest.fn();
+  await loginWithOptions({
+    apiEndpoint: api,
+    consoleEndpoint: api,
+    version: 'test',
+    localBrowser: true,
+    sessionWriter,
+    log: () => {},
+    telemetry: () => true,
+    telemetryUserWriter: () => {},
+    anonymousId: 'test',
+    opener: async () => {
+      await fetch(device.redirect_uri + '?code=bad&state=bad');
+      await fetch(device.redirect_uri + '?code=valid&state=' + device.state);
+    },
+    timeoutMs: 5000,
+    fetcher: async (input, init) => {
+      if (String(input).endsWith('/sessions')) {
+        device = JSON.parse(String(init?.body)).device;
+        return Response.json({
+          sessionId: 'test',
+          phrase: 'test',
+          expiresAt: new Date(Date.now() + 5000).toISOString(),
+        });
+      }
+      const form = new URLSearchParams(String(init?.body));
+      expect(form.get('code')).toBe('valid');
+      expect(form.get('redirect_uri')).toBe(device.redirect_uri);
+      expect(await digest(form.get('code_verifier')!)).toBe(device.code_challenge);
+      return Response.json({
+        token_type: 'DPoP',
+        session_id: 'one',
+        expires_in: 900,
+        refresh_token: 'lim_dr_test',
+        access_token: 'lim_dp_test',
+      });
+    },
+  });
+  expect(sessionWriter).toHaveBeenCalledTimes(1);
+});

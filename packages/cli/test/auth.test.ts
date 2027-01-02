@@ -22,7 +22,7 @@ function sessionResponse(overrides: Partial<Record<string, unknown>> = {}): Resp
   return jsonResponse(
     {
       sessionId: 'clisess_test',
-      secret: 'secret_test',
+      device_code: 'secret_test',
       phrase: 'cosmic-otter-band',
       verificationUrl: `${CONSOLE_ENDPOINT}/authn/cli?session=clisess_test`,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -34,8 +34,8 @@ function sessionResponse(overrides: Partial<Record<string, unknown>> = {}): Resp
 }
 
 describe('lim login rendezvous session', () => {
-  test('creates a session, opens the approval URL, polls, and writes the api key', async () => {
-    const configWrites: Array<Partial<Record<string, string>>> = [];
+  test('creates a session, opens the approval URL, polls, and saves the bound session', async () => {
+    const saved: string[] = [];
     const openedUrls: string[] = [];
     const requests: Array<{ body: string | undefined; method: string; url: string }> = [];
     const { loginWithOptions } = await import('../src/lib/auth');
@@ -51,10 +51,17 @@ describe('lim login rendezvous session', () => {
         expect(init?.signal).toBeInstanceOf(AbortSignal);
         return sessionResponse();
       }
-      if (url.pathname === '/authn/cli/sessions/clisess_test/token') {
-        expect(url.searchParams.get('secret')).toBe('secret_test');
+      if (url.pathname === '/authn/session/token') {
+        expect(new URLSearchParams(String(init?.body)).get('device_code')).toBe('secret_test');
+        expect(new Headers(init?.headers).get('DPoP')).toBeTruthy();
         expect(init?.signal).toBeInstanceOf(AbortSignal);
-        return jsonResponse({ apiKey: 'lim_test_key' });
+        return jsonResponse({
+          token_type: 'DPoP',
+          session_id: 'session',
+          refresh_token: 'lim_dr_test',
+          expires_in: 900,
+          access_token: 'lim_dp_test',
+        });
       }
       return jsonResponse({ message: 'not found' }, { status: 404 });
     };
@@ -66,8 +73,8 @@ describe('lim login rendezvous session', () => {
       hostname: 'test-host',
       anonymousId: '018f47a2-8b9c-7def-8123-456789abcdef',
       fetcher,
-      configWriter: (partial) => {
-        configWrites.push(partial);
+      sessionWriter: (_api, _key, partial) => {
+        saved.push(partial.access_token);
       },
       opener: (url) => {
         openedUrls.push(url);
@@ -76,23 +83,18 @@ describe('lim login rendezvous session', () => {
       timeoutMs: 1_000,
     });
 
-    expect(configWrites).toEqual([{ 'api-key': 'lim_test_key' }]);
+    expect(saved).toEqual(['lim_dp_test']);
     expect(openedUrls).toEqual([`${CONSOLE_ENDPOINT}/authn/cli?session=clisess_test`]);
-    expect(requests).toEqual([
-      {
-        body: JSON.stringify({
-          hostname: 'test-host',
-          cliVersion: 'test',
-          anonymousId: '018f47a2-8b9c-7def-8123-456789abcdef',
-        }),
-        method: 'POST',
-        url: `${API_ENDPOINT}/authn/cli/sessions`,
-      },
-      {
-        method: 'GET',
-        url: `${API_ENDPOINT}/authn/cli/sessions/clisess_test/token?secret=secret_test`,
-      },
+    expect(requests.map(({ method, url }) => ({ method, url }))).toEqual([
+      { method: 'POST', url: API_ENDPOINT + '/authn/cli/sessions' },
+      { method: 'POST', url: API_ENDPOINT + '/authn/session/token' },
     ]);
+    expect(JSON.parse(requests[0]!.body!)).toEqual({
+      hostname: 'test-host',
+      cliVersion: 'test',
+      device: { dpop_jkt: expect.any(String) },
+      anonymousId: '018f47a2-8b9c-7def-8123-456789abcdef',
+    });
   });
 
   test('falls back to console endpoint when the backend omits verificationUrl', async () => {
@@ -104,7 +106,13 @@ describe('lim login rendezvous session', () => {
       if (url.pathname === '/authn/cli/sessions') {
         return sessionResponse({ verificationUrl: '' });
       }
-      return jsonResponse({ apiKey: 'lim_test_key' });
+      return jsonResponse({
+        token_type: 'DPoP',
+        session_id: 'session',
+        refresh_token: 'lim_dr_test',
+        expires_in: 900,
+        access_token: 'lim_dp_test',
+      });
     };
 
     await loginWithOptions({
@@ -112,7 +120,7 @@ describe('lim login rendezvous session', () => {
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
       fetcher,
-      configWriter: () => {},
+      sessionWriter: () => {},
       opener: (url) => {
         openedUrls.push(url);
       },
@@ -140,7 +148,7 @@ describe('lim login rendezvous session', () => {
         consoleEndpoint: CONSOLE_ENDPOINT,
         version: 'test',
         fetcher,
-        configWriter: () => {},
+        sessionWriter: () => {},
         opener: () => undefined,
         log: () => {},
         timeoutMs: 10,
@@ -156,7 +164,13 @@ describe('lim login rendezvous session', () => {
       if (url.pathname === '/authn/cli/sessions') {
         return sessionResponse();
       }
-      return jsonResponse({ apiKey: 'lim_test_key' });
+      return jsonResponse({
+        token_type: 'DPoP',
+        session_id: 'session',
+        refresh_token: 'lim_dr_test',
+        expires_in: 900,
+        access_token: 'lim_dp_test',
+      });
     };
 
     await expect(
@@ -165,7 +179,7 @@ describe('lim login rendezvous session', () => {
         consoleEndpoint: CONSOLE_ENDPOINT,
         version: 'test',
         fetcher,
-        configWriter: () => {
+        sessionWriter: () => {
           throw new Error('disk full');
         },
         opener: () => undefined,
@@ -184,7 +198,13 @@ describe('lim login rendezvous session', () => {
       if (url.pathname === '/authn/cli/sessions') {
         return sessionResponse({ expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() });
       }
-      return jsonResponse({ apiKey: 'lim_test_key' });
+      return jsonResponse({
+        token_type: 'DPoP',
+        session_id: 'session',
+        refresh_token: 'lim_dr_test',
+        expires_in: 900,
+        access_token: 'lim_dp_test',
+      });
     };
 
     await loginWithOptions({
@@ -192,7 +212,7 @@ describe('lim login rendezvous session', () => {
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
       fetcher,
-      configWriter: () => {},
+      sessionWriter: () => {},
       opener: () => undefined,
       log: (message) => logs.push(message),
       timeoutMs: 1_000,
@@ -206,7 +226,7 @@ describe('lim login rendezvous session', () => {
   });
 
   test('waits for browser opening before completing login', async () => {
-    const configWrites: Array<Partial<Record<string, string>>> = [];
+    const saved: string[] = [];
     const { loginWithOptions } = await import('../src/lib/auth');
     let finishOpen!: () => void;
     const openerFinished = new Promise<void>((resolve) => {
@@ -218,7 +238,13 @@ describe('lim login rendezvous session', () => {
       if (url.pathname === '/authn/cli/sessions') {
         return sessionResponse();
       }
-      return jsonResponse({ apiKey: 'lim_test_key' });
+      return jsonResponse({
+        token_type: 'DPoP',
+        session_id: 'session',
+        refresh_token: 'lim_dr_test',
+        expires_in: 900,
+        access_token: 'lim_dp_test',
+      });
     };
 
     const loginPromise = loginWithOptions({
@@ -226,8 +252,8 @@ describe('lim login rendezvous session', () => {
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
       fetcher,
-      configWriter: (partial) => {
-        configWrites.push(partial);
+      sessionWriter: (_api, _key, partial) => {
+        saved.push(partial.access_token);
       },
       opener: () => openerFinished,
       log: () => {},
@@ -237,11 +263,11 @@ describe('lim login rendezvous session', () => {
     await expect(Promise.race([loginPromise.then(() => 'done'), Promise.resolve('pending')])).resolves.toBe(
       'pending',
     );
-    expect(configWrites).toEqual([]);
+    expect(saved).toEqual([]);
 
     finishOpen();
     await loginPromise;
-    expect(configWrites).toEqual([{ 'api-key': 'lim_test_key' }]);
+    expect(saved).toEqual(['lim_dp_test']);
   });
 
   test('gives up on a hung session creation and names the server', async () => {
@@ -259,7 +285,7 @@ describe('lim login rendezvous session', () => {
           consoleEndpoint: CONSOLE_ENDPOINT,
           version: 'test',
           fetcher,
-          configWriter: () => {},
+          sessionWriter: () => {},
           opener: () => undefined,
           log: () => {},
         }),
@@ -271,7 +297,7 @@ describe('lim login rendezvous session', () => {
 
   test('retries transient polling failures until approval', async () => {
     const { loginWithOptions } = await import('../src/lib/auth');
-    const configWrites: Array<Partial<Record<string, string>>> = [];
+    const saved: string[] = [];
     let pollCount = 0;
 
     const fetcher: typeof fetch = async (input) => {
@@ -286,7 +312,13 @@ describe('lim login rendezvous session', () => {
       if (pollCount === 2) {
         return jsonResponse({ message: 'try again' }, { status: 503 });
       }
-      return jsonResponse({ apiKey: 'lim_test_key' });
+      return jsonResponse({
+        token_type: 'DPoP',
+        session_id: 'session',
+        refresh_token: 'lim_dr_test',
+        expires_in: 900,
+        access_token: 'lim_dp_test',
+      });
     };
 
     await loginWithOptions({
@@ -294,8 +326,8 @@ describe('lim login rendezvous session', () => {
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
       fetcher,
-      configWriter: (partial) => {
-        configWrites.push(partial);
+      sessionWriter: (_api, _key, partial) => {
+        saved.push(partial.access_token);
       },
       opener: () => undefined,
       log: () => {},
@@ -303,6 +335,6 @@ describe('lim login rendezvous session', () => {
     });
 
     expect(pollCount).toBe(3);
-    expect(configWrites).toEqual([{ 'api-key': 'lim_test_key' }]);
+    expect(saved).toEqual(['lim_dp_test']);
   });
 });

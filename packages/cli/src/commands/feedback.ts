@@ -1,3 +1,4 @@
+import { hasSession } from '../lib/session';
 import { Args, Flags } from '@oclif/core';
 import { randomUUID } from 'node:crypto';
 import { BaseCommand } from '../base-command';
@@ -35,7 +36,10 @@ export default class Feedback extends BaseCommand {
     const headers = { 'Idempotency-Key': requestId };
     let id: string | null;
     let followUp: string;
-    if (!flags.guest && (flags['api-key'] || config.apiKey || this.usesWorkloadIdentity())) {
+    if (
+      !flags.guest &&
+      (flags['api-key'] || config.apiKey || hasSession(config.apiEndpoint) || this.usesWorkloadIdentity())
+    ) {
       if (flags.email)
         this.error('Use --guest with --email, or omit --email to submit to your organization.');
       try {
