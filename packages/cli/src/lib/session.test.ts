@@ -2,7 +2,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { mkdtempSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
-import { createKey, sessionClient, storeSession, forgetSession, hasSession } from './session';
+import { createKey, sessionClient, storeSession, forgetSession, hasSession, signer } from './session';
 import { digest, publicKey } from '@limrun/device-keys';
 import { isLoginRequiredError, loginWithOptions } from './auth';
 
@@ -153,5 +153,22 @@ test('logout removes corrupt files and preserves a concurrent replacement', asyn
     calls.mockRestore();
     dir.mockRestore();
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('an incompatible key explains how to switch back without starting a new login', () => {
+  const runtime = Object.getOwnPropertyDescriptor(process.versions, 'node')!;
+  try {
+    Object.defineProperty(process.versions, 'node', { ...runtime, value: '20.9.0' });
+    const attempt = () =>
+      signer({ kind: 'software', ref: 'opaque', jwk: { kty: 'AKP', alg: 'ML-DSA-87', pub: 'public' } });
+    expect(attempt).toThrow('Node 24.6');
+    try {
+      attempt();
+    } catch (error) {
+      expect(isLoginRequiredError(error)).toBe(false);
+    }
+  } finally {
+    Object.defineProperty(process.versions, 'node', runtime);
   }
 });

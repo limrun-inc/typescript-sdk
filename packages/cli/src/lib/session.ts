@@ -1,11 +1,6 @@
 import Limrun, { AuthenticationError } from '@limrun/api';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  type KeyRef,
-  UnsupportedKeyError,
-  createKey as newKey,
-  signer as keySigner,
-} from '@limrun/device-keys/node';
+import { type KeyRef, createKey as newKey, signer as keySigner } from '@limrun/device-keys/node';
 import * as fs from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -13,13 +8,7 @@ import { type Access, type SigningKey, isAccess, proof, signedFetch } from '@lim
 
 const helper = join(__dirname, '../../bin/lim-session');
 export function signer(key: KeyRef) {
-  try {
-    return keySigner(key, helper);
-  } catch (error) {
-    if (error instanceof UnsupportedKeyError)
-      throw new AuthenticationError(401, undefined, error.message, new Headers());
-    throw error;
-  }
+  return keySigner(key, helper);
 }
 type Session = { key: KeyRef; access: string; refresh: string; expires: number };
 export function createKey(native = process.platform === 'darwin'): KeyRef {
