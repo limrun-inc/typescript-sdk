@@ -4,7 +4,7 @@ import process from 'process';
 import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
 import { clearApiKey } from './config';
 import { createKey, signer, grantInit, storeSession } from './session';
-import { publicKey, digest, isAccess, type Access, type SigningKey } from './dpop';
+import { publicKey, digest, isAccess, type Access, type SigningKey } from '@limrun/device-keys';
 import { loopback } from './loopback';
 import {
   captureTelemetryInBackground,

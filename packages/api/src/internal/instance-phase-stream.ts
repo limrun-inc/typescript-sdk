@@ -82,7 +82,11 @@ export function followPhaseStream<T>(options: PhaseStreamOptions<T>): Promise<Ph
         throw error;
       }
       new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
-      return nodeProxyTransport.fetch(input, { ...init, headers });
+      return nodeProxyTransport.fetch(input, {
+        ...init,
+        headers,
+        ...(headers.has('DPoP') && { redirect: 'error' as const }),
+      });
     };
 
     let confirming = false;

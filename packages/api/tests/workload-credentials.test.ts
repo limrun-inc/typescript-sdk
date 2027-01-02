@@ -214,7 +214,7 @@ test('federation uses the binding and renews from the rotated file', async () =>
     identities.push(form.get('subject_token')!);
     return Response.json({
       access_token: `session-${identities.length}`,
-      token_type: 'Bearer',
+      token_type: 'DPoP',
       expires_in: 30,
     });
   });
@@ -238,9 +238,9 @@ test('federation client authenticates API calls with the exchanged token', async
   const fetcher = jest.fn(async (url: unknown, init?: RequestInit) => {
     if (String(url).endsWith('/v1/access_tokens')) {
       expect(url).toBe('https://sts.limrun.com/v1/access_tokens');
-      return Response.json({ access_token: 'limrun-session', token_type: 'Bearer', expires_in: 900 });
+      return Response.json({ access_token: 'limrun-session', token_type: 'DPoP', expires_in: 900 });
     }
-    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer limrun-session');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('DPoP limrun-session');
     expect(String(url)).toContain('https://api.limrun.com/');
     return Response.json({ items: [] });
   });
@@ -281,9 +281,9 @@ test('discovers customer federation from workload identity environment variables
       const form = new URLSearchParams(init?.body as string);
       expect(form.get('audience')).toBe('binding_environment');
       expect(form.get('subject_token')).toBe('projected');
-      return Response.json({ access_token: 'limrun-session', token_type: 'Bearer', expires_in: 900 });
+      return Response.json({ access_token: 'limrun-session', token_type: 'DPoP', expires_in: 900 });
     }
-    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer limrun-session');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('DPoP limrun-session');
     return Response.json({ items: [] });
   });
   await new Limrun({ fetch: fetcher }).iosInstances.list();
@@ -318,11 +318,11 @@ function federationFetcher(subjects: string[]) {
       subjects.push(form.get('subject_token')!);
       return Response.json({
         access_token: `session-${subjects.length}`,
-        token_type: 'Bearer',
+        token_type: 'DPoP',
         expires_in: 30,
       });
     }
-    expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer session-${subjects.length}`);
+    expect(new Headers(init?.headers).get('Authorization')).toBe(`DPoP session-${subjects.length}`);
     return Response.json({ items: [] });
   });
 }
@@ -455,9 +455,9 @@ describe('injected workload token', () => {
         expect(headers.has('Authorization')).toBe(false);
         expect(headers.has('X-Limrun-Subject-Token')).toBe(false);
         forms.push(new URLSearchParams(init?.body as string));
-        return Response.json({ access_token: 'limrun-session', token_type: 'Bearer', expires_in: 900 });
+        return Response.json({ access_token: 'limrun-session', token_type: 'DPoP', expires_in: 900 });
       }
-      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer limrun-session');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('DPoP limrun-session');
       return Response.json({ items: [] });
     });
   }
@@ -519,4 +519,40 @@ describe('injected workload token', () => {
     process.env['LIMRUN_WORKLOAD_IDENTITY_TOKEN'] = 'jwt';
     expect(new Limrun({ apiKey: 'key' }).apiKey).toBe('key');
   });
+});
+
+test('federation binds each attempt to the original key and refuses a bearer downgrade', async () => {
+  const decode = (value: string) => JSON.parse(Buffer.from(value, 'base64url').toString());
+  const proofs: string[] = [];
+  const fetcher = jest.fn(async (_url: unknown, init?: RequestInit) => {
+    proofs.push(new Headers(init?.headers).get('DPoP')!);
+    return Response.json({ access_token: 'scoped', token_type: 'DPoP', expires_in: 900 });
+  });
+  const opts = { apiKey: null, workloadToken: 'jwt', bindingId: 'binding_customer', fetch: fetcher };
+  const client = new Limrun(opts);
+  const request = { method: 'get' as const, path: '/v1/instances?secret=x' };
+  for (const retryCount of [0, 1]) {
+    const { req } = await client.buildRequest(request, { retryCount });
+    expect(req.redirect).toBe('error');
+    proofs.push(new Headers(req.headers).get('DPoP')!);
+  }
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const keys = proofs.map((p) => decode(p.split('.')[0]!).jwk);
+  expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+  const claims = proofs.map((p) => decode(p.split('.')[1]!));
+  expect(claims[0]).toMatchObject({ htm: 'POST', htu: 'https://sts.limrun.com/v1/access_tokens' });
+  expect(claims[0]).not.toHaveProperty('ath');
+  expect(claims[1]).toMatchObject({
+    htm: 'GET',
+    htu: 'https://api.limrun.com/v1/instances',
+    ath: expect.any(String),
+  });
+  expect(new Set(claims.map((c) => c.jti)).size).toBe(3);
+  await expect(client.buildRequest({ ...request, path: 'https://other.example/test' })).rejects.toThrow(
+    'another origin',
+  );
+  fetcher.mockResolvedValueOnce(
+    Response.json({ access_token: 'scoped', token_type: 'Bearer', expires_in: 900 }),
+  );
+  await expect(new Limrun(opts).buildRequest(request)).rejects.toThrow('invalid token response');
 });

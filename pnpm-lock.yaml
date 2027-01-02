@@ -236,6 +236,9 @@ importers:
 
   packages/api:
     dependencies:
+      '@limrun/device-keys':
+        specifier: workspace:^
+        version: link:../device-keys
       '@limrun/xdelta3-wasm':
         specifier: 0.2.0
         version: 0.2.0
@@ -362,6 +365,9 @@ importers:
       '@limrun/apple-auth':
         specifier: workspace:^
         version: link:../apple-auth
+      '@limrun/device-keys':
+        specifier: workspace:^
+        version: link:../device-keys
       '@limrun/play-auth':
         specifier: workspace:^
         version: link:../play-auth
@@ -471,6 +477,15 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@20.19.43)(jsdom@29.1.1)
+
+  packages/device-keys:
+    devDependencies:
+      '@types/node':
+        specifier: ^20.17.6
+        version: 20.19.43
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
 
   packages/play-auth:
     dependencies:

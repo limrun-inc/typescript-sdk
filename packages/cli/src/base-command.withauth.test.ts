@@ -278,7 +278,7 @@ describe('GitHub Actions workload identity', () => {
         identities.push(form.get('subject_token')!);
         return Response.json({
           access_token: `session-${identities.length}`,
-          token_type: 'Bearer',
+          token_type: 'DPoP',
           expires_in: 300,
         });
       }
@@ -292,7 +292,7 @@ describe('GitHub Actions workload identity', () => {
     clock.mockReturnValue(now + 301_000);
     await client.iosInstances.list();
     expect(identities).toEqual(['jwt-1', 'jwt-2']);
-    expect(sessions).toEqual(['Bearer session-1', 'Bearer session-1', 'Bearer session-2']);
+    expect(sessions).toEqual(['DPoP session-1', 'DPoP session-1', 'DPoP session-2']);
     expect(fetcher).toHaveBeenCalledTimes(7);
   });
 

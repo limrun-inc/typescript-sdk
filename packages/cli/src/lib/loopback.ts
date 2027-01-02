@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { digest } from './dpop';
+import { digest } from '@limrun/device-keys';
 
 export async function loopback() {
   const verifier = randomBytes(32).toString('base64url');

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { createKey, sessionClient, storeSession } from './session';
-import { digest, publicKey } from './dpop';
+import { digest, publicKey } from '@limrun/device-keys';
 import { isLoginRequiredError, loginWithOptions } from './auth';
 
 const api = 'https://api.example.test';
@@ -40,7 +40,7 @@ test('signed SDK calls share a refresh and bind each proof to its own URL, metho
       expect(jwk).toEqual(publicKey({ ...ref, sign: async () => new Uint8Array() }));
       expect(
         verify(
-          'sha256',
+          jwk.kty === 'AKP' ? null : 'sha384',
           Buffer.from(head + '.' + body),
           { key: createPublicKey({ format: 'jwk', key: jwk }), dsaEncoding: 'ieee-p1363' },
           Buffer.from(sig, 'base64url'),

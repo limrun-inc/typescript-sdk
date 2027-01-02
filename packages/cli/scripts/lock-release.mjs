@@ -25,7 +25,7 @@ execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no
 const npmLock = readJson('package-lock.json');
 const locked = readYaml('pnpm-lock.yaml').packages;
 // Built in this repository, so pnpm has no hash of the published package.
-const ownPackages = ['@limrun/api', '@limrun/apple-auth', '@limrun/play-auth'];
+const ownPackages = ['@limrun/api', '@limrun/apple-auth', '@limrun/device-keys', '@limrun/play-auth'];
 for (const [folder, entry] of Object.entries(npmLock.packages)) {
   const name = folder.split('node_modules/').pop();
   if (!name || ownPackages.includes(name)) continue;

@@ -21,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build the SDK that the tests use
-        run: pnpm --filter @limrun/api build
+        run: pnpm --filter @limrun/api... build
       - name: Verify package
         working-directory: packages/ai-sdk
         run: |

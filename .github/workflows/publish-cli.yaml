@@ -10,12 +10,12 @@ jobs:
   session-helper:
     permissions:
       contents: read
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
       - run: |
           for arch in arm64 x86_64; do
-            swiftc -O -target "$arch-apple-macosx12.0" packages/cli/scripts/session.swift -o "$arch-helper"
+            swiftc -O -target "$arch-apple-macosx12.0" packages/device-keys/native/session.swift -o "$arch-helper"
           done
           lipo -create arm64-helper x86_64-helper -output lim-session
           codesign -s - --force lim-session

@@ -1,61 +1,19 @@
 import Limrun, { AuthenticationError } from '@limrun/api';
-import { createHash, generateKeyPairSync, createPrivateKey, sign, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { type KeyRef, createKey as newKey, signer as keySigner } from '@limrun/device-keys/node';
 import * as fs from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { type Access, type SigningKey, isAccess, proof, signedFetch } from './dpop';
+import { type Access, type SigningKey, isAccess, proof, signedFetch } from '@limrun/device-keys';
 
-type KeyRef = { kind: 'enclave' | 'software'; ref: string; x: string; y: string };
-type Session = { key: KeyRef; access: string; refresh: string; expires: number };
 const helper = join(__dirname, '../../bin/lim-session');
-
+export function signer(key: KeyRef) {
+  return keySigner(key, helper);
+}
+type Session = { key: KeyRef; access: string; refresh: string; expires: number };
 export function createKey(native = process.platform === 'darwin'): KeyRef {
-  if (native && fs.existsSync(helper)) {
-    const output = spawnSync(helper, [], { input: '', encoding: 'utf8', timeout: 10000 });
-    if (output.status !== 2) {
-      const [ref, raw] = (output.stdout ?? '').trim().split('\n');
-      if (output.status !== 0 || !ref || !raw) throw new Error('Secure Enclave key creation failed.');
-      const pub = Buffer.from(raw, 'base64');
-      if (pub.length !== 65 || pub[0] !== 4) throw new Error('Invalid Secure Enclave public key.');
-      return {
-        kind: 'enclave',
-        ref,
-        x: pub.subarray(1, 33).toString('base64url'),
-        y: pub.subarray(33).toString('base64url'),
-      };
-    }
-  }
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const { x, y } = publicKey.export({ format: 'jwk' });
-  return {
-    kind: 'software',
-    ref: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
-    x: x!,
-    y: y!,
-  };
+  return newKey(native ? helper : undefined);
 }
-
-export function signer(key: KeyRef): SigningKey {
-  return {
-    x: key.x,
-    y: key.y,
-    async sign(input) {
-      if (key.kind === 'enclave') {
-        const result = spawnSync(helper, [], {
-          input: key.ref + '\n' + Buffer.from(input).toString(),
-          encoding: 'utf8',
-          timeout: 10000,
-        });
-        if (result.status !== 0)
-          throw new Error('Secure Enclave signing failed. Run lim login to enroll again.');
-        return Buffer.from(result.stdout.trim(), 'base64');
-      }
-      return sign('sha256', input, { key: createPrivateKey(key.ref), dsaEncoding: 'ieee-p1363' });
-    },
-  };
-}
-
 function file(api: string) {
   return join(
     homedir(),

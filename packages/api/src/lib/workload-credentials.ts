@@ -1,3 +1,4 @@
+import { ephemeralKey, proof, type SigningKey } from '@limrun/device-keys';
 import type { MergedRequestInit } from '../internal/types';
 
 /** A workload JWT, or a function that returns the current one on every exchange. */
@@ -24,6 +25,7 @@ export function workloadTokenFileReader(path: string): WorkloadIdentityReader {
 
 /** Refreshes workload credentials without retaining the identity JWT. */
 export class WorkloadCredentials {
+  private key?: Promise<SigningKey>;
   private cached?: { token: string; expires: number; refreshAt: number };
   private pending: Promise<string> | undefined;
 
@@ -35,6 +37,20 @@ export class WorkloadCredentials {
     private fetchOptions?: MergedRequestInit,
     private bindingId?: string,
   ) {}
+
+  async headers(method: string, target: URL, api: string): Promise<Record<string, string>> {
+    if (!this.bindingId) return { Authorization: 'Bearer ' + (await this.get()) };
+    if (
+      target.origin !== new URL(api).origin &&
+      (!this.endpoint || target.origin !== new URL(this.endpoint).origin)
+    )
+      throw new Error('Refusing to send workload credentials to another origin');
+    const access = await this.get();
+    return {
+      Authorization: 'DPoP ' + access,
+      DPoP: await proof(await this.key!, method.toUpperCase(), target, access),
+    };
+  }
 
   async get(): Promise<string> {
     if (this.cached && this.cached.refreshAt > Date.now()) return this.cached.token;
@@ -58,12 +74,16 @@ export class WorkloadCredentials {
     if (jwt !== undefined && (!jwt || jwt.length > 32768))
       throw new Error('Workload identity token must be a JWT of at most 32768 characters');
     const start = Date.now();
-    const response = await this.fetcher(`${this.endpoint.replace(/\/$/, '')}/v1/access_tokens`, {
+    const endpoint = `${this.endpoint.replace(/\/$/, '')}/v1/access_tokens`;
+    const response = await this.fetcher(endpoint, {
       ...(this.fetchOptions as RequestInit),
       method: 'POST',
       headers:
         this.bindingId ?
-          { 'Content-Type': 'application/x-www-form-urlencoded' }
+          {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            DPoP: await proof(await (this.key ??= ephemeralKey()), 'POST', new URL(endpoint)),
+          }
         : { Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
       body:
         this.bindingId ?
@@ -90,7 +110,7 @@ export class WorkloadCredentials {
       throw new Error('Workload token exchange returned no access token');
     if (
       this.bindingId &&
-      (body.token_type !== 'Bearer' ||
+      (body.token_type !== 'DPoP' ||
         typeof body.expires_in !== 'number' ||
         !Number.isInteger(body.expires_in) ||
         body.expires_in < 1 ||
