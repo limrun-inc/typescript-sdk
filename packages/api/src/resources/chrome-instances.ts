@@ -318,6 +318,13 @@ export namespace ChromeInstanceCreateParams {
     hideAutomation?: boolean;
 
     /**
+     * Automatically interact with supported CAPTCHA challenges. Challenge images are
+     * sent to DeepInfra when recognition is needed. Customer input takes priority.
+     * Disabled by default.
+     */
+    solveCaptchas?: boolean;
+
+    /**
      * Extensions the browser loads before the instance turns ready, at most 10. Each
      * is a zip of an unpacked Manifest V3 extension, the folder that holds
      * manifest.json. Upload it as an asset, or give a URL to download it from.
