@@ -49,4 +49,5 @@ jobs:
 
       - name: Publish to NPM
         run: |
+          pnpm --filter @limrun/device-keys build
           ./packages/api/scripts/publish-npm

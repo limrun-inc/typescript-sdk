@@ -11,7 +11,7 @@ const setApiKeyFlags = {
 export default class SetApiKey extends BaseCommand {
   static summary = 'Set the stored Limrun API key';
   static description =
-    'Store an API key locally, equivalent to completing `lim login` manually. Pipe the key on stdin to keep it out of the process list and shell history.';
+    'Store an API key locally. It takes precedence over a saved CLI session. Pipe the key on stdin to keep it out of the process list and shell history.';
   static examples = [
     '<%= config.bin %> set-api-key < key.txt',
     'printf %s "$LIM_KEY" | <%= config.bin %> set-api-key',

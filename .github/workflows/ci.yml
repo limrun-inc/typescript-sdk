@@ -32,6 +32,7 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+      - run: pnpm --filter @limrun/device-keys build
 
       - name: Lint
         run: ./scripts/lint
@@ -59,9 +60,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+      - run: pnpm --filter @limrun/device-keys build
 
       - name: Run tests
         run: pnpm --filter @limrun/api test
+      - run: pnpm --filter @limrun/device-keys test
 
   cli:
     timeout-minutes: 10
@@ -103,6 +106,20 @@ jobs:
       - name: Check package contents
         working-directory: packages/cli
         run: pnpm pack --dry-run
+
+  windows-keys:
+    name: Windows key protection
+    runs-on: windows-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: pnpm --filter @limrun/device-keys install --frozen-lockfile
+      - run: pnpm --filter @limrun/device-keys build
+      - run: pnpm --filter @limrun/device-keys test
 
   packages:
     timeout-minutes: 10

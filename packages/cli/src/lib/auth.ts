@@ -2,7 +2,10 @@ import { execFileSync } from 'child_process';
 import os from 'os';
 import process from 'process';
 import { AuthenticationError, PermissionDeniedError } from '@limrun/api';
-import { writeConfig, CONFIG_KEYS } from './config';
+import { clearApiKey } from './config';
+import { createKey, signer, grantInit, storeSession } from './session';
+import { publicKey, digest, isAccess, type Access, type SigningKey } from '@limrun/device-keys';
+import { loopback } from './loopback';
 import {
   captureTelemetryInBackground,
   loginAnonymousId,
@@ -29,7 +32,8 @@ interface LoginOptions {
   log?: (message: string) => void;
   /** Receives the link to approve instead of having it logged as text. */
   onLink?: (link: LoginLink) => void;
-  configWriter?: typeof writeConfig;
+  sessionWriter?: (...args: Parameters<typeof storeSession>) => Promise<void> | void;
+  localBrowser?: boolean;
   opener?: (url: string) => Promise<unknown> | unknown;
   fetcher?: typeof fetch;
   hostname?: string;
@@ -41,24 +45,11 @@ interface LoginOptions {
 
 interface CreateSessionResponse {
   sessionId: string;
-  secret: string;
+  device_code?: string;
   phrase: string;
   verificationUrl: string;
   expiresAt: string;
   pollIntervalSeconds?: number;
-}
-
-interface CollectTokenResponse {
-  apiKey?: string;
-  organizationId?: string;
-  userTid?: string;
-  message?: string;
-}
-
-interface CollectedToken {
-  apiKey: string;
-  organizationId?: string;
-  userTid?: string;
 }
 
 type LoginRuntimeOptions = Omit<LoginOptions, 'apiEndpoint' | 'consoleEndpoint' | 'version'>;
@@ -99,7 +90,6 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
     apiEndpoint,
     consoleEndpoint,
     version,
-    configWriter = writeConfig,
     telemetryUserWriter = setTelemetryUser,
     fetcher = fetch,
     hostname = computerName(),
@@ -108,6 +98,23 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
   const telemetry = options.telemetry ?? captureTelemetryInBackground;
   const anonymousId = options.anonymousId ?? loginAnonymousId();
 
+  const endpoint = new URL(apiEndpoint);
+  if (
+    endpoint.protocol !== 'https:' &&
+    !(endpoint.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname))
+  ) {
+    throw new Error('CLI sign-in requires HTTPS outside loopback.');
+  }
+  const ref = createKey(!options.sessionWriter && process.platform === 'darwin');
+  const key = signer(ref);
+  const local =
+    options.localBrowser ??
+    (!!process.stdin.isTTY &&
+      !options.onLink &&
+      !process.env['CI'] &&
+      !process.env['SSH_CONNECTION'] &&
+      (process.platform !== 'linux' || !!(process.env['DISPLAY'] || process.env['WAYLAND_DISPLAY'])));
+  const listener = local ? await loopback().catch(() => undefined) : undefined;
   try {
     telemetry('cli_auth_started', { auth_method: 'browser' });
     const deadline = Date.now() + (options.timeoutMs ?? LOGIN_CALLBACK_TIMEOUT_MS);
@@ -117,6 +124,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       consoleEndpoint,
       hostname,
       version,
+      { dpop_jkt: await digest(JSON.stringify(publicKey(key))), ...listener?.request },
       anonymousId,
     );
     if (options.onLink) {
@@ -142,16 +150,21 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       : 'Waiting for you to confirm in browser...',
     );
 
+    const fields =
+      listener ?
+        await listener.wait(Math.min(deadline, Date.parse(session.expiresAt)))
+      : { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: session.device_code! };
     const pollIntervalMs = Math.max(1, session.pollIntervalSeconds ?? 2) * 1000;
     let lastError: RetryableLoginError | undefined;
     while (Date.now() < deadline) {
       try {
-        const token = await pollForToken(fetcher, apiEndpoint, session);
+        const token = await pollForToken(fetcher, apiEndpoint, key, fields);
         if (token) {
-          // The backend linked the installation ID on approval, so it is recorded even if the key
+          // The backend linked the installation ID on approval, so it is recorded even if the session
           // cannot be saved.
           telemetryUserWriter(token.userTid);
-          configWriter({ [CONFIG_KEYS.apiKey]: token.apiKey });
+          await (options.sessionWriter ?? storeSession)(apiEndpoint, ref, token);
+          if (!options.sessionWriter) clearApiKey();
           return;
         }
         lastError = undefined;
@@ -159,6 +172,9 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
         if (!(err instanceof RetryableLoginError)) {
           throw err;
         }
+        // The server may have consumed a one-time code even if the response was lost.
+        if (listener)
+          throw new Error('Could not finish browser sign-in. Run lim login again for a new code.');
         lastError = err;
       }
       await sleep(pollIntervalMs);
@@ -173,6 +189,8 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
       error_category: telemetryErrorCategory(err),
     });
     throw err;
+  } finally {
+    listener?.close();
   }
 }
 
@@ -199,7 +217,11 @@ function computerName(): string {
 // Reads the whole body before returning, so the time limit covers it and no poll leaves its
 // connection open.
 async function sendLoginRequest(fetcher: typeof fetch, url: URL, init: RequestInit = {}): Promise<Response> {
-  const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS) });
+  const response = await fetcher(url, {
+    ...init,
+    redirect: 'error',
+    signal: AbortSignal.timeout(LOGIN_REQUEST_TIMEOUT_MS),
+  });
   const body = await response.text();
   return new Response(body || null, { status: response.status, statusText: response.statusText });
 }
@@ -210,6 +232,7 @@ async function createSession(
   consoleEndpoint: string,
   hostname: string,
   version: string,
+  device: Record<string, string>,
   anonymousId?: string,
 ): Promise<CreateSessionResponse> {
   let response: Response;
@@ -219,7 +242,12 @@ async function createSession(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ hostname, cliVersion: version, ...(anonymousId ? { anonymousId } : {}) }),
+      body: JSON.stringify({
+        hostname,
+        cliVersion: version,
+        device,
+        ...(anonymousId ? { anonymousId } : {}),
+      }),
     });
   } catch (err) {
     throw new Error(
@@ -232,7 +260,7 @@ async function createSession(
     throw new Error(`Failed to start CLI login session: ${await responseMessage(response)}`);
   }
   const session = (await response.json()) as CreateSessionResponse;
-  if (!session.sessionId || !session.secret || !session.phrase) {
+  if (!session.sessionId || (!device['redirect_uri'] && !session.device_code) || !session.phrase) {
     throw new Error('Backend returned an invalid CLI login session.');
   }
   if (!session.verificationUrl) {
@@ -246,19 +274,25 @@ async function createSession(
 async function pollForToken(
   fetcher: typeof fetch,
   apiEndpoint: string,
-  session: CreateSessionResponse,
-): Promise<CollectedToken | null> {
-  const url = new URL(`/authn/cli/sessions/${encodeURIComponent(session.sessionId)}/token`, apiEndpoint);
-  url.searchParams.set('secret', session.secret);
+  key: SigningKey,
+  fields: Record<string, string>,
+): Promise<Access | null> {
+  const url = new URL('/authn/session/token', apiEndpoint);
+  const init = await grantInit(key, url, fields);
   let response: Response;
   try {
-    response = await sendLoginRequest(fetcher, url);
+    response = await sendLoginRequest(fetcher, url, init);
   } catch (err) {
     throw new RetryableLoginError(
       `Failed while waiting for CLI login approval: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (response.status === 202) {
+  if (response.status === 400) {
+    const body = (await response.json()) as { error: string };
+    if (body.error === 'authorization_pending' && fields['device_code']) return null;
+    throw new Error('Login rejected or expired. Run lim login again.');
+  }
+  if (response.status === 202 && fields['device_code']) {
     return null;
   }
   if (response.status === 410) {
@@ -271,15 +305,9 @@ async function pollForToken(
     }
     throw new Error(message);
   }
-  const body = (await response.json()) as CollectTokenResponse;
-  if (!body.apiKey) {
-    throw new Error('Backend approved the CLI login session without returning an API key.');
-  }
-  return {
-    apiKey: body.apiKey,
-    ...(body.organizationId ? { organizationId: body.organizationId } : {}),
-    ...(body.userTid ? { userTid: body.userTid } : {}),
-  };
+  const body = (await response.json()) as Access;
+  if (!isAccess(body) || !body.refresh_token) throw new Error('Invalid login response.');
+  return body;
 }
 
 export async function responseMessage(response: Response): Promise<string> {

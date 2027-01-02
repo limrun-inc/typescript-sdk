@@ -1,3 +1,4 @@
+import { hasSession } from '../lib/session';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
@@ -121,7 +122,7 @@ export async function ensureLoggedIn({ version, apiKey, log }: EnsureLoggedInOpt
     return;
   }
   const config = readConfig();
-  if (config.apiKey) {
+  if (config.apiKey || hasSession(config.apiEndpoint)) {
     return;
   }
   log?.('Opening browser for Limrun login...');

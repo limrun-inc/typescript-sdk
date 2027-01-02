@@ -13,6 +13,8 @@ for (const key of ['types', 'main', 'module']) {
   if (typeof pkgJson[key] === 'string') pkgJson[key] = pkgJson[key].replace(/^(\.\/)?dist\//, './');
 }
 
+// The SDK publishes from dist with npm, which cannot resolve workspace ranges.
+pkgJson.dependencies['@limrun/device-keys'] = '^' + require('../../../device-keys/package.json').version;
 delete pkgJson.devDependencies;
 delete pkgJson.publishConfig.directory;
 delete pkgJson.scripts.prepack;

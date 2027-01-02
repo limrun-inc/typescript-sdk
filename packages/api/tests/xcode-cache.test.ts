@@ -67,7 +67,7 @@ describe('xcode cache follower', () => {
       const exchange = jest.fn(async () =>
         Response.json({
           access_token: 'session',
-          token_type: 'Bearer',
+          token_type: 'DPoP',
           expires_in: 300,
         }),
       );
@@ -113,7 +113,7 @@ describe('xcode cache follower', () => {
           identities.push(new URLSearchParams(init?.body as string).get('subject_token')!);
           return Response.json({
             access_token: `session-${identities.length}`,
-            token_type: 'Bearer',
+            token_type: 'DPoP',
             expires_in: 300,
           });
         }),
@@ -131,7 +131,7 @@ describe('xcode cache follower', () => {
       source.emit(cacheEvent({ restore: 'restored' }));
       await following;
       expect(identities).toEqual(['first.jwt', 'rotated.jwt']);
-      expect(apiHeaders).toEqual(['Bearer session-1', 'Bearer session-2']);
+      expect(apiHeaders).toEqual(['DPoP session-1', 'DPoP session-2']);
     } finally {
       clock.mockRestore();
       await rm(dir, { recursive: true });

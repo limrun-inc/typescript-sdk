@@ -418,12 +418,14 @@ export class Limrun {
     );
   }
 
-  protected async authHeaders(opts: FinalRequestOptions): Promise<NullableHeaders | undefined> {
+  protected async authHeaders(opts: FinalRequestOptions, url: string): Promise<NullableHeaders | undefined> {
     if (this.apiKey == null) {
       const explicit = buildHeaders([this._options.defaultHeaders, opts.headers]);
       if (explicit.values.has('authorization') || explicit.nulls.has('authorization')) return undefined;
       if (this.workloadCredentials)
-        return buildHeaders([{ Authorization: `Bearer ${await this.workloadCredentials.get()}` }]);
+        return buildHeaders([
+          await this.workloadCredentials.headers(opts.method, new URL(url), this.baseURL),
+        ]);
       return undefined;
     }
     return buildHeaders([{ Authorization: `Bearer ${this.apiKey}` }]);
@@ -860,7 +862,13 @@ export class Limrun {
     if ('timeout' in options) validatePositiveInteger('timeout', options.timeout);
     options.timeout = options.timeout ?? this.timeout;
     const { bodyHeaders, body } = this.buildBody({ options });
-    const reqHeaders = await this.buildHeaders({ options: inputOptions, method, bodyHeaders, retryCount });
+    const reqHeaders = await this.buildHeaders({
+      options: inputOptions,
+      method,
+      url,
+      bodyHeaders,
+      retryCount,
+    });
 
     const req: FinalizedRequestInit = {
       method,
@@ -873,16 +881,19 @@ export class Limrun {
       ...((options.fetchOptions as any) ?? {}),
     };
 
+    if (reqHeaders.has('DPoP')) req.redirect = 'error';
     return { req, url, timeout: options.timeout };
   }
 
   private async buildHeaders({
+    url,
     options,
     method,
     bodyHeaders,
     retryCount,
   }: {
     options: FinalRequestOptions;
+    url: string;
     method: HTTPMethod;
     bodyHeaders: HeadersLike;
     retryCount: number;
@@ -902,7 +913,7 @@ export class Limrun {
         ...(options.timeout ? { 'X-Stainless-Timeout': String(Math.trunc(options.timeout / 1000)) } : {}),
         ...getPlatformHeaders(),
       },
-      await this.authHeaders(options),
+      await this.authHeaders(options, url),
       this._options.defaultHeaders,
       bodyHeaders,
       options.headers,

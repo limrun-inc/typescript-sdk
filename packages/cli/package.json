@@ -25,6 +25,7 @@
     "test:store-e2e": "node --test test/store-actions.e2e.cjs"
   },
   "dependencies": {
+    "@limrun/device-keys": "workspace:^",
     "@limrun/api": "workspace:*",
     "@limrun/apple-auth": "workspace:^",
     "@limrun/play-auth": "workspace:^",

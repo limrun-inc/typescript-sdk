@@ -39,7 +39,7 @@ describe('CLI browser authentication telemetry', () => {
       .mockResolvedValueOnce(
         jsonResponse(201, {
           sessionId: 'session_1',
-          secret: 'session-secret',
+          device_code: 'session-secret',
           phrase: 'amber river',
           verificationUrl: 'https://console.example.test/authn/cli?session=session_1',
           expiresAt: '2026-08-04T12:00:00Z',
@@ -48,16 +48,21 @@ describe('CLI browser authentication telemetry', () => {
       )
       .mockResolvedValueOnce(
         jsonResponse(200, {
-          apiKey: 'lim_api_key',
+          token_type: 'DPoP',
+          session_id: 'session',
+          refresh_token: 'lim_dr_test',
+          expires_in: 900,
+          access_token: 'lim_dp_test',
           organizationId: 'org_123',
           userTid: 'user_123',
         }),
       );
     const telemetry = jest.fn<ReturnType<TelemetryCapture>, Parameters<TelemetryCapture>>();
-    const configWriter = jest.fn();
+    const sessionWriter = jest.fn();
     const telemetryUserWriter = jest.fn();
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.test',
       consoleEndpoint: 'https://console.example.test',
       version: '1.2.3',
@@ -65,7 +70,7 @@ describe('CLI browser authentication telemetry', () => {
       anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
       fetcher,
       telemetry,
-      configWriter,
+      sessionWriter,
       telemetryUserWriter,
       opener: jest.fn(),
       log: jest.fn(),
@@ -73,11 +78,16 @@ describe('CLI browser authentication telemetry', () => {
 
     const [, createInit] = fetcher.mock.calls[0]!;
     expect(JSON.parse(String(createInit?.body))).toEqual({
+      device: { dpop_jkt: expect.any(String) },
       hostname: 'developer-laptop',
       cliVersion: '1.2.3',
       anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
     });
-    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_api_key' });
+    expect(sessionWriter).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Object),
+      expect.objectContaining({ access_token: 'lim_dp_test' }),
+    );
     expect(telemetryUserWriter).toHaveBeenCalledWith('user_123');
     expect(telemetry).toHaveBeenNthCalledWith(1, 'cli_auth_started', {
       auth_method: 'browser',
@@ -93,6 +103,7 @@ describe('CLI browser authentication telemetry', () => {
 
     await expect(
       loginWithOptions({
+        localBrowser: false,
         apiEndpoint: 'https://api.example.test',
         consoleEndpoint: 'https://console.example.test',
         version: '1.2.3',
@@ -117,12 +128,13 @@ describe('waiting for the browser approval', () => {
 
   it('retries when the response stalls after its headers arrive', async () => {
     let polls = 0;
-    const configWriter = jest.fn();
+    const sessionWriter = jest.fn();
     const stalled = () =>
       new Response(
         new ReadableStream({ start: (controller) => controller.error(new Error('The operation timed out')) }),
       );
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.com',
       consoleEndpoint: 'https://console.example.com',
       version: 'test',
@@ -130,51 +142,76 @@ describe('waiting for the browser approval', () => {
       opener: () => {},
       telemetry: () => true,
       telemetryUserWriter: () => {},
-      configWriter,
+      sessionWriter,
       fetcher: async (input) => {
         if (String(input).endsWith('/authn/cli/sessions')) {
           return Response.json({
             sessionId: 'clisess_test',
-            secret: 'secret',
+            device_code: 'secret',
             phrase: 'cosmic-otter-band',
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
           });
         }
         polls += 1;
-        return polls === 1 ? stalled() : Response.json({ apiKey: 'lim_test' });
+        return polls === 1 ? stalled() : (
+            Response.json({
+              token_type: 'DPoP',
+              session_id: 'session',
+              refresh_token: 'lim_dr_test',
+              expires_in: 900,
+              access_token: 'lim_dp_test',
+            })
+          );
       },
     });
-    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_test' });
+    expect(sessionWriter).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Object),
+      expect.objectContaining({ access_token: 'lim_dp_test' }),
+    );
   });
 
   it('keeps waiting past a failed request until the person approves', async () => {
     jest.useFakeTimers();
     const start = Date.now();
     const expiresAt = start + 30 * 60_000;
-    let failed = false;
-    const fetcher: typeof fetch = async (_input, init) => {
-      if (init?.method === 'POST') {
+    // Web Crypto completes outside Jest's fake clock. Start advancing time
+    // only after the first signed poll has reached the transport.
+    let started!: () => void;
+    const firstPoll = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let polls = 0;
+    const fetcher: typeof fetch = async (_input) => {
+      if (String(_input).endsWith('/sessions')) {
         return jsonResponse(201, {
           sessionId: 'session_1',
-          secret: 'session-secret',
+          device_code: 'session-secret',
           phrase: 'amber river',
           verificationUrl: 'https://console.example.test/authn/cli?session=session_1',
           expiresAt: new Date(expiresAt).toISOString(),
-          pollIntervalSeconds: 2,
+          pollIntervalSeconds: 60,
         });
       }
-      if (!failed) {
-        failed = true;
+      if (++polls === 1) {
+        started();
         throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }
       return Date.now() - start < 20 * 60_000 ?
-          jsonResponse(202, { status: 'pending' })
-        : jsonResponse(200, { apiKey: 'lim_api_key' });
+          jsonResponse(400, { error: 'authorization_pending' })
+        : jsonResponse(200, {
+            token_type: 'DPoP',
+            session_id: 'session',
+            refresh_token: 'lim_dr_test',
+            expires_in: 900,
+            access_token: 'lim_dp_test',
+          });
     };
-    const configWriter = jest.fn();
+    const sessionWriter = jest.fn();
     const log = jest.fn();
 
     const login = loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.test',
       consoleEndpoint: 'https://console.example.test',
       version: '1.2.3',
@@ -182,15 +219,21 @@ describe('waiting for the browser approval', () => {
       anonymousId: '7cbf5b3d-a2bb-4b5f-92d7-48ec09e025f8',
       fetcher,
       telemetry: jest.fn().mockResolvedValue(true),
-      configWriter,
+      sessionWriter,
       telemetryUserWriter: jest.fn(),
       opener: jest.fn(),
       log,
     });
+    await firstPoll;
     await jest.advanceTimersByTimeAsync(21 * 60_000);
     await login;
+    expect(polls).toBe(21);
 
-    expect(configWriter).toHaveBeenCalledWith({ 'api-key': 'lim_api_key' });
+    expect(sessionWriter).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Object),
+      expect.objectContaining({ access_token: 'lim_dp_test' }),
+    );
     expect(log).toHaveBeenCalledWith(expect.stringContaining('works for 30 minutes'));
   });
 });

@@ -15,6 +15,7 @@
     },
     "packages/apple-auth": {},
     "packages/play-auth": {},
+    "packages/device-keys": {},
     "packages/device-install": {}
   },
   "bootstrap-sha": "d5df3129a1e151766423fd79e372d97706b68a2c",

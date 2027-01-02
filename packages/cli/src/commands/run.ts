@@ -1,3 +1,4 @@
+import { hasSession } from '../lib/session';
 import { creationPermissionFlag, delegatedPermissionsFromFlags } from '../lib/delegated-permissions';
 import os from 'os';
 import path from 'path';
@@ -480,7 +481,12 @@ export default class Run extends BaseCommand {
   /** Saves a working --api-key when no key is stored, so later commands use the same account. */
   private saveFlagApiKey(): void {
     const flagApiKey = this.parsedFlags?.['api-key'];
-    if (typeof flagApiKey === 'string' && flagApiKey && !readConfig().apiKey) {
+    if (
+      typeof flagApiKey === 'string' &&
+      flagApiKey &&
+      !readConfig().apiKey &&
+      !hasSession(readConfig().apiEndpoint)
+    ) {
       writeConfig({ [CONFIG_KEYS.apiKey]: flagApiKey });
       this.info(`Saved the API key for later ${this.config.bin} commands.`);
     }

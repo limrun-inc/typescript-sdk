@@ -31,6 +31,7 @@
     "lint": "./scripts/lint"
   },
   "dependencies": {
+    "@limrun/device-keys": "workspace:^",
     "@limrun/xdelta3-wasm": "0.2.0",
     "@types/har-format": "^1.2.16",
     "eventsource-client": "^1.2.0",
