@@ -46,8 +46,7 @@ const issuer = 'Exact HTTPS issuer in the OIDC token.';
 const jwks = 'Public HTTPS signing keys URL (jwks_uri in the discovery document).';
 const audience = 'Expected token audience. Defaults to limrun.';
 
-const examples: Record<Kind, string> = {
-  github: '--repo acme/mobile --branch main --set-github-variable',
+const examples: Record<Exclude<Kind, 'github'>, string> = {
   gitlab: '--namespace-id 123 --project-id 456 --branch main',
   gcp: '--service-account 107517467455664443765',
   aws: '--issuer https://example.tokens.sts.global.api.aws --role-arn arn:aws:iam::123456789012:role/ci',
@@ -60,13 +59,10 @@ function providerInputs(kind: Kind): Interfaces.FlagInput {
   switch (kind) {
     case 'github':
       return {
-        repo: text(
-          'OWNER/REPO. Defaults to the github.com origin. Uses numeric IDs when gh can resolve them, otherwise exact names.',
-        ),
-        branch: text('Trusted branch. Defaults to the repository default branch reported by gh.'),
-        'set-github-variable': Flags.boolean({
-          description: 'Use gh to set or replace the LIMRUN_BINDING_ID Actions variable on this repository.',
-        }),
+        repo: text('Case-sensitive OWNER/REPO. Defaults to the local github.com origin.'),
+        branch: text('Trusted branch. Defaults to the local origin/HEAD for this repository.'),
+        'owner-id': text('Numeric GitHub owner ID. Pass with --repo-id to match immutable IDs.'),
+        'repo-id': text('Numeric GitHub repository ID. Pass with --owner-id.'),
       };
     case 'gitlab':
       return {
@@ -131,13 +127,15 @@ function setupCommand(kind: Kind): Command.Class {
         kubernetes: 'Kubernetes',
       }[kind]
     } workload identity without prompts`;
-    static description = `Create or reuse a matching provider and binding. Pass --permission or --all-products. External workflow edits remain with you. --quiet prints the binding ID.\n\n${loginHelp}`;
-    static examples = [
-      `lim workload-identity setup ${kind} ${examples[kind]} --permission 'ios:*:all' --dry-run --json`,
-      ...(kind === 'github' ?
-        ['lim workload-identity setup github --all-products --set-github-variable --json']
-      : []),
-    ];
+    static description = `Create or reuse a matching provider and binding. Pass --permission or --all-products. The CLI prints setup instructions and leaves your workflow unchanged. --quiet prints the binding ID.\n\n${loginHelp}`;
+    static examples =
+      kind === 'github' ?
+        [
+          'lim workload-identity setup github --all-products --dry-run --json',
+          'lim workload-identity setup github --all-products',
+          "lim workload-identity setup github --repo acme/mobile --branch main --permission 'ios:*:all'",
+        ]
+      : [`lim workload-identity setup ${kind} ${examples[kind]} --permission 'ios:*:all' --dry-run --json`];
     static flags = {
       ...auth,
       ...grantFlags,
@@ -146,7 +144,7 @@ function setupCommand(kind: Kind): Command.Class {
       'provider-name': text('Provider name. Defaults to the trusted owner.'),
       audience: text(audience),
       'dry-run': Flags.boolean({
-        description: 'Show the planned configuration without writing to Limrun or GitHub.',
+        description: 'Show the planned configuration without saving changes.',
       }),
       update: Flags.boolean({
         description:
@@ -158,12 +156,10 @@ function setupCommand(kind: Kind): Command.Class {
       this.setParsedFlags(f);
       const permissions = grants(f.permission, f['all-products']);
       const desired = await preset(kind, f);
-      const variable = 'set-github-variable' in f && Boolean(f['set-github-variable']);
       const result = await manage(this.client, (api) =>
         setup(api, kind, desired, {
           permissions,
           ttl: f['ttl-seconds'],
-          variable,
           dryRun: f['dry-run'],
           update: f.update,
         }),
@@ -182,7 +178,6 @@ function setupCommand(kind: Kind): Command.Class {
               'Trust uses case-sensitive GitHub names. Review the binding after renames because names can be reused.',
             ]
           : []),
-          ...(variable ? [`Set LIMRUN_BINDING_ID on ${desired.repo}.`] : []),
           showInstructions(result.instructions, result.bindingId, result.provider.audience),
         ].join('\n'),
       );

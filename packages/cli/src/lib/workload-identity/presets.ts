@@ -13,6 +13,8 @@ export const issuers = {
 };
 export type Options = {
   repo?: string;
+  'owner-id'?: string;
+  'repo-id'?: string;
   branch?: string;
   issuer?: string;
   'jwks-url'?: string;
@@ -34,7 +36,6 @@ export type Preset = {
   condition: string;
   repo?: string;
   usesIds?: boolean;
-  nameTrust?: { owner: string; binding: string };
 };
 function short(value: string) {
   return Buffer.byteLength(value) <= 128 ?
@@ -77,7 +78,16 @@ export async function preset(kind: Kind, f: Options): Promise<Preset> {
   }
   switch (kind) {
     case 'github': {
-      const { repo, branch, ownerId, repoId } = await repository(f.repo, f.branch);
+      const { repo, branch } = await repository(f.repo, f.branch);
+      const ownerId = f['owner-id'],
+        repoId = f['repo-id'];
+      if (
+        (ownerId !== undefined || repoId !== undefined) &&
+        (!/^[1-9][0-9]*$/.test(ownerId ?? '') || !/^[1-9][0-9]*$/.test(repoId ?? ''))
+      )
+        fail('INVALID_GITHUB_IDS', 'Expected both numeric GitHub IDs.', [
+          'Pass --owner-id and --repo-id together or omit both to match exact names.',
+        ]);
       const owner = repo.split('/')[0]!;
       const ref = `assertion.ref == ${literal('refs/heads/' + branch)}`;
       const nameTrust = {
@@ -95,7 +105,6 @@ export async function preset(kind: Kind, f: Options): Promise<Preset> {
         ),
         repo,
         usesIds: Boolean(repoId),
-        nameTrust,
       };
     }
     case 'gitlab': {

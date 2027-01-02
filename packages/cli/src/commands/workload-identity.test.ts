@@ -3,10 +3,10 @@ import { Parser } from '@oclif/core';
 import { COMMANDS } from './workload-identity';
 import { resources, validate, grants } from '../lib/permissions';
 import { instructions } from '../lib/workload-identity/instructions';
-import { repository, setVariable } from '../lib/workload-identity/github';
+import { repository } from '../lib/workload-identity/github';
 
-jest.mock('../lib/workload-identity/github', () => ({ repository: jest.fn(), setVariable: jest.fn() }));
-const repo = { repo: 'acme/ios', branch: 'main', ownerId: '123', repoId: '456' };
+jest.mock('../lib/workload-identity/github', () => ({ repository: jest.fn() }));
+const repo = { repo: 'acme/ios', branch: 'main' };
 beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(repository).mockResolvedValue(repo);
@@ -119,38 +119,66 @@ test('management refuses ambient workload credentials before contacting the API'
     saved.restore();
   }
 });
-test('GitHub keeps exact name trust when gh becomes available', async () => {
+const ids = ['--owner-id', '123', '--repo-id', '456'];
+test('GitHub never switches a name-based provider to numeric IDs during setup', async () => {
   const f = fixture();
-  jest.mocked(repository).mockResolvedValueOnce({ repo: repo.repo, branch: repo.branch });
   const first = await f.run('setup:github', '--all-products', '--json');
   expect(first.usesIds).toBe(false);
-  expect(await f.run('setup:github', '--all-products', '--json')).toMatchObject({
-    usesIds: false,
-    providerAction: 'reuse',
-    bindingAction: 'reuse',
-    binding: first.binding,
+  expect(first.provider.condition).toBe("assertion.repository_owner == 'acme'");
+  expect(first.binding.condition).toBe(
+    "assertion.repository == 'acme/ios' && assertion.ref == 'refs/heads/main'",
+  );
+  await expect(f.run('setup:github', '--all-products', ...ids, '--update')).rejects.toMatchObject({
+    code: 'CONFIGURATION_CONFLICT',
   });
   expect(f.writes()).toHaveLength(2);
 });
-test('GitHub requires verification to reuse numeric trust when gh becomes unavailable', async () => {
+test('GitHub requires both IDs to reuse numeric trust', async () => {
   const f = fixture();
-  await f.run('setup:github', '--all-products');
-  jest.mocked(repository).mockResolvedValueOnce({ repo: repo.repo, branch: repo.branch });
+  await f.run('setup:github', '--all-products', ...ids);
   await expect(f.run('setup:github', '--all-products', '--update')).rejects.toMatchObject({
     code: 'GITHUB_IDS_REQUIRED',
   });
+  await f.run('setup:github', '--all-products', ...ids);
   expect(f.writes()).toHaveLength(2);
+});
+test.each([
+  ['--owner-id', '12'],
+  ['--repo-id', '34'],
+  ['--owner-id', 'x', '--repo-id', '456'],
+])('rejects missing or nonnumeric GitHub IDs %s', async (...argv) => {
+  const f = fixture();
+  await expect(f.run('setup:github', '--all-products', ...argv)).rejects.toMatchObject({
+    code: 'INVALID_GITHUB_IDS',
+  });
+  expect(f.calls).toHaveLength(0);
+});
+test('GitHub setup prints both manual options and a workflow using the variable', async () => {
+  const f = fixture();
+  const output = await f.run('setup:github', '--all-products');
+  expect(output).toContain('gh variable set LIMRUN_BINDING_ID --repo github.com/acme/ios --body binding_01');
+  expect(output).toContain('Settings → Secrets and variables → Actions → Variables');
+  expect(output).toContain('LIMRUN_BINDING_ID with value binding_01');
+  expect(output).toContain('.github/workflows/limrun.yml');
+  expect(output).toContain('LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: ${{ vars.LIMRUN_BINDING_ID }}');
+  expect(output).toContain('lim whoami');
+  expect(output).toContain('lim workload-identity binding instructions binding_01');
+});
+test('rejects the removed GitHub write flag before saving a binding', async () => {
+  const f = fixture();
+  await expect(f.run('setup:github', '--all-products', '--set-github-variable')).rejects.toThrow();
+  expect(f.calls).toHaveLength(0);
 });
 test('setup previews, creates, reuses, and changes grants only with --update', async () => {
   const f = fixture();
   const args = [
+    ...ids,
     '--permission',
     'proxy:*:connect',
     '--permission',
     'idtoken:*:create',
     '--permission',
     'support:*:all',
-    '--set-github-variable',
     '--json',
   ];
   const preview = await f.run('setup:github', ...args, '--dry-run');
@@ -159,19 +187,26 @@ test('setup previews, creates, reuses, and changes grants only with --update', a
     "assertion.repository_id == '456' && assertion.ref == 'refs/heads/main'",
   );
   expect(f.writes()).toHaveLength(0);
-  expect(setVariable).not.toHaveBeenCalled();
   const result = await f.run('setup:github', ...args);
   expect(result.bindingId).toBe('binding_01');
-  expect(result.instructions.code).toContain('${{ vars.LIMRUN_BINDING_ID }}');
+  expect(result.instructions.code).toContain(
+    'LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: ${{ vars.LIMRUN_BINDING_ID }}',
+  );
+  expect(result.instructions.code).toContain('id-token: write');
+  const { instructions: replay } = await f.run('binding:instructions', result.bindingId, '--json');
+  expect(replay.code).toEqual(result.instructions.code);
+  expect(replay.step).toContain('gh variable set LIMRUN_BINDING_ID --body binding_01');
+  expect(replay.step).toContain('New repository variable');
   expect(result.binding.permissions).toEqual(['proxy:*:connect', 'idtoken:*:create', 'support:*:all']);
-  expect(setVariable).toHaveBeenCalledWith(repo.repo, result.bindingId);
   expect(await f.run('setup:github', ...args)).toMatchObject({
     providerAction: 'reuse',
     bindingAction: 'reuse',
   });
-  await expect(f.run('setup:github', '--all-products')).rejects.toMatchObject({ code: 'UPDATE_REQUIRED' });
+  await expect(f.run('setup:github', ...ids, '--all-products')).rejects.toMatchObject({
+    code: 'UPDATE_REQUIRED',
+  });
   expect(f.writes().map((r) => r.method)).toEqual(['POST', 'POST']);
-  expect(await f.run('setup:github', '--all-products', '--update', '--quiet')).toBe('binding_01');
+  expect(await f.run('setup:github', ...ids, '--all-products', '--update', '--quiet')).toBe('binding_01');
   expect(f.writes().at(-1)?.method).toBe('PUT');
   expect(f.rows.get('binding_01')?.permissions).toEqual(grants(undefined, true));
 });

@@ -12,7 +12,7 @@ export function detect(p: Provider, b: Binding): Kind {
   return 'oidc';
 }
 
-export function instructions(kind: Kind, audience: string, binding: { id: string }, variable = false) {
+export function instructions(kind: Kind, audience: string, binding: { id: string }, repo?: string) {
   if (!/^binding_[a-z0-9_]+$/.test(binding.id)) throw new Error('Expected a binding ID.');
   const shell = `unset LIM_API_KEY
 export LIMRUN_WORKLOAD_IDENTITY_BINDING_ID='${binding.id}'`;
@@ -25,7 +25,19 @@ export LIMRUN_WORKLOAD_IDENTITY_BINDING_ID='${binding.id}'`;
         audience === 'limrun' ? '' : `\n      LIMRUN_WORKLOAD_IDENTITY_AUDIENCE: ${literal}`;
       return {
         guide: '/github-actions',
-        step: 'Merge the permissions and environment into your job, or save this check as .github/workflows/limrun.yml on the trusted repository’s default branch. In Actions, select “Check Limrun” and run it on a branch the binding allows.',
+        step: [
+          'Set LIMRUN_BINDING_ID in the trusted repository using one of these options.',
+          '',
+          repo ? '1. Run this GitHub CLI command.' : '1. Run this GitHub CLI command from the repository.',
+          `   gh variable set LIMRUN_BINDING_ID${repo ? ' --repo github.com/' + repo : ''} --body ${
+            binding.id
+          }`,
+          '',
+          '2. On GitHub, open Settings → Secrets and variables → Actions → Variables.',
+          `   Choose New repository variable, enter LIMRUN_BINDING_ID with value ${binding.id}, and click Add variable. If it exists, edit it instead.`,
+          '',
+          'Copy the permissions and env entries into your job, or save this workflow as .github/workflows/limrun.yml on the default branch. In Actions, run “Check Limrun” on a branch the binding allows.',
+        ].join('\n'),
         code: `name: Check Limrun
 on: workflow_dispatch
 jobs:
@@ -34,9 +46,7 @@ jobs:
     permissions:
       id-token: write
     env:
-      LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: ${
-        variable ? '${{ vars.LIMRUN_BINDING_ID }}' : binding.id
-      }${audienceEnv}
+      LIMRUN_WORKLOAD_IDENTITY_BINDING_ID: \${{ vars.LIMRUN_BINDING_ID }}${audienceEnv}
     steps:
       - run: npm install --global lim
       - run: env -u LIM_API_KEY lim whoami`,
