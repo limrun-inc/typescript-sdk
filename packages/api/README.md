@@ -81,6 +81,13 @@ const client = new Limrun({
 });
 ```
 
+In [GitHub Actions](https://docs.limrun.com/access/workload-identity-federation/github-actions),
+the Limrun CLI requests the job's OIDC token automatically when the job has
+`id-token: write` and you set `LIMRUN_WORKLOAD_IDENTITY_BINDING_ID` without other
+credentials. If you use the SDK directly, pass a `workloadToken` callback that
+requests a fresh token for your provider's audience. The SDK calls it again
+when the Limrun access token needs renewal.
+
 Some platforms never show the JWT to the workload. Their egress proxy adds it to outbound
 requests instead. Configure the proxy to send the JWT to `sts.limrun.com` in the
 `X-Limrun-Subject-Token` header, and tell the client not to send one:

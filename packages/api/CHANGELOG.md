@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.110.5](https://github.com/limrun-inc/lim/compare/v0.110.4...v0.110.5) (2027-01-02)
+
+
+### Documentation
+
+* explain how GitHub Actions authentication works in the CLI and TypeScript SDK
+
 ## [0.110.4](https://github.com/limrun-inc/lim/compare/v0.110.3...v0.110.4) (2026-12-31)
 
 
