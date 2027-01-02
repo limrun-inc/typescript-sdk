@@ -67,6 +67,7 @@ describe('lim login rendezvous session', () => {
     };
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: API_ENDPOINT,
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
@@ -116,6 +117,7 @@ describe('lim login rendezvous session', () => {
     };
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: API_ENDPOINT,
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
@@ -144,6 +146,7 @@ describe('lim login rendezvous session', () => {
 
     await expect(
       loginWithOptions({
+        localBrowser: false,
         apiEndpoint: API_ENDPOINT,
         consoleEndpoint: CONSOLE_ENDPOINT,
         version: 'test',
@@ -175,6 +178,7 @@ describe('lim login rendezvous session', () => {
 
     await expect(
       loginWithOptions({
+        localBrowser: false,
         apiEndpoint: API_ENDPOINT,
         consoleEndpoint: CONSOLE_ENDPOINT,
         version: 'test',
@@ -208,6 +212,7 @@ describe('lim login rendezvous session', () => {
     };
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: API_ENDPOINT,
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
@@ -248,6 +253,7 @@ describe('lim login rendezvous session', () => {
     };
 
     const loginPromise = loginWithOptions({
+      localBrowser: false,
       apiEndpoint: API_ENDPOINT,
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',
@@ -281,6 +287,7 @@ describe('lim login rendezvous session', () => {
     try {
       await expect(
         loginWithOptions({
+          localBrowser: false,
           apiEndpoint: API_ENDPOINT,
           consoleEndpoint: CONSOLE_ENDPOINT,
           version: 'test',
@@ -322,6 +329,7 @@ describe('lim login rendezvous session', () => {
     };
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: API_ENDPOINT,
       consoleEndpoint: CONSOLE_ENDPOINT,
       version: 'test',

@@ -1,4 +1,4 @@
-import Limrun from '@limrun/api';
+import Limrun, { AuthenticationError } from '@limrun/api';
 import { createHash, generateKeyPairSync, createPrivateKey, sign, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -74,14 +74,16 @@ function save(path: string, session: Session) {
   fs.writeFileSync(tmp, JSON.stringify(session), { mode: 0o600, flag: 'wx' });
   fs.renameSync(tmp, path);
 }
-export function storeSession(api: string, key: KeyRef, t: Access) {
+export async function storeSession(api: string, key: KeyRef, t: Access) {
   if (!isAccess(t) || !t.refresh_token?.startsWith('lim_dr_')) throw new Error('Invalid sign-in response.');
-  save(file(api), {
+  const path = file(api);
+  const session = {
     key,
     access: t.access_token,
     refresh: t.refresh_token,
     expires: Date.now() + t.expires_in * 1000,
-  });
+  };
+  await withSessionLock(path, async () => save(path, session));
 }
 export async function grantInit(
   key: SigningKey,
@@ -105,14 +107,50 @@ async function current(api: string, fetcher: typeof fetch): Promise<Session> {
   const valid = (s: Session) => s.expires > Date.now() + 60000;
   const cached = read();
   if (valid(cached)) return cached;
+  return withSessionLock(path, async () => {
+    const s = read();
+    if (valid(s)) return s;
+    const url = new URL('/authn/session/token', api);
+    const response = await fetcher(
+      url,
+      await grantInit(signer(s.key), url, { grant_type: 'refresh_token', refresh_token: s.refresh }),
+    );
+    if (!response.ok) {
+      const failure = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (failure?.error === 'invalid_grant')
+        throw new AuthenticationError(
+          401,
+          failure,
+          'Session expired or revoked. Run lim login.',
+          response.headers,
+        );
+      if (failure?.error === 'invalid_dpop_proof')
+        throw new Error('Session proof rejected. Check the system clock and retry.');
+      throw new Error('Unable to refresh session. Try again.');
+    }
+    const token = (await response.json()) as Access;
+    if (!isAccess(token)) throw new Error('Invalid session response.');
+    if (read().refresh !== s.refresh) throw new Error('Session changed. Retry the command.');
+    s.access = token.access_token;
+    s.expires = Date.now() + 1000 * token.expires_in;
+    save(path, s);
+    return s;
+  });
+}
+
+// Serialize every writer, including sign-in and sign-out in other terminals.
+async function withSessionLock<T>(path: string, run: () => Promise<T>): Promise<T> {
+  fs.mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const lock = path + '.lock';
-  const until = Date.now() + 45000;
+  const until = Date.now() + 65000;
   for (;;) {
     try {
       fs.mkdirSync(lock, { mode: 0o700 });
       break;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || Date.now() > until) throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      if (Date.now() > until)
+        throw new Error('Another lim command is updating this session. Retry in a moment.');
       const stat = fs.statSync(lock, { throwIfNoEntry: false });
       if (stat && stat.mtimeMs < Date.now() - 60000) {
         try {
@@ -125,27 +163,7 @@ async function current(api: string, fetcher: typeof fetch): Promise<Session> {
     }
   }
   try {
-    const s = read();
-    if (valid(s)) return s;
-    const url = new URL('/authn/session/token', api);
-    const response = await fetcher(
-      url,
-      await grantInit(signer(s.key), url, { grant_type: 'refresh_token', refresh_token: s.refresh }),
-    );
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (failure?.error === 'invalid_grant') throw new Error('Session expired or revoked. Run lim login.');
-      if (failure?.error === 'invalid_dpop_proof')
-        throw new Error('Session proof rejected. Check the system clock and retry.');
-      throw new Error('Unable to refresh session. Try again.');
-    }
-    const token = (await response.json()) as Access;
-    if (!isAccess(token)) throw new Error('Invalid session response.');
-    if (read().refresh !== s.refresh) throw new Error('Session changed. Retry the command.');
-    s.access = token.access_token;
-    s.expires = Date.now() + 1000 * token.expires_in;
-    save(path, s);
-    return s;
+    return await run();
   } finally {
     fs.rmdirSync(lock);
   }
@@ -178,8 +196,11 @@ export function sessionClient(api: string): typeof Limrun {
 
 export async function forgetSession(api: string) {
   if (!hasSession(api)) return;
+  const path = file(api);
+  const original = JSON.parse(fs.readFileSync(path, 'utf8')) as Session;
   try {
     const s = await current(api, fetch);
+    if (s.refresh !== original.refresh) throw new Error('Session changed. Retry sign out.');
     const response = await signedFetch(
       fetch,
       new URL('/authn/logout', api),
@@ -189,6 +210,12 @@ export async function forgetSession(api: string) {
     );
     if (!response.ok) throw new Error('Sign out failed.');
   } finally {
-    fs.rmSync(file(api), { force: true });
+    await withSessionLock(path, async () => {
+      if (
+        fs.existsSync(path) &&
+        (JSON.parse(fs.readFileSync(path, 'utf8')) as Session).refresh === original.refresh
+      )
+        fs.rmSync(path, { force: true });
+    });
   }
 }

@@ -62,6 +62,7 @@ describe('CLI browser authentication telemetry', () => {
     const telemetryUserWriter = jest.fn();
 
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.test',
       consoleEndpoint: 'https://console.example.test',
       version: '1.2.3',
@@ -102,6 +103,7 @@ describe('CLI browser authentication telemetry', () => {
 
     await expect(
       loginWithOptions({
+        localBrowser: false,
         apiEndpoint: 'https://api.example.test',
         consoleEndpoint: 'https://console.example.test',
         version: '1.2.3',
@@ -132,6 +134,7 @@ describe('waiting for the browser approval', () => {
         new ReadableStream({ start: (controller) => controller.error(new Error('The operation timed out')) }),
       );
     await loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.com',
       consoleEndpoint: 'https://console.example.com',
       version: 'test',
@@ -208,6 +211,7 @@ describe('waiting for the browser approval', () => {
     const log = jest.fn();
 
     const login = loginWithOptions({
+      localBrowser: false,
       apiEndpoint: 'https://api.example.test',
       consoleEndpoint: 'https://console.example.test',
       version: '1.2.3',

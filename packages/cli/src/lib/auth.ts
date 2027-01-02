@@ -32,7 +32,7 @@ interface LoginOptions {
   log?: (message: string) => void;
   /** Receives the link to approve instead of having it logged as text. */
   onLink?: (link: LoginLink) => void;
-  sessionWriter?: typeof storeSession;
+  sessionWriter?: (...args: Parameters<typeof storeSession>) => Promise<void> | void;
   localBrowser?: boolean;
   opener?: (url: string) => Promise<unknown> | unknown;
   fetcher?: typeof fetch;
@@ -163,7 +163,7 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
           // The backend linked the installation ID on approval, so it is recorded even if the session
           // cannot be saved.
           telemetryUserWriter(token.userTid);
-          (options.sessionWriter ?? storeSession)(apiEndpoint, ref, token);
+          await (options.sessionWriter ?? storeSession)(apiEndpoint, ref, token);
           if (!options.sessionWriter) clearApiKey();
           return;
         }
@@ -172,6 +172,9 @@ export async function loginWithOptions(options: LoginOptions): Promise<void> {
         if (!(err instanceof RetryableLoginError)) {
           throw err;
         }
+        // The server may have consumed a one-time code even if the response was lost.
+        if (listener)
+          throw new Error('Could not finish browser sign-in. Run lim login again for a new code.');
         lastError = err;
       }
       await sleep(pollIntervalMs);
@@ -289,7 +292,7 @@ async function pollForToken(
     if (body.error === 'authorization_pending' && fields['device_code']) return null;
     throw new Error('Login rejected or expired. Run lim login again.');
   }
-  if (response.status === 202) {
+  if (response.status === 202 && fields['device_code']) {
     return null;
   }
   if (response.status === 410) {

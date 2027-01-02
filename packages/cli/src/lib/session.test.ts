@@ -4,7 +4,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { createKey, sessionClient, storeSession } from './session';
 import { digest, publicKey } from './dpop';
-import { loginWithOptions } from './auth';
+import { isLoginRequiredError, loginWithOptions } from './auth';
 
 const api = 'https://api.example.test';
 
@@ -25,7 +25,7 @@ test('signed SDK calls share a refresh and bind each proof to its own URL, metho
   });
   try {
     const ref = createKey(false);
-    storeSession(api, ref, grant);
+    await storeSession(api, ref, grant);
     const Client = sessionClient(api);
     const client = new Client({ baseURL: api, apiKey: null, defaultHeaders: { Authorization: null } });
     const build = (path: string) => client.buildRequest({ method: 'get', path });
@@ -55,6 +55,10 @@ test('signed SDK calls share a refresh and bind each proof to its own URL, metho
       ids.add(claims.jti);
     }
     expect(ids.size).toBe(2);
+    await storeSession(api, ref, grant);
+    calls.mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const failure = await build('/v1/whoami').catch((error) => error);
+    expect(isLoginRequiredError(failure)).toBe(true);
     expect(new Headers((await build('https://example.org/v1/whoami')).req.headers).has('Authorization')).toBe(
       false,
     );
@@ -65,45 +69,54 @@ test('signed SDK calls share a refresh and bind each proof to its own URL, metho
   }
 });
 
-test('loopback login ignores wrong state and redeems the code with its verifier', async () => {
-  let device: Record<string, string> = {};
-  const sessionWriter = jest.fn();
-  await loginWithOptions({
-    apiEndpoint: api,
-    consoleEndpoint: api,
-    version: 'test',
-    localBrowser: true,
-    sessionWriter,
-    log: () => {},
-    telemetry: () => true,
-    telemetryUserWriter: () => {},
-    anonymousId: 'test',
-    opener: async () => {
-      await fetch(device.redirect_uri + '?code=bad&state=bad');
-      await fetch(device.redirect_uri + '?code=valid&state=' + device.state);
-    },
-    timeoutMs: 5000,
-    fetcher: async (input, init) => {
-      if (String(input).endsWith('/sessions')) {
-        device = JSON.parse(String(init?.body)).device;
+test.each([200, 503])(
+  'loopback validates state and redeems a code only once on status %s',
+  async (status) => {
+    let exchanges = 0;
+    let device: Record<string, string> = {};
+    const sessionWriter = jest.fn();
+    const login = loginWithOptions({
+      apiEndpoint: api,
+      consoleEndpoint: api,
+      version: 'test',
+      localBrowser: true,
+      sessionWriter,
+      log: () => {},
+      telemetry: () => true,
+      telemetryUserWriter: () => {},
+      anonymousId: 'test',
+      opener: async () => {
+        await fetch(device.redirect_uri + '?code=bad&state=bad');
+        await fetch(device.redirect_uri + '?code=valid&state=' + device.state);
+      },
+      timeoutMs: 5000,
+      fetcher: async (input, init) => {
+        if (String(input).endsWith('/sessions')) {
+          device = JSON.parse(String(init?.body)).device;
+          return Response.json({
+            sessionId: 'test',
+            phrase: 'test',
+            expiresAt: new Date(Date.now() + 5000).toISOString(),
+          });
+        }
+        exchanges++;
+        const form = new URLSearchParams(String(init?.body));
+        expect(form.get('code')).toBe('valid');
+        expect(form.get('redirect_uri')).toBe(device.redirect_uri);
+        expect(await digest(form.get('code_verifier')!)).toBe(device.code_challenge);
+        if (status === 503) return Response.json({}, { status });
         return Response.json({
-          sessionId: 'test',
-          phrase: 'test',
-          expiresAt: new Date(Date.now() + 5000).toISOString(),
+          token_type: 'DPoP',
+          session_id: 'one',
+          expires_in: 900,
+          refresh_token: 'lim_dr_test',
+          access_token: 'lim_dp_test',
         });
-      }
-      const form = new URLSearchParams(String(init?.body));
-      expect(form.get('code')).toBe('valid');
-      expect(form.get('redirect_uri')).toBe(device.redirect_uri);
-      expect(await digest(form.get('code_verifier')!)).toBe(device.code_challenge);
-      return Response.json({
-        token_type: 'DPoP',
-        session_id: 'one',
-        expires_in: 900,
-        refresh_token: 'lim_dr_test',
-        access_token: 'lim_dp_test',
-      });
-    },
-  });
-  expect(sessionWriter).toHaveBeenCalledTimes(1);
-});
+      },
+    });
+    if (status === 503) await expect(login).rejects.toThrow('new code');
+    else await login;
+    expect(exchanges).toBe(1);
+    expect(sessionWriter).toHaveBeenCalledTimes(status === 503 ? 0 : 1);
+  },
+);
