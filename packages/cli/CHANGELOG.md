@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.3](https://github.com/limrun-inc/lim/compare/lim-v0.92.2...lim-v0.92.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cli:** simplify GitHub setup and support CEL overrides across providers ([#1135](https://github.com/limrun-inc/lim/issues/1135)) ([258d76a](https://github.com/limrun-inc/lim/commit/258d76aca6f85673d1a7ece19f875e06be6f5717))
+
 ## [0.92.2](https://github.com/limrun-inc/lim/compare/lim-v0.92.1...lim-v0.92.2) (2027-01-02)
 
 
