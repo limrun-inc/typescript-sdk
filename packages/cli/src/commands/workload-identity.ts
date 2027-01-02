@@ -46,27 +46,81 @@ const issuer = 'Exact HTTPS issuer in the OIDC token.';
 const jwks = 'Public HTTPS signing keys URL (jwks_uri in the discovery document).';
 const audience = 'Expected token audience. Defaults to limrun.';
 
-const examples: Record<Kind, string> = {
-  github: '--repo acme/mobile --branch main --set-github-variable',
-  gitlab: '--namespace-id 123 --project-id 456 --branch main',
-  gcp: '--service-account 107517467455664443765',
-  aws: '--issuer https://example.tokens.sts.global.api.aws --role-arn arn:aws:iam::123456789012:role/ci',
-  kubernetes:
-    '--issuer https://cluster.example.com --jwks-url https://cluster.example.com/openid/v1/jwks --namespace builds --service-account ci',
-  e2b: '--project-id example --template-id mobile',
-  oidc: `--name ci --issuer https://id.example.com --jwks-url https://id.example.com/keys --provider-condition "assertion.tenant == 'acme'" --condition "assertion.sub == 'ci'"`,
+const examples: Record<Kind, { args: string; provider: string; binding: string; claims: string }> = {
+  github: {
+    args: '--repo acme/mobile',
+    provider: "assertion.repository_owner == 'acme'",
+    binding: "assertion.repository == 'acme/mobile' && assertion.ref.startsWith('refs/tags/v')",
+    claims: 'https://docs.github.com/en/actions/reference/security/oidc',
+  },
+  gitlab: {
+    args: '--namespace-id 123 --project-id 456 --branch main',
+    provider: "assertion.namespace_id == '123'",
+    binding:
+      "assertion.project_id == '456' && assertion.ref_type == 'branch' && assertion.ref == 'main' && assertion.ref_protected == 'true'",
+    claims: 'https://docs.gitlab.com/ci/secrets/id_token_authentication/',
+  },
+  aws: {
+    args: '--issuer https://example.tokens.sts.global.api.aws --role-arn arn:aws:iam::123456789012:role/ci',
+    provider: "assertion['https://sts.amazonaws.com/'].aws_account == '123456789012'",
+    binding: "assertion.sub == 'arn:aws:iam::123456789012:role/ci'",
+    claims: 'https://docs.limrun.com/access/workload-identity-federation/aws#claims',
+  },
+  gcp: {
+    args: '--service-account 107517467455664443765',
+    provider: "assertion.sub == '107517467455664443765'",
+    binding:
+      "assertion.sub == '107517467455664443765' && assertion.email == 'ci@example.iam.gserviceaccount.com'",
+    claims: 'https://docs.cloud.google.com/docs/authentication/token-types',
+  },
+  kubernetes: {
+    args: '--issuer https://cluster.example.com --jwks-url https://cluster.example.com/openid/v1/jwks --namespace builds --service-account ci',
+    provider: "assertion.sub.startsWith('system:serviceaccount:builds:')",
+    binding:
+      "assertion.sub == 'system:serviceaccount:builds:ci' && assertion['kubernetes.io'].pod.name.startsWith('runner-')",
+    claims: 'https://docs.limrun.com/access/workload-identity-federation/kubernetes#claims',
+  },
+  e2b: {
+    args: '--project-id example --template-id mobile',
+    provider: "assertion.sub.startsWith('spiffe://id.e2b.dev/example/')",
+    binding: "assertion.template_id == 'mobile' && assertion.sandbox_id == 'i7ukmivelrxcz505lstke'",
+    claims: 'https://docs.limrun.com/access/workload-identity-federation/e2b#claims',
+  },
+  oidc: {
+    args: '--name ci --issuer https://id.example.com --jwks-url https://id.example.com/keys',
+    provider: "assertion.tenant == 'acme'",
+    binding: "assertion.sub == 'ci'",
+    claims: 'https://openid.net/specs/openid-connect-core-1_0.html#IDToken',
+  },
 };
+
+function setupExamples(kind: Kind) {
+  const { args, provider, binding } = examples[kind];
+  const command = `lim workload-identity setup ${kind} ${args}`;
+  const preview = "--permission 'ios:*:all' --dry-run --json";
+  const custom = [command, `--provider-condition "${provider}"`, `--condition "${binding}"`, preview].join(
+    ' \\\n    ',
+  );
+  if (kind === 'oidc') return [custom];
+  if (kind === 'github')
+    return [
+      `${command} --all-products --dry-run --json`,
+      `${command} --all-products`,
+      `${command} --branch main --permission 'ios:*:all'`,
+      custom,
+    ];
+  return [`${command} ${preview}`, custom];
+}
 function providerInputs(kind: Kind): Interfaces.FlagInput {
   switch (kind) {
     case 'github':
       return {
-        repo: text(
-          'OWNER/REPO. Defaults to the github.com origin. Uses numeric IDs when gh can resolve them, otherwise exact names.',
+        repo: text('GitHub repository in case-sensitive OWNER/REPO form.', true),
+        branch: text(
+          'Restrict access to this branch. Omit to trust all refs, including tags and pull request refs.',
         ),
-        branch: text('Trusted branch. Defaults to the repository default branch reported by gh.'),
-        'set-github-variable': Flags.boolean({
-          description: 'Use gh to set or replace the LIMRUN_BINDING_ID Actions variable on this repository.',
-        }),
+        'owner-id': text('Numeric GitHub owner ID. Pass with --repo-id to match immutable IDs.'),
+        'repo-id': text('Numeric GitHub repository ID. Pass with --owner-id.'),
       };
     case 'gitlab':
       return {
@@ -99,8 +153,6 @@ function providerInputs(kind: Kind): Interfaces.FlagInput {
       return {
         issuer: text(issuer, true),
         'jwks-url': text(jwks, true),
-        'provider-condition': text('Restrict the trusted owner. ' + condition, true),
-        condition: text('Restrict the workload. ' + condition, true),
       };
   }
 }
@@ -131,22 +183,37 @@ function setupCommand(kind: Kind): Command.Class {
         kubernetes: 'Kubernetes',
       }[kind]
     } workload identity without prompts`;
-    static description = `Create or reuse a matching provider and binding. Pass --permission or --all-products. External workflow edits remain with you. --quiet prints the binding ID.\n\n${loginHelp}`;
-    static examples = [
-      `lim workload-identity setup ${kind} ${examples[kind]} --permission 'ios:*:all' --dry-run --json`,
-      ...(kind === 'github' ?
-        ['lim workload-identity setup github --all-products --set-github-variable --json']
-      : []),
-    ];
+    static description = [
+      'Create or reuse a provider and binding. Pass --permission or --all-products. Preview both rules with --dry-run. Setup prints instructions and leaves your workflow unchanged. --quiet prints the binding ID.',
+      'Both CEL rules must pass. Use assertion to read verified token claims such as assertion.sub. ' +
+        (kind === 'oidc' ?
+          'Supply both rules. Check your issuer for custom claims.'
+        : 'Each override replaces its entire generated rule. Include every restriction you want to keep.'),
+      'Token claims and example values\n' + examples[kind].claims,
+      loginHelp,
+    ].join('\n\n');
+    static examples = setupExamples(kind);
     static flags = {
       ...auth,
       ...grantFlags,
       ...extra,
+      'provider-condition': text(
+        kind === 'oidc' ?
+          'CEL rule for the trusted tenant.'
+        : 'Replace the provider CEL rule that restricts the trusted tenant.',
+        kind === 'oidc',
+      ),
+      condition: text(
+        kind === 'oidc' ?
+          'CEL rule for this workload.'
+        : 'Replace the binding CEL rule, including any workload and branch restrictions.',
+        kind === 'oidc',
+      ),
       name: text('Binding name. Defaults to the workload identity.', kind === 'oidc'),
       'provider-name': text('Provider name. Defaults to the trusted owner.'),
       audience: text(audience),
       'dry-run': Flags.boolean({
-        description: 'Show the planned configuration without writing to Limrun or GitHub.',
+        description: 'Show the planned configuration without saving changes.',
       }),
       update: Flags.boolean({
         description:
@@ -157,13 +224,11 @@ function setupCommand(kind: Kind): Command.Class {
       const { flags: f } = await this.parse(Setup);
       this.setParsedFlags(f);
       const permissions = grants(f.permission, f['all-products']);
-      const desired = await preset(kind, f);
-      const variable = 'set-github-variable' in f && Boolean(f['set-github-variable']);
+      const desired = preset(kind, f);
       const result = await manage(this.client, (api) =>
         setup(api, kind, desired, {
           permissions,
           ttl: f['ttl-seconds'],
-          variable,
           dryRun: f['dry-run'],
           update: f.update,
         }),
@@ -177,12 +242,25 @@ function setupCommand(kind: Kind): Command.Class {
           `Provider: ${result.provider.name} (${result.providerAction})`,
           `Binding: ${result.binding.name} (${result.bindingAction})`,
           `Permissions: ${result.binding.permissions.join(', ')}`,
+          ...(f['provider-condition'] !== undefined || f.condition !== undefined ?
+            [
+              `Provider condition: ${result.provider.condition}`,
+              `Binding condition: ${result.binding.condition}`,
+            ]
+          : kind === 'github' ?
+            [
+              `GitHub ref: ${
+                desired.branch ?
+                  'refs/heads/' + desired.branch
+                : 'all refs (including tags and pull request refs)'
+              }`,
+            ]
+          : []),
           ...(result.usesIds === false ?
             [
               'Trust uses case-sensitive GitHub names. Review the binding after renames because names can be reused.',
             ]
           : []),
-          ...(variable ? [`Set LIMRUN_BINDING_ID on ${desired.repo}.`] : []),
           showInstructions(result.instructions, result.bindingId, result.provider.audience),
         ].join('\n'),
       );

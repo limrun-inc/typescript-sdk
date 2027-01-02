@@ -78,7 +78,7 @@
         "description": "Manage workload grants and print setup instructions"
       },
       "workload-identity:setup": {
-        "description": "Create or reuse a provider and binding. No prompts. Run with --dry-run to preview."
+        "description": "Create or reuse a provider and binding. Preview with --dry-run. Use --provider-condition for the tenant and --condition for the workload. See lim workload-identity setup github --help for CEL examples and token claims."
       },
       "support": {
         "description": "Open support tickets for an organization."

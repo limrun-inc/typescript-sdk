@@ -1,6 +1,5 @@
 import { fail } from '../permissions';
 import { checkConfig, type Management, type Provider, type Binding, type Saved } from './api';
-import { setVariable } from './github';
 import { instructions } from './instructions';
 import type { Kind, Preset } from './presets';
 
@@ -55,33 +54,15 @@ export type SetupOptions = {
   ttl?: number;
   dryRun: boolean;
   update: boolean;
-  variable: boolean;
 };
 export async function setup(api: Management, kind: Kind, desired: Preset, opts: SetupOptions) {
   checkConfig(desired.provider);
   const [providers, bindings] = await Promise.all([api.providers.list(), api.bindings.list()]);
-  const names = desired.nameTrust;
   const saved = providers.find((p) => p.name === desired.provider.name);
   if (desired.usesIds === false && saved?.condition.startsWith('assertion.repository_owner_id == ')) {
     fail('GITHUB_IDS_REQUIRED', 'The existing GitHub provider requires numeric IDs.', [
-      'Authenticate gh with read access to this repository, then rerun setup to verify the owner and repository IDs.',
+      'Verify the owner and repository IDs, then pass --owner-id and --repo-id.',
     ]);
-  }
-  // Keep an exact name-based pair when gh first becomes available. New bindings still prefer IDs.
-  if (
-    names &&
-    desired.usesIds &&
-    saved?.condition === names.owner &&
-    bindings.some(
-      (b) => b.providerId === saved.id && b.name === desired.name && b.condition === names.binding,
-    )
-  ) {
-    desired = {
-      ...desired,
-      provider: { ...desired.provider, condition: names.owner },
-      condition: names.binding,
-      usesIds: false,
-    };
   }
   const previous = matchProvider(providers, desired.provider);
   const config: Binding = {
@@ -121,13 +102,7 @@ export async function setup(api: Management, kind: Kind, desired: Preset, opts: 
         changed ? 'update'
         : 'reuse'
       : 'create',
-    ...(desired.repo ?
-      {
-        repo: desired.repo,
-        usesIds: desired.usesIds,
-        githubVariable: opts.variable ? 'LIMRUN_BINDING_ID' : undefined,
-      }
-    : {}),
+    ...(desired.repo ? { repo: desired.repo, usesIds: desired.usesIds } : {}),
   };
   if (opts.dryRun)
     return {
@@ -159,13 +134,12 @@ export async function setup(api: Management, kind: Kind, desired: Preset, opts: 
       { providerId: provider.id, status },
     );
   }
-  if (opts.variable && desired.repo) await setVariable(desired.repo, binding.id);
   return {
     ...plan,
     dryRun: false as const,
     provider,
     binding,
     bindingId: binding.id,
-    instructions: instructions(kind, provider.audience, binding, opts.variable),
+    instructions: instructions(kind, provider.audience, binding, desired.repo),
   };
 }
