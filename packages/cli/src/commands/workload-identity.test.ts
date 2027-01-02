@@ -2,6 +2,7 @@ import Limrun from '@limrun/api';
 import { Parser } from '@oclif/core';
 import { COMMANDS } from './workload-identity';
 import { resources, validate, grants } from '../lib/permissions';
+import { kinds } from '../lib/workload-identity/presets';
 import { instructions } from '../lib/workload-identity/instructions';
 
 const repo = ['--repo', 'acme/ios'];
@@ -324,7 +325,7 @@ test('guidance for failed approval and recovery from ambiguous writes', async ()
     bindingAction: 'create',
   });
 });
-test.each([
+const providerCases = [
   ['gitlab', ['--namespace-id', '12', '--project-id', '34', '--branch', 'main'], 'id_tokens:'],
   [
     'kubernetes',
@@ -363,12 +364,72 @@ test.each([
     ],
     'TOKEN_FILE',
   ],
-] as const)('setup and rediscover %s instructions', async (kind, argv, needle) => {
+] as const;
+test.each(providerCases)('setup and rediscover %s instructions', async (kind, argv, needle) => {
   const f = fixture();
   const result = await f.run('setup:' + kind, ...argv, '--all-products', '--json');
   const guide = await f.run('binding:instructions', result.bindingId, '--json');
   expect(guide.instructions.code).toContain(needle);
   expect(guide.instructions).toEqual(result.instructions);
+});
+test.each([
+  ['github', main],
+  ...providerCases.filter(([kind]) => kind !== 'oidc').map(([kind, argv]) => [kind, argv] as const),
+] as const)('%s replaces either CEL rule independently or both together', async (kind, argv) => {
+  const f = fixture();
+  const run = (...args: string[]) => f.run('setup:' + kind, ...argv, '--all-products', '--json', ...args);
+  const defaults = await run('--dry-run');
+  const provider = defaults.provider.condition + " && assertion.tenant == 'acme'";
+  const binding = "assertion.sub == 'build' &&\nassertion.environment == 'prod'";
+  const flags = ['--provider-condition', provider, '--condition', binding];
+  expect(await run('--dry-run', '--provider-condition', provider)).toMatchObject({
+    provider: { condition: provider },
+    binding: { condition: defaults.binding.condition },
+  });
+  expect(await run('--dry-run', '--condition', binding)).toMatchObject({
+    provider: { condition: defaults.provider.condition },
+    binding: { condition: binding },
+  });
+  expect(f.writes()).toHaveLength(0);
+  const result = await run(...flags);
+  expect(result.provider.condition).toBe(provider);
+  expect(result.binding.condition).toBe(binding);
+  expect(await run(...flags)).toMatchObject({ providerAction: 'reuse', bindingAction: 'reuse' });
+  await expect(run('--update')).rejects.toMatchObject({ code: 'CONFIGURATION_CONFLICT' });
+  expect(f.writes()).toHaveLength(2);
+});
+test.each(['--provider-condition', '--condition'])(
+  'rejects an empty %s override without saving',
+  async (flag) => {
+    const f = fixture();
+    await expect(f.run('setup:github', ...main, '--all-products', flag, '   ')).rejects.toMatchObject({
+      code: 'INVALID_CONDITION',
+    });
+    expect(f.writes()).toHaveLength(0);
+  },
+);
+test('custom GitHub rules report the actual scope and can reuse an ID-based provider', async () => {
+  const f = fixture();
+  const provider = "assertion.repository_owner_id == '123'";
+  const binding = "assertion.repository_id == '456' && assertion.ref.startsWith('refs/tags/')";
+  const args = [...repo, '--all-products', '--provider-condition', provider, '--condition', binding];
+  const output = await f.run('setup:github', ...args);
+  expect(output).toContain(provider);
+  expect(output).toContain(binding);
+  expect(output).not.toMatch(/all refs|case-sensitive GitHub names/);
+  const result = await f.run('setup:github', ...args, '--json');
+  expect(result.bindingAction).toBe('reuse');
+  expect(result.usesIds).toBeUndefined();
+  expect(f.writes()).toHaveLength(2);
+});
+test.each(kinds)('%s help includes both CEL rules and a claim reference', (kind) => {
+  const cmd = COMMANDS['workload-identity:setup:' + kind]!;
+  expect(cmd.description).toMatch(/Token claims and example values\nhttps:\/\//);
+  expect(cmd.examples).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/--provider-condition "assertion.*--condition "assertion/s),
+    ]),
+  );
 });
 test('escape GitHub expressions in audiences', () => {
   expect(instructions('github', '${{ secrets.EXAMPLE }}', { id: 'binding_test' }).code).not.toContain(

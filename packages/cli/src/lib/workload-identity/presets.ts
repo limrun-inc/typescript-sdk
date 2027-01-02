@@ -60,8 +60,8 @@ export function preset(kind: Kind, f: Options): Preset {
     name: string,
     issuer: string,
     jwksUrl: string,
-    ownerCondition: string,
-    condition: string,
+    ownerCondition = '',
+    condition = '',
   ): Preset {
     return {
       provider: {
@@ -69,11 +69,11 @@ export function preset(kind: Kind, f: Options): Preset {
         issuer,
         jwksUrl,
         audience: f.audience ?? 'limrun',
-        condition: ownerCondition,
+        condition: f['provider-condition'] ?? ownerCondition,
         enabled: true,
       },
       name: f.name ?? short(kind + '-' + name),
-      condition,
+      condition: f.condition ?? condition,
     };
   }
   switch (kind) {
@@ -114,7 +114,9 @@ export function preset(kind: Kind, f: Options): Preset {
         ),
         repo,
         branch,
-        usesIds: Boolean(repoId),
+        // A custom rule can use arbitrary claims, independent of the ID flags.
+        usesIds:
+          f['provider-condition'] === undefined && f.condition === undefined ? Boolean(repoId) : undefined,
       };
     }
     case 'gitlab': {
@@ -178,13 +180,6 @@ export function preset(kind: Kind, f: Options): Preset {
       return build(arn, arn, issuer, issuer + '/.well-known/jwks.json', check, check);
     }
     case 'oidc':
-      return build(
-        need('issuer'),
-        need('name'),
-        need('issuer'),
-        need('jwks-url'),
-        need('provider-condition'),
-        need('condition'),
-      );
+      return build(need('issuer'), need('name'), need('issuer'), need('jwks-url'));
   }
 }
