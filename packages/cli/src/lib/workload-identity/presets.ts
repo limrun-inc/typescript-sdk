@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { repository } from './github';
 import { fail } from '../permissions';
 import type { Provider } from './api';
 
@@ -35,6 +34,7 @@ export type Preset = {
   name: string;
   condition: string;
   repo?: string;
+  branch?: string;
   usesIds?: boolean;
 };
 function short(value: string) {
@@ -46,7 +46,7 @@ function short(value: string) {
 function literal(value: string) {
   return "'" + value.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 }
-export async function preset(kind: Kind, f: Options): Promise<Preset> {
+export function preset(kind: Kind, f: Options): Preset {
   const need = (key: keyof Options) => {
     const value = f[key];
     if (!value?.trim() || /[\p{Cc}]/u.test(value))
@@ -78,7 +78,17 @@ export async function preset(kind: Kind, f: Options): Promise<Preset> {
   }
   switch (kind) {
     case 'github': {
-      const { repo, branch } = await repository(f.repo, f.branch);
+      const repo = need('repo');
+      if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repo) || /\/\.{1,2}$/.test(repo))
+        fail('INVALID_REPOSITORY', 'Expected a GitHub repository.', ['Pass --repo OWNER/REPO.']);
+      const branch = f.branch;
+      if (
+        branch !== undefined &&
+        (!branch || /[\p{Cc} ~^:?*\[\\]/u.test(branch) || branch.startsWith('refs/heads/'))
+      )
+        fail('INVALID_BRANCH', 'Expected a short branch name.', [
+          'Pass --branch main without the refs/heads/ prefix.',
+        ]);
       const ownerId = f['owner-id'],
         repoId = f['repo-id'];
       if (
@@ -89,21 +99,21 @@ export async function preset(kind: Kind, f: Options): Promise<Preset> {
           'Pass --owner-id and --repo-id together or omit both to match exact names.',
         ]);
       const owner = repo.split('/')[0]!;
-      const ref = `assertion.ref == ${literal('refs/heads/' + branch)}`;
-      const nameTrust = {
-        owner: `assertion.repository_owner == ${literal(owner)}`,
-        binding: `assertion.repository == ${literal(repo)} && ${ref}`,
-      };
+      const target =
+        repoId ? `assertion.repository_id == ${literal(repoId)}` : `assertion.repository == ${literal(repo)}`;
       return {
         ...build(
           owner,
-          repo + '@' + branch,
+          branch ? repo + '@' + branch : repo,
           issuers.github,
           issuers.github + '/.well-known/jwks',
-          ownerId ? `assertion.repository_owner_id == ${literal(ownerId)}` : nameTrust.owner,
-          repoId ? `assertion.repository_id == ${literal(repoId)} && ${ref}` : nameTrust.binding,
+          ownerId ?
+            `assertion.repository_owner_id == ${literal(ownerId)}`
+          : `assertion.repository_owner == ${literal(owner)}`,
+          branch ? `${target} && assertion.ref == ${literal('refs/heads/' + branch)}` : target,
         ),
         repo,
+        branch,
         usesIds: Boolean(repoId),
       };
     }

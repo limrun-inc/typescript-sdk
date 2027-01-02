@@ -59,8 +59,10 @@ function providerInputs(kind: Kind): Interfaces.FlagInput {
   switch (kind) {
     case 'github':
       return {
-        repo: text('Case-sensitive OWNER/REPO. Defaults to the local github.com origin.'),
-        branch: text('Trusted branch. Defaults to the local origin/HEAD for this repository.'),
+        repo: text('GitHub repository in case-sensitive OWNER/REPO form.', true),
+        branch: text(
+          'Restrict access to this branch. Omit to trust all refs, including tags and pull request refs.',
+        ),
         'owner-id': text('Numeric GitHub owner ID. Pass with --repo-id to match immutable IDs.'),
         'repo-id': text('Numeric GitHub repository ID. Pass with --owner-id.'),
       };
@@ -131,8 +133,8 @@ function setupCommand(kind: Kind): Command.Class {
     static examples =
       kind === 'github' ?
         [
-          'lim workload-identity setup github --all-products --dry-run --json',
-          'lim workload-identity setup github --all-products',
+          'lim workload-identity setup github --repo acme/mobile --all-products --dry-run --json',
+          'lim workload-identity setup github --repo acme/mobile --all-products',
           "lim workload-identity setup github --repo acme/mobile --branch main --permission 'ios:*:all'",
         ]
       : [`lim workload-identity setup ${kind} ${examples[kind]} --permission 'ios:*:all' --dry-run --json`];
@@ -155,7 +157,7 @@ function setupCommand(kind: Kind): Command.Class {
       const { flags: f } = await this.parse(Setup);
       this.setParsedFlags(f);
       const permissions = grants(f.permission, f['all-products']);
-      const desired = await preset(kind, f);
+      const desired = preset(kind, f);
       const result = await manage(this.client, (api) =>
         setup(api, kind, desired, {
           permissions,
@@ -173,6 +175,15 @@ function setupCommand(kind: Kind): Command.Class {
           `Provider: ${result.provider.name} (${result.providerAction})`,
           `Binding: ${result.binding.name} (${result.bindingAction})`,
           `Permissions: ${result.binding.permissions.join(', ')}`,
+          ...(kind === 'github' ?
+            [
+              `GitHub ref: ${
+                desired.branch ?
+                  'refs/heads/' + desired.branch
+                : 'all refs (including tags and pull request refs)'
+              }`,
+            ]
+          : []),
           ...(result.usesIds === false ?
             [
               'Trust uses case-sensitive GitHub names. Review the binding after renames because names can be reused.',
