@@ -36,3 +36,11 @@ for (const [kind, generate] of [
     assert.notDeepEqual(another.jwk, jwk);
   });
 }
+
+test('older runtimes report incompatible saved ML-DSA keys before importing them', () => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major > 24 || (major === 24 && minor >= 6)) return;
+  const key = { kind: 'software', jwk: { kty: 'AKP', alg: 'ML-DSA-87', pub: 'public' }, ref: 'opaque' };
+  assert.throws(() => signer(key), /Node 24.6.*lim login/);
+  assert.doesNotThrow(() => signer({ ...key, kind: 'enclave' }, 'native-helper'));
+});

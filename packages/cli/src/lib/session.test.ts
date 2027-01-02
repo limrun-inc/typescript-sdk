@@ -1,8 +1,8 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
-import { createKey, sessionClient, storeSession } from './session';
+import { createKey, sessionClient, storeSession, forgetSession, hasSession } from './session';
 import { digest, publicKey } from '@limrun/device-keys';
 import { isLoginRequiredError, loginWithOptions } from './auth';
 
@@ -59,6 +59,7 @@ test('signed SDK calls share a refresh and bind each proof to its own URL, metho
     calls.mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
     const failure = await build('/v1/whoami').catch((error) => error);
     expect(isLoginRequiredError(failure)).toBe(true);
+    expect(failure.message).toContain('Run lim login');
     expect(new Headers((await build('https://example.org/v1/whoami')).req.headers).has('Authorization')).toBe(
       false,
     );
@@ -120,3 +121,37 @@ test.each([200, 503])(
     expect(sessionWriter).toHaveBeenCalledTimes(status === 503 ? 0 : 1);
   },
 );
+
+test('logout removes corrupt files and preserves a concurrent replacement', async () => {
+  const home = mkdtempSync(join(os.tmpdir(), 'lim-logout-'));
+  const dir = jest.spyOn(os, 'homedir').mockReturnValue(home);
+  const grant = {
+    token_type: 'DPoP' as const,
+    session_id: 'one',
+    expires_in: 900,
+    refresh_token: 'lim_dr_first',
+    access_token: 'lim_dp_first',
+  };
+  const ref = createKey(false);
+  const calls = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    await storeSession(api, ref, { ...grant, refresh_token: 'lim_dr_second' });
+    return Response.json({});
+  });
+  try {
+    await storeSession(api, ref, grant);
+    await expect(forgetSession(api)).rejects.toThrow('still signed in');
+    expect(hasSession(api)).toBe(true);
+    const folder = join(home, '.lim', 'sessions');
+    const path = join(folder, readdirSync(folder)[0]);
+    for (const raw of ['null', '{']) {
+      writeFileSync(path, raw);
+      expect(await forgetSession(api)).toBe(false);
+      expect(hasSession(api)).toBe(false);
+    }
+    expect(calls).toHaveBeenCalledTimes(1);
+  } finally {
+    calls.mockRestore();
+    dir.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -28,6 +28,13 @@ function protect(value: string, action: 'Protect' | 'Unprotect') {
   return result.stdout.trim();
 }
 
+function supportsMLDSA() {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  return major > 24 || (major === 24 && minor >= 6);
+}
+
+export class UnsupportedKeyError extends Error {}
+
 export function createKey(helper?: string): KeyRef {
   if (helper && existsSync(helper)) {
     const output = spawnSync(helper, [], { input: '', encoding: 'utf8', timeout: 10000 });
@@ -39,9 +46,8 @@ export function createKey(helper?: string): KeyRef {
       return { kind: 'enclave', ref, jwk: { alg: 'ML-DSA-87', kty: 'AKP', pub: pub.toString('base64url') } };
     }
   }
-  const [major, minor] = process.versions.node.split('.').map(Number);
   // ML-DSA key generation and JWK export require a recent Node runtime.
-  const ml = major > 24 || (major === 24 && minor >= 6);
+  const ml = supportsMLDSA();
   const pair =
     ml ?
       (generateKeyPairSync as (type: string) => KeyPairKeyObjectResult)('ml-dsa-87')
@@ -56,6 +62,11 @@ export function createKey(helper?: string): KeyRef {
 }
 
 export function signer(key: KeyRef, helper?: string): SigningKey {
+  // A different installation of lim (or nvm) may use an older Node.
+  if (key.kind !== 'enclave' && key.jwk.kty === 'AKP' && !supportsMLDSA())
+    throw new UnsupportedKeyError(
+      'This session requires Node 24.6 or later. Switch back to that runtime or run lim login to enroll a new key.',
+    );
   return {
     jwk: key.jwk,
     async sign(input) {

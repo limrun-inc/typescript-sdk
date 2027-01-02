@@ -12,11 +12,9 @@ export default class Logout extends BaseCommand {
   async run(): Promise<void> {
     const { flags } = await this.parse(Logout);
     this.setParsedFlags(flags);
-    try {
-      await forgetSession(readConfig().apiEndpoint);
-    } catch {
+    const revoked = await forgetSession(readConfig().apiEndpoint);
+    if (!revoked)
       this.warn('Local session removed. Check Devices & sessions in the console to confirm revocation.');
-    }
     clearApiKey();
     resetTelemetryIdentity();
     this.outputResult({ ok: true }, 'Logged out.');
