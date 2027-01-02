@@ -172,8 +172,14 @@ describe('waiting for the browser approval', () => {
     jest.useFakeTimers();
     const start = Date.now();
     const expiresAt = start + 30 * 60_000;
-    let failed = false;
-    const fetcher: typeof fetch = async (_input, init) => {
+    // Web Crypto completes outside Jest's fake clock. Start advancing time
+    // only after the first signed poll has reached the transport.
+    let started!: () => void;
+    const firstPoll = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let polls = 0;
+    const fetcher: typeof fetch = async (_input) => {
       if (String(_input).endsWith('/sessions')) {
         return jsonResponse(201, {
           sessionId: 'session_1',
@@ -181,15 +187,15 @@ describe('waiting for the browser approval', () => {
           phrase: 'amber river',
           verificationUrl: 'https://console.example.test/authn/cli?session=session_1',
           expiresAt: new Date(expiresAt).toISOString(),
-          pollIntervalSeconds: 2,
+          pollIntervalSeconds: 60,
         });
       }
-      if (!failed) {
-        failed = true;
+      if (++polls === 1) {
+        started();
         throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }
       return Date.now() - start < 20 * 60_000 ?
-          jsonResponse(202, { status: 'pending' })
+          jsonResponse(400, { error: 'authorization_pending' })
         : jsonResponse(200, {
             token_type: 'DPoP',
             session_id: 'session',
@@ -214,8 +220,10 @@ describe('waiting for the browser approval', () => {
       opener: jest.fn(),
       log,
     });
+    await firstPoll;
     await jest.advanceTimersByTimeAsync(21 * 60_000);
     await login;
+    expect(polls).toBe(21);
 
     expect(sessionWriter).toHaveBeenCalledWith(
       expect.any(String),
