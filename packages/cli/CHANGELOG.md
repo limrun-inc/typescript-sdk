@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.93.0](https://github.com/limrun-inc/lim/compare/lim-v0.92.1...lim-v0.93.0) (2027-01-02)
+
+
+### Features
+
+* configure workload identity and inspect permissions from lim ([#1133](https://github.com/limrun-inc/lim/issues/1133)) ([17c6f72](https://github.com/limrun-inc/lim/commit/17c6f72411681a365604b7a25aaa91bddba46904))
+* request GitHub Actions OIDC tokens automatically for lim federation bindings ([#1131](https://github.com/limrun-inc/lim/issues/1131)) ([f18c937](https://github.com/limrun-inc/lim/commit/f18c9374b355e5aa5e9546b99befae643514eb76))
+
 ## [0.92.1](https://github.com/limrun-inc/lim/compare/lim-v0.92.0...lim-v0.92.1) (2026-12-31)
 
 
