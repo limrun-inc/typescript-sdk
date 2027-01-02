@@ -195,18 +195,19 @@ lim xcode sync . --watch --json | jq --unbuffered .bytesSent
 
 ## Sessions and tunnels
 
-| Commands                                                                  | JSON result                                                                                                                                       |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session start`                                                           | `{"instanceId":"...","running":true,"alreadyRunning":false}`.                                                                                     |
-| `session stop`                                                            | `{"stopped":["instance-id"]}`. Empty if nothing was running; `--all` produces one array, not one response per session. Ambiguous selection fails. |
-| `session status`                                                          | Existing array of session status objects.                                                                                                         |
-| Device tunnel start/status/stop, `ios reverse`                            | Existing readiness/status/stop responses. `status` exits with 1 when no tunnel is active.                                                         |
-| `tunnel run`                                                              | One SDK connector event per line.                                                                                                                 |
-| Private tunnel create/list/update/rotate                                  | Existing API tunnel responses and token fields.                                                                                                   |
-| `proxy create`, `proxy update`, `proxy list`                              | The API proxy object, or an array of them for `list`. Secrets appear as IDs, never values. `proxy delete` prints `{"ok":true,"id":"..."}`.        |
-| `xcode rbe`                                                               | Existing readiness result. An already-running tunnel returns its stored process fields plus `running: true`.                                      |
-| `xcode rbe --stop`                                                        | `{"stopped":false}` if none is running; otherwise `{stopped:true, forced, instanceId, pid}`.                                                      |
-| `xcode rbe upload`, version selection, set-instance, and `skills install` | Existing structured results are unchanged.                                                                                                        |
+| Commands                                                              | JSON result                                                                                                                                       |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session start`                                                       | `{"instanceId":"...","running":true,"alreadyRunning":false}`.                                                                                     |
+| `session stop`                                                        | `{"stopped":["instance-id"]}`. Empty if nothing was running; `--all` produces one array, not one response per session. Ambiguous selection fails. |
+| `session status`                                                      | Existing array of session status objects.                                                                                                         |
+| Device tunnel start/status/stop, `ios reverse`                        | Existing readiness/status/stop responses. `status` exits with 1 when no tunnel is active.                                                         |
+| `tunnel run`                                                          | One SDK connector event per line.                                                                                                                 |
+| Private tunnel create/list/update/rotate                              | Existing API tunnel responses and token fields.                                                                                                   |
+| `proxy create`, `proxy update`, `proxy list`                          | The API proxy object, or an array of them for `list`. Secrets appear as IDs, never values. `proxy delete` prints `{"ok":true,"id":"..."}`.        |
+| `xcode rbe`                                                           | Existing readiness result. An already-running tunnel returns its stored process fields plus `running: true`.                                      |
+| `xcode rbe --stop`                                                    | `{"stopped":false}` if none is running; otherwise `{stopped:true, forced, instanceId, pid}`.                                                      |
+| `xcode rbe upload`, version selection, set-instance, `skills install` | Existing structured results are unchanged.                                                                                                        |
+| `skills sync`                                                         | `{results:[{skill, path, status}]}`, where `status` is `updated`, `unchanged`, `edited`, `newer` or `npx`.                                        |
 
 ## Saved secret bindings
 

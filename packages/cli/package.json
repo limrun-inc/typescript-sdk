@@ -18,7 +18,7 @@
   },
   "license": "Apache-2.0",
   "scripts": {
-    "prebuild": "node scripts/generate-telemetry-config.mjs",
+    "prebuild": "node scripts/generate-telemetry-config.mjs && node scripts/bundle-skills.mjs",
     "build": "rm -rf dist && tsc",
     "prepublishOnly": "echo 'to publish, run the Publish lim CLI workflow' && exit 1",
     "test": "tsc -p test && jest",
@@ -61,7 +61,10 @@
     "helpClass": "./dist/help.js",
     "hooks": {
       "command_not_found": "./dist/command-not-found.js",
-      "finally": "./dist/hooks/finally"
+      "finally": [
+        "./dist/hooks/finally",
+        "./dist/hooks/notices"
+      ]
     },
     "topicSeparator": " ",
     "topics": {
@@ -206,12 +209,17 @@
       }
     }
   },
+  "whatsNew": {
+    "version": "0.93.0",
+    "text": "`lim skills sync` updates the Limrun skills in your project"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
   "files": [
     "dist",
     "bin",
+    "bundled-skills",
     "README.md",
     "JSON_OUTPUT.md"
   ]

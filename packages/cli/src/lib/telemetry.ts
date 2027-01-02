@@ -6,6 +6,7 @@ import path from 'node:path';
 import { telemetryDisabledInConfig } from './config';
 import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from './telemetry-config';
 import { TELEMETRY_REQUEST_ENV, type TelemetryRequest } from './telemetry-send';
+import { writeJson } from './write-json';
 
 const CLI_VERSION = require('../../package.json').version as string;
 const TELEMETRY_SCHEMA_VERSION = 1;
@@ -16,6 +17,7 @@ export type TelemetryEvent =
   | 'skills_install_started'
   | 'skills_install_succeeded'
   | 'skills_install_failed'
+  | 'skills_synced'
   | 'cli_auth_started'
   | 'cli_auth_failed'
   | 'cli_run_started'
@@ -92,12 +94,7 @@ function readInstallationState(filePath: string): InstallationState | undefined 
 function writeInstallationState(filePath: string, state: InstallationState): void {
   installationStateCache.set(filePath, state);
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-    const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify({ version: INSTALLATION_FILE_VERSION, ...state }), {
-      mode: 0o600,
-    });
-    fs.renameSync(temporaryPath, filePath);
+    writeJson(filePath, { version: INSTALLATION_FILE_VERSION, ...state });
   } catch {
     // Telemetry state must never affect the CLI command.
   }

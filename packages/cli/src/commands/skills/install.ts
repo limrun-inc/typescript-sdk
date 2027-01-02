@@ -14,7 +14,12 @@ import {
   applySkillDirectoryCopy,
 } from '../../lib/skills';
 import { scanSkillHints } from '../../lib/project-detection';
-import { loadRemoteSkills, type LoadedRemoteSkills, type RemoteSkill } from '../../lib/remote-skills';
+import {
+  loadBundledSkills,
+  loadRemoteSkills,
+  type LoadedRemoteSkills,
+  type RemoteSkill,
+} from '../../lib/remote-skills';
 import { captureTelemetryInBackground, telemetryErrorCategory } from '../../lib/telemetry';
 
 type SkillName = string;
@@ -81,7 +86,7 @@ function statusLabel(status: Status): string {
 export default class SkillsInstall extends Command {
   static summary = 'Install Limrun skills for AI coding agents';
   static description =
-    'Fetch Limrun skills from limrun-inc/skills and install them into the native skills directory for each agent (Claude Code, Cursor, Codex). Defaults to the latest skills on main; use --ref for a release version or a full commit SHA. By default all skills are installed for all agents; in project scope, Bazel and Detox skills are only included when the folder scan finds matching clues, while global installs include every skill. An existing skills structure (e.g. .claude/skills/) is adopted instead of creating directories for every agent. Existing skill directories with different content are updated in place; review the change in your VCS diff, or pass --keep-existing to leave them untouched.';
+    'Install the Limrun skills into the native skills directory for each agent (Claude Code, Cursor, Codex). The skills come with lim and match its commands; use --ref to fetch another release version or a full commit SHA from limrun-inc/skills. By default all skills are installed for all agents; in project scope, Bazel and Detox skills are only included when the folder scan finds matching clues, while global installs include every skill. An existing skills structure (e.g. .claude/skills/) is adopted instead of creating directories for every agent. Existing skill directories with different content are updated in place; review the change in your VCS diff, or pass --keep-existing to leave them untouched. To update skills you installed before, use lim skills sync.';
   static examples = [
     '<%= config.bin %> skills install',
     '<%= config.bin %> skills install --ref 0.1.17',
@@ -94,7 +99,7 @@ export default class SkillsInstall extends Command {
   static flags = {
     ref: Flags.string({
       description:
-        'Skills release version, with or without the v prefix, or a full 40-character commit SHA. Branch names are not accepted. Defaults to main when omitted.',
+        'Skills release version, with or without the v prefix, or a full 40-character commit SHA. Branch names are not accepted. Defaults to the skills that come with lim.',
     }),
     agents: Flags.string({
       description:
@@ -114,7 +119,7 @@ export default class SkillsInstall extends Command {
     }),
     'keep-existing': Flags.boolean({
       description:
-        'Keep existing skill directories that differ from the fetched version instead of updating them.',
+        'Keep existing skill directories that differ from the selected version instead of updating them.',
       default: false,
     }),
     json: Flags.boolean({
@@ -143,15 +148,12 @@ export default class SkillsInstall extends Command {
       explicit_agent_selection: Boolean(flags.agents?.length),
     });
     try {
-      if (verbose) {
-        const revision = flags.ref;
-        process.stderr.write(
-          revision ? `Fetching Limrun skills at ${revision}...\n` : 'Fetching latest Limrun skills...\n',
-        );
+      if (flags.ref === undefined) {
+        source = loadBundledSkills();
+      } else {
+        if (verbose) process.stderr.write(`Fetching Limrun skills at ${flags.ref}...\n`);
+        source = await loadRemoteSkills({ ref: flags.ref });
       }
-      source = await loadRemoteSkills({
-        ...(flags.ref !== undefined ? { ref: flags.ref } : {}),
-      });
       const availableSkills = source.skills;
       if (availableSkills.length === 0) {
         this.error(`No Limrun skills found in ${source.owner}/${source.repo}@${source.commit}.`, {
@@ -208,7 +210,7 @@ export default class SkillsInstall extends Command {
       for (const skill of skills) {
         const sourceSkill = availableSkills.find((availableSkill) => availableSkill.name === skill);
         if (!sourceSkill || !fs.existsSync(sourceSkill.sourceDir)) {
-          this.error(`Fetched skill source missing for "${skill}".`, { exit: 1 });
+          this.error(`Skill source missing for "${skill}".`, { exit: 1 });
         }
         sources.set(skill, sourceSkill.sourceDir);
       }
@@ -287,7 +289,7 @@ export default class SkillsInstall extends Command {
       });
       throw err;
     } finally {
-      source?.cleanup();
+      source?.cleanup?.();
     }
   }
 

@@ -13,6 +13,15 @@ pnpm --filter lim... build
 The dots also build the packages that the CLI uses, the SDK among them. Its `node_modules` links to those folders, so
 the CLI always runs with the SDK in your checkout.
 
+The build also copies the agent skills from [limrun-inc/skills](https://github.com/limrun-inc/skills) into
+`packages/cli/bundled-skills/` when that folder is missing. Delete the folder to get the latest release of the skills.
+
+## Announce a feature
+
+When a release adds something people would look for, such as a new command, put it in `whatsNew` of
+`package.json` with the version that ships it, in place of the feature before. Older versions of `lim`
+show it when they say that an update is out. Keep it to one line of at most 120 ASCII characters.
+
 ## Run your changes
 
 ```bash

@@ -174,6 +174,34 @@ describe('lim run skill installation', () => {
       fs.rmSync(sourceRoot, { recursive: true, force: true });
     }
   });
+
+  test('adds missing skills past a damaged npx lock file and a file in the way', async () => {
+    const projectRoot = makeTempDir();
+    const sourceRoot = makeTempDir();
+    try {
+      const installed = path.join(projectRoot, '.claude', 'skills', 'limrun-xcode', 'SKILL.md');
+      writeFile(installed, 'maybe from npx skills');
+      writeFile(path.join(projectRoot, '.claude', 'skills', 'limrun-gradle'), 'not a folder');
+      writeFile(path.join(projectRoot, 'skills-lock.json'), '<<<<<<< HEAD');
+
+      const results = await installProjectSkills({
+        projectRoot,
+        skillNames: ['limrun-xcode', 'limrun-gradle'],
+        source: fakeRemoteSkills(sourceRoot, ['limrun-xcode', 'limrun-gradle']),
+      });
+
+      expect(results.map(({ skill, agent, status }) => `${skill} ${agent} ${status}`).sort()).toEqual([
+        'limrun-gradle claude installed',
+        'limrun-gradle cursor installed',
+        'limrun-xcode claude unchanged',
+        'limrun-xcode cursor installed',
+      ]);
+      expect(fs.readFileSync(installed, 'utf8')).toBe('maybe from npx skills');
+    } finally {
+      fs.rmSync(projectRoot, { recursive: true, force: true });
+      fs.rmSync(sourceRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('lim run project env setup', () => {

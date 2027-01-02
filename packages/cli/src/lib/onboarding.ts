@@ -5,15 +5,10 @@ import { promisify } from 'util';
 
 import { parseEnv, usesWorkloadIdentity } from './load-env';
 import { readConfig } from './config';
-import {
-  AGENTS,
-  applySkillDirectoryCopy,
-  planSkillDirectoryCopy,
-  targetSkillDir,
-  type AgentId,
-  type PlanKind,
-} from './skills';
-import { loadRemoteSkills, type LoadedRemoteSkills } from './remote-skills';
+import { AGENTS, applySkillDirectoryCopy, targetSkillDir, type AgentId } from './skills';
+import { isReplaceable, projectNpxSkills } from './installed-skills';
+import { loadBundledSkills, type LoadedRemoteSkills } from './remote-skills';
+import { compareSkill, readSkill } from './skill-stamp';
 import { captureTelemetryInBackground, telemetryErrorCategory, type TelemetryCapture } from './telemetry';
 
 const execFileAsync = promisify(execFile);
@@ -191,11 +186,14 @@ export async function installProjectSkills({
     skill_count: skillNames.length,
     agent_count: ONBOARDING_AGENTS.length,
   });
-  let loaded: LoadedRemoteSkills | undefined;
-  let shouldCleanup = false;
   try {
-    loaded = source ?? (await loadRemoteSkills());
-    shouldCleanup = source === undefined;
+    const loaded = source ?? loadBundledSkills();
+    let npxSkills: Set<string> | undefined;
+    try {
+      npxSkills = projectNpxSkills(projectRoot);
+    } catch {
+      // With a damaged lock file, any installed skill may belong to npx skills. Only missing ones are added.
+    }
     const results: SkillInstallResult[] = [];
     for (const skillName of skillNames) {
       const skill = loaded.skills.find((candidate) => candidate.name === skillName);
@@ -207,8 +205,7 @@ export async function installProjectSkills({
 
       for (const agent of ONBOARDING_AGENTS) {
         const target = targetSkillDir(AGENTS[agent], 'project', skillName, projectRoot);
-        const { kind } = planSkillDirectoryCopy(skill.sourceDir, target);
-        const status = applySkillDecision(kind, skill.sourceDir, target);
+        const status = applySkill(skill.sourceDir, target, npxSkills?.has(skillName) ?? true);
         results.push({
           skill: skillName,
           agent,
@@ -234,21 +231,20 @@ export async function installProjectSkills({
       error_category: telemetryErrorCategory(err),
     });
     throw err;
-  } finally {
-    if (shouldCleanup && loaded) {
-      loaded.cleanup();
-    }
   }
 }
 
-function applySkillDecision(kind: PlanKind, sourceDir: string, targetDir: string): SkillStatus {
-  if (kind === 'unchanged') {
+/** `lim run` was not asked to change skills, so it replaces only the copies that `lim skills sync` would. */
+function applySkill(sourceDir: string, targetDir: string, managedByNpx: boolean): SkillStatus {
+  const installed = fs.existsSync(path.join(targetDir, 'SKILL.md'));
+  if (
+    installed &&
+    !isReplaceable({ state: compareSkill(readSkill(targetDir), readSkill(sourceDir)), managedByNpx })
+  ) {
     return 'unchanged';
   }
-  // Differing directories are updated in place; the previous content stays
-  // reviewable in the user's VCS diff.
   applySkillDirectoryCopy(sourceDir, targetDir);
-  return kind === 'conflict' ? 'updated' : 'installed';
+  return installed ? 'updated' : 'installed';
 }
 
 function normalizeGitRemote(remote: string): string {

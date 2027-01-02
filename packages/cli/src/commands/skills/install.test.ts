@@ -3,9 +3,12 @@ import os from 'os';
 import path from 'path';
 import { Config } from '@oclif/core';
 import SkillsInstall from './install';
-import { loadRemoteSkills, type LoadedRemoteSkills } from '../../lib/remote-skills';
+import { loadBundledSkills, loadRemoteSkills, type LoadedRemoteSkills } from '../../lib/remote-skills';
 
-jest.mock('../../lib/remote-skills', () => ({ loadRemoteSkills: jest.fn() }));
+jest.mock('../../lib/remote-skills', () => ({
+  loadBundledSkills: jest.fn(),
+  loadRemoteSkills: jest.fn(),
+}));
 jest.mock('../../lib/telemetry', () => ({
   captureTelemetryInBackground: jest.fn(),
   telemetryErrorCategory: jest.fn(),
@@ -14,7 +17,7 @@ jest.mock('../../lib/telemetry', () => ({
 describe('skills install --ref', () => {
   let rootDir: string;
   let originalCwd: string;
-  let source: LoadedRemoteSkills;
+  let source: Required<LoadedRemoteSkills>;
   let config: Config;
 
   beforeAll(async () => {
@@ -39,6 +42,7 @@ describe('skills install --ref', () => {
       cleanup: jest.fn(),
     };
     jest.mocked(loadRemoteSkills).mockResolvedValue(source);
+    jest.mocked(loadBundledSkills).mockReturnValue(source);
   });
 
   afterEach(() => {
@@ -49,7 +53,7 @@ describe('skills install --ref', () => {
   });
 
   test.each([
-    [[], {}],
+    [[], undefined],
     [['--ref', '0.1.17'], { ref: '0.1.17' }],
     [['--ref', 'v0.1.17'], { ref: 'v0.1.17' }],
     [['--ref', 'a'.repeat(40)], { ref: 'a'.repeat(40) }],
@@ -57,7 +61,8 @@ describe('skills install --ref', () => {
     const command = new SkillsInstall([...args, '--agents', 'claude', '--json'], config);
     const log = jest.spyOn(command, 'log').mockImplementation(() => {});
     await command.run();
-    expect(loadRemoteSkills).toHaveBeenCalledWith(options);
+    if (options) expect(loadRemoteSkills).toHaveBeenCalledWith(options);
+    else expect(loadRemoteSkills).not.toHaveBeenCalled();
     expect(fs.readFileSync(path.join(rootDir, '.claude/skills/limrun-xcode/SKILL.md'), 'utf8')).toBe(
       '# Pinned skill\n',
     );

@@ -12,6 +12,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+node scripts/check-bundled-skills.mjs
+
 rm -rf release
 pnpm pack --out release/lim.tgz
 tar -xzf release/lim.tgz -C release

@@ -58,10 +58,11 @@ description: ${description}
     writeSkill(checkoutDir, 'limrun-detox-testing', 'Run Detox on Limrun.');
 
     const source = await loadRemoteSkills({
-      cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'abc123' }),
+      ref: 'a'.repeat(40),
+      cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'a'.repeat(40) }),
     });
     try {
-      expect(source.commit).toBe('abc123');
+      expect(source.commit).toBe('a'.repeat(40));
       expect(source.skills.map((skill) => skill.name)).toEqual([
         'limrun-xcode',
         'limrun-expo-development',
@@ -86,7 +87,8 @@ description: ${description}
       writeCatalog(checkoutDir, ['../escape']);
       await expect(
         loadRemoteSkills({
-          cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'abc123' }),
+          ref: 'a'.repeat(40),
+          cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'a'.repeat(40) }),
         }),
       ).rejects.toThrow('lowercase hyphenated skill name');
     } finally {
@@ -117,7 +119,6 @@ description: ${description}
       git('tag', '-a', 'v0.1.17', '-m', 'Release 0.1.17');
       writeSkill(repoDir, 'limrun-xcode', 'Latest skill.');
       git('commit', '-am', 'Advance main');
-      const latestCommit = git('rev-parse', 'HEAD');
       git('branch', 'v0.1.17');
 
       // Exercise the real Git transport against a local remote, without GitHub access.
@@ -138,14 +139,6 @@ description: ${description}
         }
       }
 
-      const latest = await loadRemoteSkills();
-      try {
-        expect(latest.ref).toBe('main');
-        expect(latest.commit).toBe(latestCommit);
-        expect(latest.skills[0]?.description).toBe('Latest skill.');
-      } finally {
-        latest.cleanup();
-      }
       await expect(loadRemoteSkills({ ref: '9.9.9' })).rejects.toThrow('Failed to clone Limrun skills');
       await expect(loadRemoteSkills({ ref: '0'.repeat(40) })).rejects.toThrow(
         'Failed to clone Limrun skills',
@@ -207,7 +200,8 @@ description: ${description}
       fs.writeFileSync(path.join(skillDir, 'SKILL.md'), crlfContent);
 
       const source = await loadRemoteSkills({
-        cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'crlf01' }),
+        ref: 'a'.repeat(40),
+        cloneImpl: async () => ({ rootDir: checkoutDir, commit: 'a'.repeat(40) }),
       });
       try {
         expect(source.skills[0]).toMatchObject({

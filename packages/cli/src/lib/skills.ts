@@ -126,7 +126,7 @@ export function targetSkillDir(
 
 export type PlanKind = 'install' | 'unchanged' | 'conflict';
 
-function listRelativeFiles(root: string): string[] {
+export function listRelativeFiles(root: string): string[] {
   const files: string[] = [];
 
   function walk(current: string, relativePrefix: string): void {
