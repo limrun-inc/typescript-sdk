@@ -65,6 +65,21 @@
     },
     "topicSeparator": " ",
     "topics": {
+      "permissions": {
+        "description": "Look up all resources, targets and actions without logging in"
+      },
+      "workload-identity": {
+        "description": "Recommended for CI/CD. Connect external workloads without storing API keys. Choose github, gitlab, kubernetes, gcp, aws, e2b or oidc. Start with lim workload-identity setup github --help. Run lim permissions list for grants. During lim login, Manage workload identity is checked by default for organization admins."
+      },
+      "workload-identity:provider": {
+        "description": "Manage trusted issuers, signing keys, audiences and owner conditions"
+      },
+      "workload-identity:binding": {
+        "description": "Manage workload grants and print setup instructions"
+      },
+      "workload-identity:setup": {
+        "description": "Create or reuse a provider and binding. No prompts. Run with --dry-run to preview."
+      },
       "support": {
         "description": "Open support tickets for an organization."
       },

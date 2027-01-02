@@ -1,0 +1,254 @@
+[
+  {
+    "resource": "accesstoken",
+    "instance": false,
+    "actions": ["all"],
+    "nameActions": [],
+    "apiKeyActions": ["all"],
+    "workloadIdentityActions": ["all"]
+  },
+  {
+    "resource": "analytics",
+    "instance": false,
+    "actions": ["read"],
+    "nameActions": [],
+    "apiKeyActions": ["read"],
+    "workloadIdentityActions": ["read"]
+  },
+  {
+    "resource": "android",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "watch", "stream", "tunnel", "all"],
+    "nameActions": ["read", "watch", "stream", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "watch",
+      "stream",
+      "tunnel",
+      "all"
+    ]
+  },
+  {
+    "resource": "apikey",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": [],
+    "workloadIdentityActions": []
+  },
+  {
+    "resource": "applerelay",
+    "instance": false,
+    "actions": ["connect"],
+    "nameActions": [],
+    "apiKeyActions": ["connect"],
+    "workloadIdentityActions": ["connect"]
+  },
+  {
+    "resource": "asset",
+    "instance": false,
+    "actions": ["read", "create", "upload", "update", "delete", "all"],
+    "nameActions": ["read", "create", "upload", "update", "delete", "all"],
+    "apiKeyActions": ["read", "create", "upload", "update", "delete", "all"],
+    "workloadIdentityActions": ["read", "create", "upload", "update", "delete", "all"]
+  },
+  {
+    "resource": "billing",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": [],
+    "workloadIdentityActions": []
+  },
+  {
+    "resource": "chrome",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "watch", "stream", "tunnel", "all"],
+    "nameActions": ["read", "watch", "stream", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "watch",
+      "stream",
+      "tunnel",
+      "all"
+    ]
+  },
+  {
+    "resource": "device",
+    "instance": false,
+    "actions": ["install"],
+    "nameActions": [],
+    "apiKeyActions": ["install"],
+    "workloadIdentityActions": ["install"]
+  },
+  {
+    "resource": "gradle",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "stream", "work", "tunnel", "all"],
+    "nameActions": ["read", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "work", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "stream",
+      "work",
+      "tunnel",
+      "all"
+    ]
+  },
+  {
+    "resource": "idtoken",
+    "instance": false,
+    "actions": ["create"],
+    "nameActions": [],
+    "apiKeyActions": ["create"],
+    "workloadIdentityActions": ["create"]
+  },
+  {
+    "resource": "ios",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "watch", "stream", "tunnel", "all"],
+    "nameActions": ["read", "watch", "stream", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "watch",
+      "stream",
+      "tunnel",
+      "all"
+    ]
+  },
+  {
+    "resource": "macos",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "watch", "stream", "tunnel", "all"],
+    "nameActions": ["read", "watch", "stream", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "watch",
+      "stream",
+      "tunnel",
+      "all"
+    ]
+  },
+  {
+    "resource": "member",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": [],
+    "workloadIdentityActions": []
+  },
+  {
+    "resource": "nodepool",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": ["read", "all"],
+    "workloadIdentityActions": ["read", "all"]
+  },
+  {
+    "resource": "organization",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": [],
+    "workloadIdentityActions": []
+  },
+  {
+    "resource": "proxy",
+    "instance": false,
+    "actions": ["read", "connect", "all"],
+    "nameActions": [],
+    "apiKeyActions": ["read", "connect", "all"],
+    "workloadIdentityActions": ["read", "connect", "all"]
+  },
+  {
+    "resource": "remotecache",
+    "instance": false,
+    "actions": ["read", "all"],
+    "nameActions": [],
+    "apiKeyActions": ["read", "all"],
+    "workloadIdentityActions": ["read", "all"]
+  },
+  {
+    "resource": "remoteexecution",
+    "instance": false,
+    "actions": ["all"],
+    "nameActions": [],
+    "apiKeyActions": ["all"],
+    "workloadIdentityActions": ["all"]
+  },
+  {
+    "resource": "secret",
+    "instance": false,
+    "actions": ["read", "write", "update", "delete", "all"],
+    "nameActions": ["read", "write", "update", "delete", "all"],
+    "apiKeyActions": ["read", "write", "update", "delete", "all"],
+    "workloadIdentityActions": ["read", "write", "update", "delete", "all"]
+  },
+  {
+    "resource": "support",
+    "instance": false,
+    "actions": ["read", "create", "write", "all"],
+    "nameActions": [],
+    "apiKeyActions": ["read", "create", "write", "all"],
+    "workloadIdentityActions": ["read", "create", "write", "all"]
+  },
+  {
+    "resource": "tunnel",
+    "instance": false,
+    "actions": ["read", "connect", "all"],
+    "nameActions": [],
+    "apiKeyActions": ["read", "connect", "all"],
+    "workloadIdentityActions": ["read", "connect", "all"]
+  },
+  {
+    "resource": "windows",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "watch", "stream", "all"],
+    "nameActions": ["read", "watch", "stream", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "all"],
+    "workloadIdentityActions": ["create", "update", "delete", "control", "read", "watch", "stream", "all"]
+  },
+  {
+    "resource": "xcode",
+    "instance": true,
+    "actions": ["create", "update", "delete", "control", "read", "stream", "work", "tunnel", "all"],
+    "nameActions": ["read", "all"],
+    "apiKeyActions": ["create", "update", "delete", "control", "read", "work", "all"],
+    "workloadIdentityActions": [
+      "create",
+      "update",
+      "delete",
+      "control",
+      "read",
+      "stream",
+      "work",
+      "tunnel",
+      "all"
+    ]
+  }
+]

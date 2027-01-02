@@ -101,7 +101,7 @@ To publish to TestFlight, the App Store or Google Play, see [Connect your store 
 
 ## Use it in CI and scripts
 
-`lim login` and `lim run` sign in through a browser. Where there is none, create a key on the [API keys](https://console.limrun.com/api-keys) page and set it as `LIM_API_KEY`. To avoid storing a key at all, use [workload identity federation](https://docs.limrun.com/access/workload-identity-federation). `lim whoami` shows which identity the CLI is using.
+For CI/CD, use [workload identity federation](https://docs.limrun.com/access/workload-identity-federation) so jobs get short-lived access without a stored API key. As an organization admin, run `lim login` locally, leave **Manage workload identity** checked, then run `lim workload-identity setup --help`. Verify the job's access with `lim whoami --json`. If your runner can't issue an OIDC token, store a scoped [API key](https://console.limrun.com/api-keys) as a secret and set `LIM_API_KEY` in the job.
 
 Commands use the last instance you created in the current Git repository. In scripts, pass `--id` so each command uses the instance you mean, and `--json` to get output you can parse:
 

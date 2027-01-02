@@ -535,9 +535,12 @@ export abstract class BaseCommand extends Command {
         // Without any stored or passed credential the user never logged in;
         // "session expired" would be wrong and auto-login a surprise.
         if (!this.parsedFlags?.['api-key'] && !config.apiKey) {
-          this.error('Not authenticated. Run `lim login`, set LIM_API_KEY, or pass --api-key.', {
-            code: 'not_authenticated',
-          });
+          this.error(
+            'Not authenticated. Run `lim login` locally. For CI/CD, see `lim workload-identity setup --help`. You can also set LIM_API_KEY or pass --api-key.',
+            {
+              code: 'not_authenticated',
+            },
+          );
         }
         // An explicit key (--api-key, LIM_API_KEY) stays in use after a login,
         // so logging in cannot fix its rejection.
